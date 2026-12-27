@@ -999,6 +999,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "restore_omits_released_bytes": {
+      "defect": "The restored stage loses its released byte count.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "cap: Some(*cap), released_bytes: Some(*released_bytes)",
+          "replace": "cap: Some(*cap), released_bytes: None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "kind_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

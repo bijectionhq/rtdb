@@ -2284,6 +2284,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "retirement_ignores_absent_ledger": {
+      "defect": "Release proceeds even if the ledger is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "    leaves_lapses || !has_ledger || !settled_for_flush\n}",
+          "replace": "    leaves_lapses || !settled_for_flush\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "function": "retire_releases_skipped",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

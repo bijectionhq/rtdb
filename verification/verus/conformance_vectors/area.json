@@ -330,6 +330,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "vector_index_uses_another_name": {
+      "defect": "The text fixture names a different index.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "name: \"by_body\".to_owned(),",
+          "replace": "name: \"by_title\".to_owned(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "text_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

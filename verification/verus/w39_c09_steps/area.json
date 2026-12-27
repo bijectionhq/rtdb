@@ -351,6 +351,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "schema_skip_without_an_answer": {
+      "defect": "A move skips the pause even with an unanswered call.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    if moved && !unanswered {\n",
+          "replace": "    if moved {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "rest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "schema_fails_to_count_a_miss": {
+      "defect": "The unanswered count stays unchanged when a call is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "if lost < u32::MAX { lost + 1 } else { lost }",
+          "replace": "lost"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "schema_deadline_wraps_at_the_upper_limit": {
+      "defect": "A deadline above the maximum time jumps to the minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "if end > i64::MAX as i128 { i64::MAX }",
+          "replace": "if end > i64::MAX as i128 { i64::MIN }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "ends_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
