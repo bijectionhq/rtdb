@@ -6,6 +6,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use super::kind::{
+    BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind,
+    UnavailableKind, UnsupportedKind,
+};
+
 /// A payload-free protocol code. Its fields are private so there is no unchecked constructor.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -134,7 +139,7 @@ impl Detail {
     pub const fn name(self) -> &'static str { self.declaration().0 }
 
     const fn declaration(self) -> (&'static str, Family) {
-        match declaration(self.0) {
+        match lookup(self.0) {
             Some(entry) => entry,
             None => unreachable!(),
         }
@@ -143,30 +148,169 @@ impl Detail {
     pub const fn code(self) -> super::Code { self.named(self.name()) }
 
     pub const fn named(self, name: &'static str) -> super::Code {
-        use super::{BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
-        let kind = match self.declaration().1 {
-            Family::Incorrect => Kind::Incorrect(IncorrectKind::Invalid),
-            Family::Unsupported => Kind::Unsupported(UnsupportedKind::Unsupported),
-            Family::NotFound => Kind::NotFound(NotFoundKind::NotFound),
-            Family::Forbidden => Kind::Forbidden(ForbiddenKind::PermissionDenied),
-            Family::Conflict => Kind::Conflict(ConflictKind::Conflict),
-            Family::Busy => Kind::Busy(BusyKind::Busy),
-            Family::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
-            Family::Fault => Kind::Fault(FaultKind::Internal),
-        };
+        let kind = family_kind(self.declaration().1);
         super::Code { name, kind, detail: Some(self) }
     }
 }
 
-/// Reject numbers outside the public vocabulary, including tags for payload-bearing kinds.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub fn detail(number: u8) -> Option<Detail> { declaration(number).map(|_| Detail(number)) }
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 enum Family { Incorrect, Unsupported, NotFound, Forbidden, Conflict, Busy, Unavailable, Fault }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-const fn declaration(number: u8) -> Option<(&'static str, Family)> {
+#[cfg(verus_keep_ghost)]
+verus! {
+/// The wire number fixes both the canonical spelling and the refusal family.
+/// Numbers reserved for payloads have no entry here.
+spec fn wire_entry(number: u8) -> Option<(&'static str, Family)> {
+    match number {
+        2 => Some(("rtdb.error/incorrect-protocol-violation", Family::Incorrect)),
+        3 => Some(("rtdb.error/incorrect-transaction-characteristics-fixed", Family::Incorrect)),
+        5 => Some(("rtdb.error/incorrect-input-out-of-order", Family::Incorrect)),
+        7 => Some(("rtdb.error/incorrect-invalid-entity-id", Family::Incorrect)),
+        8 => Some(("rtdb.error/incorrect-unindexed-tx", Family::Incorrect)),
+        9 => Some(("rtdb.error/incorrect-invalid-arg-text", Family::Incorrect)),
+        10 => Some(("rtdb.error/incorrect-invalid-arg-binary", Family::Incorrect)),
+        11 => Some(("rtdb.error/incorrect-unknown-basis", Family::Incorrect)),
+        16 => Some(("rtdb.error/not-found-table", Family::NotFound)),
+        17 => Some(("rtdb.error/not-found-missing-object", Family::NotFound)),
+        24 => Some(("rtdb.error/conflict-assert-failed", Family::Conflict)),
+        25 => Some(("rtdb.error/conflict-prepared-query-out-of-date", Family::Conflict)),
+        27 => Some(("rtdb.error/conflict-key-conflict", Family::Conflict)),
+        28 => Some(("rtdb.error/conflict-suspended", Family::Conflict)),
+        29 => Some(("rtdb.error/conflict-head-moved", Family::Conflict)),
+        34 => Some(("rtdb.error/busy-basis-ahead", Family::Busy)),
+        35 => Some(("rtdb.error/busy-erasure-pending", Family::Busy)),
+        40 => Some(("rtdb.error/unavailable-read-restarts-exhausted", Family::Unavailable)),
+        45 => Some(("rtdb.error/fault-corrupt-object", Family::Fault)),
+        51 => Some(("rtdb.error/incorrect-invalid-predicate", Family::Incorrect)),
+        52 => Some(("rtdb.error/incorrect-pin-conflict", Family::Incorrect)),
+        53 => Some(("rtdb.error/incorrect-out-of-window", Family::Incorrect)),
+        55 => Some(("rtdb.error/not-found-cut-retired", Family::NotFound)),
+        56 => Some(("rtdb.error/not-found-cut-unsealable", Family::NotFound)),
+        57 => Some(("rtdb.error/not-found-incomplete-history", Family::NotFound)),
+        58 => Some(("rtdb.error/forbidden-out-of-scope", Family::Forbidden)),
+        61 => Some(("rtdb.error/conflict-writer-epoch-stale", Family::Conflict)),
+        62 => Some(("rtdb.error/conflict-quarantined", Family::Conflict)),
+        63 => Some(("rtdb.error/conflict-name-taken", Family::Conflict)),
+        68 => Some(("rtdb.error/fault-key-lost", Family::Fault)),
+        69 => Some(("rtdb.error/fault-regressed", Family::Fault)),
+        72 => Some(("rtdb.error/unavailable-outcome-unknown", Family::Unavailable)),
+        74 => Some(("rtdb.error/incorrect-not-disposed", Family::Incorrect)),
+        75 => Some(("rtdb.error/incorrect-not-ended", Family::Incorrect)),
+        76 => Some(("rtdb.error/not-found-no-head", Family::NotFound)),
+        78 => Some(("rtdb.error/conflict-ledger-overtaken", Family::Conflict)),
+        79 => Some(("rtdb.error/conflict-clock-refused", Family::Conflict)),
+        80 => Some(("rtdb.error/conflict-successor-moved", Family::Conflict)),
+        81 => Some(("rtdb.error/conflict-loss-refuted", Family::Conflict)),
+        82 => Some(("rtdb.error/conflict-standing-state", Family::Conflict)),
+        83 => Some(("rtdb.error/busy-flush-pressure", Family::Busy)),
+        84 => Some(("rtdb.error/busy-log-full", Family::Busy)),
+        85 => Some(("rtdb.error/busy-need-reads", Family::Busy)),
+        86 => Some(("rtdb.error/busy-uncertified-coverage", Family::Busy)),
+        87 => Some(("rtdb.error/busy-park-unsettled", Family::Busy)),
+        88 => Some(("rtdb.error/unavailable-log-unavailable", Family::Unavailable)),
+        89 => Some(("rtdb.error/unavailable-segment-expired", Family::Unavailable)),
+        90 => Some(("rtdb.error/fault-plain-commitment", Family::Fault)),
+        91 => Some(("rtdb.error/fault-non-erase-record", Family::Fault)),
+        92 => Some(("rtdb.error/fault-disposed-mark-lost", Family::Fault)),
+        93 => Some(("rtdb.error/fault-erasure-incident", Family::Fault)),
+        96 => Some(("rtdb.error/conflict-expired", Family::Conflict)),
+        98 => Some(("rtdb.error/conflict-shard-late", Family::Conflict)),
+        100 => Some(("rtdb.error/forbidden-not-owner", Family::Forbidden)),
+        102 => Some(("rtdb/global-changed", Family::Conflict)),
+        121 => Some(("rtdb.error/conflict-pool-not-empty", Family::Conflict)),
+        122 => Some(("rtdb.error/conflict-pool-closed", Family::Conflict)),
+        123 => Some(("rtdb.error/conflict-grant-root-rotation-stale", Family::Conflict)),
+        124 => Some(("rtdb.error/forbidden-grant-root-rotation-not-authorized", Family::Forbidden)),
+        125 => Some(("rtdb.error/forbidden-protected-row-unreadable", Family::Forbidden)),
+        126 => Some(("rtdb.error/incorrect-invalid-read-witness", Family::Incorrect)),
+        127 => Some(("rtdb.error/incorrect-erased-aggregate-field", Family::Incorrect)),
+        129 => Some(("rtdb.error/conflict-capacity-exceeded", Family::Conflict)),
+        130 => Some(("rtdb.error/forbidden-constraint-above-writer", Family::Forbidden)),
+        132 => Some(("rtdb.error/conflict-generation-ended", Family::Conflict)),
+        134 => Some(("rtdb.error/busy-staging-exhausted", Family::Busy)),
+        136 => Some(("rtdb.error/conflict-duplicate", Family::Conflict)),
+        137 => Some(("rtdb.error/conflict-unit-erased-since-decision", Family::Conflict)),
+        138 => Some(("rtdb.error/busy-erasure-behind", Family::Busy)),
+        139 => Some(("rtdb.error/busy-erase-staging-held", Family::Busy)),
+        142 => Some(("rtdb.error/conflict-generation-below-floor", Family::Conflict)),
+        145 => Some(("rtdb/fenced", Family::Conflict)),
+        146 => Some(("rtdb/fences-unconfirmed", Family::Conflict)),
+        147 => Some(("rtdb/fences-unenrolled", Family::Busy)),
+        149 => Some(("rtdb/fence-lineage-superseded", Family::Conflict)),
+        150 => Some(("rtdb/fence-registers-unavailable", Family::Busy)),
+        151 => Some(("rtdb/fence-register-behind", Family::Busy)),
+        152 => Some(("rtdb/fence-register-rebuilt", Family::Busy)),
+        153 => Some(("rtdb/fence-enrolled-cell-move", Family::Forbidden)),
+        154 => Some(("rtdb.shard/span-busy", Family::Busy)),
+        156 => Some(("rtdb.error/reservation-disabled", Family::Unsupported)),
+        157 => Some(("rtdb.error/busy-erasure-fenced", Family::Busy)),
+        166 => Some(("rtdb/hold-gated", Family::Conflict)),
+        167 => Some(("rtdb.net/member-ipv4", Family::Incorrect)),
+        168 => Some(("rtdb.error/conflict-fusion-image", Family::Conflict)),
+        173 => Some(("rtdb.error/reserved-column", Family::Incorrect)),
+        174 => Some(("rtdb.error/incorrect-publication-wrong-database", Family::Incorrect)),
+        181 => Some(("rtdb.error/conflict-retry-birth-rebound", Family::Conflict)),
+        183 => Some(("rtdb.error/incorrect-stale-work-bound-lowered", Family::Incorrect)),
+        184 => Some(("rtdb.error/not-found-founder-undeclared", Family::NotFound)),
+        185 => Some(("rtdb.error/incorrect-founder-authority-integrity", Family::Incorrect)),
+        186 => Some(("rtdb.error/incorrect-not-a-founder", Family::Incorrect)),
+        188 => Some(("rtdb.auth/no-stable-actor", Family::Forbidden)),
+        189 => Some(("rtdb.authz/configuration-drift", Family::Forbidden)),
+        190 => Some(("rtdb/fence-census-unsettled", Family::Busy)),
+        191 => Some(("rtdb/fence-rebuild-unknown", Family::NotFound)),
+        192 => Some(("rtdb/fence-rebuild-conflict", Family::Conflict)),
+        196 => Some(("rtdb.error/conflict-fork-id-spent", Family::Conflict)),
+        197 => Some(("rtdb.error/conflict-restore-given-up", Family::Conflict)),
+        198 => Some(("rtdb.error/forbidden-id-taken", Family::Forbidden)),
+        199 => Some(("rtdb.error/conflict-birth-ended-unborn", Family::Conflict)),
+        202 => Some(("rtdb.error/busy-no-birth-pool", Family::Busy)),
+        _ => None,
+    }
+}
+
+pub closed spec fn detail_of(number: u8) -> Option<Detail> {
+    if wire_entry(number) is Some { Some(Detail(number)) } else { None }
+}
+
+spec fn default_kind(family: Family) -> Kind {
+    match family {
+        Family::Incorrect => Kind::Incorrect(IncorrectKind::Invalid),
+        Family::Unsupported => Kind::Unsupported(UnsupportedKind::Unsupported),
+        Family::NotFound => Kind::NotFound(NotFoundKind::NotFound),
+        Family::Forbidden => Kind::Forbidden(ForbiddenKind::PermissionDenied),
+        Family::Conflict => Kind::Conflict(ConflictKind::Conflict),
+        Family::Busy => Kind::Busy(BusyKind::Busy),
+        Family::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
+        Family::Fault => Kind::Fault(FaultKind::Internal),
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == default_kind(family)))]
+const fn family_kind(family: Family) -> Kind {
+    match family {
+        Family::Incorrect => Kind::Incorrect(IncorrectKind::Invalid),
+        Family::Unsupported => Kind::Unsupported(UnsupportedKind::Unsupported),
+        Family::NotFound => Kind::NotFound(NotFoundKind::NotFound),
+        Family::Forbidden => Kind::Forbidden(ForbiddenKind::PermissionDenied),
+        Family::Conflict => Kind::Conflict(ConflictKind::Conflict),
+        Family::Busy => Kind::Busy(BusyKind::Busy),
+        Family::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
+        Family::Fault => Kind::Fault(FaultKind::Internal),
+    }
+}
+
+/// Reject numbers outside the public vocabulary, including tags for payload-bearing kinds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == detail_of(number)))]
+pub fn detail(number: u8) -> Option<Detail> {
+    match lookup(number) {
+        Some(_) => Some(Detail(number)),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == wire_entry(number)))]
+const fn lookup(number: u8) -> Option<(&'static str, Family)> {
     Some(match Detail(number) {
         PROTOCOL_VIOLATION => ("rtdb.error/incorrect-protocol-violation", Family::Incorrect),
         TRANSACTION_CHARACTERISTICS_FIXED => ("rtdb.error/incorrect-transaction-characteristics-fixed", Family::Incorrect),

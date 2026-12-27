@@ -24,7 +24,10 @@
     "proof::laws::overload_keeps_its_dimension": "verification/verus/w46_a09_steps/laws.rs",
     "proof::laws::extend_from_table": "verification/verus/w46_a09_steps/laws.rs",
     "proof::laws::reuse_preserves_birth": "verification/verus/w46_a09_steps/laws.rs",
-    "proof::class::classify": "rust/crates/value/src/error/class.rs"
+    "proof::class::classify": "rust/crates/value/src/error/class.rs",
+    "proof::public::lookup": "rust/crates/value/src/error/public.rs",
+    "proof::public::family_kind": "rust/crates/value/src/error/public.rs",
+    "proof::public::detail": "rust/crates/value/src/error/public.rs"
   },
   "controls": {
     "w46-a09-error-identity": {
@@ -159,6 +162,57 @@
         {
           "file": "rust/crates/value/src/error/class.rs",
           "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-refusal-lookup": {
+      "defect": "Returns the wrong family for a duplicate key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "find": "DUPLICATE => (\"rtdb.error/conflict-duplicate\", Family::Conflict),",
+          "replace": "DUPLICATE => (\"rtdb.error/conflict-duplicate\", Family::Incorrect),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-refusal-family-kind": {
+      "defect": "Turns invalid input into an internal fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "find": "const fn family_kind(family: Family) -> Kind {\n    match family {\n        Family::Incorrect => Kind::Incorrect(IncorrectKind::Invalid),",
+          "replace": "const fn family_kind(family: Family) -> Kind {\n    match family {\n        Family::Incorrect => Kind::Fault(FaultKind::Internal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "function": "family_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-refusal-detail": {
+      "defect": "Erases the accepted wire tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "find": "Some(_) => Some(Detail(number)),",
+          "replace": "Some(_) => Some(Detail(0)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/public.rs",
+          "function": "detail",
           "category": "postcondition not satisfied"
         }
       ]

@@ -40999,6 +40999,10 @@ rust/crates/value/src/error/facts.rs	undone	shell	all_of_three of the verified f
 rust/crates/value/src/error/facts.rs	with_missing_evidence	shell	tells the kind as a text
 rust/crates/value/src/error/facts.rs	with_table	shell	tells the table as a text
 rust/crates/value/src/error/facts.rs	without_writer_scope	shell	Removes writer and suspension context and clears the message when a scope marker is present.
+rust/crates/value/src/error/public.rs	code	shell	Passes the canonical name to named for the same detail.
+rust/crates/value/src/error/public.rs	declaration	shell	Unwraps the lookup of a private Detail constructed from a declared constant or an accepted wire tag.
+rust/crates/value/src/error/public.rs	name	shell	Projects the canonical name from the declaration of this detail.
+rust/crates/value/src/error/public.rs	named	shell	Packages the supplied name and detail with the kind selected by family_kind.
 rust/crates/value/src/error/remedy.rs	remedy	shell	reads and deserializes the optional context entry through remedy_step
 rust/crates/value/src/error/remedy.rs	with_remedy	shell	serializes the remedy and applies the entry that remedy_step gives
 rust/crates/value/src/error/storage.rs	ended	shell	ended decides; reads whether a fate is open
