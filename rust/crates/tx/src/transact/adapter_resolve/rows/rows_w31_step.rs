@@ -8,6 +8,20 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A whole-row mask needs a whole-row entry.
+/// A version mask needs an exact entry that names its mark.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        versioned ==> (out <==> exact == Some(true)),
+        !versioned ==> (out <==> exact is None),
+))]
+pub(crate) fn same_mask(versioned: bool, exact: Option<bool>) -> bool {
+    match exact {
+        None => !versioned,
+        Some(found) => versioned && found,
+    }
+}
+
 /// How a stored version stands to the generation of its table.
 pub(crate) enum Standing {
     Current,

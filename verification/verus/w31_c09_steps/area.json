@@ -17,6 +17,7 @@
     "proof::database_scope_w31_step::rerouted": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
     "proof::database_scope_w31_step::tells_node_logs": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
     "proof::database_scope_w31_step::fence_request": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+    "proof::rows_w31_step::same_mask": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
     "proof::rows_w31_step::standing_in": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
     "proof::rows_w31_step::erased_after": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
     "proof::rows_w31_step::window_micros": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
@@ -27,6 +28,23 @@
     "proof::laws::a_wider_window_reaches_as_far": "verification/verus/w31_c09_steps/laws.rs"
   },
   "controls": {
+    "tx_same_mask": {
+      "defect": "Suppress a version mask because a different version was already recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+          "find": "Some(found) => versioned && found,",
+          "replace": "Some(_) => versioned,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+          "function": "same_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w31_c09_database_scope_acknowledges": {
       "defect": "Lets the drop of one segment speak for each other one.",
       "mutate": [

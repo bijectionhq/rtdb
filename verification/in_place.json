@@ -104799,6 +104799,7 @@
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::row_address_valid": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::table_generation": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::written_here": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+        "rtdb_tx::transact::adapter_resolve::rows::rows_w31_step::same_mask": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_w31_step::erased_after": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_w31_step::standing_in": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_w31_step::window_micros": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
@@ -105313,6 +105314,12 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_same_mask": {
+          "function": "rtdb_tx::transact::adapter_resolve::rows::rows_w31_step::same_mask",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+          "find": "Some(found) => versioned && found,",
+          "replace": "Some(_) => versioned,"
+        },
         "tx_clear_local": {
           "function": "rtdb_tx::index_derive::index_derive_w41_step::clear_local",
           "file": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",

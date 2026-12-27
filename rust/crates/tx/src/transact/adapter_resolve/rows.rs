@@ -392,14 +392,9 @@ fn row_erases(
     meta: &rtdb_fold_persisted::history::DbHead, named: Option<&RowBoundaries>, staged: Option<&ErasedIids>, iid: Iid,
     events: &[StoredEvent], key: &[u8], addresses: &ErasedAddresses<'_>,
 ) -> Vec<RowErase> {
-    let admits = |version: EraseMark| {
-        let valid = events.iter().find(|event| mark_of(event) == version).map_or(typed::ValidTime::ALWAYS, |event| {
-            typed::ValidTime::stored(event.valid_time.lower().0, event.valid_time.upper().0)
-        });
-        addresses.admits(key, &valid)
-    };
+    let admits = |version: EraseMark| version_selected(events, version, key, addresses);
     let anywhere = || addresses.admits(key, &typed::ValidTime::ALWAYS);
-    let named = named.map_or_else(Vec::new, |named| named.iter().collect::<Vec<_>>());
+    let named = named.map_or(&[][..], |rows| &rows[..]);
     let entered = named.iter().map(|boundary| RowErase {
         at: meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0),
         selected: match &boundary.target {
@@ -407,14 +402,31 @@ fn row_erases(
             LedgerTarget::Whole { .. } => anywhere(),
         },
     });
-    // The masks of an erase that has no entry yet were written on this history. The row can have an entry of an older erase.
     let whole = staged.and_then(|masks| masks.mark(iid))
-        .filter(|_| !named.iter().any(|boundary| matches!(boundary.target, LedgerTarget::Whole { .. })))
+        .filter(|_| !ledger_names_mask(named, None))
         .map(|mark| RowErase { at: Some(mark.version), selected: anywhere() });
     let exact = staged.into_iter().flat_map(|masks| masks.versions_of(iid))
-        .filter(|(version, _)| !named.iter().any(|boundary| matches!(&boundary.target, LedgerTarget::Exact(versions) if versions.contains(version))))
+        .filter(|(version, _)| !ledger_names_mask(named, Some(*version)))
         .map(|(version, at)| RowErase { at: Some(at), selected: admits(version) });
     entered.chain(whole).chain(exact).collect()
+}
+
+fn version_selected(events: &[StoredEvent], version: EraseMark, key: &[u8], addresses: &ErasedAddresses<'_>) -> bool {
+    let valid = events.iter().find(|event| mark_of(event) == version).map_or(typed::ValidTime::ALWAYS, |event| {
+        typed::ValidTime::stored(event.valid_time.lower().0, event.valid_time.upper().0)
+    });
+    addresses.admits(key, &valid)
+}
+
+/// An older ledger entry for this row need not name the staged mask.
+fn ledger_names_mask(named: &[rtdb_fold_core::erasure::LedgerBoundary], version: Option<EraseMark>) -> bool {
+    named.iter().any(|boundary| {
+        let exact = match &boundary.target {
+            LedgerTarget::Whole { .. } => None,
+            LedgerTarget::Exact(versions) => Some(version.is_some_and(|mark| versions.contains(&mark))),
+        };
+        rows_w31_step::same_mask(version.is_some(), exact)
+    })
 }
 
 /// Adds the images of one row to `changes`: each slice that is shown at only one of the basis and the predecessor, at the
