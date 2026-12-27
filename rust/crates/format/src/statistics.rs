@@ -622,7 +622,6 @@ mod tests {
     use super::*;
     use arrow_array::{Int16Array, cast::AsArray};
     use arrow_schema::UnionFields;
-    use rtdb_value::truth::Relation;
 
     #[test]
     fn a_reader_finds_bounds_that_enclose_the_times_at_both_ends_of_time() {
@@ -833,6 +832,7 @@ mod tests {
 mod float_list_tests {
     use super::*;
     use arrow_array::{Float32Array, builder::{FixedSizeListBuilder, Float32Builder}};
+    use rtdb_value::truth::Relation;
     use std::sync::Arc;
 
     #[test]

@@ -191,7 +191,7 @@ mod tests {
         let block = file.pages.block(0).unwrap();
         let range = file.pages.page_range(0).unwrap();
         let encoded = buffer.slice_with_length(range.start as usize, (range.end - range.start) as usize);
-        let (header, body) = super::super::block_message(block, &encoded).unwrap();
+        let (header, body) = rtdb_ipc::file::block_message(block, &encoded).unwrap();
         let message = rtdb_arrow_ipc::root_as_message(&encoded[header]).unwrap();
         let projection = super::EventProjection::new(file.pages.decoded_schema(), &["body".into()], None).unwrap();
         let page = projection.decode(file.pages.decoded_schema(), message, &encoded.slice(body), true)

@@ -836,7 +836,7 @@ mod tests {
         zm.encode_into(&mut encoded);
         assert_eq!(encoded.len(), PAGE_ZONE_MAP_LEN);
         let decoded = PageZoneMap::decode_all(&mut encoded.as_slice(), 1).unwrap();
-        assert_eq!(decoded, zm);
+        assert_eq!(decoded, vec![zm]);
     }
 
     #[test]

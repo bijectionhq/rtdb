@@ -138,7 +138,7 @@ fn column_spans(
 ) -> Result<Option<Vec<Chunk>>> {
     let (metadata, body) = (block.metadata_length(), block.body_length());
     let bytes = read_at(reader, block.metadata().start, usize::try_from(metadata).map_err(invalid)?)?;
-    let message = super::block_root(&bytes)?;
+    let message = rtdb_ipc::block_root(&bytes)?;
     let Some(batch) = message.header_as_record_batch() else { return Ok(None) };
     let Some(spans) = batch.buffers() else { return Ok(None) };
     let Some(counts) = column_buffers(fields, spans.len()) else { return Ok(None) };
@@ -221,7 +221,7 @@ mod tests {
                 vec![Arc::new(Int64Array::from(vec![value]))],
             ).unwrap();
             let mut frame = Vec::new();
-            let (metadata, body) = super::super::canonical::encode_record_batch(
+            let (metadata, body) = rtdb_ipc::canonical::encode_record_batch(
                 &schema, &batch, &rtdb_budget::memory::MemoryBudget::new(1 << 20), &mut frame,
             ).unwrap();
             (frame, metadata, body)

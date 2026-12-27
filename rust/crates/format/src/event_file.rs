@@ -218,7 +218,7 @@ impl EventFile {
 /// Reads the first 6 bytes of `reader` to sniff Arrow IPC (`ARROW1`) or Parquet (`PAR1`) magic,
 /// then rewinds `reader` back to offset zero.
 pub fn sniff_reader_format<R: Read + Seek + ?Sized>(reader: &mut R) -> Result<DataFormat> {
-    let unread = |error| crate::errors::unread(error, crate::event::invalid);
+    let unread = |error| rtdb_ipc::errors::unread(error, crate::event::invalid);
     reader.seek(SeekFrom::Start(0)).map_err(unread)?;
     let mut prefix = [0u8; 6];
     let mut filled = 0usize;
