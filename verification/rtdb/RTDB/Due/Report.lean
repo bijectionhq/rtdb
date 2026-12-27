@@ -10,13 +10,13 @@ set_option linter.unusedVariables false
 Pass C2: `SealPlan`, `ReportPosition` and the due set (Pass C §3.3, §5, T11a-P/C/I; DEVIATIONS.md Amendment 7).
 
 Production correspondence (`shells/due-report.json`):
-- `rust/crates/attachment/src/due.rs` orders reports by `Position.cmp` and applies them by `applyReport`.
+- `rust/crates/history/src/attachment/due.rs` orders reports by `Position.cmp` and applies them by `applyReport`.
   The link area `due_report` binds `step`, `writeJoin` and `losesKey` to `due/report_step.rs`.
   The per-key join in `due/purpose.rs` uses `due/first_step.rs` to select the first payload on ties.
-- `rust/crates/dues/src/lib.rs` derives a set of purposes (`derive`).
+- `rust/crates/fold-persisted/src/obligations.rs` derives a set of purposes (`derive`).
 - `rust/crates/cell/src/lifecycle/acts.rs`: `SealPlan::{bracketed, for_park, for_drop, unbracketed}` and the order of
   `LifecycleActs::execute_seal_plan` (cover, seal, exact).
-- `rust/crates/cell-due/src/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), and the report order of
+- `rust/crates/cell/src/maintenance/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), and the report order of
   `report_due`.
 
 A due set is a map from `DueKey` to the purpose stored under it; `DueSet::from_iter` keeps one entry per key, so the
@@ -52,7 +52,6 @@ inductive Key where
   | collect
   | pin
   | rowExpiry
-  | row (row : Nat)
   | app
   | dispose
   deriving DecidableEq
@@ -63,7 +62,6 @@ inductive Purpose where
   | collect (dueAt : Option Int)
   | pin (instant : Int)
   | rowExpiry (instant : Int)
-  | row (row : Nat) (instant : Int)
   | app (instant : Int)
   | dispose (instant : Int)
   deriving DecidableEq
@@ -89,7 +87,6 @@ def Purpose.join : Purpose → Purpose → Purpose
   | .collect a, .collect b => .collect (minOpt a b)
   | .pin a, .pin b => .pin (if a ≤ b then a else b)
   | .rowExpiry a, .rowExpiry b => .rowExpiry (if a ≤ b then a else b)
-  | .row r a, .row s b => if a ≤ b then .row r a else .row s b
   | .app a, .app b => if a ≤ b then .app a else .app b
   | .dispose a, .dispose b => .dispose (if a ≤ b then a else b)
   | a, _ => a
@@ -169,7 +166,6 @@ structure Input where
   collect : Option (Option Int)
   pin : Option Int
   rowExpiry : Option Int
-  rows : Nat → Option Int
   app : Option Int
   dispose : Option Int
 
@@ -186,7 +182,6 @@ def deriveLive (i : Input) (parked : Bool) : DueSet := fun k =>
   | .collect => i.collect.map Purpose.collect
   | .pin => i.pin.map Purpose.pin
   | .rowExpiry => if parked then i.rowExpiry.map Purpose.rowExpiry else none
-  | .row r => (i.rows r).map (Purpose.row r)
   | .app => i.app.map Purpose.app
   | .dispose => none
 
@@ -214,9 +209,6 @@ inductive Head where
 
 /-- What `DueRunner::fire_purpose` does with one purpose at a head. -/
 inductive Fire where
-  | fireRow
-  | deferred
-  | superseded
   | run (wakes : Bool)
   deriving DecidableEq
 
@@ -228,31 +220,11 @@ def Purpose.poolLevel : Purpose → Bool
 
 /-- `DueRunner::fire_purpose`. -/
 def fire : Purpose → Head → Fire
-  | .row _ _, h =>
-    match h with
-    | .suspended => .deferred
-    | .endMoved => .superseded
-    | .endDropped => .superseded
-    | .otherEnd => .superseded
-    | .hot => .fireRow
-    | .cold => .fireRow
   | p, _ => .run (!p.poolLevel)
 
 /-- Whether firing takes a wake permit. -/
 def Fire.wakes : Fire → Bool
-  | .fireRow => true
   | .run w => w
-  | _ => false
-
-/-- A row deadline's firings along successive head states: deferred while suspended, fired once at a live head,
-superseded at an end; a fired or superseded item leaves the set. -/
-def rowFiresWith (f : Purpose → Head → Fire) (r : Nat) (instant : Int) : List Head → Nat
-  | [] => 0
-  | h :: rest =>
-    match f (.row r instant) h with
-    | .fireRow => 1
-    | .deferred => rowFiresWith f r instant rest
-    | _ => 0
 
 /-! ## Laws -/
 
@@ -391,33 +363,6 @@ theorem the_join_keeps_the_earlier_app_instant (a b : Int) :
   by_cases h : a ≤ b
   · exact ⟨a, by simp [Purpose.join, h], by omega, h, Or.inl rfl⟩
   · exact ⟨b, by simp [Purpose.join, h], by omega, by omega, Or.inr rfl⟩
-
-/-- Equal covers join toward firing: the earlier row deadline. -/
-theorem the_join_keeps_the_earlier_row_deadline (r : Nat) (a b : Int) :
-    ∃ c, (Purpose.row r a).join (.row r b) = .row r c ∧ c ≤ a ∧ c ≤ b := by
-  by_cases h : a ≤ b
-  · exact ⟨a, by simp [Purpose.join, h], by omega, h⟩
-  · exact ⟨b, by simp [Purpose.join, h], by omega, by omega⟩
-
-/-- A row deadline is deferred, never dropped, while suspended, and fires at a live head. -/
-theorem a_row_deadline_defers_while_suspended (r : Nat) (instant : Int) :
-    fire (.row r instant) .suspended = .deferred ∧ fire (.row r instant) .hot = .fireRow ∧
-      fire (.row r instant) .cold = .fireRow := ⟨rfl, rfl, rfl⟩
-
-/-- A row deadline fires at most once along any sequence of heads. -/
-theorem a_row_deadline_fires_at_most_once (r : Nat) (instant : Int) (heads : List Head) :
-    rowFiresWith fire r instant heads ≤ 1 := by
-  induction heads with
-  | nil => simp [rowFiresWith]
-  | cons h rest ih =>
-    cases h <;> simp [rowFiresWith, fire, ih]
-
-/-- However long it stays suspended, a row deadline fires exactly once after the resume. -/
-theorem a_row_deadline_fires_once_after_resume (r : Nat) (instant : Int) (n : Nat) :
-    rowFiresWith fire r instant (List.replicate n .suspended ++ [.hot]) = 1 := by
-  induction n with
-  | zero => simp [rowFiresWith, fire]
-  | succ n ih => simp [List.replicate_succ, rowFiresWith, fire, ih]
 
 /-! The two index CAS operations racing after announcement of a fresh generation.
 Tags are revision ordinals under X-2, so replacing an unchanged value advances the tag too.
@@ -1866,15 +1811,6 @@ theorem a_cover_that_outranks_the_seal_replaces_the_exact_report (exact cover : 
   constructor
   · simp [applyCoverFirst, stageCoverFirst]
   · simp [applyReport, Position.cmp, Stage.cmp, Stage.isCover]
-
-/-- Mutation: a row deadline is dropped while suspended. -/
-def fireDroppingRows : Purpose → Head → Fire
-  | .row _ _, .suspended => .superseded
-  | p, h => fire p h
-
-theorem a_row_deadline_dropped_while_suspended_never_fires_after_resume :
-    rowFiresWith fireDroppingRows 1 5 [.suspended, .hot] = 0 ∧ rowFiresWith fire 1 5 [.suspended, .hot] = 1 := by
-  constructor <;> rfl
 
 end Controls
 

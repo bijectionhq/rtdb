@@ -22,7 +22,7 @@ QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`
 class Architecture(unittest.TestCase):
     def test_adapter_services_production_edges_reach_the_protocol_rule(self):
         packages = {name: package() for name in ideal.MAP}
-        implementation_crates = ('cell-due', 'cell-membership', 'keys', 'store', 'writer')
+        implementation_crates = ('cell-membership', 'keys', 'store', 'writer')
         packages['rtdb-adapter-services'] = package(
             [(dst, None) for dst in ('value', 'database', 'cell', 'cell-records', 'identity', *implementation_crates)]
             + [(dst, 'dev') for dst in implementation_crates]
@@ -174,7 +174,7 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.MAP['rtdb-typed-model'], 'Data models and wire contracts')
         self.assertEqual(ideal.MAP['rtdb-typed-engine'], 'Query engine')
         self.assertFalse(ideal.permits('rtdb-typed-model', 'rtdb-typed-engine', 'normal'))
-        for name in ('client-api', 'erase-ledger', 'fold-persisted', 'row-deadlines', 'erasure', 'cell-records', 'adapter-api', 'client'):
+        for name in ('client-api', 'erase-ledger', 'fold-persisted', 'erasure', 'cell-records', 'adapter-api', 'client'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-model', 'normal'), name)
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
         for name in ('tx', 'writer', 'database', 'typed-memory', 'embedded', 'adapter-services'):
@@ -403,7 +403,6 @@ class Architecture(unittest.TestCase):
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
             ('rtdb-adapter-api', 'rtdb-cell'),
-            ('rtdb-adapter-api', 'rtdb-cell-due'),
             ('rtdb-adapter-api', 'rtdb-cell-membership'),
             ('rtdb-adapter-api', 'rtdb-cell-records'),
             ('rtdb-adapter-api', 'rtdb-database'),
@@ -429,7 +428,6 @@ class Architecture(unittest.TestCase):
             ('rtdb-ffi', 'parquet'),
             ('rtdb-ffi', 'logkeeper-net'),
             ('rtdb-ffi', 'logkeeper-keeper'),
-            ('rtdb-row-deadlines', 'tokio'),
             ('rtdb-restore-plan', 'tokio'),
             ('rtdb-typed-memory', 'tokio'),
             ('rtdb-cell-records', 'rustls'),
@@ -458,17 +456,13 @@ class Architecture(unittest.TestCase):
             ('rtdb-ffi-sql', 'tonic'),
             ('rtdb-flight-sql', 'rtdb-catalog'),
             ('rtdb-flight-sql', 'rtdb-cow-tree'),
-            ('rtdb-flight-sql', 'rtdb-dues'),
             ('rtdb-flight-sql', 'rtdb-erase-ledger'),
             ('rtdb-flight-sql', 'rtdb-file-rewrite'),
             ('rtdb-flight-sql', 'rtdb-fold-persisted'),
-            ('rtdb-flight-sql', 'rtdb-row-deadline-store'),
-            ('rtdb-flight-sql', 'rtdb-row-deadlines'),
             ('rtdb-flight-sql', 'rtdb-store'),
             ('rtdb-native-api', 'rtdb-catalog'),
             ('rtdb-native-api', 'rtdb-blob'),
             ('rtdb-native-api', 'rtdb-cow-tree'),
-            ('rtdb-native-api', 'rtdb-dues'),
             ('rtdb-native-api', 'rtdb-erase-ledger'),
             ('rtdb-native-api', 'rtdb-fold-core'),
             ('rtdb-native-api', 'rtdb-file-rewrite'),
@@ -480,8 +474,6 @@ class Architecture(unittest.TestCase):
             ('rtdb-native-api', 'rtdb-plan'),
             ('rtdb-native-api', 'rtdb-query'),
             ('rtdb-native-api', 'rtdb-resolve'),
-            ('rtdb-native-api', 'rtdb-row-deadline-store'),
-            ('rtdb-native-api', 'rtdb-row-deadlines'),
             ('rtdb-native-api', 'rtdb-sql'),
             ('rtdb-native-api', 'rtdb-store'),
             ('rtdb-native-api', 'rtdb-tx'),
@@ -489,7 +481,6 @@ class Architecture(unittest.TestCase):
             ('rtdb-native-api', 'rtdb-writer'),
             ('rtdb-pgwire', 'rtdb-blob'),
             ('rtdb-pgwire', 'rtdb-catalog'),
-            ('rtdb-pgwire', 'rtdb-dues'),
             ('rtdb-pgwire', 'rtdb-erase-ledger'),
             ('rtdb-pgwire', 'rtdb-fold-core'),
             ('rtdb-pgwire', 'rtdb-file-rewrite'),
@@ -508,18 +499,14 @@ class Architecture(unittest.TestCase):
             ('rtdb-session', 'rtdb-auth'),
             ('rtdb-session', 'rtdb-catalog'),
             ('rtdb-session', 'rtdb-cell'),
-            ('rtdb-session', 'rtdb-cell-due'),
             ('rtdb-session', 'rtdb-cell-membership'),
             ('rtdb-session', 'rtdb-cell-bridge'),
             ('rtdb-session', 'rtdb-cell-records'),
             ('rtdb-session', 'rtdb-cow-tree'),
-            ('rtdb-session', 'rtdb-dues'),
             ('rtdb-session', 'rtdb-erase-ledger'),
             ('rtdb-session', 'rtdb-fold-core'),
             ('rtdb-session', 'rtdb-file-rewrite'),
             ('rtdb-session', 'rtdb-fold-persisted'),
-            ('rtdb-session', 'rtdb-row-deadline-store'),
-            ('rtdb-session', 'rtdb-row-deadlines'),
             ('rtdb-session', 'rtdb-store'),
             ('rtdb-session', 'rtdb-tx'),
             ('rtdb-session', 'rtdb-writer'),
@@ -564,7 +551,7 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.forbidden_edges(packages), set())
 
     def test_crates_above_the_log_take_no_production_edge_to_logkeeper(self):
-        for src in ('rtdb-row-deadlines', 'rtdb-tx', 'rtdb-query', 'rtdb-database', 'rtdb-session', 'rtdb-adapter-server', 'rtdb-cell-due'):
+        for src in ('rtdb-tx', 'rtdb-query', 'rtdb-database', 'rtdb-session', 'rtdb-adapter-server'):
             for dst in ('logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-net', 'logkeeper-keeper', 'logkeeper-proto', 'keyhome'):
                 for kind in (None, 'build', 'dev'):
                     with self.subTest(src=src, dst=dst, kind=kind):

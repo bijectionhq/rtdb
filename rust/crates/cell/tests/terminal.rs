@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_dues::{Disposition, DueReporter};
-use rtdb_attachment::due::{DueSet, ReportPosition};
+use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
+use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
     BirthPlan, Born, DropEvidence, HeadAuthority, LifecycleActs, PreparedFork, RestoreFrontier, SealOp, SealOutcome,
     VerifiedDiscardBirth, WriterSeat,
@@ -35,14 +35,6 @@ use uuid::Uuid;
 const NOT_FOUND: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/not-found", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 
 struct NoopReporter;
-impl rtdb_row_deadline_store::review::DeadlineReviews for NoopReporter {
-    fn clear_ended_row_deadlines<'a>(
-        &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadline_store::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-        Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-    }
-}
 
 impl DueReporter for NoopReporter {
     fn report<'a>(
@@ -53,9 +45,6 @@ impl DueReporter for NoopReporter {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }
-    fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
 }
 
 #[derive(Default)]
@@ -176,9 +165,9 @@ impl HeadAuthority for StubHeads {
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<rtdb_cell::lifecycle::acts::AbandonedUnborn> { Ok(rtdb_cell::lifecycle::acts::AbandonedUnborn::Occupied) }
-    async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>> { Ok(None) }
+    async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell::maintenance::due_queue::ArmedTimer>> { Ok(None) }
     async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
-    async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()> { Ok(()) }
+    async fn clear_unbound_birth(&self, _: &rtdb_cell::maintenance::due_queue::ArmedTimer) -> Result<()> { Ok(()) }
     async fn birth_began(&self, _: Db) -> Result<bool> { Ok(true) }
     async fn arm_unborn_disposal(&self, _: Db) -> Result<()> { Ok(()) }
     async fn arm_lost_collection(&self, _: Db) -> Result<()> { Ok(()) }

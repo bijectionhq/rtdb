@@ -16,9 +16,9 @@ mod keyed_page_w41_step;
 mod trust_roots_w41_step;
 #[path = "../../../rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs"]
 mod seal_evidence_step;
-#[path = "../../../rust/crates/dues/src/derive_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/obligations/derive_step.rs"]
 mod derive_step;
-#[path = "../../../rust/crates/dues/src/disposal_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/obligations/disposal_step.rs"]
 mod disposal_step;
 
 mod laws;

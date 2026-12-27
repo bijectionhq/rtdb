@@ -3,7 +3,7 @@
 use rtdb_value::error::public;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_keys::{keyrings::{KeyringRegions, key_error}, names::{KeyringId, UnitSeal}};
-use rtdb_log::{Witnessed, deadline::UnreadHead};
+use rtdb_log::Witnessed;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
@@ -25,7 +25,7 @@ pub enum LateWrites {
     /// The key of these objects is damaged, or it also opens an object that nobody claims. All others are destroyed.
     Damaged(BTreeSet<ObjectKey>),
     /// No key of a late write is left in either region.
-    Destroyed(UnreadHead),
+    Destroyed,
 }
 
 struct LateRings {
@@ -45,7 +45,9 @@ impl CollectionRecords<'_> {
     /// here is a claim that was refused, or an upload whose claim is older than that mark. An erase job has a mark of its own,
     /// and its refused claims are released here too.
     pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Witnessed) -> Result<LateWrites> {
-        let Some(unread) = settled.unread(database, now) else { return Ok(LateWrites::Awaited) };
+        if !settled.lease_deadline.after_late_writes().is_some_and(|end| end.judge(now) == rtdb_log::DeadlineVerdict::Past) {
+            return Ok(LateWrites::Awaited);
+        }
         let (mut damaged, mut failed) = self.destroy_late_payloads(database).await?;
         let LateRings { rings, others, answered } = self.late_rings(database).await?;
         for (ring, (uploads, claims)) in rings {
@@ -57,7 +59,7 @@ impl CollectionRecords<'_> {
         }
         match late_claim::told(failed, !damaged.is_empty()) {
             Told::Again(error) => Err(error),
-            Told::Destroyed => Ok(LateWrites::Destroyed(unread)),
+            Told::Destroyed => Ok(LateWrites::Destroyed),
             Told::Damaged => Ok(LateWrites::Damaged(damaged)),
         }
     }

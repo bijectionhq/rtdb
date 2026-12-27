@@ -19,7 +19,7 @@ mod receipt_step;
 mod id_step;
 #[path = "../../../rust/crates/columnar/src/arguments_step.rs"]
 mod arguments_step;
-#[path = "../../../rust/crates/cell-due/src/database_dues/due_step.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/database_dues/due_step.rs"]
 mod due_step;
 #[path = "../../../rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs"]
 mod replay_step;

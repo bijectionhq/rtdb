@@ -1,4 +1,4 @@
-//! Deadline visibility and the cursor of a commit-time expiry sweep.
+//! The cursor of a commit-time expiry sweep.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -8,27 +8,9 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn visible(table_gone: bool, row_gone: bool) -> bool {
-    !table_gone && !row_gone
-}
-
 pub open spec fn due_at(end: i64, now: i64) -> bool {
     now >= end
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == !visible(table_gone, row_gone),
-))]
-pub(super) fn row_hidden(table_gone: bool, row_gone: bool) -> bool {
-    table_gone || row_gone
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if visible(table_gone, row_gone) { row } else { nothing },
-))]
-pub(super) fn row_lookup<T>(table_gone: bool, row_gone: bool, row: T, nothing: T) -> T {
-    if row_hidden(table_gone, row_gone) { nothing } else { row }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

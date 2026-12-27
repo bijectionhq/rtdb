@@ -22,15 +22,11 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (mutant,))
 
-    def test_retained_job_roots_and_due_targets_keep_home_coordinates(self):
+    def test_retained_job_roots_keep_home_coordinates(self):
         self.check_rejected_replacements(
             "owner-catalog-maintenance", "a job root rejects the retired owner field and every unknown field",
             "#[serde(deny_unknown_fields)]\npub struct JobRoot {",
             ("pub struct JobRoot {", "#[serde(deny_unknown_fields)]\npub struct JobRoot {\n    pub owner: Option<u32>,"),
-        )
-        self.check_rejected_replacements(
-            "shard-due-route", "a retained due target keeps the Home default and the retired owner payload",
-            "    Shard(u32),\n}", ("    Shard(u64),\n}",),
         )
 
     def test_index_stage_time_excludes_process_time_and_raw_deadlines(self):
@@ -1440,25 +1436,6 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (changed,))
 
-    def test_an_entry_waits_for_the_deadlines_of_the_rows_that_it_names(self):
-        self.check_rejected_replacements(
-            "erase-retirement", "no entry retires while a database of the family has a deadline of a row that it names",
-            "            if !named.is_empty() {\n", ("            if false {\n",))
-        for law, original, changed in (
-            ("no entry retires while a database of the family has a deadline of a row that it names",
-             "settled::deadline_passes(said, retiring.is_some())", "settled::deadline_passes(None, retiring.is_some())"),
-            ("a database without a head does not say that it has no deadline",
-             "Err(Refusal::NotFound) => Ok(None),", "Err(Refusal::NotFound) => Err(invalid()),"),
-            ("a database without a head does not say that it has no deadline",
-             "if rtdb_log::refusal::is_retired_unborn(&refusal) => Ok(None)", "if false => Ok(None)"),
-            ("a database without a head does not say that it has no deadline",
-             "let Some(head) = copy_head(Some(log)).await? else { return Ok(NamedDeadlines::NotKnown) };",
-             "let Some(head) = copy_head(Some(log)).await? else { return Ok(NamedDeadlines::Free) };"),
-            ("a filtered birth is recorded before the permanent register lists it",
-             "    super::birth_records::write_birth(store, child, parent).await?;\n", ""),
-        ):
-            self.check_rejected_replacements("erase-retirement", law, original, (changed,))
-
     def test_an_erase_is_settled_only_once_every_recorded_keyring_settles_in_both_regions(self):
         law = "the two leading slots are drawn from this and the preceding wrapping turn"
         self.check_rejected_replacements("page-successors", law, "    let prior = (turn.wrapping_sub(1) % width", ("    let prior = (turn % width",))
@@ -1664,9 +1641,6 @@ class ReclamationShellTests(ShellCase):
              'return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, format!("A fork filter admits'),
             ("inherited-restore", "a restore answers only after the restored head's timers were reconciled",
              "                Err(error) => return Err(log_error(error)),\n            }),\n            Ask::Timers", "                Err(_) => false,\n            }),\n            Ask::Timers"),
-            ("inherited-restore", "a restore answers only after the restored head's timers were reconciled",
-             "if let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.map_err(log_error)? {",
-             "if let Ok(RowDeadlineHead::Open(roots)) = log.read_row_deadline_head(&head).await {"),
             ("inherited-restore", "public restore retry returns the retained proof and marker",
              'Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence")',
              'Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_EPOCH, "The recorded restore has no cut evidence")'),

@@ -16,7 +16,6 @@ verus = [
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-domain/verus",
-    "rtdb-dues/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-frame-evidence/verus",
@@ -33,7 +32,6 @@ rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-catalog.workspace = true
 rtdb-domain.workspace = true
-rtdb-dues.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-frame-evidence.workspace = true

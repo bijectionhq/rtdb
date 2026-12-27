@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_database::{held_read::HeldRead, read_progress::InflightBasis, serving::HostedDatabase, transaction::OrderedTransaction};
 use rtdb_adapter_feeds::{feeds::{ChangePage, Changes}, read_capture::{CapturedHead, DatabaseRead, UnopenedHead}};
-use rtdb_attachment::read_selector::ReadSelector;
+use rtdb_history::attachment::read_selector::ReadSelector;
 use rtdb_tx_contract::receipt::Receipt;
 use {rtdb_value::{error::{Anomaly, Key, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio_util::sync::CancellationToken;

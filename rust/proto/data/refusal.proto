@@ -263,12 +263,6 @@ message Refusal {
     optional uint32 mutation_index = 1;
   }
 
-  // The row-deadline edit at mutation_index arms a deadline on a row absent at the batch's commit time: never put,
-  // removed by the batch, or expired. A row the same batch puts or adds to counts as present.
-  message RowAbsent {
-    optional uint32 mutation_index = 1;
-  }
-
   enum RetiredCause {
     RETIRED_CAUSE_UNSPECIFIED = 0;
     RETIRED_CAUSE_FLOOR = 1;
@@ -658,10 +652,6 @@ message Refusal {
     reserved 3, 5;
     reserved "LIMIT_KIND_ROW_SELECTIONS", "LIMIT_KIND_ROW_PREFIX_BYTES";
     LIMIT_KIND_UNSPECIFIED = 0;
-    // Maximum armed database-level deadlines per database.
-    LIMIT_KIND_DEADLINES = 1;
-    // Maximum armed row-level deadlines per row.
-    LIMIT_KIND_ROW_DEADLINES = 2;
     // Byte limit of a positioned row, read, watch or replay delivery.
     LIMIT_KIND_PAGE_BYTES = 4;
     // Maximum encoded byte size of a watch-session command frame.
@@ -856,7 +846,6 @@ message Refusal {
     Moved moved = 68;
     Erased erased = 69;
     Expired expired = 70;
-    RowAbsent row_absent = 71;
     IndexBuilding index_building = 72;
     // DEFINITE: a node of the pool requested for retirement still has work to do.
     PoolNotEmpty pool_not_empty = 73;

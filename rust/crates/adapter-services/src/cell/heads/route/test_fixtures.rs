@@ -9,7 +9,7 @@ use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Pri
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::{PoolLogs, head_access::HeadAccess};
 use rtdb_cell_registers::records::{NameRecord, NamedRecord};
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_domain::placement::{DbRef, PoolId, Scope};
 use rtdb_fold_persisted::durable_roots::{ColdImage, put_birth_root};
 use rtdb_log::{PoolLog, database_scope::CellWriteFence, log_address, scoped_head::ScopedHeadRegisters, writer_seal::WriterSeal};
@@ -400,10 +400,10 @@ impl Fixture {
     }
 
     pub async fn bind(&self, name: &str, n: u128) -> Db {
-        self.bind_with_birth_access(name, n, Some(rtdb_attachment::tenant_access::TenantAccess::Open)).await
+        self.bind_with_birth_access(name, n, Some(rtdb_history::attachment::tenant_access::TenantAccess::Open)).await
     }
 
-    pub(super) async fn bind_with_birth_access(&self, name: &str, n: u128, birth_access: Option<rtdb_attachment::tenant_access::TenantAccess>) -> Db {
+    pub(super) async fn bind_with_birth_access(&self, name: &str, n: u128, birth_access: Option<rtdb_history::attachment::tenant_access::TenantAccess>) -> Db {
         let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
         self.registers.control_records().create_named(&cell, db, &NamedRecord { birth_access, ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) }).await.unwrap();
         self.registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();

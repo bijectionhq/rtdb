@@ -179,15 +179,6 @@ class ControlPlaneShellTests(ShellCase):
             select, ("let selected = post_scope_job(pool, shard, key)?;",),
         )
 
-    def test_deadline_holder_uses_the_selected_database(self):
-        for original, mutant in (
-            ("let log = self.logs.of(pool).await?.database(due.db.0);",
-             "let log = self.logs.of(pool).await?.database(other.0);"),
-        ):
-            self.check_rejected_replacements(
-                "shard-due-route", "fired reads use the selected database's own slots", original, (mutant,),
-            )
-
     def test_only_a_lookup_answers_for_a_key(self):
         self.check_forbidden_replacements(
             "authz-receipt-birth", "only the functions that have a key looked up answer for it",
@@ -275,8 +266,6 @@ class ControlPlaneShellTests(ShellCase):
              "\"The original database was lost and the history that survived has no receipt for this key\",\n        ),"),
             ("a successor answers a receipt only when its own lineage places it on the lost history",
              "|| head.meta.succeeds_loss() != Some(chain.last_lost().into_bytes())", ""),
-            ("retirement requires lapse and a current lease before deleting the identified row",
-             "if !self.floor_matches_lease(cell, lease, row_deadline).await?", "if false"),
             ("the issued identity supplies the horizon at claim",
              "let horizon = self.issued_key.horizon();\n        if lapsed", "let horizon = Timestamp::MAX;\n        if lapsed"),
             ("the current private binding format uses conditional deletion",
@@ -413,7 +402,7 @@ class ControlPlaneShellTests(ShellCase):
         """\u00a72.10-H-f (H.2.5 pool firing, H.15.8 first split, H.19 U6 wake): each law rejects its mutant."""
         for shell, law, original, mutants in (
             ('hold-close-due', "H.19 G10 a Busy restore re-arms the standing hold issuer's due",
-             'dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(standing), issuer).await',
+             'dues.arm_hold_fence_close(rtdb_history::attachment::due::HoldFenceClose(standing), issuer).await',
              ('Ok::<(), rtdb_value::error::Anomaly>(())',)),
             ('hold-close-due', "a hold is timed over the slot it read before it stored its timer",
              '.timed_over(seen);', (';',)),
@@ -424,7 +413,7 @@ class ControlPlaneShellTests(ShellCase):
             ('hold-close-due', "a firing always writes the slot",
              '|_| Ok(SlotEdit::Write(())))', ('|_| Ok(SlotEdit::Keep(())))',)),
             ('hold-close-due', "a hold stores the timer that ends it before it opens its fence",
-             'dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(issuer), issuer).await?;', ('',)),
+             'dues.arm_hold_fence_close(rtdb_history::attachment::due::HoldFenceClose(issuer), issuer).await?;', ('',)),
             ('hold-close-due', "an ended issuer's hold is out of the way of the next hold, once its mark is closed",
              'let Some(closed) = marks.closed(issuer).await? else { return Ok(false) };', ('',)),
             ('hold-close-due', "an ended issuer's hold is out of the way of the next hold, once its mark is closed",
@@ -436,7 +425,7 @@ class ControlPlaneShellTests(ShellCase):
              'let parking = acts.park(issuer).await;\n            if parking.is_err() {\n                acts.release_unserved(issuer).await;\n            }',
              ('let parking = acts.park(issuer).await;',)),
             ('hold-close-due', 'A hold-close visit reparks a transient seat and retries only an unreachable Home',
-             'Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(now.0.saturating_add(5_000_000)) })',
+             'Ok(FireOutcome::Later { at: rtdb_cell::maintenance::pacing::pacing_millis(now.0.saturating_add(5_000_000)) })',
              ('Ok(FireOutcome::Done)',)),
             ('hold-close-due', 'The base hold-close reply decodes only the existing Nothing and Elsewhere results',
              '    /// The visit needs a later attempt to reach Home.\n    Elsewhere,\n}',
@@ -743,16 +732,6 @@ class ControlPlaneShellTests(ShellCase):
             "            other => self.extension(caller, other).await,\n" + first,
         ))
 
-    def test_deadline_reporting_retains_continuous_trouble(self):
-        self.check_rejected_replacements(
-            "fired-row-dues", "a listed database clears only a resolved trouble and a retained trouble keeps its prior clock",
-            "recent(named.last, now)", ("recent(named.since, now)",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "a listed database clears only a resolved trouble and a retained trouble keeps its prior clock",
-            "follow_name(followed.named.len(), before.is_some())", ("follow_name(followed.named.len(), false)",),
-        )
-
     def test_fired_row_ticket_binds_the_subject_and_firing(self):
         self.check_rejected_replacements(
             "fired-row-dues", "a ticket writes the subject and positional firing once",
@@ -763,147 +742,6 @@ class ControlPlaneShellTests(ShellCase):
             "read_firing(times, ids, certificate, decoder.finished())",
             ("read_firing(times, ids, certificate, true)", "read_firing(times, ids, None, decoder.finished())"),
         )
-
-    def test_pending_dues_scope(self):
-        """R78: an owner-scoped, coordinate-windowed pending-dues read resumes from a watermark at any cut."""
-        self.check_rejected_replacements(
-            "fired-row-dues", "pending due disclosure uses the selected owner image and its captured reader scope",
-            "row_is_visible(&self.head, &self.read.view.handle().files(), row, scope).await",
-            ("row_is_visible(&self.head, &self.read.view.handle().files(), row, None).await",),
-        )
-        for law, original, mutants in (
-            ("a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)",
-             "pending_step::admits_owner(self.owner, HOME_OWNER)",
-             ("true", "pending_step::admits_owner(None, HOME_OWNER)")),
-            ("only a matching or unrestricted owner admits Home",
-             "Some(owner) => owner == home,\n        None => true,",
-             ("Some(owner) => owner != home,\n        None => true,",
-              "Some(_) => true,\n        None => true,",
-              "Some(owner) => owner == home,\n        None => false,")),
-            ("never-placed deadline reads open no shard roots",
-             "RowDeadlineIndex::new(access.registers.deadlines(), memory, access.cell.as_str(), Db(database));",
-             ("RowDeadlineIndex::new(access.registers.deadlines(), memory, access.cell.as_str(), Db(other));",)),
-            ("a snapshot checks the visibility of each pending home slot before keeping it",
-             "scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.due_stands(index, roots, &row).await?",
-             ("true", "scope.admits_coordinate(due_coordinate(head, &row.row)?)")),
-            ("a pending continuation binds the roots of the owners in its scope alone (R78)",
-             "let cursor_root = home_roots.and_then(|roots| home_cursor_root(roots, suspended));",
-             ("let cursor_root = home_cursor_root(read.roots, suspended);",)),
-            ("only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)",
-             "if raw_progress && let Some(PendingResume::Cursor(position)) = &resume",
-             ("if raw_progress && let Some(PendingResume::Cursor(position) | PendingResume::Watermark(position)) = &resume",)),
-            ("a restore folded above a watermark's cut is reported, not resumed over (R78)",
-             "if let Some(resumed_cut) = resumed_cut && let Some(undone) = head.state().meta.undone_restore(resumed_cut) {",
-             ("if raw_progress && let Some(resumed_cut) = resumed_cut && let Some(undone) = head.state().meta.undone_restore(0) {",)),
-            ("a due outside the scope's coordinate window is skipped before it is judged (R78)",
-             "if scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.due_stands(index, roots, &row).await? {",
-             ("if self.due_stands(index, roots, &row).await? {",)),
-            ("a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)",
-             "Ok(coordinate) if scope.admits_coordinate(coordinate) => deferred.push(row),",
-             ("Ok(_) => deferred.push(row),",)),
-            ("a pending due shares its declared cell with deadline owner routing (M13)",
-             "due_coordinate(head, &row.row)?) && self.due_stands(index, roots, &row).await?",
-             ("0) && self.due_stands(index, roots, &row).await?",)),
-            ("a pending selection binds its coordinate window and a watermark with it (R78)",
-             "digest.update(window.end().to_be_bytes());",
-             ("let _ = window.end();",)),
-            ("a pending selection binds its owner, and a watermark with it (R78)",
-             "digest.update(owner.to_be_bytes());",
-             ("let _ = owner;",)),
-            ("a watermark is read back only under the selection it was issued for (R78)",
-             "if !token_resumes(&watermark.selection_digest == binding, watermark.after.len()) { return Err(invalid_cursor()); }",
-             ("if !token_resumes(true, watermark.after.len()) { return Err(invalid_cursor()); }",)),
-            ("a pending read resumes from a continuation or a watermark, never both (R78)",
-             "require_pair(request.continuation.is_some(), Bound::Excludes, request.watermark.is_some(),",
-             ("require_pair(false, Bound::Excludes, request.watermark.is_some(),",)),
-            ("pending dues authorize the captured row before collecting a page",
-             "&& self.due_stands(index, roots, &row).await? {\n                        rows.push(list(row));",
-             ("{\n                        rows.push(list(row));",)),
-            ("suspended pending dues authorize the captured row before collecting a page",
-             "if self.due_stands(index, roots, &row).await? {\n                        visible_deferred.push(list(row));",
-             ("if true {\n                        visible_deferred.push(list(row));",)),
-            ("a page's cut is opened by its own frame or the birth record, never by a bare seal",
-             "read.view.handle().read_parked_cut_opening(cut, &read.log).await?",
-             ("read.view.handle().adapter_exact_seal(cut).await?",)),
-            ("a watermark advances only to the last disclosed row",
-             "after: last.row.key() }",
-             ("after: FiredKey::from_bytes(vec![]) }",)),
-            ("paging context binds scope and masks independently of raw progress",
-             "self.scope.paging_context(self.head.erasure_fingerprint())",
-             ("self.scope.paging_context([0; 32])", "self.scope.paging_context(self.head.cut().basis.position().to_be_bytes())")),
-            ("paging hashes only the versioned domain, reader and erasure mask",
-             ".chain_update(self.reader.read_fingerprint()).chain_update(erasures)",
-             (".chain_update(erasures)", ".chain_update(self.reader.read_fingerprint())")),
-            ("a pending continuation or watermark is opened only through its authenticated envelope",
-             "let payload = tokens.open_pending_dues(bytes).await.map_err(|_| reopen_pending_dues())?;",
-             ("let payload = bytes.to_vec();",)),
-            ("a pending continuation or watermark leaves through its authenticated envelope",
-             ".seal_pending_dues(&payload).map(Bytes::from)",
-             (".encode_pending_dues(&payload).map(Bytes::from)",)),
-            ("pending due tickets are signed only from the projected page",
-             "for due in page.rows {",
-             ("for due in traversal.rows {",)),
-            ("only unrestricted readers receive the captured deadline cut and its opening",
-             "page_step::deadline_progress(raw_progress, page.cut, page.time_micros)",
-             ("page_step::deadline_progress(true, page.cut, page.time_micros)",)),
-            ("a stale pending cursor confirms the reader before naming the expired cut",
-             "self.confirm_reader(database, admitted, &pool, &reader_scope).await?;\n                return Err(cursor_expired",
-             ("return Err(cursor_expired",)),
-            ("pending due delivery confirms both the capture and the admitted reader scope",
-             "let page = capture.clear(page).await.map_err(capture_error)?;\n        self.confirm_reader(database, admitted, &pool, &reader_scope).await?;",
-             ("let page = capture.clear(page).await.map_err(capture_error)?;",)),
-        ):
-            self.check_rejected_replacements("pending-dues-scope", law, original, mutants)
-
-    def test_raw_deadline_disclosure_requires_unrestricted_visibility(self):
-        for law, original, mutant in (
-            ("deadline disclosure requires the same unrestricted read scope as native admission",
-             "rtdb_auth::require_unrestricted_read(&capability.reader_scope())", "Ok(())"),
-            ("deadline discovery checks the shared disclosure admission",
-             "admit_deadline_disclosure(capability)?;", ""),
-            ("armed discovery admits before opening its cursor or index",
-             "Reply<(Cleared<proto::ArmedDeadlinesPage>, AnswerRelease)> {\n        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;",
-             "Reply<(Cleared<proto::ArmedDeadlinesPage>, AnswerRelease)> {\n        let (watch, capability) = self.admit_feed_read(&request.pool)?;"),
-            ("fired discovery admits before opening its cursor or index",
-             "Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {\n        let (watch, capability) = self.admit_deadline_discovery(&request.pool)?;",
-             "Reply<(Cleared<proto::FiredDeadlinesPage>, AnswerRelease)> {\n        let (watch, capability) = self.admit_feed_read(&request.pool)?;"),
-            ("pool watch polls admit deadline disclosure before reading feed evidence",
-             "if database.is_none() {\n                row_deadlines::admit_deadline_disclosure(&capability)?;\n            }", ""),
-            ("per-database subscriptions never open or sign row dues",
-             "let (row_dues, closure) = if database.is_none() {\n                self.row_dues",
-             "let (row_dues, closure) = if true {\n                self.row_dues"),
-            ("watch session pool feeds admit deadline disclosure before reading feed evidence",
-             "row_deadlines::admit_deadline_disclosure(&capability)?;\n        let feed",
-             "let feed"),
-            ("a listed deadline leaves only while its row stands under the family mask in force",
-             "if let Some(slot) = index.named_slot(roots, deadline.id()).await? && admits(&slot.row) { standing.insert(at, slot); }",
-             "if let Some(slot) = index.named_slot(roots, deadline.id()).await? { standing.insert(at, slot); }"),
-            ("a due that ended because its row showed an erased version is not listed",
-             "&& (!deadline_has_ended(\n                &self.head, &self.read.view.handle().files(), &due.row, &due.role, due.slot.fired_at_micros,\n                &self.asked, &self.reader.views.opener().settings().memory,\n            ).await? || index.slots(roots, &due.row).await?.keeps_interest(&due.role))", ""),
-            ("a due that ended because its row showed an erased version is not listed",
-             " || index.slots(roots, &due.row).await?.keeps_interest(&due.role))", ")"),
-            ("a listed deadline leaves only while its row stands under the family mask in force",
-             "Ok(!row_deadlines::deadline_has_ended(head, files, &slot.row, &slot.role, seen_at, asked, memory).await?)", "Ok(true)"),
-            ("a listed deadline leaves only while its row stands under the family mask in force",
-             "if slot.interest { return Ok(true) }", ""),
-            ("a listed deadline leaves only while its row stands under the family mask in force",
-             "if !reads_rows(!standing.is_empty(), lineage == *db.0.as_bytes()) {", "if true {"),
-            ("a listed deadline leaves only while its row stands under the family mask in force",
-             "let head = view.admission().mask(&view.handle().applied_head().await?);", "let head = view.handle().applied_head().await?;"),
-            ("a listed deadline leaves only while its row stands under the family mask in force",
-             "source.handle().clear_family(&InflightBasis::of(&head), None, judged).await?.split()", "(judged, ())"),
-            ("a listed deadline leaves only while its row stands under the family mask in force",
-             "reads.fresh_read(DatabaseId::from(db.0), observed.writer_epoch.0, pool.as_str()).await?;", "reads.stale_read(DatabaseId::from(db.0)).await?;"),
-            ("a pool feed page judges its row dues and names each database it could not judge",
-             "clipped.extend(standing.beyond);", ""),
-            ("armed, fired and pool feed deadlines pass one judgement",
-             "self.heads.clear_deadlines(request.pool.as_str(), page.deadlines, |row| {", "old(page.deadlines, |row| {"),
-            ("armed, fired and pool feed deadlines pass one judgement",
-             "self.heads.clear_deadlines(request.pool.as_str(), page.dues, |_| true).await?.split()", "old(page.dues)"),
-            ("a pool feed page judges its row dues and names each database it could not judge",
-             "clipped.extend(standing.unjudged);", ""),
-        ):
-            self.check_rejected_replacements("fired-row-dues", law, original, (mutant,))
 
     def test_terminal_principal_revocation_mutants(self):
         for law, original, mutants in (
@@ -1098,7 +936,7 @@ class ControlPlaneShellTests(ShellCase):
         self.assertEqual(methods("peer"), {"Mark", "PoolWatch", "FeedPosition", "Route", "RouteChanges",
                                            "RouteSnapshot", "PoolEnvelope"})
         self.assertEqual(methods("cell"), {"WatchSession", "Heads", "SealsAfter", "RestoreChain", "ForkFilterOpening",
-                                           "ArmedDeadlines", "FiredDeadlines", "ServingScope", "WriterContinuation",
+                                           "ServingScope", "WriterContinuation",
                                            "DatabaseEnd", "ConfirmScopes", "ReadSuspension", "ListForks"})
         client = (ROOT / "rust/crates/adapter-api/src/client.rs").read_text()
         routes = dict(re.findall(r'pub const (\w+): &str = "/rtdb\.operator\.v1\.Operator/(\w+)";', client))
@@ -1517,22 +1355,7 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_pool_adoption_cannot_drop_the_active_slot_or_fired_index(self):
-        self.check_rejected_replacements(
-            "row-deadline-move", "the moved head preserves both committed deadline roots",
-            "annex: head.annex == next.annex,",
-            ("annex: true,",),
-        )
-        self.check_rejected_replacements(
-            "row-deadline-move", "the deadline index is named by its cell and its database, and by no pool",
-            "INDEX_PAGES.key(cell, &[&database.to_string()])",
-            ("INDEX_PAGES.key(cell, &[pool.as_str(), &database.to_string()])",),
-        )
-        self.check_rejected_replacements(
-            "row-deadline-move", "the destination arms what the moved head owes only after it adopted it",
-            "self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;",
-            ("",),
-        )
+    def test_pool_adoption_retries_maintenance(self):
         for original, mutant in (
             ("self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;", ""),
             ("self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;",
@@ -1543,32 +1366,6 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(
                 "pool-due-move", "a retried move arms what an earlier attempt left out", original, (mutant,),
             )
-        for law, original, mutant in (
-            ("a stager checks its move again after its last write and takes back what a finished move left",
-             "if is_given_back(staged.is_ok(), current.is_ok()) {", "if is_given_back(staged.is_ok(), true) {"),
-            ("a review waits until no move is selected",
-             "if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(HeadStep::Done(EndedCopies::Stored)); }", ""),
-            ("a whole index goes only on a record that nothing reads this database again",
-             "if unread.database() != db.0 { return", "if false { return"),
-            ("what a late stager left is judged against the head that was read after the listing",
-             "    let (timers, fired) = named.unnamed(&copies);\n", "    return Ok(true);\n"),
-            ("a removal at a move asks the head that selects it",
-             "if self.head.selects().await? { return Ok(()); }", "return Ok(());"),
-            ("a finisher removes only the write it read before it checked the move",
-             "                guard.check().await?;\n                self.store.delete_tagged(&REMOVABLE.removable_tag(&tag)?).await?;",
-             "                self.store.delete_tagged(&REMOVABLE.removable_tag(&tag)?).await?;"),
-            ("a move is taken off the head only after the source's copies are gone",
-             "                selected.check().await?;\n", "                guard.check().await?;\n"),
-            ("a settled disposal is proof only once its writer's last write has landed",
-             "leases.after_late_writes().filter(", "Some(leases).filter("),
-            ("a released loss is proof only once the last write of its fenced writer has landed",
-             "UnreadHead::of_settled(self.database, self.lease_deadline, now)",
-             "UnreadHead::of_settled(self.database, rtdb_log::WitnessedDeadline::from_micros(0), now)"),
-            ("the record of an ended database carries the leases of its fenced writer",
-             "FinalRetirement::from_keys(db_id, ending, leases, retired)?",
-             "FinalRetirement::from_keys(db_id, ending, rtdb_log::WitnessedDeadline::from_micros(0), retired)?"),
-        ):
-            self.check_rejected_replacements("deadline-copies", law, original, (mutant,))
 
     def test_a_pool_move_never_completes_with_a_source_only_due(self):
         for law, original, mutants in (
@@ -1670,29 +1467,6 @@ class ControlPlaneShellTests(ShellCase):
              "let registers = registers.with_peers(Arc::new(other_pools));", ("",)),
         ):
             self.check_rejected_replacements("pool-due-move", law, original, mutants)
-
-    def test_pool_move_cannot_fire_in_the_source_pool_after_the_move_fence(self):
-        shell = "row-deadline-move"
-        self.check_rejected_replacements(
-            shell, "a source invitation settles only when the published route matches the new head pool",
-            "return Ok(HeadStep::Done(ends_with_the_move(routed)));",
-            ("return Ok(true);",),
-        )
-        self.check_rejected_replacements(
-            shell, "a source invitation settles only when the published route matches the new head pool",
-            "route.value.pool == holder(&observed)?",
-            ("route.value.pool == *pool",),
-        )
-        self.check_rejected_replacements(
-            shell, "source cleanup waits for the destination pool in the shared head",
-            "if !destination.holds_pool(&adopted.head) {",
-            ("if false {",),
-        )
-        self.check_rejected_replacements(
-            shell, "destination work before the head exists remains eligible for retry",
-            "rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })",
-            ("rtdb_log::log_error(error)",),
-        )
 
     def test_the_route_journal_never_skips_or_reapplies_a_route_change(self):
         for law, original, mutants in (
@@ -2173,8 +1947,6 @@ class ControlPlaneShellTests(ShellCase):
              "return if committed.standing.is_unbound() { Ok(()) }", ("return if true { Ok(()) }",)),
             ("each birth is born with the mark that nobody was told of it",
              "Standing::at_birth().encode()?;", ("Standing::default().encode()?;",)),
-            ("each birth is born with the mark that nobody was told of it",
-             "if log.scoped_heads().is_none() { return Ok(row_deadlines.into()); }", ("return Ok(row_deadlines.into());",)),
             ("only the last write of the Move of an attach publishes a moved fork",
              "matches!(guard.authority(), rtdb_cell_registers::records::MoveAuthority::PreparedFork(_))", ("true",)),
             ("a birth that finds its database ended frees the name only after a drop",
@@ -2411,320 +2183,6 @@ class ControlPlaneShellTests(ShellCase):
              ("binding",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
-
-    def test_the_fired_index_never_misses_a_pending_fire(self):
-        record = "registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;"
-        self.check_rejected_replacements(
-            "fired-row-dues", "a fire records its fired index entry before the head CAS that publishes it",
-            record, ("", "let _ = registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await;"),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "a pool move indexes the pending fires of the head that the destination adopted",
-            "registers.fired_dues().reconcile_move(guard, &pending).await", ("Ok(())",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "a parked restore re-indexes the restored pending fires",
-            "registers.fired_dues().reconcile(pool, db, &stored.fired, &pending, &armed).await", ("Ok(())",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "an awake restore re-indexes the restored pending fires",
-            "self.registers.fired_dues().reconcile(&self.pool, db, &stored.fired, &fired, &armed).await", ("Ok(())",),
-        )
-        for law, original, mutant in (
-            ("an index without its secret is damaged and never empty",
-             "self.secrets()?.open(self.database, self).await?.ok_or_else(", "self.secrets()?.open(self.database, self).await?.unwrap_or_else("),
-            ("a page of the deadline index is stored sealed for its own name",
-             "let sealed = self.written_subkeys().await?.seal(&key, &bytes)?;", "let sealed = bytes;"),
-            ("a root of the deadline index is stored sealed",
-             "let sealed = self.written_subkeys().await?.seal(&self.root_place(), &root.encode())?;", "let sealed = root.encode();"),
-            ("a timer names its row only by a digest under a key of the database",
-             "TimerId::of_keyed_name(self.0.keyed_name(&slot))", "TimerId::of_keyed_name(*event.as_bytes())"),
-            ("the secret of a database is created once and read back",
-             "record.create(wrapped.into()).await?;", ""),
-        ):
-            self.check_rejected_replacements("deadline-copies", law, original, (mutant,))
-        for original in ("if born.is_none() { return Ok(Some(child)); }", "Err(Refusal::NotFound) => return Ok(Some(child)),"):
-            self.check_rejected_replacements(
-                "deadline-copies", "the deadlines of an ended database stay until every birth from it has its head", original, ("",),
-            )
-        self.check_rejected_replacements(
-            "deadline-copies", "an arm of a row deadline always writes its register",
-            "marks, extends, marker.kind == DueKind::RowDeadline);", ("marks, extends, false);",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "every record writes its keys also where they stand",
-            "while self.store.cas(Expected::at(key, stored.as_ref())?, encode_envelope(FIRED_FORMAT, due)?).await? == CasOutcome::Conflict {", ("while false {",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a fired entry is forgotten only at the writes it was listed at",
-            "if !self.store.delete_tagged(&REMOVABLE.removable_tag(tag)?).await?.is_absent() { return Ok(false); }", ("self.store.delete(&removable_key(tag.key())?).await?;",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a parked restore records the fires it brings back before the head names them",
-            "for fired in &restored.refired {", ("for fired in [] {",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a restore arms the timers that it owes and names the fires that it brings back",
-            "refired.extend(rtdb_row_deadlines::refired_timers(&held, &restored).iter().map(RowDeadlineDue::from));", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a pool database never restores over a log without scoped heads",
-            "if log.scoped_heads().is_none() && self.database.options.due_reporter.is_some() {", ("if false {",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "the work a member still owes an erase starts before the incident",
-            "if (lapsed || drive != Drive::Waits)", ("if lapsed",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a parked member is woken only for an erase its newest root does not show",
-            "if !writer_helps.await? { return Ok(()); }", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a listed timer is cleared only at the write it was listed at",
-            "if let Wanted::Listed(tag) = wanted && index.tag != *tag { return Ok(Told::Rearmed); }", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a review clears timers only after the head moved",
-            "if !row_deadlines_step::review_complete(cleared, self.from.is_some()) { return Ok(HeadStep::Retry(moved)); }",
-            ("", "if !row_deadlines_step::review_complete(cleared, false) { return Ok(HeadStep::Retry(moved)); }"),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "the head lets go of the checkpoints of an erased row before the listing leaves out what it names",
-            "if changed && index.owes_scrub(roots, kept.oldest).await? { return Ok(HeadStep::Retry(observed)); }", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "only a head that moved after the listing lets the sweep delete",
-            "Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => moved,", ("Ok(moved) => moved,",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a member retires its images only once no kept root holds a turn from before the erase",
-            "if kept.is_some() && let Some(held) = self.turns_before(member, images.reflected_at).await? {",
-            ("if kept.is_some() && let Some(held) = self.turns_before(member, position).await? {",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "writer need is read at the resolved image version",
-            "Ok(retained::needs_writer(turn))", ("Ok(false)",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "missing images keep a root in the holder review",
-            "if !retained::needs_writer(turn) { continue; }",
-            ("if turn.is_none() || !retained::needs_writer(turn) { continue; }",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a root that cannot be read counts as one that holds a turn",
-            ".is_none_or(|image| image.reservation_register().holds_turn_from(reflected_at));",
-            (".is_some_and(|image| image.reservation_register().holds_turn_from(reflected_at));",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "the turns of every kept root are read, not only those of the newest",
-            "            if holds { held = Some(ImagesHeld::Turns { current }); }\n", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a section built beside later rows is judged by the events it follows",
-            "reached.extend(derived(self.kind(), site, erased, may_end, |file| {",
-            ("reached.extend(derived(self.kind(), site, erased, may_hold, |file| {",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a turn from before an erase is one whose sequence is at or below it",
-            "self.reservations.range(..=through).next().is_some()", ("self.reservations.range(..through).next().is_some()",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "the totals of a filtered birth leave below the floor",
-            "Arc::make_mut(birth).aggregate = Aggregate::default();", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "what compacts below a floor forgets the totals of a filtered birth too",
-            "next.census_mut().forget_below(floor);", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "what compacts below a floor forgets the totals of a filtered birth too",
-            "next.index_mut().erasure.compact_settlements(floor);", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "what compacts below a floor forgets the totals of a filtered birth too",
-            "if let Some(series) = next.instant_series().compact_below(floor)? { next.index_mut().instant_series = series; }", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a head whose floor rises compacts below it",
-            "self.meta.compact_below(floor).map_or_else(|_| Arc::clone(&self.meta), Arc::new)", ("Arc::clone(&self.meta)",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a counter is judged by every entry that names a row the erase ended",
-            "erases.push(subjects);", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "live expiry evidence follows the exact key and the end under review",
-            "seek::expires_key(place, at, id)", ("seek::expires_key(place, 0, id)",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "only a readable end of this row can release the selected expiry entry",
-            "ShownEnd::Never | ShownEnd::Unread => None,", ("ShownEnd::Never | ShownEnd::Unread => Some(*at),",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "only a readable end of this row can release the selected expiry entry",
-            "named_end(*at, left, taken(key, *at))", ("named_end(*at, left, Some(false))",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a slot that names a row of the erase keeps the review owed",
-            "named_or_cleared(&index, [roots, retained], self.places).await.map(HeadStep::Done)",
-            ("return Ok(EndedCopies::Cleared);",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "an erase whose rows nothing records can have ended one at any place",
-            "(unnamed || !self.shares_erase(member, issuer, position).await?)", ("unnamed",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "an erase by unit is proven on another history only past a resolution that lies in it",
-            "mask, self.entries.is_some(), resolution)",
-            ("mask, false, resolution)", "mask, self.entries.is_some(), mask)",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "an erase by unit is proven on another history only past a resolution that lies in it",
-            "IssuedRows::Owed => return None,", ("IssuedRows::Owed => return Some(ordered),",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "an erase by unit is proven on another history only past a resolution that lies in it",
-            "image.contains_origin(Basis::new(*database.as_bytes(), at))",
-            ("true",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "every review of an erase reads its resolutions from the ledgers of the whole chain",
-            ".chain([member])",
-            ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "every review of an erase reads its resolutions from the ledgers of the whole chain",
-            "self.ancestors(member).await?.into_iter().chain([member])",
-            ("[member].into_iter()",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "the rows a member inherited from a fork are named by that fork's resolution",
-            "{ entries.extend(named.map(|at| (ancestor, at))); }", ("{}",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "an ended deadline is judged by a head read after its timers were listed",
-            "if !named.contains(event) { timers.clear_listed(listed).await?; }", ("timers.clear_listed(listed).await?;",),
-        )
-        for original, replacement in (
-            ("if let Some(at_micros) = index.next_automatic_expiry(next).await? {", "if let Some(at_micros) = index.next_automatic_expiry(pre_roots).await? {"),
-            ("reporter.arm_row_expiry(self.database.options.database, at_micros).await?;", "let _ = at_micros;"),
-        ):
-            self.check_rejected_replacements(
-                "deadline-copies", "a parked restore arms its first row expiry from the roots it returns, before the head names them",
-                original, (replacement,),
-            )
-        self.check_rejected_replacements(
-            "deadline-copies", "a parked restore arms its dues after its receipt and before its private park",
-            "forks.expose_restore(log, epoch, sealed, recorded, admission, self.stored.take()).await?;", ("",),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "a parked restore arms its deadlines before the head names them",
-            "for timer in &restored.armed {", ("for timer in [] {",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "a write forgets the fired slots it ended only after its append settled",
-            "settle_reservation(&self.log, Some((seat, self.append))).await?;",
-            ("let _ = settle_reservation(&self.log, Some((seat, self.append))).await;", "",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "the settle that forgets ended fires follows the append",
-            "reserved.settle(&self.seat).await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;", ("",),
-        )
-
-    def test_the_fired_index_forgets_only_what_is_no_longer_pending(self):
-        self.check_rejected_replacements(
-            "fired-row-dues", "a write ends every fired slot pending before it and not pending under that firing after it",
-            "edits.ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });", ("",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "the pool forgets every fired slot a settled write ended",
-            "if !named.contains(event) { fired.forget_listed(listed).await?; }", ("", "fired.forget_listed(listed).await?;"),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "a reader lists an entry only while its slot holds that event fired and pending",
-            "match index.named_slot(roots, due.timer.id).await? {",
-            ("match index.first_slot(roots).await? {",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "a reader keeps an entry whose fire or adoption may still land",
-            "Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Unlisted(entry_left(EntrySeen::Armed)),",
-            ("Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Unlisted(entry_left(EntrySeen::NoSlot)),",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "a reader keeps an entry whose fire or adoption may still land",
-            "Err(Refusal::NotFound) => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::NoHead))),",
-            ("Err(Refusal::NotFound) => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::NoSlot))),",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "readers hide and retain the fired projection until route publication",
-            "if self.registers.control_records().holds_incoming_dues(&self.cell, pool, due.db).await? {",
-            ("if false {",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "readers hide and retain the fired projection until route publication",
-            "let routed_away = route.is_some_and(|route| route.value.pool != *pool);",
-            ("let routed_away = true;",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "a reader forgets only the entry it listed before it read the head again",
-            "if let FiredStanding::Unlisted(EntryLeft::Forget) = self.fired_standing(pool, &listed.due).await?", ("if true",),
-        )
-        self.check_rejected_replacements(
-            "fired-row-dues", "a page examines at most its scan of the selection's fired index",
-            "let want = (FIRED_DEADLINE_SCAN - examined).min(rtdb_cell_due::fired_dues::LIST_PAGE);",
-            ("let want = rtdb_cell_due::fired_dues::LIST_PAGE;",),
-        )
-        for law, original, mutants in (
-            ("a walk of the databases with a fire applies the caller's authority before it counts, verifies or names one",
-             "if !admits.admits(&due).await? { return Ok(FirstFired::Refused); }", ("",)),
-            ("a walk of the databases with a fire leaves a database only at a pending due, unjudged by name or at its last entry",
-             "JudgedFired::Nothing => {}", ("JudgedFired::Nothing => return Ok(FirstFired::Nothing),",)),
-            ("a walk of the databases with a fire applies the caller's authority before it counts, verifies or names one",
-             "if !admits.admits_database(db).await? { return Ok(FirstFired::Refused); }", ("",)),
-            ("a walk of the databases with a fire leaves a database only at a pending due, unjudged by name or at its last entry",
-             "JudgedFired::Unjudged => return Ok(FirstFired::Unjudged),", ("JudgedFired::Unjudged => return Ok(FirstFired::Nothing),",)),
-            ("a page of one fired due per database passes the common judgement and goes on at the first due it withheld",
-             "standing.unjudged.extend(unjudged);", ("",)),
-            ("a page of armed deadlines names the databases that the listing or the judgement could not tell",
-             "        unjudged.extend(page.unjudged);\n", ("",)),
-            ("a page of fired deadlines names the databases that the listing or the judgement could not tell",
-             "standing.unjudged.extend(page.unjudged);", ("",)),
-            ("a database whose head moved on is read again and one that cannot be read is named",
-             "break Judgement::Unjudged;", ("return Err(error);",)),
-            ("a fired deadline that cannot be judged names its database and ends no page",
-             "JudgedFired::Unjudged => { unjudged.insert(entry.db); }", ("JudgedFired::Unjudged => {}",)),
-            ("a walk of the databases with a fire leaves a database only at a pending due, unjudged by name or at its last entry",
-             "return Ok(FirstFired::Stopped(timer));", ("return Ok(FirstFired::Nothing);",)),
-            ("a page of one fired due per database passes the common judgement and goes on at the first due it withheld",
-             "stopped.or(resume)", ("resume",)),
-            ("a page of armed deadlines names the databases that the listing or the judgement could not tell",
-             "unnamed_entries: Some(page.unnamed),", ("unnamed_entries: Some(0),",)),
-            ("a page of fired deadlines names the databases that the listing or the judgement could not tell",
-             "unnamed_entries: Some(unnamed),", ("unnamed_entries: Some(0),",)),
-            ("a key of the fired index that names no database is counted by the page and ends none",
-             "let Some(entry) = entry else {\n                    unnamed += 1;", ("let Some(entry) = entry else {",)),
-            ("a name in the walk of the databases with a fire that is no database's is counted, and a stray timer names its database",
-             "*strayed = true;", ("",)),
-            ("a name in the walk of the databases with a fire that is no database's is counted, and a stray timer names its database",
-             "                    unnamed += 1;\n", ("",)),
-            ("only a refusal that speaks of the whole pool, or of none, is not laid to the database that was read",
-             "        Refused::OfDatabase\n    };", ("        Refused::OfPool\n    };",)),
-            ("a fired deadline that cannot be judged names its database and ends no page",
-             "*silent = left;", ("",)),
-            ("the pool watch names the databases that it does not read once nothing answers",
-             "                clipped.insert(db);\n                continue;", ("                continue;",)),
-            ("the pool watch names the databases that it does not read once nothing answers",
-             "pool_watch_step::due_limit(silent, fired.len(), ROW_DUES_PER_PAGE)", ("Some(ROW_DUES_PER_PAGE)",)),
-            ("the pool watch names the databases that it does not read once nothing answers",
-             "pool_watch_step::silence_left(silent, read.silent, rtdb_cell::head_access::SILENT_DATABASES)", ("silent",)),
-            ("both pages follow the databases that they name, so that one that stays is told to an operator",
-             "        self.heads.unjudged.page(&unjudged, standing.deadlines.iter().map(|(armed, _, _)| armed.db), watch.monotonic.now());\n", ("",)),
-            ("a key of the due queue that may be a row deadline and cannot be read is counted by the page and told to an operator",
-             "                            unnamed += 1;\n", ("",)),
-            ("a key of the fired index that names nothing is told to an operator and ends no listing",
-             "if named.is_none() { self.strays.tell(\"fired deadlines\", key); }", ("",)),
-        ):
-            self.check_rejected_replacements("fired-row-dues", law, original, mutants)
 
     def test_cell_account_edits_require_control_and_compare_the_revision(self):
         for law, original, mutant in (
@@ -3458,7 +2916,6 @@ class ControlPlaneShellTests(ShellCase):
             "pool-feed",
             "every selected head or lifecycle transition reaches the replay page",
             "let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root).map_err(|e| {\n            FeedPollError::MalformedFrame { detail: e.to_string() }\n        })?;\n        out.push(FeedChange {",
-            ("let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root).map_err(|e| {\n            FeedPollError::MalformedFrame { detail: e.to_string() }\n        })?;\n        if matches!(kind, FeedChangeKind::RowDue { .. }) { continue; }\n        out.push(FeedChange {",),
         )
         self.check_rejected_replacements(
             "pool-feed",
@@ -3680,12 +3137,12 @@ class ControlPlaneShellTests(ShellCase):
                 "self.restore_drop_timers().await; self.run_writer_tick(cancellation.clone()),",
             ),
             (
-                "rust/crates/cell-due/src/due_runner.rs",
+                "rust/crates/cell/src/maintenance/due_runner.rs",
                 "pub const TIMER_FAILURE_SERIES: usize =",
                 "fn restore_drop_timers() {} pub const TIMER_FAILURE_SERIES: usize =",
             ),
             (
-                "rust/crates/cell-due/src/due_runner/firing.rs",
+                "rust/crates/cell/src/maintenance/due_runner/firing.rs",
                 "impl DueRunner {",
                 "impl DueRunner { fn restore_drop_timers() {}",
             ),
@@ -3911,7 +3368,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the seated pass rechecks the root and tenure before settling", "passed.map(|_| progress)", "Ok(progress)"),
             ("the seated pass rechecks the root and tenure before settling",
              "seat.writer().apply_lineage_masks().await?;\n        seat.writer().flush().await?;", "seat.writer().flush().await?;"),
-            ("future horizons rearm above the pacing floor", "Left::Until(rtdb_cell_due::pacing::pacing_millis(at_micros))", "Left::Until(at_micros / 1_000)"),
+            ("future horizons rearm above the pacing floor", "Left::Until(rtdb_cell::maintenance::pacing::pacing_millis(at_micros))", "Left::Until(at_micros / 1_000)"),
             ("the maintenance fire reserves before dispatch and settles its successor",
              "timers.retime_fire(&claim.work, now, again_at, Attempt::Succeeded)", "timers.settle(&claim.work, now)"),
             ("a simultaneous rearm survives successful settlement",
@@ -4215,7 +3672,6 @@ class ControlPlaneShellTests(ShellCase):
     def test_a_due_report_never_falls_below_what_the_head_owes(self):
         shell = "due-report"
         stage = "    Cover,\n    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(Lsn),\n"
-        fire = "a row deadline is deferred while suspended and fires only at a live head"
         join = "equal covers join toward firing: the entry that fires first stays"
         derive = "a moved database owes nothing, a dropped one only disposal, and only a parked one a row-expiry wake"
         for law, original, replacement in (
@@ -4249,7 +3705,6 @@ class ControlPlaneShellTests(ShellCase):
              "ReportPosition::sealed(*version, Lsn(*lsn))", "ReportPosition::sealed(plan.successor_version, plan.sealed_lsn)"),
             ("a seal plan reports its cover before the seal and its exact set after it",
              "let finished: AfterApply<()> = async {", "let finished: Result<()> = async {"),
-            (fire, "HeadFireState::Suspended => Ok(FireOutcome::Deferred),", "HeadFireState::Suspended => Ok(FireOutcome::Superseded),"),
             ("a report arms its invitations before the record CAS",
              "for due in crate::due::due_commit(&set) {", "for due in Vec::<crate::due::Due>::new() {"),
             ("a report arms its invitations before the record CAS",
@@ -4332,8 +3787,6 @@ class ControlPlaneShellTests(ShellCase):
              "            self.retime(work, now, now, Attempt::Succeeded).await?;\n", "            let _ = now;\n"),
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
              "if clearing == Clearing::Settle && entry.body.claim", "if false && entry.body.claim"),
-            ("a reconciliation keeps a claimed or backed-off row deadline and clears one only by its id and the deadline it was armed for",
-             "is_some(), desired.contains(&(listed.marker.id.clone(), listed.deadline))", "true, desired.contains(&(listed.marker.id.clone(), listed.marker.at))"),
             ("the due runner rejects zero backoff or escalation durations",
              "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if initial_backoff.is_zero()"),
             ("the due runner rejects zero backoff or escalation durations",
@@ -4454,29 +3907,6 @@ class ControlPlaneShellTests(ShellCase):
             (fire_work + '\n        let _ = self.records().store().list_all("due-report");',
              fire_work + "\n        let _ = ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);"),
         )
-        forbid_check = next(
-            check for check in json.loads((RULES / "due-report.json").read_text())["checks"]
-            if "obligations and row deadlines go through Pass C DueReporter instead of the deleted obligation_sink bridge" in check.get("forbid", {})
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            trial = root / "due-report.json"
-            trial.write_text(json.dumps({"checks": [forbid_check]}))
-            for relative in forbid_check["paths"]:
-                target = root / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text((ROOT / relative).read_text())
-            self.assertEqual(check_shell(SourceTree(root), trial), [])
-            for relative in forbid_check["paths"]:
-                source = (ROOT / relative).read_text()
-                target = root / relative
-                for injected in ("with_obligation_sink", "TimerSink"):
-                    with self.subTest(relative=relative, injected=injected):
-                        target.write_text(source + f"\n// {injected}\n")
-                        failures = check_shell(SourceTree(root), trial)
-                        self.assertEqual(len(failures), 1, failures)
-                        self.assertIn("forbidden obligations and row deadlines go through Pass C DueReporter", failures[0])
-                target.write_text(source)
 
     def test_due_tenure_cannot_relist_pool_reports(self):
         self.check_forbidden_replacements(
@@ -5345,44 +4775,6 @@ class ControlPlaneShellTests(ShellCase):
             "    async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {",
             ("    async fn confirm_kept_totals(&self, db: Db) -> Result<()> { Ok(()) }\n    async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {",))
 
-    def test_a_shards_row_deadline_is_homes_and_resolved_to_its_owner_when_it_fires(self):
-        shell = "shard-due-route"
-        for law, original, replacement in (
-            ("a deadline-only submit names the deadline row's table for owner routing",
-             "Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),", "Mutation::RowDeadline(_) => {},"),
-            ("the pool arms and ends a deadline under the database the writer reports under, not the one whose head holds the roots (SHARD-v2 R4)",
-             "reporter.arm_row_deadline(self.reported.0, timer).await", "reporter.arm_row_deadline(db.0, timer).await"),
-            ("the pool arms and ends a deadline under the database the writer reports under, not the one whose head holds the roots (SHARD-v2 R4)",
-             "reporter.row_deadlines_ended(self.reported.0, &self.ended,", "reporter.row_deadlines_ended(self.db.0, &self.ended,"),
-            ("a deadline arms with the hint of the shard whose frame decided it (SHARD-v2 R4)",
-             "let timer = |armed: Armed| RowDeadlineDue {\n            target: self.target,", "let timer = |armed: Armed| RowDeadlineDue {\n            target: DueTarget::Unsharded,"),
-            ("a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)",
-             "#[cfg_attr(any(not(verus_keep_ghost), feature = \"verus\"), serde(default, skip_serializing_if = \"DueTarget::is_unsharded\"))]\n    pub target: DueTarget,",
-             "pub target: DueTarget,"),
-            ("The runner fires against the database's own slots and retries a head that moved",
-             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, due, &self.memory).await?",
-             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, other, due, &self.memory).await?"),
-            ("The runner fires against the database's own slots and retries a head that moved",
-             "if fired { Ok(()) } else { Err(log_error(Refusal::Busy)) }", "Ok(())"),
-            ("Home matches the deadline event and records the fire before the head CAS",
-             "index.stage_fire(roots, named.row.clone(), &named.role, named.slot.schedule().event_id, now)",
-             "index.stage_fire(roots, named.row.clone(), &named.role, Uuid::nil(), now)"),
-            ("Home matches the deadline event and records the fire before the head CAS",
-             "    registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;\n", ""),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-        for original, replacement in (
-            ("pub mod fired_dues;\n", "pub mod fired_dues;\npub mod shard_homes;\n"),
-            ("    async fn classify_head(&self, db: Db) -> Result<HeadFireState> {",
-             "    async fn owning(&self, db: Db) -> Result<Db> { Ok(db) }\n    async fn classify_head(&self, db: Db) -> Result<HeadFireState> {"),
-            ("    pub(crate) fn timer_notices(&self)", "    pub fn shard_homes(&self) {}\n    pub(crate) fn timer_notices(&self)"),
-            ("pub struct DueReportRecord {", "mod shard_homes;\npub struct DueReportRecord {"),
-        ):
-            self.check_forbidden_replacements(
-                shell, "the shard-home register and the owning resolver are gone: a headless database's due is superseded (SHARD-v2 R4)",
-                original, (replacement,),
-            )
-
     def test_a_placed_sql_scan_reads_every_owner_under_one_pinned_capture(self):
         shell = "sql-pinned-capture"
         v = "SHARD-v2 ix-cut"
@@ -5717,10 +5109,6 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutant in (
             ("restore mark exposes only logical versions for cap and marker",
              "pub cap: Version,\n    pub at: Version,", "pub cap: Version,\n    pub at: u64,"),
-            ("pending dues continues on the logical version line",
-             "at: rtdb_value::coord::Version(undone.at),", "at: rtdb_value::coord::Version(undone.position),"),
-            ("pending dues carries typed marker versions to the wire renderer",
-             "Restored(Option<(Version, Version, Option<i64>)>),", "Restored(Option<(Version, u64, Option<i64>)>),"),
         ):
             self.check_rejected_replacements("restore-mark-versions", law, original, (mutant,))
 
@@ -5916,15 +5304,6 @@ class ControlPlaneShellTests(ShellCase):
              "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version)?;"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
-
-    def test_single_stream_birth_deadlines_use_the_logical_cut(self):
-        for law, original, mutant in (
-            ("cell reads the fold of the same registered fork before staging its deadlines",
-             "folded_fork_birth(registered).await", "folded_fork_birth(&another).await"),
-            ("writer checks the registered fork image through cold admission",
-             "&ColdRoot::Fork(birth.fork().clone())", "&ColdRoot::Fork(other.fork().clone())"),
-        ):
-            self.check_rejected_replacements("birth-deadlines", law, original, (mutant,))
 
     def test_unsigned_discard_uses_the_checked_birth_version(self):
         law = "unsigned discard opens the inherited version of the checked registered birth"
@@ -6586,20 +5965,6 @@ class ControlPlaneShellTests(ShellCase):
              "if config.quiet != Duration::from_millis(quiet_ms) {"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
-
-    def test_due_coordinates_come_from_the_read_source(self):
-        pending = "pending dues retain the Home ordinal and the captured lineage"
-        for law, original, mutants in (
-            (pending, "let lineage = head.state().meta.lineage_id().0;", ("let lineage = *database.as_bytes();",)),
-            (pending, "row.slot.armed.event_id), writer_epoch, owner: HOME_OWNER, row,", ("row.slot.armed.event_id), writer_epoch, owner: 1, row,",)),
-            ("the shared due event encoder emits the owner and lineage",
-             "owner: Some(owner), lineage_id: Some(Bytes::copy_from_slice(&lineage))",
-             ("owner: Some(0), lineage_id: Some(Bytes::copy_from_slice(&lineage))",
-              "owner: Some(owner), lineage_id: None")),
-            ("fired discovery returns the owner of the verified slot (R82)",
-             "db: due.db, id: due.timer.id, writer_epoch, owner: HOME_OWNER, row,", ("db: due.db, id: due.timer.id, writer_epoch, owner: 0, row,",)),
-        ):
-            self.check_rejected_replacements("due-coordinates", law, original, mutants)
 
     def test_family_member_probe(self):
         shell = "family-member-probe"

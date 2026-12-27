@@ -20,7 +20,7 @@ use logkeeper_contract::{Refusal, UnknownCause, WriteError};
 use logkeeper_testkit::LogCall;
 use rtdb_auth::AuthConfig;
 use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-use rtdb_attachment::read_selector::ReadSelector;
+use rtdb_history::attachment::read_selector::ReadSelector;
 use rtdb_log::seat::test_support::AckRewrite;
 use rtdb_pgwire::ServerConfig;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};

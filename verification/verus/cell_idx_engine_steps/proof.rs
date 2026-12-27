@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/index/src/section/section_step.rs"]
 pub mod section_step;
 
-#[path = "../../../rust/crates/cell-due/src/due_queue/due_step.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/due_queue/due_step.rs"]
 pub mod due_step;
 
 #[path = "../../../rust/crates/adapter-services/src/data/service/service_step.rs"]

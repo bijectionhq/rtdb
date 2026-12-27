@@ -37,7 +37,7 @@ impl ScanFixture {
 
     pub(super) async fn with_rights(shards: u32, rights: RightSet) -> Self {
         use crate::fixtures::hosted_cell::HostedCell;
-        use rtdb_attachment::placement::AttachmentGeneration;
+        use rtdb_history::attachment::placement::AttachmentGeneration;
         use rtdb_session::serving::Attachment;
 
         const HOST: &str = "strict-scan.test";
@@ -125,7 +125,7 @@ impl ScanFixture {
         let seat = Seat::new(writer);
         let serving = Arc::new(Attachment::new(
             rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
-                .with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)
+                .with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)
                 .with_capability_scope("pool".into(), database.as_bytes().to_vec()),
         ));
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();

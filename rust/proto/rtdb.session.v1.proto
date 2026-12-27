@@ -54,7 +54,6 @@ enum Feature {
   FEATURE_EXACT_READ = 3;
   FEATURE_CHANGES_PROGRESS_ONLY = 4;
   FEATURE_CHANGES_APPLIED_POSITIONS = 5;
-  FEATURE_ROW_DEADLINES = 6;
 }
 
 message ServiceLimits {
@@ -63,7 +62,6 @@ message ServiceLimits {
   uint64 max_wait_millis = 3;
   uint32 min_key_bytes = 4;
   uint32 max_key_bytes = 5;
-  uint32 max_row_deadlines = 6;
 }
 
 message Capabilities {

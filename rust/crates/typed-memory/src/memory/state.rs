@@ -60,8 +60,6 @@ impl State {
             let empty = kept.is_empty();
             state_step::keep_bucket(key, kept, empty).map(|(key, bucket)| (key.clone(), bucket))
         }).collect();
-        self.deadlines.retain(|row, _| filter.contains(&row.table, &row.row_key));
-        self.settle_interests();
         self.inherit_expiries(filter);
         Arc::make_mut(&mut self.carries).inherit(filter)
     }
@@ -172,23 +170,6 @@ impl State {
         let position = head.cut.through;
         let at = position.0;
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?.0;
-        if let Recorded::Applied { row_deadlines, cancelled, .. } = &decided.recorded {
-            self.end_removed(&decided.writes, time, erased);
-            for cancel in cancelled {
-                let row = RowAddress { table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec() };
-                let mut slots = self.deadlines.get(&row).cloned().unwrap_or_default();
-                slots.end(&cancel.address.role);
-                self.deadlines.replace(row, slots);
-            }
-            if !cancelled.is_empty() { self.settle_interests(); }
-            for (edit, receipt) in decided.arm.deadlines.iter().zip(row_deadlines) {
-                let mutation = receipt.mutation_ordinal as usize;
-                let key = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
-                let slots = self.deadlines.get(&key).cloned().unwrap_or_default();
-                let slots = edit.preview_slots(slots, receipt).map_err(|_| Refusal::RowDeadline { mutation })?;
-                self.deadlines.replace(key, slots);
-            }
-        }
         let writes = decided.writes.as_slice();
         let mut series = BTreeMap::new();
         for write in writes {

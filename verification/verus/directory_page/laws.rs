@@ -1,15 +1,14 @@
 use vstd::prelude::*;
 
-use crate::page_step::{beyond_terminal, history_goes_on, history_opens, resumes, room, sealed_cut, PENDING_CURSOR, PENDING_WATERMARK};
+use crate::page_step::{beyond_terminal, history_goes_on, history_opens, room, sealed_cut};
 use crate::page_step::{HistoryQuestion, restored_cuts, unsealable_anchor};
-use crate::page_step::{deadline_progress, may_advance_home, same_reader, snapshot_allowed};
+use crate::page_step::{may_advance_home, same_reader, snapshot_allowed};
 
 verus! {
 
-pub(crate) fn a_scoped_read_neither_spans_all_places_nor_discloses_the_cut(position: u64, time: Option<i64>) {
+pub(crate) fn a_scoped_read_cannot_span_all_places() {
     let every = snapshot_allowed(false, true);
-    let through = deadline_progress(false, position, time);
-    assert(!every && through is None);
+    assert(!every);
 }
 
 pub(crate) fn a_moved_or_rescoped_reader_never_confirms(pool: bool, scope: bool) {
@@ -70,14 +69,6 @@ pub(crate) fn a_page_ends_where_the_next_opens(last: u64, through: u64) {
         let opens = history_opens(Some(last), through, true, true);
         assert(opens);
     }
-}
-
-/// No token serves both as a continuation and as a watermark.
-pub(crate) fn a_token_has_one_use(tag: Option<u8>) {
-    let cursor = resumes(tag, true);
-    let watermark = resumes(tag, false);
-    assert(PENDING_CURSOR != PENDING_WATERMARK);
-    assert(!(cursor is Cursor && watermark is Watermark));
 }
 
 }

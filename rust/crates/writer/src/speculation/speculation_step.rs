@@ -48,24 +48,6 @@ pub fn prefetch_census_moment(cut_time: i64, fold_moment: i64) -> i64 {
     if cut_time >= fold_moment { cut_time } else { fold_moment }
 }
 
-/// Whether a prefetch dispatch may construct a `PreResolved` rebindable append.
-#[cfg_attr(verus_keep_ghost, verus_spec(eligible =>
-    ensures
-        eligible == (has_epoch && !needed_armings),
-))]
-pub fn prefetch_preresolved_eligible(has_epoch: bool, needed_armings: bool) -> bool {
-    has_epoch && !needed_armings
-}
-
-/// Whether `DeadlineReader::armings` must inspect unsettled armings (restored or forked head).
-#[cfg_attr(verus_keep_ghost, verus_spec(check =>
-    ensures
-        check == (has_restore_marker || !ancestors_empty),
-))]
-pub fn deadline_reader_has_ancestors(has_restore_marker: bool, ancestors_empty: bool) -> bool {
-    has_restore_marker || !ancestors_empty
-}
-
 /// Whether a reserved position strictly follows `decided_through`.
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>
     ensures

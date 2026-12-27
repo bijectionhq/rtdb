@@ -314,7 +314,6 @@ def selftest():
         ),
         (
             'control-plane crate reading the epoch clock without now()',
-            'rtdb-cell-due',
             'rust/crates/cell-due/src/lib.rs',
             'pub fn leak() { let _ = std::time::UNIX_EPOCH.elapsed(); }\n',
             'clock',

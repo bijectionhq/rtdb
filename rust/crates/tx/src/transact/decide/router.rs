@@ -285,7 +285,7 @@ fn append_router<'v>(
     let canonical = proto::RequestKey { key: Some(key.key.as_bytes().to_vec()) }.encode_to_vec();
     let receipt = Receipt {
         key: key.key, basis: Basis::new(view.cut.basis.database_id(), frame.position.0), system_time: time.time(), outcome: Outcome::Then, replayed: false,
-        erasure, adapter: None, reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
+        erasure, adapter: None, reservation_guard: None, admission: None, decision: None, 
     };
     let tx = ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),

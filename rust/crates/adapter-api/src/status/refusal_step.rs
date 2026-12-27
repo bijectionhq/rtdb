@@ -50,7 +50,6 @@ pub(super) enum Limit {
     Pins,
     Vector,
     Page,
-    Deadlines,
     Series,
     Ordinary(LimitKind),
 }
@@ -60,7 +59,6 @@ pub(super) enum Limit {
     out is Pins <==> (pins && (class is PinRead || class is PinDurable || class is PinSystem || class is PinAccount)),
     out is Vector <==> (vector && class is RowCount),
     out is Page <==> (page && class is MemoryBudget),
-    out is Deadlines <==> class is RowDeadlines,
     out is Series <==> class is SeriesBytes,
     out matches Limit::Ordinary(original) ==> original == class,
 ))]
@@ -71,7 +69,6 @@ pub(super) fn limit(class: LimitKind, pins: bool, vector: bool, page: bool) -> L
         }
         LimitKind::RowCount if vector => Limit::Vector,
         LimitKind::MemoryBudget if page => Limit::Page,
-        LimitKind::RowDeadlines => Limit::Deadlines,
         LimitKind::SeriesBytes => Limit::Series,
         LimitKind::RowCount | LimitKind::MemoryBudget | LimitKind::Configuration | LimitKind::Program
         | LimitKind::MessageSize | LimitKind::RequestSize | LimitKind::QuerySpill | LimitKind::BatchSize
@@ -106,7 +103,6 @@ pub(super) enum RowConflict<'a> {
     UnitErasedSinceDecision,
     EraseRetired,
     Expired,
-    RowAbsent,
     GenerationEnded,
     GenerationBelowFloor,
 }
@@ -171,7 +167,6 @@ pub(super) enum ConflictLeaf<'a> {
         (ConflictKind::Conflict, Some(public::UNIT_ERASED_SINCE_DECISION)) => Some(ConflictLeaf::Row(RowConflict::UnitErasedSinceDecision)),
         (ConflictKind::EraseRetired, _) => Some(ConflictLeaf::Row(RowConflict::EraseRetired)),
         (ConflictKind::Conflict, Some(public::EXPIRED)) => Some(ConflictLeaf::Row(RowConflict::Expired)),
-        (ConflictKind::Conflict, Some(public::ROW_ABSENT)) => Some(ConflictLeaf::Row(RowConflict::RowAbsent)),
         (ConflictKind::Conflict, Some(public::GENERATION_ENDED)) => Some(ConflictLeaf::Row(RowConflict::GenerationEnded)),
         (ConflictKind::Conflict, Some(public::GENERATION_BELOW_FLOOR)) => Some(ConflictLeaf::Row(RowConflict::GenerationBelowFloor)),
         (ConflictKind::Conflict, Some(public::KEY_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::KeyConflict)),
@@ -214,7 +209,6 @@ pub(super) fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>)
         (ConflictKind::Conflict, Some(public::UNIT_ERASED_SINCE_DECISION)) => Some(ConflictLeaf::Row(RowConflict::UnitErasedSinceDecision)),
         (ConflictKind::EraseRetired, _) => Some(ConflictLeaf::Row(RowConflict::EraseRetired)),
         (ConflictKind::Conflict, Some(public::EXPIRED)) => Some(ConflictLeaf::Row(RowConflict::Expired)),
-        (ConflictKind::Conflict, Some(public::ROW_ABSENT)) => Some(ConflictLeaf::Row(RowConflict::RowAbsent)),
         (ConflictKind::Conflict, Some(public::GENERATION_ENDED)) => Some(ConflictLeaf::Row(RowConflict::GenerationEnded)),
         (ConflictKind::Conflict, Some(public::GENERATION_BELOW_FLOOR)) => Some(ConflictLeaf::Row(RowConflict::GenerationBelowFloor)),
         (ConflictKind::Conflict, Some(public::KEY_CONFLICT)) => Some(ConflictLeaf::Query(QueryConflict::KeyConflict)),

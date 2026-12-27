@@ -23,7 +23,7 @@ use rtdb_maintenance::jobs::JobRoot;
 use rtdb_value::coord::DatabaseId;
 use tokio::{sync::Notify, time::Instant};
 
-use rtdb_cell_due::due_runner::Deadlines;
+use crate::maintenance::due_runner::Deadlines;
 use crate::databases::catalog_name;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Overload, Result};

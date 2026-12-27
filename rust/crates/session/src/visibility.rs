@@ -16,7 +16,7 @@ use rtdb_adapter_feeds::read_files::{DatabaseFiles, ScopedCut};
 use rtdb_domain::scope::ScopeFilter;
 use {rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_attachment::read_selector::ReadSelector;
+use rtdb_history::attachment::read_selector::ReadSelector;
 
 use crate::AdmittedQuery;
 use rtdb_adapter_feeds::feeds::{ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, FeedStop, PageEnd, cursor_expired, first_stop, page_end, table_dropped};

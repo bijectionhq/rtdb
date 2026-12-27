@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_store::register::Db;
-use rtdb_attachment::due::DuePurpose;
+use rtdb_history::attachment::due::DuePurpose;
 mod cell_support;
 use cell_support as support;
 #[path = "support/storage_law.rs"]
@@ -2020,7 +2020,7 @@ async fn cleared(node: &Node, db: Db, held: &[u8]) {
 // Must NOT happen: a due that answers done while nothing writes the fork; a seal by the second node.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_awake_due_ends_only_after_the_live_node_that_the_head_names_writes_again() {
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
 
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
@@ -2072,7 +2072,7 @@ async fn a_node_of_a_registered_pool_starts_and_serves_without_control() {
 // Actions and assertions: the due fires on the second node, which seats a writer. The due then waits for the row again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_row_expiry_due_seats_a_writer_over_one_that_died() {
-    use rtdb_cell_due::{due_queue::DueKind, due_runner::FireOutcome};
+    use rtdb_cell::maintenance::{due_queue::DueKind, due_runner::FireOutcome};
 
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
@@ -2720,7 +2720,7 @@ async fn rolled_past(node: &Node, db: Db, from: SegmentId) -> SegmentId {
         // the node reopens the database on the new segment finds no writer: a client recovers or retries each.
         if let Err(error) = node.put(db, &[(100, value.as_str())]).await {
             assert!(
-                [rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN, rtdb_attachment::errors::DATABASE_NOT_HELD].contains(&error.code)
+                [rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN, rtdb_history::attachment::errors::DATABASE_NOT_HELD].contains(&error.code)
                     || roll_refusal(&error),
                 "{error:?}"
             );
@@ -3416,7 +3416,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     match second.fresh_read(db, &IDS).await {
         Ok((during, ..)) => assert!(during >= k2, "a fresh read during the failover never answers stale: {during:?} >= {k2:?}"),
         Err(refused) => assert!(
-            refused.code == rtdb_attachment::errors::DATABASE_NOT_HELD
+            refused.code == rtdb_history::attachment::errors::DATABASE_NOT_HELD
                 || [rtdb_value::error::NOT_HELD, "rtdb.cell/unknown-db"].contains(&refused.code.name),
             "a node that does not serve D, or cannot confirm its head, refuses: {refused:?}",
         ),
@@ -4604,7 +4604,7 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
     let (records, cell_name) = (node.registers().control_records(), rtdb_cell_registers::records::Cell::new(support::CELL));
     let unopened = Db(uuid::Uuid::new_v4());
     records.create_named(&cell_name, unopened, &NamedRecord {
-        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
+        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open),
         ..NamedRecord::new("unopened", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let source = records.require_rebuildable(&cell_name, parent).await.unwrap();
@@ -5071,7 +5071,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_maintenance_pass_tells_the_feeds_of_an_awake_fork_of_its_parents_erase() {
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
     use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_value::coord::Cut;
 
@@ -5177,7 +5177,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
 }
 
 /// Asks as `node` until the other pool's membership is published, which a new pool does within its first ticks.
-async fn arm_from(node: &Node, asker: Db, due: rtdb_cell_due::database_dues::DatabaseDue) -> rtdb_value::error::Result<rtdb_store::register::Pool> {
+async fn arm_from(node: &Node, asker: Db, due: rtdb_cell::maintenance::database_dues::DatabaseDue) -> rtdb_value::error::Result<rtdb_store::register::Pool> {
     let cell = rtdb_store::register::Cell::new(support::CELL);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
@@ -5192,7 +5192,7 @@ async fn arm_from(node: &Node, asker: Db, due: rtdb_cell_due::database_dues::Dat
 // Setup: two pools of one node, a parent in the first and its fork moved to the second, a stranger in the second.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_arms_dues_for_the_four_who_may_ask_and_for_nobody_else() {
-    use rtdb_cell_due::{asked_dues::{AskedDues, AskedFollowUp, AskedWork}, database_dues::DatabaseDue, due_queue::DueKind};
+    use rtdb_cell::maintenance::{asked_dues::{AskedDues, AskedFollowUp, AskedWork}, database_dues::DatabaseDue, due_queue::DueKind};
 
     let cell = Cell::new();
     let left = cell.start_node().await.unwrap();

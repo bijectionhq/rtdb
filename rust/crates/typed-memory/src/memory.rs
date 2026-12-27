@@ -11,7 +11,6 @@ use std::{
 
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink, basis_ahead};
 use rtdb_history::fork_scope::{ForkScopeFilter, admit_fork_filter};
-use rtdb_history::row_deadline::{RowAddress, Slots};
 use rtdb_crypto::row_iid::RowIidKey;
 use rtdb_value::hash::Digest;
 use {rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, Overload}, order_time::OrderTime, time::EventOp, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{DecisionScope, ScopeFilter, RowAccess, ScopeTagColumn}};
@@ -26,7 +25,7 @@ use rtdb_typed_model::{
     interest::{IndexedSelection, Selection}, judge::{judge_step::{retry_route, RetryRoute}, BatchOutcome},
     model::{Defined, Row, TableName, ValidTime}, query::{Query, Shape},
     read::AdapterOrigin, recorded_answer::{AnswerErasure, AnswerObservation}, reservation::{self, AfterConflict},
-    submit::{interest::{require_read_scope, InterestRegistry}, ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Mutation, Recorded, Refusal, RetainedReceipt, SWEEP_PAGE_SIZE, Submit, TableChanges, UnitVersion, Write},
+    submit::{ChangeError, Evidence, ExpiryEntry, Guard, Head, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Mutation, Recorded, Refusal, RetainedReceipt, SWEEP_PAGE_SIZE, Submit, TableChanges, UnitVersion, Write},
 };
 use rtdb_typed_model::read::{self};
 use rtdb_typed_engine::{
@@ -56,10 +55,6 @@ mod clock_step;
 mod controls;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_step;
-mod deadlines;
-pub mod pending;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod deadlines_step;
 mod decided;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decided_step;
@@ -323,9 +318,9 @@ enum OrderedDecision {
 /// What a child takes from its parent. Only a child that takes the whole database can continue it.
 #[derive(Clone, Copy, Debug)]
 pub enum ForkShare<'a> {
-    /// The child continues the database: every row and every deadline and change interest live at the cut.
+    /// The child continues the database: every row live at the cut.
     Continue,
-    /// The child branches from the database: the rows the filter selects, or all, and no deadline or interest.
+    /// The child branches from the database: the rows the filter selects, or all
     Branch(Option<&'a ForkScopeFilter>),
 }
 
@@ -383,7 +378,6 @@ pub struct MemoryDatabase {
     /// A filtered birth starts a new history without inherited intervals.
     inherited_restores: Option<Shared<Vec<RestoreLink>>>,
     erasures: Arc<Mutex<purge::Family>>,
-    masked_armings: Shared<BTreeSet<uuid::Uuid>>,
     answers: Mutex<HeldAnswers>,
     member: Option<Arc<purge::MemberHistory>>,
     #[cfg(any(test, feature = "test-support"))]
@@ -477,9 +471,6 @@ struct State {
     dropped: imbl::OrdMap<TableName, Dropped>,
     definitions: Arc<BTreeMap<TableName, Defined>>,
     sections: imbl::OrdMap<rtdb_index::section::SectionKey, HeadSection>,
-    deadlines: deadlines::DeadlineSlots,
-    /// Each has its slot among `deadlines`.
-    interests: Arc<InterestRegistry>,
     expiries: imbl::OrdSet<(i64, TableName, Vec<u8>)>,
     expiries_by_table: imbl::OrdMap<TableName, TableExpiries>,
     carries: Arc<CarryBook>,
@@ -1379,7 +1370,7 @@ impl MemoryDatabase {
             keyed_history: KeyedHistory::default(),
             named_global_history: Shared::default(),
             receipts: imbl::OrdMap::new(), reservations: Shared::default(), reservation_limits: None,
-            restores: Shared::default(), inherited_restores: Some(Shared::default()), masked_armings: Shared::default(), answers: Mutex::default(), member: Some(member),
+            restores: Shared::default(), inherited_restores: Some(Shared::default()), answers: Mutex::default(), member: Some(member),
             #[cfg(any(test, feature = "test-support"))]
             fault_hook: None,
         }
@@ -1608,7 +1599,6 @@ impl MemoryDatabase {
     ) -> Result<Self> {
         self.admit_fork(at, family, now)?;
         let mut state = self.inherited_state(family, retained, share)?;
-        self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share);
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
         let inherits = memory_w29_step::inherits_restores(
             matches!(share, ForkShare::Branch(_)), matches!(share, ForkShare::Branch(Some(_))),
@@ -1637,7 +1627,7 @@ impl MemoryDatabase {
         }
     }
 
-    /// The state that a child is born with, before the deadlines pass on.
+    /// The state that a child is born with.
     fn inherited_state(&self, family: &purge::Family, retained: &Arc<State>, share: ForkShare<'_>) -> Result<Arc<State>> {
         let mut state = Arc::clone(retained);
         // No epoch the parent published is reused, at the inherited cut or any later one.
@@ -1666,23 +1656,6 @@ impl MemoryDatabase {
         Ok(())
     }
 
-    /// Gives the deadlines and change interests of `state` to the child `id` that goes on with the database, and ends them in a branch.
-    fn pass_on_deadlines(&self, state: &mut State, id: [u8; 16], at: u64, share: ForkShare<'_>) {
-        use rtdb_history::succession::{Owed, Succession};
-
-        if state.deadlines.is_empty() { return; }
-        let succession = match share {
-            ForkShare::Branch(_) => Succession::Branch,
-            ForkShare::Continue => Succession::Continue,
-        };
-        if succession.takes_over(Owed::RowDeadlines) {
-            let birth = Sha256::new_with_prefix(b"rtdb/embedded-deadline-birth/v1\0")
-                .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
-            state.continue_deadlines(DatabaseId(id), birth, Version(at), &self.masked_armings);
-        } else {
-            state.end_deadlines();
-        }
-    }
 
     /// Purges what the lineage erased from a child that nobody read yet.
     fn purge_inherited(&mut self, erased: &BTreeSet<KeyId>) {
@@ -1739,7 +1712,7 @@ impl MemoryDatabase {
         )).transpose()
     }
 
-    /// The retained state with what a restore never takes back, before its deadlines are settled.
+    /// The retained state with what a restore never takes back.
     fn rewound_state(&self, retained: &State, family: &purge::Family) -> Result<State> {
         let mut state = retained.clone();
         state.keep_surviving(&self.state);
@@ -1764,8 +1737,6 @@ impl MemoryDatabase {
         let mut state = self.rewound_state(retained, &family)?;
         let marker = self.next_cut(time)?;
         let erased = family.closed_units(DatabaseId(self.id));
-        self.restore_deadlines(&mut state, cap, marker, &erased);
-        state.end_shown_erased(time, &erased);
         state.time = Some(time);
         state.incarnation = engine_step::next_incarnation(self.state.incarnation);
         // The versions never rewind with the state: every one advances from the head's, so none a client observed recurs.
@@ -1858,7 +1829,6 @@ impl MemoryDatabase {
         self.receipts.clear();
         self.reservations.clear();
         self.retention = retention::Retention::default();
-        self.masked_armings.clear();
         self.restores.clear();
         self.inherited_restores = None;
         self.member = None;

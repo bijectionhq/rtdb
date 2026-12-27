@@ -692,30 +692,6 @@ impl Predecessor for PredecessorView<'_> {
         let table = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
         Ok(table.coverage(identity, self.db.cut().system_time.0, self.erased))
     }
-    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal> {
-        let rows = self.db.state.tables.get(table).map(|held| &held.rows);
-        let table = table.table_ref();
-        let held: Vec<_> = self.db.state.deadlines.iter()
-            .filter(|(row, _)| row.table == table && key.is_none_or(|key| row.row_key == key)).flat_map(|(row, slots)| {
-                slots.armed().chain(slots.pending().map(|(role, fired)| (role, fired.armed)))
-                    .map(|(role, armed)| HeldDeadline { row_key: row.row_key.clone(), role: role.to_owned(), armed })
-            }).collect();
-        // The receipt lists the keys, so it depends on the rows: a later erase of one redacts it.
-        let mut units = self.read_units.borrow_mut();
-        for events in held.iter().filter_map(|held| rows?.get(&held.row_key)) {
-            units.extend(events.iter().filter(|event| !event.erased(self.erased)).filter_map(Event::units).flatten()
-                .map(|unit| KeyId::of(unit)));
-        }
-        Ok(held)
-    }
-    fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> Result<Vec<HeldDeadline>, Refusal> {
-        let row = RowAddress { table: table.table_ref(), row_key: key.to_vec() };
-        if !self.db.state.deadlines.contains_key(&row) { return Ok(Vec::new()); }
-        let nothing_left = self.db.state.erase_leaves_nothing(table, key, erased, self.erased);
-        let row_ended = self.db.state.deadline_row_ended(&row, self.erased, self.commit_time);
-        if !predecessor_step::ended_deadlines_triggered(nothing_left, row_ended) { return Ok(Vec::new()); }
-        self.row_deadlines(table, Some(key))
-    }
     fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed_model::submit::RowEnds, Refusal> {
         let events = self.db.state.tables.get(table).and_then(|data| data.rows.get(key)).ok_or(Refusal::EvidenceUnavailable)?;
         // Every stored version is listed, so none is left out that could keep an end.

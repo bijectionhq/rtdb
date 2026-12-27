@@ -11,9 +11,6 @@ pub use super::visible::ReceiptVersion;
 use rtdb_format::{batch::EventBatch, event::EventRef};
 use rtdb_value::time::{EventHeader, EventOp};
 use rtdb_catalog::Admission;
-use rtdb_row_deadline_store::{RowDeadlineIndex, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
-use rtdb_history::row_deadline::{RowAddress, armings::{Armings, FoldedRowDeadline, SlotWrite, WrittenArmings, armed_times, live_folded_slots}};
-use {rtdb_history::row_deadline::RowDeadlineRoots, rtdb_history::row_deadline::Armed};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batch_pos, batches_table, receipts_table};
@@ -37,7 +34,6 @@ mod carried_step;
 mod carriers;
 mod cells;
 mod charge;
-mod deadlines;
 mod feed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(super) mod file_choice;
@@ -84,7 +80,7 @@ mod walk;
 mod tests;
 
 pub(crate) use self::nominee::HeaderRange;
-pub use self::{carriers::{CarrierRead, Carriers, Told}, deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, shown::{Shown, ShownRead}, sources::AccountedRows};
+pub use self::{carriers::{CarrierRead, Carriers, Told}, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, shown::{Shown, ShownRead}, sources::AccountedRows};
 use self::{account::Account, aside::AsideCells, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, read_set_step::Role, reader::*, selection::{Filtered, Selector}, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
@@ -107,7 +103,6 @@ pub struct ReadSet {
     receipts: BTreeMap<slot::Slot<rtdb_value::id::Place>, ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
-    settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
     account: Account,
 }
 
@@ -169,7 +164,7 @@ impl From<Cut> for ReadSet {
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), aside: AsideCells::default(), since: BTreeMap::new(), carriers: BTreeMap::new(), shown: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), account: Account::EMPTY }
+            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), account: Account::EMPTY }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }

@@ -6,7 +6,7 @@
     "rust/crates/log/src/fresh.rs",
     "rust/crates/session/src/statement_batch.rs",
     "rust/crates/session/src/inputs.rs",
-    "rust/crates/cell-due/src/asked_dues.rs",
+    "rust/crates/cell/src/maintenance/asked_dues.rs",
     "rust/crates/fold-persisted/src/history/expiry_carries.rs"
   ],
   "flags": [
@@ -48,14 +48,14 @@
     "proof::statement_batch_step::next_execution": "rust/crates/session/src/statement_batch_step.rs",
     "proof::statement_batch_step::take_extended": "rust/crates/session/src/statement_batch_step.rs",
     "proof::statement_batch_step::non_statement": "rust/crates/session/src/statement_batch_step.rs",
-    "proof::asked_dues_step::request_for": "rust/crates/cell-due/src/asked_dues_step.rs",
-    "proof::asked_dues_step::purpose": "rust/crates/cell-due/src/asked_dues_step.rs",
-    "proof::asked_dues_step::asked_at": "rust/crates/cell-due/src/asked_dues_step.rs",
-    "proof::asked_dues_step::issuer": "rust/crates/cell-due/src/asked_dues_step.rs",
-    "proof::asked_dues_step::rewrite": "rust/crates/cell-due/src/asked_dues_step.rs",
-    "proof::asked_dues_step::destroy": "rust/crates/cell-due/src/asked_dues_step.rs",
-    "proof::asked_dues_step::owed": "rust/crates/cell-due/src/asked_dues_step.rs",
-    "proof::asked_dues_step::immediate": "rust/crates/cell-due/src/asked_dues_step.rs",
+    "proof::asked_dues_step::request_for": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
+    "proof::asked_dues_step::purpose": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
+    "proof::asked_dues_step::asked_at": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
+    "proof::asked_dues_step::issuer": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
+    "proof::asked_dues_step::rewrite": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
+    "proof::asked_dues_step::destroy": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
+    "proof::asked_dues_step::owed": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
+    "proof::asked_dues_step::immediate": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
     "proof::expiry_carries_step::empty": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
     "proof::expiry_carries_step::local_key": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
     "proof::expiry_carries_step::accumulated": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
@@ -588,14 +588,14 @@
       "defect": "Sends collection and pin expiry to maintenance.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "find": "DueKind::Collect | DueKind::PinExpiry => Ok(Some(Work::Collect)),",
           "replace": "DueKind::Collect | DueKind::PinExpiry => Ok(Some(Work::Maintain)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "function": "request_for",
           "category": "postcondition not satisfied"
         }
@@ -605,14 +605,14 @@
       "defect": "Asks for a rewrite instead of frame destruction.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "find": "    match entry {\n        Ledger::ReviewArchive(_) => Follow::ReviewArchive,\n        Ledger::RouterRetirement => Follow::RouterRetirement,\n        Ledger::RewriteCondemned(issuer) => Follow::RewriteCondemned(issuer),\n        Ledger::DestroyFrames(member) => Follow::DestroyFrames(member),\n    }\n",
           "replace": "    match entry {\n        Ledger::ReviewArchive(_) => Follow::ReviewArchive,\n        Ledger::RouterRetirement => Follow::RouterRetirement,\n        Ledger::RewriteCondemned(issuer) => Follow::RewriteCondemned(issuer),\n        Ledger::DestroyFrames(member) => Follow::RewriteCondemned(member),\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "function": "purpose",
           "category": "postcondition not satisfied"
         }
@@ -622,14 +622,14 @@
       "defect": "Forgets the erase position in transit.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "find": "    (position, purpose(entry))\n",
           "replace": "    (0, purpose(entry))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "function": "asked_at",
           "category": "postcondition not satisfied"
         }
@@ -639,14 +639,14 @@
       "defect": "Looks up a rewrite in the reader’s ledger.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "find": "    match purpose {\n        Follow::RewriteCondemned(issuer) => issuer,\n        Follow::ReviewArchive | Follow::RouterRetirement | Follow::DestroyFrames(_) => database,\n    }\n",
           "replace": "    match purpose {\n        Follow::RewriteCondemned(issuer) => database,\n        Follow::ReviewArchive | Follow::RouterRetirement | Follow::DestroyFrames(_) => database,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "function": "issuer",
           "category": "postcondition not satisfied"
         }
@@ -656,14 +656,14 @@
       "defect": "Swaps the rewrite reader and issuer.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "find": "    Debt::RewriteCondemned { issuer, reader, due }\n",
           "replace": "    Debt::RewriteCondemned { issuer: reader, reader: issuer, due }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "function": "rewrite",
           "category": "postcondition not satisfied"
         }
@@ -673,14 +673,14 @@
       "defect": "Makes the member own its own destruction follow-up.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "find": "    Debt::DestroyFrames { issuer, member, due }\n",
           "replace": "    Debt::DestroyFrames { issuer: member, member: issuer, due }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "function": "destroy",
           "category": "postcondition not satisfied"
         }
@@ -690,14 +690,14 @@
       "defect": "Arms archive review for a retirement.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "find": "    match purpose {\n        Follow::ReviewArchive => Debt::ReviewArchive(database),\n        Follow::RouterRetirement => Debt::RouterRetirement(database),\n        Follow::RewriteCondemned(issuer) => rewrite(database, issuer, due),\n        Follow::DestroyFrames(member) => destroy(database, member, due),\n    }\n",
           "replace": "    match purpose {\n        Follow::ReviewArchive => Debt::ReviewArchive(database),\n        Follow::RouterRetirement => Debt::ReviewArchive(database),\n        Follow::RewriteCondemned(issuer) => rewrite(database, issuer, due),\n        Follow::DestroyFrames(member) => destroy(database, member, due),\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "function": "owed",
           "category": "postcondition not satisfied"
         }
@@ -707,14 +707,14 @@
       "defect": "Delays work owed immediately by one tick.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "find": "    0\n",
           "replace": "    1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/asked_dues_step.rs",
+          "file": "rust/crates/cell/src/maintenance/asked_dues_step.rs",
           "function": "immediate",
           "category": "postcondition not satisfied"
         }

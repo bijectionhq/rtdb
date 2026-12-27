@@ -11,7 +11,6 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::deadline_birth_admitted": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::directory_admitted": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::authorize": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::advance": "rust/crates/trust/src/authorization/decision.rs",
@@ -42,7 +41,6 @@
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "deadline_birth_admitted",
           "category": "postcondition not satisfied"
         }
       ]
@@ -54,23 +52,6 @@
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "find": "    if !same_cell { return false; }\n",
           "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "directory_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "directory_skips_deadline_birth_admitted": {
-      "defect": "One unreadable birth no longer prevents a deadline page.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "same_pool && unrestricted && read && births_readable,\n        DirectoryFacts::Route { pool_allowed, key_len, readable } => pool_allowed && key_len != 0 && readable,",
-          "replace": "same_pool && unrestricted && read,\n        DirectoryFacts::Route { pool_allowed, key_len, readable } => pool_allowed && key_len != 0 && readable,"
         }
       ],
       "expect": [

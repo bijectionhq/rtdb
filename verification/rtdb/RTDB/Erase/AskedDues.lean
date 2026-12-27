@@ -4,7 +4,7 @@ import Std
 # What a request for dues can do in the pool that it is sent to
 
 A node may write only its own pool's queue, so it asks the pool that holds a database to arm a due of it
-(`rtdb_cell_due::asked_dues`, `Seats::arm_asked_dues`). The request names the database, the database it is made for and
+(`rtdb_cell::maintenance::asked_dues`, `Seats::arm_asked_dues`). The request names the database, the database it is made for and
 the work. It names no time and no payload, so `serve` has no such argument.
 
 * A request never removes, delays or replaces an item of the queue (`a_request_only_adds`), and what it adds is what the

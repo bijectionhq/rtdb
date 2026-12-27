@@ -1,7 +1,6 @@
 //! End-to-end laws over the pure decision modules carved out of `publish_record`,
-//! `registry`, `membership`, `erasure`, and `row-deadlines`.
+//! `registry`, `membership`, `erasure`.
 
-use crate::deadline_step::*;
 use crate::membership_step::*;
 use crate::publish_record_step::*;
 use crate::registry_step::*;
@@ -93,20 +92,6 @@ proof fn floor_collection_fails_closed(
     ensures
         (root_moved || (has_raised && (history_time_behind || collected_below_bound)))
             <==> (root_moved || has_raised),
-{
-}
-
-/// Fired-slot transitions partition all four states of `(was_pending, now_pending, same_firing)`.
-proof fn fired_transition_partitions_outcomes(
-    was_pending: bool,
-    now_pending: bool,
-    same_firing: bool,
-)
-    ensures
-        ((!was_pending && !now_pending) || (was_pending && now_pending && same_firing))
-            || (was_pending && !now_pending)
-            || (!was_pending && now_pending)
-            || (was_pending && now_pending && !same_firing),
 {
 }
 

@@ -18,7 +18,7 @@ use {rtdb_value::{hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domai
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::{ Mutation, Refusal, RowDeadlineEdit, RowDeadlineEdited, Submit, new_units, interest::InterestEdit};
+use super::{Mutation, Submit, new_units};
 use crate::{generation_floor::{GenerationFloor, GenerationFloors}, judge::BatchOutcome};
 
 /// A requester's value, one for each retry key, that nobody can compute from what the log and the receipts hold. It is random,
@@ -110,10 +110,6 @@ pub struct Commitments {
 /// operation of the arm to be installed again.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ArmEffects {
-    /// The edit of each deadline receipt, in its order.
-    pub deadlines: Vec<RowDeadlineEdit>,
-    #[serde(with = "crate::checkpoint::self_describing")]
-    pub interests: Vec<InterestEdit>,
     /// The digests of the units it closes, those no stored row carries included.
     pub closed: BTreeSet<KeyId>,
     /// The earliest time its erases were asked for ([`super::erase_requested`]).
@@ -122,30 +118,18 @@ pub struct ArmEffects {
     pub floors: BTreeMap<[u8; 32], GenerationFloor>,
 }
 
-/// The deadline edit that a receipt names by its ordinal in the arm, or the place where the arm has none.
-fn deadline_edit(ops: &[Mutation], ordinal: u32) -> Result<&RowDeadlineEdit, usize> {
-    let place = recorded_step::named_place(ordinal, ops.len())?;
-    let edit = match ops.get(place) { Some(Mutation::RowDeadline(edit)) => Some(edit), _ => None };
-    recorded_step::named_edit(edit, place)
-}
-
 impl ArmEffects {
-    pub fn of(ops: &[Mutation], receipts: &[RowDeadlineEdited]) -> Result<Self, Refusal> {
+    pub fn of(ops: &[Mutation]) -> Self {
         let mut effects = Self {
             floors: GenerationFloors::of_arm(ops).entries().clone(), erase_requested: super::erase_requested(ops), ..Self::default()
         };
-        for receipt in receipts {
-            let edit = deadline_edit(ops, receipt.mutation_ordinal).map_err(|mutation| Refusal::RowDeadline { mutation })?;
-            effects.deadlines.push(edit.clone());
-        }
         for op in ops { effects.note(op); }
-        Ok(effects)
+        effects
     }
 
-    /// Adds what the writes of `op` do not show, beside its deadline and the floors.
+    /// Adds what the writes of `op` do not show, beside the floors.
     fn note(&mut self, op: &Mutation) {
         match op {
-            Mutation::Interest(edit) => self.interests.push(edit.clone()),
             Mutation::Erase(erase) => self.closed.extend(erase.units.iter().map(|unit| KeyId::of(unit))),
             _ => {}
         }
@@ -232,22 +216,12 @@ mod tests {
         let effects = ArmEffects::of(&[
             Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], requested_at: None }),
             Mutation::DropTable { table: TableName::new("app", "gone").unwrap(), permit: [7; 32] },
-        ], &[]).unwrap();
+        ]);
         assert_eq!(effects.closed, [KeyId::of(&unit)].into());
         assert_eq!(ArmEffects::of(&[Mutation::DropTable {
             table: TableName::new("app", "gone").unwrap(), permit: [7; 32],
-        }], &[]).unwrap(), ArmEffects::default());
+        }]), ArmEffects::default());
         assert_eq!(bincode::deserialize::<ArmEffects>(&bincode::serialize(&effects).unwrap()).unwrap(), effects);
     }
 
-    #[test]
-    fn an_arm_whose_receipt_edits_no_deadline_has_no_effects() {
-        let receipt = RowDeadlineEdited {
-            mutation_ordinal: 0, armed: None, minimum_arm: None,
-            address: super::super::RowDeadlineAddress {
-                key: super::super::Key { table: rtdb_value::id::TableRef::new("app", "notes"), bytes: bytes::Bytes::from_static(b"row") }, role: "due".into(),
-            },
-        };
-        assert_eq!(ArmEffects::of(&[delete(b"unit/primary")], &[receipt]), Err(Refusal::RowDeadline { mutation: 0 }));
-    }
 }

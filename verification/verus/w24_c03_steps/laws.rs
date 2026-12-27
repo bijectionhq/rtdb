@@ -1,42 +1,11 @@
 //! Composition laws for the decisions of the six production callers.
 
-use crate::{control_step, head_access_step as floors, leaving_step, pending_step, read_reservation_step};
+use crate::{control_step, head_access_step as floors, leaving_step, read_reservation_step};
 use crate::head_access_step::FloorCut;
 use crate::rules_step::{Mapped, changed_child, changed_pair, highest_column};
 use vstd::prelude::*;
 
 verus! {
-
-/// The one row that a page asks for past its size shows that more are left.
-proof fn a_full_probe_shows_another_page(limit: usize)
-    requires limit < usize::MAX,
-    ensures
-        pending_step::more(pending_step::probed(limit), limit),
-        !pending_step::more(limit, limit),
-{
-}
-
-/// A walk that takes no more than its room never holds more dues than it was asked for.
-proof fn a_walk_never_overfills(limit: usize, found: usize, row: nat)
-    requires found <= limit, row <= pending_step::taken(limit, found),
-    ensures found + row <= limit,
-{
-}
-
-/// An ended database fires no slot, and a suspended page of it shows no armed one either.
-proof fn an_ended_database_has_no_timers(undone: bool, lower: Option<i64>, at: i64)
-    ensures
-        !pending_step::live(true, undone),
-        !pending_step::due(at, pending_step::told(false, lower)),
-{
-}
-
-/// A watermark that is taken at one head is taken at every later one.
-proof fn a_watermark_survives_later_writes(cut: u64, head: u64, later: u64)
-    requires head <= later, pending_step::resumes(true, cut, head, true),
-    ensures pending_step::resumes(true, cut, later, true),
-{
-}
 
 /// The bytes that lead from the start of a range to its end pass on the charge that the range was admitted under.
 proof fn an_admitted_range_is_read_whole(start: u64, end: u64, received: usize, reserved: usize)

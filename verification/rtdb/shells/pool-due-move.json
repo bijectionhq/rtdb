@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell-due/src/due_kind.rs"
-      ],
-      "require": {
-        "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Awake \\| Self::Erasure \\| Self::Collect \\| Self::Maintenance \\| Self::PinExpiry\\s*\\| Self::RowDeadline \\| Self::RowExpiry \\| Self::HeldCopies \\| Self::AfterErase \\| Self::ScopeJob \\| Self::IndexExpiry => true,\\s*Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::LateBirth \\| Self::Dispose \\| Self::RegisterDisposal \\| Self::Restore => false,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
@@ -34,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_queue.rs"
+        "rust/crates/cell/src/maintenance/due_queue.rs"
       ],
       "require": {
         "a source hands over and clears exact database and row subjects": "let subject = db\\.to_string\\(\\);\\s*let key = subject_key\\(pool, &subject\\)\\?;[\\s\\S]*?if marker\\.moving_database\\(\\) != Some\\(db\\) \\{ continue; \\}[\\s\\S]*?async fn retire_moved_deadlines\\([\\s\\S]*?let prefix = format!\\(\"\\{root\\}\\{db\\}-\"\\);[\\s\\S]*?guard\\.check\\(\\)\\.await\\?;\\s*if let Cleared::Removed\\(shard\\) = self\\.clear_generation\\(&marker, entry\\.generation, Clearing::Dispose\\)\\.await\\?",
@@ -43,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_runner/firing.rs"
+        "rust/crates/cell/src/maintenance/due_runner/firing.rs"
       ],
       "require": {
         "a fenced source neither starts a due nor supersedes a pending copy": "pub\\(crate\\)\\s*async\\s*fn\\s*fire_work\\([\\s\\S]*?let held = matches!\\(self\\.due_place\\(&work\\.marker\\)\\.await, Ok\\(DuePlace::Held\\)\\);\\s*//\\s*A\\s*blocked\\s*move\\s*read\\s*must\\s*not\\s*age\\s*the\\s*successor\\s*outside\\s*the\\s*measured\\s*lease\\.\\s*let\\s*claim_send\\s*=\\s*self\\.monotonic\\.now\\(\\);\\s*let\\s*claim_boot\\s*=\\s*self\\.monotonic\\.through_suspend\\(\\);\\s*let\\s*now\\s*=\\s*rtdb_cell_registers::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*if held \\{\\s*if let Some\\(waiting\\) = timers\\.retime\\(work,\\s*now,\\s*now\\.saturating_add\\(millis\\(ceiling\\)\\),\\s*Attempt::Wait\\)\\.await\\?\\s*\\{\\s*self\\.late\\.stands\\([^\\n]*\\);\\s*self\\.confirm_time\\(&work\\.marker\\)\\.await;\\s*\\}\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?Attempt::Claim\\s*\\{\\s*by:\\s*&self\\.node\\s*\\}[\\s\\S]*?let\\s+\\(fired,\\s+again_at,\\s+error\\)\\s+=\\s+fired_outcome\\(outcome,\\s+now\\);\\s+let\\s+\\(after,\\s+unread\\)\\s+=\\s+self\\.place_after\\(work,\\s+fired\\)\\.await;\\s+let\\s+end\\s+=\\s+claim_end\\(fired,\\s+after\\);\\s+self\\.apply_claim_end\\(work,\\s+\\&claim,\\s+end,\\s+now,\\s+again_at,\\s+told,\\s+fired,\\s+\\&error\\)\\.await\\?;[\\s\\S]*?async fn place_after(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+asks_place\\(fired\\)\\s+\\{\\s+match\\s+self\\.due_place\\(\\&work\\.marker\\)\\.await\\s+\\{\\s+Ok\\(DuePlace::Here\\)\\s+=>\\s+\\(PlaceAfter::Here,\\s+Ok\\(\\(\\)\\)\\),\\s+Ok\\(DuePlace::Held\\s+\\|\\s+DuePlace::Elsewhere\\(_\\)\\)\\s+=>\\s+\\(PlaceAfter::Away,\\s+Ok\\(\\(\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+\\(PlaceAfter::Unread,\\s+Err\\(error\\)\\),\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+\\(PlaceAfter::Unread,\\s+Ok\\(\\(\\)\\)\\)\\s+\\}[\\s\\S]*?async fn apply_claim_end(?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+end\\s+\\{\\s+ClaimEnd::Discharge\\s+=>\\s+timers\\.settle\\(\\&claim\\.work,\\s+now\\)\\.await\\?,[\\s\\S]*?async\\s*fn\\s*fire_marker\\([\\s\\S]*?match self\\.due_place\\(marker\\)\\.await\\? \\{\\s*DuePlace::Here => \\{\\}\\s*DuePlace::Held => return Ok\\(FireOutcome::NotYet\\),\\s*DuePlace::Elsewhere\\(pool\\) => \\{\\s*return Ok\\(self\\.hand_over\\(claimed, &pool\\)\\.await\\s*\\.unwrap_or_else\\(\\|error\\| FireOutcome::NotHandedOver \\{ error: error\\.code\\.name\\.to_owned\\(\\) \\}\\)\\);\\s*\\}\\s*\\}\\s*let\\s*timers\\s*=\\s*self\\.registers\\.timers\\(\\);"
@@ -51,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/database_dues.rs"
+        "rust/crates/cell/src/maintenance/database_dues.rs"
       ],
       "require": {
         "a due that follows its database is written where the route names, and is armed only while the route stays": "let mut placed = self\\.placed\\(cell, db, unrouted\\)\\.await\\?;\\s*for _ in 0\\.\\.PLACEMENTS \\{\\s*match self\\.peers\\(\\) \\{\\s*Some\\(peers\\) if peers\\.own\\(\\) != \\(cell, &placed\\.pool\\) => \\{[\\s\\S]*?peers\\.ask\\(&placed\\.pool, &asked\\)\\.await\\?; \\}\\s*\\}\\s*_ => self\\.write_dues\\(&placed\\.pool, dues\\)\\.await\\?,\\s*\\}\\s*let after = self\\.placed\\(cell, db, unrouted\\)\\.await\\?;\\s*if after == placed \\{ return Ok\\(placed\\.pool\\); \\}"
@@ -59,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_queue.rs"
+        "rust/crates/cell/src/maintenance/due_queue.rs"
       ],
       "require": {
         "a due that follows its database has no other way into a queue": "pub async fn arm_named\\([^{]*\\{\\s*if marker\\.kind\\.follows_database\\(\\) \\{\\s*return Err\\("
@@ -67,18 +59,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_runner/firing.rs"
+        "rust/crates/cell/src/maintenance/due_runner/firing.rs"
       ],
       "require": {
         "a due whose database is elsewhere ends here only after it is armed there": "async fn hand_over\\([\\s\\S]*?let placed = self\\.registers\\.arm_database_dues\\(&self\\.cell, db, Some\\(pool\\), &\\[due\\]\\)\\.await\\?;\\s*Ok\\(if placed == self\\.pool \\{ FireOutcome::NotYet \\} else \\{ FireOutcome::HandedOver \\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
-      ],
-      "require": {
-        "the source of a move arms what it holds in the destination, checks the move, and then removes the generation it read": "let left = timers\\.left_dues\\(guard\\.source\\(\\), db\\)\\.await\\?;\\s*if left\\.is_empty\\(\\) \\{ break; \\}[\\s\\S]*?if registers\\.arm_database_dues\\(cell, db, None, &dues\\)\\.await\\? != \\*guard\\.destination\\(\\) \\{[\\s\\S]*?\\}\\s*guard\\.check\\(\\)\\.await\\?;\\s*timers\\.clear_left\\(&left\\)\\.await\\?;"
       }
     },
     {
@@ -132,7 +116,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/database_dues.rs"
+        "rust/crates/cell/src/maintenance/database_dues.rs"
       ],
       "require": {
         "a pool that is asked arms only what it holds, looks again, and asks no third pool": "pub async fn arm_asked_dues\\([^{]*\\{\\s*let db = one_database\\(dues\\)\\?;\\s*let placed = self\\.placed\\(cell, db, None\\)\\.await\\?;\\s*if placed\\.pool != \\*own \\{ return Err\\(unsettled\\(db\\)\\); \\}\\s*self\\.write_dues\\(own, dues\\)\\.await\\?;\\s*if self\\.placed\\(cell, db, None\\)\\.await\\? == placed \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(unsettled\\(db\\)\\) \\}"

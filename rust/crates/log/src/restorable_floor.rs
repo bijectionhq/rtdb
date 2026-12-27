@@ -67,20 +67,11 @@ impl RetainedHistory {
     }
 }
 
-/// A prepared change to the row deadline index. Firing state
-/// belongs to the head that wins the comparison and is never replaced here.
-pub struct DeadlineTrim {
-    /// The head the change was staged over, the only one that takes it. A sweep of the index pages moves the head to end
-    /// what was staged before it.
-    pub over: logkeeper_contract::HeadVersion,
-    pub to: Option<logkeeper_contract::Digest32>,
-}
-
 impl DatabaseLog {
     /// A policy checkpoint may use only the hot observation whose holds the
     /// writer checked. A competing annex edit sends it back for validation.
     pub async fn compare_hot_retention(
-        &self, observed: HeadObservation, floor: RestorableFloor, at: Lsn, trim: Option<&DeadlineTrim>,
+        &self, observed: HeadObservation, floor: RestorableFloor, at: Lsn,
     ) -> WriteResult<Versioned<Head>> {
         observed.require_source(&self.db, self.scoped_heads().map(std::sync::Arc::as_ref))?;
         let head = observed.into_head();
@@ -88,20 +79,10 @@ impl DatabaseLog {
         self.require_not_moving(&head).await?;
         if !matches!(&head.value, Head::Open { .. }) { return Err(Refusal::NotWriter.into()); }
         let mut open = self.open_annex(head).await?;
-        let version = open.over().version;
-        let annex = open.value();
-        let staged_here = trim.map(|trim| raise::trim_ready(version.0, trim.over.0, annex.has_pending_row_deadline_append()));
-        let reserved = annex.row_deadline_append.map(|pending| pending.at().0);
-        let raises = match raise::judge_hot(annex.floor.position, floor.position, reserved, at.0, staged_here) {
-            raise::HotEdit::Nothing => return Ok(open.into_parts().0),
-            raise::HotEdit::Held => return Err(Refusal::Busy.into()),
-            raise::HotEdit::Moved => return Err(Refusal::HeadMoved { current: Box::new(open.into_parts().0) }.into()),
-            raise::HotEdit::Write { raises } => raises,
-        };
+        if open.value().floor.position >= floor.position { return Ok(open.into_parts().0); }
         let annex = open.value_mut();
-        (annex.floor, annex.floor_lsn, annex.row_deadlines.slots) = raise::hot_fields(
-            raises, (annex.floor, annex.floor_lsn), (floor, at), annex.row_deadlines.slots, trim.map(|trim| trim.to),
-        );
+        annex.floor = floor;
+        annex.floor_lsn = Some(at);
         let committed = self.update_annex(open).await?;
         if !raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position) {
             return Err(Refusal::Corrupted.into());
@@ -131,7 +112,7 @@ impl DatabaseLog {
     ///
     /// `floor.position` is a version of the database's line, which the annex records; `at` is the log position of
     /// the floor's frame in this log, the physical boundary the raise is judged at (engine audit A9): a cold image must
-    /// cover it, and no pending row-deadline append may lie at or below it. Once a database's versions leave its log
+    /// cover it. Once a database's versions leave its log
     /// positions the two differ, and neither stands for the other.
     pub async fn raise_restorable_floor(
         &self, observed: HeadObservation, floor: RestorableFloor, at: Lsn,
@@ -207,18 +188,15 @@ impl DatabaseLog {
             raise::Raise::Ended => Err(Refusal::Ended { current: Box::new(head) }.into()),
             raise::Raise::Moved => Err(Refusal::HeadMoved { current: Box::new(head) }.into()),
             raise::Raise::Uncovered => Err(Refusal::InvalidBasis.into()),
-            raise::Raise::Open => self.write_floor(sends, head, floor, at, archive_boundary).await,
+            raise::Raise::Open => self.write_floor(sends, head, floor, archive_boundary).await,
         }
     }
 
     async fn write_floor(
-        &self, sends: &mut SealSends, head: Versioned<Head>, floor: RestorableFloor, at: Lsn, archive_boundary: Option<Lsn>,
+        &self, sends: &mut SealSends, head: Versioned<Head>, floor: RestorableFloor, archive_boundary: Option<Lsn>,
     ) -> WriteResult<Option<Versioned<Head>>> {
         let mut open = self.open_annex(head).await?;
         let annex = open.value_mut();
-        if raise::held_by(annex.row_deadline_append.map(|append| append.at().0), at.0) {
-            return Err(Refusal::Busy.into());
-        }
         annex.floor = floor;
         annex.floor_lsn = archive_boundary;
         self.resend_annex(sends, open).await
@@ -249,7 +227,7 @@ mod tests {
 
     #[test]
     fn only_a_direct_park_bridges_a_changed_writer_and_a_trim_needs_its_own_idle_head() {
-        use raise::{Authority, direct_park, reached, same_authority, trim_ready};
+        use raise::{Authority, direct_park, reached, same_authority};
 
         assert!(!same_authority(Authority::Scoped { checked_epoch: 7, writer_epoch: 8 }));
         assert!(same_authority(Authority::Unscoped { checked_version: 7, version: 8, annex_only: true }));
@@ -259,28 +237,8 @@ mod tests {
         assert!(!direct_park(true, None, 4, 5));
         assert!(!direct_park(false, Some(0), 4, 5));
         assert!(!direct_park(true, Some(0), 4, 6));
-        assert!(trim_ready(4, 4, false));
-        assert!(!trim_ready(4, 4, true));
-        assert!(!trim_ready(5, 4, false));
         assert!(reached(u64::MAX, u64::MAX));
         assert!(!reached(u64::MAX - 1, u64::MAX));
-    }
-
-    #[test]
-    fn a_trim_alone_keeps_the_time_and_archive_of_the_original_cut() {
-        let held = RestorableFloor { position: 13, time_micros: Some(23) };
-        let tied = RestorableFloor { position: 13, time_micros: Some(27) };
-        let raised = RestorableFloor { position: 14, time_micros: Some(31) };
-        let current = (held, Some(Lsn(7)));
-        let slots = Some([9u8; 32]);
-        assert_eq!(raise::hot_fields(false, current, (tied, Lsn(8)), slots, Some(None)), (held, Some(Lsn(7)), None));
-        assert_eq!(raise::hot_fields(true, current, (raised, Lsn(8)), slots, None), (raised, Some(Lsn(8)), slots));
-        assert_eq!(
-            raise::hot_fields(true, current, (raised, Lsn(8)), slots, Some(Some([5; 32]))),
-            (raised, Some(Lsn(8)), Some([5; 32])),
-        );
-        assert!(raise::held_by(Some(8), 8));
-        assert!(!raise::held_by(Some(9), 8));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 
 use crate::order_step::{
-    archive_fault, armed_fault, audience, cursor_fault, feed_fault, fired, pin_order, redemption_fault, ArchiveAsk, ArmedAsk, FeedAsk, SealBytes,
+    archive_fault, audience, cursor_fault, feed_fault, pin_order, redemption_fault, ArchiveAsk, FeedAsk, SealBytes,
 };
 
 verus! {
@@ -30,14 +30,6 @@ pub(crate) fn an_owner_archive_names_no_epoch(ask: ArchiveAsk)
     assert(fault is Some);
 }
 
-/// A page of fired deadlines that names two selections, or none, lists nothing.
-pub(crate) fn a_fired_page_names_one_selection(table: bool, prefix: bool, one_per_database: bool, narrowed: bool)
-    requires table && prefix || table && one_per_database || prefix && one_per_database || !table && !prefix && !one_per_database,
-{
-    let out = fired(table, prefix, one_per_database, narrowed);
-    assert(out is Unformed);
-}
-
 /// A fork gets a new audience only with the consent to it.
 pub(crate) fn no_audience_is_new_without_consent(inherited: bool, fresh: bool) {
     let out = audience(inherited, fresh, false);
@@ -55,12 +47,6 @@ pub(crate) fn a_head_excuses_no_broken_seal(sent: SealBytes, whole: usize)
     requires sent.genesis == 0,
 {
     let out = cursor_fault(true, Some(sent), whole);
-    assert(out is Some);
-}
-
-/// A purpose that no deadline can have never lists all of them.
-pub(crate) fn no_unknown_purpose_lists_every_one(prefix: usize, from: i64, through: i64) {
-    let out = armed_fault(ArmedAsk { purpose: Some(false), prefix, from, through });
     assert(out is Some);
 }
 

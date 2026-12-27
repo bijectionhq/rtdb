@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/writer/src/pipeline/park.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs",
-    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
     "rust/crates/writer/src/pipeline/writer/stages.rs",
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",

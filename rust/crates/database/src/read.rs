@@ -92,7 +92,7 @@ impl DatabaseHandle {
     pub async fn confirm_head_read_captured(&self) -> Result<UnopenedHead> {
         if !self.is_seat() {
             return Err(Anomaly::from_code(
-                rtdb_attachment::errors::DATABASE_NOT_HELD,
+                rtdb_history::attachment::errors::DATABASE_NOT_HELD,
                 "A followed replica serves only a read bounded by a min cut or an exact position; a head read goes to the writer",
             ));
         }

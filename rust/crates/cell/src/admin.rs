@@ -354,7 +354,7 @@ mod tests {
                 assert!(serde_json::from_str::<T>(&refused).is_err(), "{refused}");
             }
         }
-        use rtdb_attachment::tenant_access::TenantAccess;
+        use rtdb_history::attachment::tenant_access::TenantAccess;
         alone::<TenantAccess>("state", "open", r#""identities":[]"#);
         alone::<TenantAccess>("state", "hidden", r#""identities":[]"#);
         alone::<rtdb_cell_registers::records::ForkDisposition>("state", "expired", r#""binding":null"#);

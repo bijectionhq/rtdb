@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-engine/src/changes/assembly.rs",
     "rust/crates/unit-store/src/allocation.rs",
-    "rust/crates/cell-due/src/due.rs",
+    "rust/crates/cell/src/maintenance/due.rs",
     "rust/crates/fold-persisted/src/unread_cell.rs",
     "rust/crates/log/src/contract.rs"
   ],
@@ -33,10 +33,10 @@
     "proof::allocation_step::data_at": "rust/crates/unit-store/src/allocation_step.rs",
     "proof::allocation_step::metadata_at": "rust/crates/unit-store/src/allocation_step.rs",
     "proof::allocation_step::unit_set_at": "rust/crates/unit-store/src/allocation_step.rs",
-    "proof::due_commit_step::kind": "rust/crates/cell-due/src/due_commit_step.rs",
-    "proof::due_commit_step::deadline": "rust/crates/cell-due/src/due_commit_step.rs",
-    "proof::due_commit_step::fires_at": "rust/crates/cell-due/src/due_commit_step.rs",
-    "proof::due_commit_step::armed": "rust/crates/cell-due/src/due_commit_step.rs",
+    "proof::due_commit_step::kind": "rust/crates/cell/src/maintenance/due_commit_step.rs",
+    "proof::due_commit_step::deadline": "rust/crates/cell/src/maintenance/due_commit_step.rs",
+    "proof::due_commit_step::fires_at": "rust/crates/cell/src/maintenance/due_commit_step.rs",
+    "proof::due_commit_step::armed": "rust/crates/cell/src/maintenance/due_commit_step.rs",
     "proof::unread_cell_step::damaged": "rust/crates/fold-persisted/src/unread_cell_step.rs",
     "proof::unread_cell_step::kept": "rust/crates/fold-persisted/src/unread_cell_step.rs",
     "proof::unread_cell_step::as_read": "rust/crates/fold-persisted/src/unread_cell_step.rs",
@@ -367,14 +367,14 @@
       "defect": "An erase arms a collection.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_commit_step.rs",
           "find": "fn kind(owed: Owed) -> Option<DueKind> {\n    match owed {\n        Owed::Erase(_) => Some(DueKind::Erasure),",
           "replace": "fn kind(owed: Owed) -> Option<DueKind> {\n    match owed {\n        Owed::Erase(_) => Some(DueKind::Collect),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_commit_step.rs",
           "function": "kind",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +384,14 @@
       "defect": "An erase with a deadline is due now.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_commit_step.rs",
           "find": "fn deadline(owed: Owed) -> Option<i64> {\n    match owed {\n        Owed::Erase(at) | Owed::Collect(at) => at,",
           "replace": "fn deadline(owed: Owed) -> Option<i64> {\n    match owed {\n        Owed::Erase(_) | Owed::Collect(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_commit_step.rs",
           "function": "deadline",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +401,14 @@
       "defect": "A timer is armed at the number of microseconds.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_commit_step.rs",
           "find": "Some(at) => pacing_millis(at),",
           "replace": "Some(at) => at,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_commit_step.rs",
           "function": "fires_at",
           "category": "postcondition not satisfied"
         }
@@ -418,14 +418,14 @@
       "defect": "Every timer is due now.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_commit_step.rs",
           "find": "fires_at(deadline(owed))",
           "replace": "fires_at(None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_commit_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_commit_step.rs",
           "function": "armed",
           "category": "postcondition not satisfied"
         }

@@ -37,7 +37,7 @@
         "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/restore-plan/src/**/*.rs",
-        "rust/crates/dues/src/**/*.rs",
+        "rust/crates/fold-persisted/src/obligations/**/*.rs",
         "rust/crates/typed-model/src/**/*.rs",
         "rust/crates/typed-memory/src/**/*.rs"
       ],

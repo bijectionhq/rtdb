@@ -18,8 +18,6 @@ pub mod planar_step;
 #[path = "../../../rust/crates/blob/src/memory_step.rs"]
 pub mod memory_step;
 
-#[path = "../../../rust/crates/cell-due/src/fired_dues_step.rs"]
-pub mod fired_dues_step;
 
 #[path = "../../../rust/crates/recovery-proof/src/recovery_step.rs"]
 pub mod recovery_step;

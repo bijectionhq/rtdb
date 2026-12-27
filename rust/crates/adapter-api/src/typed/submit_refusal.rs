@@ -99,8 +99,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             })
         }),
         tx::Refusal::Expired { mutation } => Reason::Expired(refusal::Expired { mutation_index: index(mutation) }),
-        tx::Refusal::RowDeadline { .. } => Reason::InvalidRequest(Default::default()),
-        tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),
         tx::Refusal::ProtectedRowUnreadable => Reason::ProtectedRowUnreadable(proto::Empty {}),
         tx::Refusal::StoredContradiction { .. } => Reason::UnrecordableDecision(Empty {}),
         tx::Refusal::InvalidReadWitness { guard, answer_floor } => Reason::InvalidReadWitness(refusal::InvalidReadWitness {
@@ -164,7 +162,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::ReservationDeferred { .. } => unresolved(Gap::DeferredReservation),
         tx::Refusal::Unauthorized => Reason::Forbidden(Empty {}),
         tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.to_string() }),
-        tx::Refusal::Interest(ref error) => crate::status::reason_for_anomaly(error),
         tx::Refusal::GlobalChanged => Reason::AssertFailed(Default::default()),
         tx::Refusal::GlobalChangedAt { guard } => Reason::AssertFailed(refusal::AssertFailed { guard_index: index(guard), ..Default::default() }),
         tx::Refusal::BindingClosed { mutation, binding_ref_index, .. } => {
@@ -316,7 +313,6 @@ fn mutation_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
         Reason::ZeroVector(cause) => Some(tx::Refusal::ZeroVector { mutation: index(cause.mutation_index) }),
         Reason::InvalidMutation(cause) => Some(tx::Refusal::InvalidMutation { mutation: index(cause.mutation_index) }),
         Reason::Expired(cause) => cause.mutation_index.map(|mutation| tx::Refusal::Expired { mutation: index(mutation) }),
-        Reason::RowAbsent(cause) => cause.mutation_index.map(|mutation| tx::Refusal::RowAbsent { mutation: index(mutation) }),
         _ => None,
     })
 }
@@ -560,7 +556,7 @@ mod tests {
 
     #[test]
     fn a_reason_that_judges_no_request_is_no_submit_refusal() {
-        for refusal in [tx::Refusal::EvidenceUnavailable, tx::Refusal::BindingProbeRetired, tx::Refusal::RowDeadline { mutation: 0 }] {
+        for refusal in [tx::Refusal::EvidenceUnavailable, tx::Refusal::BindingProbeRetired] {
             let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
             assert_eq!(submit_refusal_from_wire(&reason).unwrap(), None);
         }

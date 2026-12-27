@@ -2096,7 +2096,6 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
         for original, mutant in (
             ("self.leave.room(self.db_log.ready()).await", "{ self.db_log.ready().await; Ok(()) }"),
-            ("self.leave.room(self.seat.writer.ready()).await.map_err(DeadlineAppendFailure::Unsent)?;", "self.seat.writer.ready().await; {}"),
         ):
             self.check_forbidden_replacements(
                 "group-commit", "the writer waits for room only through its leave signal", original, (mutant,))
@@ -2126,8 +2125,6 @@ class WriterShellTests(ShellCase):
              "time.settled(sent_at, landed_at);\n        stage.on_landing(0);"),
             ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
              "flight.back().is_some_and(|batch| batch.sent.holds)", "flight.back().is_some_and(|_| false)"),
-            ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
-             "if batch.row_deadlines.is_some() && !flight.is_empty() {", "if false {"),
             ("rolling groups hold the pipeline and deadline groups hold it through reservation and settlement",
              "\n            return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });",
              "return Sending::Sent(Sent { holds: false, landed: Box::pin(landed) });"),
@@ -2196,35 +2193,6 @@ class WriterShellTests(ShellCase):
              "Err(AppendFailure::Unknown(error)) => return Sending::Refused(AttemptError::SegmentLog(error), batch),"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
-
-    def test_row_deadlines_group_with_neighbours_and_settle_each_keeper_append(self):
-        for law, original, replacement in (
-            ("the contiguous order and size bound group queue records regardless of deadline transitions",
-             "MAX_GROUP_BYTES, Append::stamp, |item| item.estimated_cost().0",
-             "MAX_GROUP_BYTES, Append::stamp, |item| if row_deadlines::reserves(&item.write) { u64::MAX } else { item.estimated_cost().0 }"),
-            ("the contiguous order and size bound group queue records regardless of deadline transitions",
-             "&mut staged, capacity, MAX_GROUP_BYTES, Append::stamp", "&mut staged, usize::MAX, MAX_GROUP_BYTES, Append::stamp"),
-            ("deadline transitions fold in group order over the prior write's roots",
-             "edits.stage(&index, roots, &mut timers, &mut refired, &mut ended)", "edits.stage(&index, before, &mut timers, &mut refired, &mut ended)"),
-            ("each exact keeper group settles before the next, and a partial append reports Unknown",
-             "if after_prefix { error.after_prefix() } else { error }", "error"),
-            ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
-             "reporter.arm_row_deadline(self.reported.0, timer).await", "Ok(())"),
-            ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
-             "settle_reservation(&self.log, Some((seat, self.append))).await?;", ""),
-        ):
-            self.check_rejected_replacements("group-commit", law, original, (replacement,))
-        for original, replacement in (
-            ("crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),", "crate::HistoryRead::Lost(_) => return Err(Refusal::Busy),"),
-            ("append.at.0, last.0, commitment", "append.at.0, append.at.0, commitment"),
-            ("commit, seal.plain_root)))", "commit, commit)))"),
-            ("|| !pending::within_end(seal.last.0, segment_end.map(|end| end.0))", ""),
-            ("|| VerifiedSeal::verify(&segment.genesis, &seal).is_err()", ""),
-        ):
-            self.check_rejected_replacements(
-                "row-deadline-head", "settling a row append verifies the end and whole authenticated group before selecting new roots",
-                original, (replacement,),
-            )
 
     def test_settlement_survives_each_await_and_requires_the_entire_roll(self):
         for law, original, replacement in (
@@ -4286,10 +4254,6 @@ class WriterShellTests(ShellCase):
             dispatch = f"self.released_directory(Verb::{verb}, request,"
             self.check_rejected_replacements(
                 "suspension", law, dispatch, (scope + dispatch, dispatch.replace("request,", "request, body.writer_epoch,")))
-        dispatch = "self.unary_directory(Verb::PendingRowDues, request, epoch,"
-        self.check_rejected_replacements(
-            "suspension", "pending row dues opens evidence at the admitted epoch", dispatch,
-            (scope + dispatch, dispatch.replace("epoch", "Some(1)")))
         self.check_rejected_replacements(
             "suspension", "the directory executor opens the evidence route directly",
             "let heads = self.heads(&admitted, epoch)?;",

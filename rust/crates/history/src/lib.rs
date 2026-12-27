@@ -29,7 +29,8 @@ mod pin_charge;
 mod register;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod restored_claims;
-pub mod row_deadline;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod merkle_bounds;
 mod section_family;
 pub mod settle;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -48,3 +49,4 @@ pub use register::{Register, RegisterSet};
 pub use section_family::{BoundSection, LogWork, SectionFamily};
 
 pub mod proof;
+pub mod attachment;

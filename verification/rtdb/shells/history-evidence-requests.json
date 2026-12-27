@@ -20,14 +20,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs"
-      ],
-      "require": {
-        "a pending row due continuation is admitted against the typed selection of the same pool and cell": "let selection = selection_binding\\(\\&request, \\&pool, self\\.heads\\.access\\.cell\\(\\)\\);[\\s\\S]*?chain_update\\(capture\\.paging_context\\(\\)\\)[\\s\\S]*?tokens\\.open_pending_dues\\(bytes\\)\\.await[\\s\\S]*?PendingResume::Cursor\\(decode_cursor\\(body, \\&binding\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-services/src/cell/heads/route/footprint.rs"
       ],
       "require": {
@@ -40,8 +32,7 @@
       ],
       "require": {
         "restorable floor directory calls pass decoded database identities": "self\\.released_directory\\(Verb::RestorableFloors, request, \\|heads, body\\| async move \\{\\s*use proto::restorable_floors_reply::Outcome;\\s*let database_id = body\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RestorableFloorsReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = heads\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(body\\)\\?;\\s*Ok\\(match heads\\.restorable_floors\\(database\\)\\.await \\{\\s*Ok\\(\\(floors, release\\)\\) => \\{\\s*directory::restorable_floors_reply\\(&database_id, &floors\\)\\?;",
-        "the table totals dispatch decoded identities and versions and retain their batch evidence checks": "self\\.released_directory\\(Verb::TableStorageTotals, request, \\|heads, body\\| async move \\{\\s*use proto::table_storage_totals_reply::Outcome;\\s*let batch = TotalsBatch::try_from\\(&body\\)\\?;\\s*let answer = match heads\\.footprint_right\\(\\) \\{\\s*Ok\\(\\(\\)\\) => \\{\\s*let DecodedTotalsRequest\\(queries\\) = DecodedTotalsRequest::try_from\\(batch\\)\\?;\\s*heads\\.table_storage_totals\\(queries\\)\\.await\\s*\\}\\s*Err\\(reason\\) => UnaryAnswer::refused\\(batch\\.refused\\(&reason\\)\\),\\s*\\};\\s*directory::table_totals_batch_reply\\(\\&body, answer\\.reply\\(\\)\\)\\?;",
-        "pending row dues dispatches the decoded request": "self\\.unary_directory\\(Verb::PendingRowDues, request, epoch, \\|heads, body, _\\| async move \\{\\s*let decoded = DecodedPendingRowDues::try_from\\(body\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(\\&decoded\\.database\\.0\\);\\s*let answer = UnaryAnswer::from_read\\(heads\\.pending_row_dues\\(decoded\\)\\.await, \\|result\\| pending_row_dues_reply\\(database_id, result\\)\\);"
+        "the table totals dispatch decoded identities and versions and retain their batch evidence checks": "self\\.released_directory\\(Verb::TableStorageTotals, request, \\|heads, body\\| async move \\{\\s*use proto::table_storage_totals_reply::Outcome;\\s*let batch = TotalsBatch::try_from\\(&body\\)\\?;\\s*let answer = match heads\\.footprint_right\\(\\) \\{\\s*Ok\\(\\(\\)\\) => \\{\\s*let DecodedTotalsRequest\\(queries\\) = DecodedTotalsRequest::try_from\\(batch\\)\\?;\\s*heads\\.table_storage_totals\\(queries\\)\\.await\\s*\\}\\s*Err\\(reason\\) => UnaryAnswer::refused\\(batch\\.refused\\(&reason\\)\\),\\s*\\};\\s*directory::table_totals_batch_reply\\(\\&body, answer\\.reply\\(\\)\\)\\?;"
       }
     }
   ]

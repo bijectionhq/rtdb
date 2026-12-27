@@ -10,7 +10,7 @@ mod receipts_step;
 mod rows_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/append/append_step.rs"]
 mod append_step;
-#[path = "../../../rust/crates/attachment/src/due/due_step.rs"]
+#[path = "../../../rust/crates/history/src/attachment/due/due_step.rs"]
 mod due_step;
 #[path = "../../../rust/crates/writer-index/src/index_stages/registry_step.rs"]
 mod registry_step;

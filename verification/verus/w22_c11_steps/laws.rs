@@ -1,6 +1,6 @@
 //! Consequences of composing the decisions made by the production callers.
 
-use crate::{deadlines_step, erase_seal_step, pool_feed_step, root_step, sources_step};
+use crate::{erase_seal_step, pool_feed_step, root_step, sources_step};
 use crate::contributions::{Contributions, components_fit};
 use crate::union_cost_step::{ComponentChange, stage_component};
 use crate::union_step::{apply_count, retained_charge};
@@ -147,26 +147,6 @@ proof fn an_admitted_range_has_an_owner_and_a_first_entry(
 proof fn no_target_only_seal_with_unregistered_sources(count: usize, owed: bool)
     requires count > 0,
     ensures !erase_seal_step::at_target(count, owed),
-{
-}
-
-proof fn an_explicit_erase_reads_before_cancelling_the_last_version(erased: usize, elapsed: bool)
-    requires erased > 0,
-    ensures
-        deadlines_step::plan(true, false, erased) == deadlines_step::HistoryRead::Read,
-        deadlines_step::cancelled(deadlines_step::gone(erased, false), elapsed),
-        deadlines_step::cancelled(deadlines_step::gone(erased, true), elapsed) == elapsed,
-{
-}
-
-proof fn erasing_the_last_version_ends_every_slot(erased: usize, elapsed: bool)
-    requires erased > 0,
-    ensures deadlines_step::cancelled(deadlines_step::gone(erased, false), elapsed),
-{
-}
-
-proof fn a_surviving_version_preserves_the_clock_decision(erased: usize, elapsed: bool)
-    ensures deadlines_step::cancelled(deadlines_step::gone(erased, true), elapsed) == elapsed,
 {
 }
 

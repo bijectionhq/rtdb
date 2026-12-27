@@ -7,7 +7,7 @@ mod movement_step;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use super::*;
-use rtdb_dues::Disposition;
+use rtdb_fold_persisted::obligations::Disposition;
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::records::{LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase};
 use super::verbs::quarantined_during;

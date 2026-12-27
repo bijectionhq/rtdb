@@ -723,22 +723,6 @@ impl LocalDatabase {
         }
     }
 
-    /// Fold the witness and fire every due deadline in one journal decision.
-    /// Firing can change a slot without advancing the head position.
-    pub fn fire_due_deadlines(&mut self, witnessed: Timestamp) -> io::Result<Result<(), Anomaly>> {
-        self.turn(|writer| match &mut writer.storage {
-            Storage::Memory(db) => {
-                let reply = db.fire_due_deadlines(witnessed);
-                db.reclaim_expired_receipts();
-                Ok(reply)
-            }
-            Storage::Durable { journal, .. } => {
-                journal.witness(WitnessedLower::from_persisted_widened(witnessed))?;
-                let reply = journal.fire()?;
-                journal.finish_reply(reply)
-            }
-        })
-    }
 
     /// Apply a window against the retained witness. Replay installs the
     /// resolved target and clamp even if the opening clock or policy changes.
@@ -1593,51 +1577,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn in_place_deadline_firing_survives_reopen_without_a_new_commit() -> io::Result<()> {
-        use rtdb_history::row_deadline::{Edit, RowRange};
-        use rtdb_typed_model::{model::Value, submit::{Key, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term}};
-        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
-        let _ = submit(&mut db);
-        let table = TableName::new("app", "items").unwrap();
-        let reference = table.table_ref();
-        let request = Submit {
-            retry_key: retry_key(2),
-            ops: vec![
-                Mutation::Put { table, row: PutRow {
-                    id: vec![1], place: b"one".to_vec(),
-                    units: Default::default(), valid_from: None, valid_to: None, expires: None,
-                    columns: [("text".into(), Term::Value(Value::Utf8("due".into())))].into(),
-                } },
-                Mutation::RowDeadline(RowDeadlineEdit {
-                    address: RowDeadlineAddress {
-                        key: Key { table: reference.clone(), bytes: rtdb_value::place::row_key(b"one", &[1]).into() },
-                        role: "expire".into(),
-                    },
-                    edit: Edit::Set { at_micros: 4 },
-                }),
-            ],
-            ..request()
-        };
-        let Evidence::Applied { row_deadlines, .. } = db.submit(
-            &request, [4; 32], &DecisionScope::unrestricted(), Timestamp(2),
-        )?.unwrap() else { panic!("expected armed deadline") };
-        let event = row_deadlines[0].armed.unwrap().event_id;
-        let cut = db.snapshot()?.cut();
-        db.checkpoint(|| Timestamp(100))?;
-        db.fire_due_deadlines(Timestamp(4))?.unwrap();
-        drop(db);
-        let db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
-        let read = db.snapshot()?;
-        assert_eq!(read.cut(), cut);
-        let rows = RowRange { table: Some(&reference), start: &[], end: None };
-        let fired = read.fired_deadlines(rows, None, 1).unwrap();
-        assert_eq!(fired[0].slot.armed.event_id, event);
-        assert_eq!(fired[0].slot.fired_at_micros, 4);
-        drop(db);
-        fs::remove_dir_all(path)
-    }
 
     #[test]
     fn purge_waits_for_keeper_retirement_even_after_replay() -> io::Result<()> {

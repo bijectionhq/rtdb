@@ -12,8 +12,8 @@ pub(crate) open spec fn valid_extent(nil: bool, count: usize) -> bool { !nil && 
 pub(crate) open spec fn canonical(finished: bool, valid: bool) -> bool { finished && valid }
 
 // lean-link: certified_cut = RTDB.System.RegionReturn.completeBase
-pub(crate) open spec fn base_contents_spec(root: usize, deadlines: usize, erases: usize) -> bool {
-    root > 0 && deadlines > 0 && erases > 0
+pub(crate) open spec fn base_contents_spec(root: usize, erases: usize) -> bool {
+    root > 0 && erases > 0
 }
 }
 
@@ -29,9 +29,9 @@ pub(crate) fn base_coordinates(nil: bool, position: u64, same_database: bool, mi
     !nil && position != 0 && same_database && !minimum_time
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == base_contents_spec(root, deadlines, erases)))]
-pub(crate) fn base_contents(root: usize, deadlines: usize, erases: usize) -> bool {
-    root != 0 && deadlines != 0 && erases != 0
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == base_contents_spec(root, erases)))]
+pub(crate) fn base_contents(root: usize, erases: usize) -> bool {
+    root != 0 && erases != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

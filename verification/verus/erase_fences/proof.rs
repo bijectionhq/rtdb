@@ -1,8 +1,6 @@
 extern crate self as rtdb_value;
 #[path = "../../../rust/crates/erase-ledger/src/mark_step.rs"]
 mod mark;
-#[path = "../../../rust/crates/row-deadlines/src/head_fence.rs"]
-mod head;
 
 use rtdb_value::algebra::join::mark_covers;
 use vstd::prelude::*;

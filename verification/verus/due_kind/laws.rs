@@ -1,4 +1,4 @@
-// What the due queue, the move of a database and its disposal rely on (`rtdb_cell_due::due_kind`).
+// What the due queue, the move of a database and its disposal rely on (`rtdb_cell::maintenance::due_kind`).
 use crate::due_kind::{DueKind, Told, has_own_alert, named_by_token, several_per_database, tellings};
 use vstd::arithmetic::div_mod::{lemma_div_is_ordered, lemma_div_pos_is_pos};
 use vstd::prelude::*;

@@ -325,7 +325,7 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
     assert_eq!((cut.through, image.last_masking), (parked.root.through, parked.root.last_masking));
     assert_eq!(*cut, image.cut(), "the head names the root that the park stored");
     assert_eq!(parked.end.chain(), cut.chain, "the park seals on the chain the fence recovered");
-    assert!(parked.due.by_key().contains_key(&rtdb_attachment::due::DueKey::Collect), "the root moved past the empty one it opened from");
+    assert!(parked.due.by_key().contains_key(&rtdb_history::attachment::due::DueKey::Collect), "the root moved past the empty one it opened from");
     assert_eq!(rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().map(|root| root.through), Some(parked.root.through));
 
     let mut woken = wake(&cell, &handle, sealed).await;
@@ -8115,44 +8115,6 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     assert!(matches!(expired.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::KeyExpired))), "{:?}", expired.adapter);
 }
 
-/// The reply to a deadline reservation is lost and its group is never sent. Whether the head holds the reservation or a late
-/// write could still give it one, the writer rolls and serves on, and so does the writer after it.
-#[tokio::test]
-async fn a_lost_reply_to_a_deadline_reservation_stops_no_writer() {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use rtdb_log::deadline::{RowDeadlineAppend, RowDeadlineHead};
-
-    for landed in [true, false] {
-        let cell = Cell::new();
-        let (log, _faults, cold) = faulted_scoped_log(&cell).await;
-        let mut writer = wake(&cell, &log, cold).await;
-        writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
-        let reserve = |writer: &WriterCore| RowDeadlineAppend::new(
-            Lsn(writer.state().head.0 + 1), [9; 32], RowDeadlineRoots { slots: Some([8; 32]), fired: None },
-        ).unwrap();
-        let observed = log.head().await.unwrap();
-        let append = reserve(&writer);
-        if landed { log.reserve_row_deadline_append(observed.clone(), append).await.unwrap(); }
-
-        let _ = writer.writes().begin_write_recovery(crate::pipeline::writer::AttemptError::Reserving(
-            rtdb_log::write_error(WriteError::unknown(UnknownCause::Register)),
-        ));
-        writer.writes().recover_writer().await.unwrap();
-        assert!(matches!(log.reserve_row_deadline_append(observed.clone(), append).await,
-            Err(WriteError::Definite(Refusal::HeadMoved { .. }))), "a late reservation is refused");
-        let head = log.head().await.unwrap();
-        assert_ne!(head.value.segment().unwrap().id, observed.value.segment().unwrap().id, "the segment that owed it is sealed");
-        assert!(matches!(RowDeadlineHead::from_head(&head), Ok(RowDeadlineHead::Open(roots)) if roots.slots != Some([8; 32])));
-        writer.apply_transaction(&put(2, 2, "after")).await.unwrap();
-
-        let append = reserve(&writer);
-        log.reserve_row_deadline_append(log.head().await.unwrap(), append).await.unwrap();
-        drop(writer);
-        let mut next = n1_idle_floor_failover(&cell, &log).await;
-        next.apply_transaction(&put(3, 3, "the next writer")).await.unwrap();
-        assert_eq!(super::visible_docs(&next).await, 3);
-    }
-}
 
 /// A scoped log over injected log faults, with the database's birth head.
 async fn faulted_scoped_log(cell: &Cell) -> (DatabaseLog, Arc<FaultLog<logkeeper::Log>>, Versioned<Head>) {

@@ -15,22 +15,6 @@
       "require": {
         "restore mark exposes only logical versions for cap and marker": "pub struct RestoreMark \\{\\s*pub cap: Version,\\s*pub at: Version,"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/head_access/row_deadlines.rs"
-      ],
-      "require": {
-        "pending dues continues on the logical version line": "cap: rtdb_value::coord::Version\\(undone\\.position\\),\\s*at: rtdb_value::coord::Version\\(undone\\.at\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-services/src/protocol/ports.rs"
-      ],
-      "require": {
-        "pending dues carries typed marker versions to the wire renderer": "pub enum PendingRowDuesResponse \\{[\\s\\S]*?Restored\\(Option<\\(Version, Version, Option<i64>\\)>\\),"
-      }
     }
   ]
 }

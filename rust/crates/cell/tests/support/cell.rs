@@ -23,7 +23,7 @@ pub(crate) use rtdb_budget::memory::MemoryBudget;
 pub(crate) use rtdb_cell::PoolLogs;
 pub(crate) use rtdb_cell::databases::WriterDatabases;
 pub(crate) use {rtdb_cell::decide::LossEvidence, rtdb_cell_membership::outcome::Outcome};
-pub(crate) use {rtdb_cell_due::due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership}, rtdb_cell::node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal}};
+pub(crate) use {rtdb_cell::maintenance::due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership}, rtdb_cell::node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal}};
 
 /// The fixture node owns every due-queue shard of its pool.
 pub struct EveryShard;
@@ -37,7 +37,7 @@ pub struct NoControlProcess;
 
 #[async_trait::async_trait]
 impl RegisterDisposal for NoControlProcess {
-    async fn dispose(&self, claimed: &rtdb_cell_due::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell_due::due_runner::Disposal> {
+    async fn dispose(&self, claimed: &rtdb_cell::maintenance::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell::maintenance::due_runner::Disposal> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No control process answers {} in this fixture", claimed.key())))
     }
@@ -51,7 +51,7 @@ use rtdb_cell::seat::SeatKind;
 pub(crate) use rtdb_cell_registers::name::DatabaseName;
 pub(crate) use rtdb_history::lineage::LineagePolicy;
 pub(crate) use rtdb_cell_registers::records::{LifecycleOutcome, MemberRecord, MemberRole};
-pub(crate) use rtdb_cell_due::due_store::DueStore;
+pub(crate) use rtdb_cell::maintenance::due_store::DueStore;
 pub(crate) use rtdb_cell::residency::Residency;
 pub(crate) use rtdb_erasure::ByReachability;
 pub(crate) use rtdb_catalog::Limits;
@@ -630,7 +630,7 @@ impl<L> Node<L> {
             window,
             custody: rtdb_history::disposal::Custody::Standalone,
             lineage_policy: LineagePolicy::Mutable,
-            access: rtdb_attachment::tenant_access::TenantAccess::for_local(
+            access: rtdb_history::attachment::tenant_access::TenantAccess::for_local(
                 rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,
             )?,
             claim: IdClaim::First,

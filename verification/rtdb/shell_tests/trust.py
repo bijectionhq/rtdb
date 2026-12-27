@@ -518,65 +518,6 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-signed-pools", law, original, (mutant,))
 
-    def test_a_declared_interest_is_told_of_every_change_it_selects(self):
-        told = "a transaction tells its interests of its rows, its series edits, the samples it erased and the tables it drops"
-        judged = "a declaration is judged by the owner and the selection that stand at its address and by both quotas"
-        for law, original, mutant in (
-            ("an interest needs the authority to read every row of its database",
-             "if scope == Some(&ScopeFilter::Unrestricted) { return Ok(()); }", "if scope.is_some() { return Ok(()); }"),
-            ("a commit ends the interests of the rows that it removes, then takes its own edits, and tells what remains",
-             "next.0.retain(|deadline, _| !removes(&deadline.row()));", ""),
-            (judged, "owned: entry.principal == principal,", "owned: true,"),
-            (judged, "MAX_PRINCIPAL_INTERESTS, MAX_DATABASE_INTERESTS)", "usize::MAX, MAX_DATABASE_INTERESTS)"),
-            ("only its owner withdraws an interest",
-             "if self.0.get(deadline).is_some_and(|entry| entry.principal != principal) { return Err(not_owned()); }", ""),
-            ("a changed key without a place tells every interest on its table",
-             "None => { unplaced.insert(table.clone()); }", "None => {}"),
-            ("a restore and a continuing birth arm every interest again",
-             ".rearm_interest(deadline.role.clone(), rearm.event(deadline));", ";"),
-            (told, "\n                .chain(series.iter().map(|(table, key)| (table, key.as_slice()))));", ");"),
-            (told, "interests.observe_tables(decision, &removals.tables);", ""),
-            ("an interest ends with a row whose last version an erase took",
-             "removals.rows.extend(write.emptied_rows.iter().cloned());", ""),
-            ("the append that changes an interest also records the checkpoint of its version",
-             "decided.filter(|_| changed)", "decided.filter(|_| false)"),
-            ("a restore below a retired erase names the earliest version that it still reaches",
-             "earliest_restore(unnamed.0, floor, self.restore_head()?.0)", "Some(unnamed.0)"),
-        ):
-            self.check_rejected_replacements("declared-interests", law, original, (mutant,))
-
-    def test_the_places_that_interests_follow_are_named_mutants(self):
-        for law, original, mutant in (
-            ("a commit that changes a row and signs no address of it is refused",
-             "            if owes_an_address(effect) && keyed_rows.len() == signed { return Err(crate::errors::invalid_record()); }\n", ""),
-            ("a commit that changes a row and signs no address of it is refused",
-             "        } else if address_admitted && owes_an_address(effect) {\n            return Err(crate::errors::invalid_record());\n", ""),
-            ("an address is owed for every row change that an interest or a feed is matched with",
-             "change.owes_an_address(typed_data_table(table), rtdb_value::place::split_key(key).is_some()))", "false)"),
-            ("one function names the row that an effect changes, for the matcher and for the signer",
-             "            Self::EraseVersions { versions, .. } if versions.is_empty() => None,\n", ""),
-            ("the staged head names the places that an erase took a sample from and the rows that it emptied",
-             "candidate.write().erased_series().clone()", "Default::default()"),
-            ("the mask of an inherited erase carries what it takes from the tables that interests follow",
-             "append_lineage_mask(writer_epoch, sections, removals, masked)",
-             "append_lineage_mask(writer_epoch, sections, removals, MaskedPlaces::default())"),
-            ("the mask of an inherited erase carries what it takes from the tables that interests follow",
-             "Ok(MaskedPlaces { rows, series })", "Ok(MaskedPlaces { rows, series: Vec::new(), unnamed: BTreeSet::new() })"),
-            ("the append of a mask keeps the places that it takes from", "        write.masked = masked;\n", ""),
-            ("a mask names each row that it takes a version from, also one that has changed since",
-             "crate::persisted::unmasked_row_keys(self, storage, memory, table, &subjects).await?;", "Vec::new();"),
-            ("an awake restore is refused below a retired erase before its record",
-             "Ask::Name { position } => forks.database.fork_history().require_named_erases(position, self.floor)?,\n        }\n        Ok(Told::Done)\n    }\n}\n\n/// The restore of the parked head",
-             "Ask::Name { .. } => {}\n        }\n        Ok(Told::Done)\n    }\n}\n\n/// The restore of the parked head"),
-            ("a parked restore is refused below a retired erase before its record",
-             "mark hides.\n            Ask::Erases => forks.database.erasure_work().refresh_ledgers_now().await?,\n            Ask::Name { position } => forks.database.fork_history().require_named_erases(position, self.floor)?,\n",
-             "mark hides.\n            Ask::Erases => forks.database.erasure_work().refresh_ledgers_now().await?,\n            Ask::Name { .. } => {}\n"),
-            ("each kind of effect that changes no row says so by name, so a new kind has to say whether it is told of",
-             "| Self::BindingPremise { .. } | Self::LineageAttach(_) => None,\n        }\n    }\n\n    /// What it is",
-             "| Self::BindingPremise { .. } | _ => None,\n        }\n    }\n\n    /// What it is"),
-        ):
-            self.check_rejected_replacements("declared-interests", law, original, (mutant,))
-
     def test_cell_less_serving_is_test_only_mutants(self):
         for law, original, mutant in (
             ("the cell-less authenticator opens only in tests",
@@ -1073,10 +1014,6 @@ class TrustShellTests(ShellCase):
              "self.directory_release(id, &pool)", "self.directory_release(other, &pool)"),
             ("seal and restore pages release after reading history",
              "self.directory_release(admitted.uuid(), &pool)", "self.directory_release(other, &pool)"),
-            ("both pending dues answers release after the post-read scope checks",
-             "self.sealed_read_release(database).await?;\n                return Ok((restored, release))", "old;\n                return Ok((restored, release))"),
-            ("both pending dues answers release after the post-read scope checks",
-             "self.sealed_read_release(database).await?;\n        Ok((page, release))\n    }\n}\n\nfn reopen_pending_dues", "old;\n        Ok((page, release))\n    }\n}\n\nfn reopen_pending_dues"),
             ("discovery rechecks member births for every armed and fired database before release",
              "standing.deadlines.iter().map(|(armed, _, _)| armed.db)\n            .chain(unjudged.iter().copied())", "standing.deadlines.iter().map(|(armed, _, _)| armed.db)"),
             ("discovery rechecks member births for every armed and fired database before release",
@@ -1113,8 +1050,6 @@ class TrustShellTests(ShellCase):
              "UnaryAnswer::batch(entries)", "UnaryAnswer::batch(Vec::new())"),
             ("a failed scope recheck removes its recovery coverage and returns only a refusal",
              "recovery_coverage: None", "recovery_coverage: reply.recovery_coverage"),
-            ("the pending dues read spends its unary release",
-             "pending_row_dues_reply(database_id, result));\n            released_reply(answer,", "pending_row_dues_reply(database_id, result));\n            released_reply(old,"),
             ("every cell directory answer reaches the shared unary spend",
              "self.released(run(&admitted, verbs::heads(", "raw(run(&admitted, verbs::heads("),
             ("every cell directory answer reaches the shared unary spend",
@@ -1127,10 +1062,6 @@ class TrustShellTests(ShellCase):
              "self.released(run(&admitted, verbs::feed_position(", "raw(run(&admitted, verbs::feed_position("),
             ("every cell directory answer reaches the shared unary spend",
              "self.released(run(&admitted, verbs::pool_watch(", "raw(run(&admitted, verbs::pool_watch("),
-            ("every cell directory answer reaches the shared unary spend",
-             "self.released(run(&admitted, verbs::armed_deadlines(", "raw(run(&admitted, verbs::armed_deadlines("),
-            ("every cell directory answer reaches the shared unary spend",
-             "self.released(run(&admitted, verbs::fired_deadlines(", "raw(run(&admitted, verbs::fired_deadlines("),
             ("every cell directory answer reaches the shared unary spend",
              "self.released(run(&admitted, verbs::serving_scope(", "raw(run(&admitted, verbs::serving_scope("),
             ("every cell directory answer reaches the shared unary spend",

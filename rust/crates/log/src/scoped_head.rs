@@ -86,7 +86,6 @@ use crate::given_up::GivenUp;
 use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
 use uuid::Uuid;
 
-use rtdb_history::row_deadline::RowDeadlineRoots;
 use crate::head_annex::{Control, ControlKind, HeadAnnex, control};
 use crate::log_address::{self, log_ref};
 use crate::segment_log::commitment::verify_opening;
@@ -183,13 +182,8 @@ impl RestoreTurn {
 /// What the annex of a head carries from its birth on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BirthAnnex {
-    pub row_deadlines: RowDeadlineRoots,
     /// The standing of a database that is born, in the bytes of the control section. Empty for the default one.
     pub standing: Bytes,
-}
-
-impl From<RowDeadlineRoots> for BirthAnnex {
-    fn from(row_deadlines: RowDeadlineRoots) -> Self { Self { row_deadlines, standing: Bytes::new() } }
 }
 
 enum HeadWrite<'a> {
@@ -1144,9 +1138,6 @@ impl ScopedHeadRegisters {
         let actual = Self::control_basis(&annex)?;
         let kind = next.as_ref().map_or(ControlKind::Standing, Control::kind);
         Self::check_control_edit(&record, observed, actual, expected, kind)?;
-        if annex.row_deadline_append.is_some() {
-            return Err(Refusal::Busy.into());
-        }
         annex.control = next;
         if !control::has_room(
             record.version.0, kind, matches!(actual, ControlBasis::Moving(_)), matches!(&record.head, Head::Sealed { .. }),
@@ -1228,7 +1219,7 @@ impl ScopedHeadRegisters {
         }
     }
 
-    /// Check the final bytes after any row deadline or control edit.
+    /// Check the final bytes after a control edit.
     /// No preexisting head means a create-only birth.
     fn carried_annex(prior: Option<&Bytes>, bytes: &Bytes) -> Result<HeadAnnex, RegisterError> {
         let next = HeadAnnex::decode(bytes).ok_or_else(malformed)?;
@@ -1998,7 +1989,7 @@ impl ScopedHeadRegisters {
     fn check_birth_annex(next: &HeadRecord) -> Result<(), RegisterError> {
         let annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
         let control = annex.selected_control(ControlKind::Standing).cloned();
-        let allowed = HeadAnnex { row_deadlines: annex.row_deadlines, control, ..HeadAnnex::default() };
+        let allowed = HeadAnnex { control, ..HeadAnnex::default() };
         if allowed == annex { Ok(()) } else { Err(malformed()) }
     }
 
@@ -2689,14 +2680,6 @@ impl ScopedHeadRegisters {
                 }
             }
             // The register can reject the exact proposal, never rewrite it.
-            // A pending append must have been resolved at the old segment's end. Logkeeper lets the recovery of a held batch
-            // set no annex, so only that seal keeps one, and its sender settles it on the head that it installed.
-            if matches!(next.head, Head::Open { .. })
-                && envelope.is_none_or(|seal| seal.recovery().is_none())
-                && HeadAnnex::decode(&next.annex).ok_or_else(malformed)?.has_pending_row_deadline_append()
-            {
-                return Err(malformed());
-            }
             // A private birth and its parked cut have one comparison.
             // Verify the exact genesis again against the matched head.
             let supplied;

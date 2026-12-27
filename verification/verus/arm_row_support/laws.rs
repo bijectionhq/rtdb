@@ -10,7 +10,6 @@ pub(crate) open spec fn answer(part: RestsOn, present: bool) -> bool {
     match part {
         RestsOn::Request => true,
         RestsOn::Stored => present,
-        RestsOn::Presence { given } => given || present,
     }
 }
 

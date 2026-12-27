@@ -48,9 +48,9 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, WriterHandle};
 use rtdb_erasure::ByReachability;
 use rtdb_store::register::{Db, Pool};
-use rtdb_cell_due::due_store::DueStore;
-use rtdb_attachment::due::{DuePurpose, DueSet, ReportPosition};
-use rtdb_cell_due::due_runner::FireOutcome;
+use rtdb_cell::maintenance::due_store::DueStore;
+use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
+use rtdb_cell::maintenance::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, Objects, Tag};
@@ -97,7 +97,7 @@ use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Row
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
-use rtdb_attachment::read_selector::ReadSelector;
+use rtdb_history::attachment::read_selector::ReadSelector;
 use rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS;
 use logkeeper::PortError;
 use logkeeper_contract::Clock as _;
@@ -747,7 +747,7 @@ impl Cell {
         self.registers.control_records().bind_pool_domain(&pool, &opened).await?;
         let pool_acts = Arc::new(rtdb_cell::agent::pool_acts::PoolActs::new(network.clone(), &identity, Arc::clone(effects.wall()))?);
         let agent = Agent::new(AgentParts {
-            due_budget: rtdb_cell_due::due_runner::DueBudget::default(),
+            due_budget: rtdb_cell::maintenance::due_runner::DueBudget::default(),
             network,
             job_client: rtdb_identity::network_caps::bind(
                 rtdb_identity::network_caps::JobClient, &job_network,

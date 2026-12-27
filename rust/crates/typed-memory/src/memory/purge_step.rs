@@ -226,14 +226,13 @@ pub fn purge_settled_event_excluded(
 
 /// Checks whether a retained cut requires mutating its state during `purge_payloads`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (removed_rows || ended_armings || affected_series_nonempty),
+    ensures out <==> (removed_rows || affected_series_nonempty),
 ))]
 pub fn cut_needs_payload_purge(
     removed_rows: bool,
-    ended_armings: bool,
     affected_series_nonempty: bool,
 ) -> bool {
-    removed_rows || ended_armings || affected_series_nonempty
+    removed_rows || affected_series_nonempty
 }
 
 /// Checks whether a single-database snapshot can be encoded without a full family checkpoint.

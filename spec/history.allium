@@ -184,7 +184,7 @@
 -- At that position no transaction key can advance further.
 -- Replay requires the exact optional version and retains the selected key's local system time.
 -- An own cut records the nonnegative version of the completed live head.
--- A rebuild from the stored history up to a cut (the census, the row deadlines, the rows of a fork or an import) takes each selected version that stood at the cut once.
+-- A rebuild from the stored history up to a cut (the census, the rows of a fork or an import) takes each selected version that stood at the cut once.
 -- A stored version with a transaction position below zero lies on neither side of a cut, so it refuses each of these rebuilds.
 -- Replaying an unpublished own cut requires that same version and retains the matching local key, including its system time.
 -- A wrong head takes precedence over an already pending cut, and either refusal precedes seal decoding.
@@ -315,7 +315,7 @@
 -- An opening charges the stored bytes of the registers, the schema pages and the statistics page to the execution memory of the whole node, before they are decoded, and each opened head holds its charge until the last head derived from it ends.
 -- An opening that the node has no room for is refused as busy (rtdb/memory-budget-exceeded). It names the database, the bytes and, once the root is read, its largest section. Nothing is quarantined, and the other databases of the node serve on.
 -- Each root that a writer stores moves the charge to its own size. Where the node has no room for the growth the writer serves on, the charge stays as it was, and a large root is told.
--- What the root decodes to, the interest checkpoints and the growth between two roots are not charged.
+-- What the root decodes to and the growth between two roots are not charged.
 -- What is told names the largest section of the part and what makes that section smaller.
 -- The size of each section is also a gauge (rtdb_root_section_bytes) under a fixed set of names. It is counted from the bytes that the root was encoded to, and it names no database and no table.
 -- An ordered raise is the way back. It appends one record without rows. Where the root of the unpublished cut is still refused, since that cut was taken before the raise, the writer rolls its segment, and the boundary cut takes the rows at the head after the raise.
@@ -464,21 +464,8 @@
 -- The highest complete lineage stamp is retained independently of the floor.
 -- Restores preserve them and births join them from the latest source listings.
 -- Its undone interval uses versions at both ends.
--- It also supplies their shared row-deadline slot transitions, restore reconciliation and fired-index keys.
--- Reconstructing slots orders their arms and removals by commit version when system times tie.
--- A removal within the arming commit takes effect before that commit's arms.
--- The durable row-deadline slot root can hold an owner's automatic row expiries in time and row order (R69).
--- Its time range nominates only deadlines at or below the witnessed cutoff.
--- The row order locates the same deadlines when their rows or table are removed.
--- Reapplying automatic expiry edits that leave both orders identical preserves the slot root.
--- A rewind returns the interest range of the slot root to its content at the selected interest checkpoint, and arms every interest found there.
--- It edits only the keys whose rows differ between the current slot root and that checkpoint, found by a structural diff that skips every page the two roots share.
--- A page reference exists only with a height, a length and a database id that its decoder admits.
--- A tree page is written only where its reader opens it: from one to the most rows of its kind, keys or fences in ascending order without overlap, children of one height below, and at most the page size limit.
--- Two page references with the same descriptor authenticate the same rows, so the diff reads pages in proportion to the change since the checkpoint rather than to either range.
--- The rewind checks each checkpointed value it restores, and a key it leaves unchanged keeps its current value.
 
--- A frame of an embedded database has a header of its own arm. It states the segment, one of the seven decision kinds or the opening of the segment, the signed distance from the log position to the version, the ordinal and the hiding digest.
+-- A frame of an embedded database has a header of its own arm. It states the segment, the decision kind or the opening of the segment, the signed distance from the log position to the version, the ordinal and the hiding digest.
 -- The distance can be negative, because decisions that leave the version unchanged also take a log position.
 -- The ordinal counts the decisions at one version behind the one that made it. A submit has ordinal 0. A register has ordinal 0 where a hold took a position, and a later one otherwise. The other five kinds always have a later one.
 -- The first frame of every embedded segment is its opening. It names the version and the ordinal that the segment begins from.
@@ -764,7 +751,7 @@ entity RaisedFloor {
     -- An exact version before the raised version remains retired when both batches have the same system time.
     -- A sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
     -- The act then raises the head annex's restorable floor and publishes a root at the head, which records that floor as its writer history floor; collection then reaps the roots, files and log segments below it, compaction drops the versions below it, and the Changes feed pushes one RestorableFloorsAdvanced for it (read.allium).
-    -- The annex records the floor's version. The cold image must cover the physical position of its frame, with no pending deadline append at or below it.
+    -- The annex records the floor's version. The cold image must cover the physical position of its frame.
     -- A retained receipt is no holder: the raise ends its Exact evidence with the cut (transaction.allium), and the receipt stays.
     -- A raise never passes a cut something still reads.
     -- It goes to the lowest of the requested cut and the cut each holder keeps.
@@ -846,7 +833,6 @@ entity FeedPin {
     -- A recorded release succeeds even if the floor can not advance past the pin at once, because every collection advances it again.
     -- An error after a pin is recorded says that the outcome is open.
     -- The embedded database records the same principal-scoped pin, renewal and release on its own cut line and takes witnessed time from its caller.
-    -- A change interest holds no history. It says that something changed, so its handler reads its source at a cut of its own, or from a cursor that a pin of its own holds.
     -- Raising the keeper floor explicitly, projecting its window for collection and publishing the readable root honor every pin.
     -- R60 refuses a historical checkpoint whose reopened cursor precedes the retained floor.
     -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins and linked fork births.
@@ -1500,19 +1486,6 @@ rule RaiseFloor {
     -- The writer clamps the requested cut to the lowest held cut (RaisedFloor clamping rule) before it logs the record; the fold refuses a raise that does not lie above the one before it.
     -- History compares the opened cut's recorded data time to the time floor, and its version independently to the raised version floor.
     -- Equality is admitted on both lines.
-    -- Floor advancement keeps the newest interest checkpoint at or below the trim bar and every later checkpoint. The bar is the lower of the in-force floor and the newest root that the root register publishes, since the successor of a declared loss starts at that root and the floor can stand above it. While the newest root is not registered nothing is trimmed (RTDB.Reclaim.CheckpointTrim.every_reader_finds_its_checkpoint).
-    -- A continuing fork and an exported image read the checkpoint after their cut was admitted, and the parent may have trimmed since.
-    -- Below the floor of the head that they then read, the read is refused as a retired cut and never answers that there is no interest.
-    -- An export applies this floor even when the head has no deadline slots and the exporter has no deadline store.
-    -- While the database is awake, the owner of its writer deletes the pages of the deadline index that no head names, in rounds of bounded size.
-    -- A round deletes only what it listed before the head moved and what neither the moved head nor any checkpoint of it names. It deletes nothing while an append is undecided or a checkpoint cannot be read.
-    -- A page stays at least five minutes after a round found that nothing names it. A reader of an older head that finds its page gone gets a retryable refusal and never an empty answer.
-    -- A page missing under a head that has not moved since the reader took it is lost. That is a damaged object, which no repeat finds, and the sweep raises the alert for it.
-    -- An erase review removes the superseded pages in rounds of bounded size too, and the erase stays pending until a listing has reached its end. The head lets go of every checkpoint with an erased row before the listing, which leaves out what the head names.
-    -- Each delete is progress that the next review or the next owner finds done.
-    -- A prepared trim of the checkpoints lands only on the head version it was staged over.
-    -- Superseded checkpoints are dropped from the open deadline root, so a pool transfer follows only the retained checkpoints.
-    -- Lineage-mask evidence follows arming identity because an old arming may still be selected at or above the floor.
     -- The asked time of a fork remains its effective cap and does not qualify the selected cut for retention.
     -- When the request falls between writes, the birth root retains the asked time for reads while the genesis catalog and signed point agree on the selected version's recorded time.
     -- The genesis catalog omits the time for an untimed selection.
@@ -1635,8 +1608,6 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A fresh managed submission checks the current active grant before the host callback and again on the publishing member.
     -- Raw submission cannot order for managed members. Only the replay fold installs an already decided record.
     -- A managed pin, cursor or expiry order requires an active control turn. Its private journal candidate loses the loan on callback exit.
-    -- Deadline firing checks publication and the active register before changing slots. Its stationary turn needs no new head or family epoch.
-    -- A suspended reader can inspect pending deadlines without firing. Recovery installs the recorded slots without planning a second firing.
     -- Clock witnessing, expiry of old evidence, inherited erase settlement, collection and retained reply comparison do not issue fresh user writes.
     -- A suspended split parent returns its own fence before evaluating the closing cut or the children.
     -- A registered member cannot freeze, rewind or retire itself through raw standalone operations.
@@ -1650,13 +1621,11 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- Parent end and the standalone target exemption keep their own rules. A supplied fence always binds.
     -- Invalidating an uncertain journal handle issues no retirement and no disposal evidence.
     -- Admission requires the successor still at its first frame.
-    -- A row branch requires no live deadline or change interest. A continuation rebinds ordinary duties and interests at birth.
     -- A kept restore copy never succeeds a writer. Frozen, single and ordered split destinations remain distinct.
-    -- Reopening reconstructs the deadline from the decision.
     -- An embedding application supplies the tier and one clock reading, never an assertion that the hold still stands.
     -- An external clock supplies that reading independently of assigned commit stamps.
     -- Logical fixtures use the directory order including removed members, even when the sealed writer itself never advances.
-    -- The same half-open interval governs retained reads, indexed changes, frozen pending deadlines and new forks.
+    -- The same half-open interval governs retained reads, indexed changes, and new forks.
     -- The first observation at or beyond the deadline closes the embedded hold on its native ledger.
     -- The installation publishes that closure before returning the observation, including a refusal or a closed fork list.
     -- An earlier clock sample cannot restore access, including after recovery.
@@ -1880,7 +1849,7 @@ invariant AlignedBirth {
 -- A named fork consumes exactly the first child position above the inherited cap, with a stamp strictly above the inherited time and no earlier than the current parent stamp.
 -- Its control entry creates no user global, retry receipt or witnessed lower bound.
 -- A retained copy of a rewind takes the original head before truncation, after all fallible rewind checks and before either result is visible.
--- Refusal of the cap, copy identity, deadline reconciliation or marker publishes neither result.
+-- Refusal of the cap, copy identity or marker publishes neither result.
 -- Terminal succession compares the standing head before checking that the published, live, unfiltered child forked directly at that exact position.
 -- A successful terminal succession closes further write admission in the shared family ledger.
 -- A detached simulation copies every live family member or refuses the capture, rebinding pending purge leases exclusively to the copied histories.

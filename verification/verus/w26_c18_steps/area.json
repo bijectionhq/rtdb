@@ -1,10 +1,9 @@
 {
-  "summary": "Mark frame admission, keyed message parts, listener probes, row due gauges, decimal cells and held version accounting.",
+  "summary": "Production decisions in w26 c18 steps for the listed callers.",
   "caller_sources": [
     "rust/crates/adapter-services/src/idle_owner/mark_codec.rs",
     "rust/crates/crypto/src/keyed_message.rs",
     "rust/crates/host/src/health/checks.rs",
-    "rust/crates/host/src/meters/row_dues.rs",
     "rust/crates/tx/src/typed/cells/common.rs"
   ],
   "flags": [
@@ -39,16 +38,6 @@
     "proof::checks_step::status": "rust/crates/host/src/health/checks_step.rs",
     "proof::checks_step::body": "rust/crates/host/src/health/checks_step.rs",
     "proof::checks_step::response": "rust/crates/host/src/health/checks_step.rs",
-    "proof::row_dues_step::idle_name": "rust/crates/host/src/meters/row_dues_step.rs",
-    "proof::row_dues_step::late_name": "rust/crates/host/src/meters/row_dues_step.rs",
-    "proof::row_dues_step::longest_name": "rust/crates/host/src/meters/row_dues_step.rs",
-    "proof::row_dues_step::waits_key": "rust/crates/host/src/meters/row_dues_step.rs",
-    "proof::row_dues_step::kind_key": "rust/crates/host/src/meters/row_dues_step.rs",
-    "proof::row_dues_step::waits_label": "rust/crates/host/src/meters/row_dues_step.rs",
-    "proof::row_dues_step::scrape_bytes": "rust/crates/host/src/meters/row_dues_step.rs",
-    "proof::row_dues_step::millis_per_second": "rust/crates/host/src/meters/row_dues_step.rs",
-    "proof::row_dues_step::age_millis": "rust/crates/host/src/meters/row_dues_step.rs",
-    "proof::row_dues_step::late_samples": "rust/crates/host/src/meters/row_dues_step.rs",
     "proof::common_step::scale_byte": "rust/crates/tx/src/typed/cells/common_step.rs",
     "proof::common_step::precision_fits": "rust/crates/tx/src/typed/cells/common_step.rs",
     "proof::common_step::places_fit": "rust/crates/tx/src/typed/cells/common_step.rs",
@@ -482,176 +471,6 @@
         {
           "file": "rust/crates/host/src/health/checks_step.rs",
           "function": "response",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_idle_name": {
-      "defect": "Changes the exported name rtdb_due_shards_idle_seconds.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "    \"rtdb_due_shards_idle_seconds\"\n",
-          "replace": "    \"rtdb_due_shards_idle_seconds_other\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "idle_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_late_name": {
-      "defect": "Changes the exported name rtdb_row_due_late_oldest_age_seconds.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "    \"rtdb_row_due_late_oldest_age_seconds\"\n",
-          "replace": "    \"rtdb_row_due_late_oldest_age_seconds_other\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "late_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_longest_name": {
-      "defect": "Changes the exported name rtdb_due_longest_step_seconds.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "    \"rtdb_due_longest_step_seconds\"\n",
-          "replace": "    \"rtdb_due_longest_step_seconds_other\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "longest_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_waits_key": {
-      "defect": "Changes the exported name waits.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "    \"waits\"\n",
-          "replace": "    \"waits_other\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "waits_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_kind_key": {
-      "defect": "Changes the exported name kind.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "    \"kind\"\n",
-          "replace": "    \"kind_other\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "kind_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_waits_label": {
-      "defect": "Labels a waiting age as the overall age.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "    if waits { \"true\" } else { \"false\" }\n",
-          "replace": "    \"false\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "waits_label",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_scrape_bytes": {
-      "defect": "Reserves only half the scrape budget.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "    8192\n",
-          "replace": "    4096\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "scrape_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_millis_per_second": {
-      "defect": "Scales milliseconds as centiseconds.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "    1_000\n",
-          "replace": "    100\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "millis_per_second",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_age_millis": {
-      "defect": "Exports the overall age for waiting rows.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "fn age_millis(waits: bool, oldest: i64, waiting: i64) -> i64 {\n    if waits { waiting } else { oldest }\n}\n",
-          "replace": "fn age_millis(waits: bool, oldest: i64, waiting: i64) -> i64 {\n    oldest\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "age_millis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c18_row_dues_late_samples": {
-      "defect": "Reverses the two confirmed late series.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "find": "    [(false, age_millis(false, oldest, waiting)), (true, age_millis(true, oldest, waiting))]\n",
-          "replace": "    [(true, waiting), (false, oldest)]\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/row_dues_step.rs",
-          "function": "late_samples",
           "category": "postcondition not satisfied"
         }
       ]

@@ -232,14 +232,14 @@ pub enum SeekVersionsMode {
     VisibleAll,
 }
 
-/// Routes index and row-deadline tables to `VisibleAt`, and ordinary tables to `VisibleAll`.
+/// Routes index tables to `VisibleAt`, and ordinary tables to `VisibleAll`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is VisibleAt <==> (is_index_table || is_deadlines_table),
-        out is VisibleAll <==> (!is_index_table && !is_deadlines_table),
+        out is VisibleAt <==> (is_index_table),
+        out is VisibleAll <==> (!is_index_table),
 ))]
-pub fn seek_versions_mode(is_index_table: bool, is_deadlines_table: bool) -> SeekVersionsMode {
-    if is_index_table || is_deadlines_table {
+pub fn seek_versions_mode(is_index_table: bool) -> SeekVersionsMode {
+    if is_index_table {
         SeekVersionsMode::VisibleAt
     } else {
         SeekVersionsMode::VisibleAll

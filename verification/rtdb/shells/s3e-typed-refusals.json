@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_queue.rs"
+        "rust/crates/cell/src/maintenance/due_queue.rs"
       ],
       "require": {
         "Retired erase jobs refuse during queue selection": "fn is_after_erase\\(&self\\) -> bool \\{\\s*self\\.kind == DueKind::AfterErase\\s*&& self\\.token\\(\\)\\.is_some_and\\(\\|token\\| marker_token::erase_token\\(token\\.as_bytes\\(\\)\\)\\.is_some\\(\\)\\)\\s*\\}[\\s\\S]*?fn is_scope_job\\(&self\\) -> bool \\{\\s*self\\.kind == DueKind::ScopeJob && marker_token::scope_job_id\\(self\\.id\\.as_bytes\\(\\)\\)\\s*\\}[\\s\\S]*?if marker\\.kind == DueKind::AfterErase && !marker\\.is_after_erase\\(\\) \\{ return None; \\}\\s*if marker\\.kind == DueKind::ScopeJob && !marker\\.is_scope_job\\(\\) \\{ return None; \\}",
@@ -77,16 +77,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_runner/firing.rs"
-      ],
-      "require": {
-        "The runner checks retired payloads for this invitation before relocation or retiming": "pub\\(crate\\)\\s*async\\s*fn\\s*fire_work\\([\\s\\S]*?let\\s*timers\\s*=\\s*self\\.registers\\.timers\\(\\);\\s*self\\.check_payload\\(work\\)\\.await\\?;\\s*if\\s*split\\s*&&\\s*timers\\.relocate\\(work\\)\\.await\\?[\\s\\S]*?async fn check_payload(?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s*work\\.marker\\.kind\\s*\\{\\s*DueKind::RowDeadline\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(payload\\)\\s*=\\s*timers\\.current_marker_name\\(work\\)\\.await\\?\\s*\\{\\s*row_payload\\(&work\\.marker,\\s*&payload\\)\\?;\\s*\\}\\s*\\}\\s*DueKind::AfterErase\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(payload\\)\\s*=\\s*timers\\.current_marker_name\\(work\\)\\.await\\?\\s*\\{\\s*after_erase_payload\\(&work\\.marker,\\s*&payload\\)\\?;\\s*\\}\\s*\\}\\s*_\\s*=>\\s*\\{\\}\\s*\\}\\s*Ok\\(\\(\\)\\)",
-        "A decoded row deadline and erase follow-up must pass Home admission": "fn row_payload\\([\\s\\S]*?serde_json::from_str\\(payload\\)\\.map_err\\([^\\n]*\\?;\\s*row_deadlines::require_home_target\\(timer\\.target\\)\\?;[\\s\\S]*?fn after_erase_payload\\([\\s\\S]*?AfterErase::decode_invitation\\(payload\\)\\s*\\.map_err\\([^\\n]*\\)\\?\\s*\\.ok_or_else\\(extension_required\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell-due/src/due_queue.rs"
+        "rust/crates/cell/src/maintenance/due_queue.rs"
       ],
       "require": {
         "The admission payload belongs to the generation later compared by the claim": "async fn current_marker_name\\(&self, work: &DueWork\\) -> Result<Option<String>> \\{\\s*Ok\\(self\\.entry\\(&work\\.marker\\)\\.await\\?\\s*\\.filter\\(\\|entry\\| entry\\.generation == work\\.generation\\)\\s*\\.and_then\\(\\|entry\\| entry\\.body\\.name\\)\\)"
@@ -94,24 +85,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
-      ],
-      "require": {
-        "Every explicit retired row target refuses even when it names owner zero": "fn require_home_target\\(target: rtdb_attachment::timer::DueTarget\\) -> Result<\\(\\)> \\{\\s*if !target\\.is_unsharded\\(\\) \\{\\s*return Err\\(super::firing::extension_required\\(\\)\\);",
-        "Direct row fire refuses the target before publishing a fire": "pub async fn fire_due\\(\\s*registers:[\\s\\S]*?require_home_target\\(due\\.target\\)\\?;[\\s\\S]*?fire_timer\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/head_access/row_deadlines.rs"
-      ],
-      "require": {
-        "Fired-index verification refuses a retired target before standing or forgetting": "async fn verified_fired\\([^}]*?match self\\.fired_standing\\(pool, &due\\)\\.await\\? \\{[\\s\\S]*?FiredStanding::Unlisted\\(EntryLeft::Forget\\) => \\{\\s*let fired = self\\.registers\\.fired_dues\\(\\);\\s*let listed = fired\\.listed\\(pool, due\\)\\.await\\?;[\\s\\S]*?async fn fired_standing\\([^}]*?\\{\\s*rtdb_cell_due::due_runner::row_deadlines::require_home_target\\(due\\.timer\\.target\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/attachment/src/due.rs"
+        "rust/crates/history/src/attachment/due.rs"
       ],
       "require": {
         "Only Home follow-ups with matching purpose evidence decode as executable erase invitations": "fn\\s*decode_invitation\\(payload:\\s*&str\\)\\s*->\\s*serde_json::Result<Option<Self>>\\s*\\{\\s*let\\s*wire:\\s*AfterEraseWire\\s*=\\s*serde_json::from_str\\(payload\\)\\?;\\s*Ok\\(wire\\.try_into\\(\\)\\.ok\\(\\)\\)[\\s\\S]*?let\\s*AfterEraseWire\\s*\\{\\s*position,\\s*owed,\\s*owner,\\s*placed,\\s*database,\\s*rewrite,\\s*frames\\s*\\}\\s*=\\s*wire;\\s*let\\s*rewrite\\s*=\\s*rewrite\\.map\\(\\|payload\\|\\s*\\{\\s*let\\s*distinct\\s*=\\s*payload\\.issuer\\s*!=\\s*database;\\s*let\\s*named\\s*=\\s*!payload\\.cell\\.is_empty\\(\\);\\s*\\(payload,\\s*distinct,\\s*named\\)\\s*\\}\\);\\s*let\\s*evidence\\s*=\\s*purpose::invitation\\(owner\\.is_unsharded\\(\\),\\s*placed,\\s*owed,\\s*rewrite,\\s*frames\\)\\.map_err\\(\\|why\\|\\s*match\\s*why\\s*\\{\\s*InvalidInvitation::NotHome\\s*=>\\s*\"An\\s*erase\\s*follow\\-up\\s*requires\\s*the\\s*Home\\s*log\",\\s*InvalidInvitation::EvidenceMismatch\\s*=>\\s*\"An\\s*erase\\s*follow\\-up\\s*lacks\\s*its\\s*purpose's\\s*evidence\",\\s*\\}\\)\\?;\\s*Ok\\(match\\s*evidence\\s*\\{\\s*Evidence::Review\\(turn\\)\\s*=>\\s*Self\\s*\\{\\s*database,\\s*position,\\s*purpose:\\s*AfterErasePurpose::ReviewArchive\\s*\\{\\s*turn\\s*\\}\\s*\\},\\s*Evidence::Retire\\s*=>\\s*Self::router_retirement\\(database,\\s*position\\),\\s*Evidence::Rewrite\\(rewrite\\)\\s*=>\\s*Self::rewrite_condemned\\(rewrite\\.issuer,\\s*position,\\s*database,\\s*rewrite\\.cell,\\s*Timestamp\\(rewrite\\.due_micros\\)\\),\\s*Evidence::Destroy\\(frames\\)\\s*=>\\s*Self::destroy_frames\\(database,\\s*position,\\s*frames\\.member,\\s*Timestamp\\(frames\\.due_micros\\)\\),\\s*\\}\\)"

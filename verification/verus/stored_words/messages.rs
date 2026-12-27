@@ -44,22 +44,6 @@ impl Uuid {
 
 }
 
-pub mod row_deadline {
-    use super::Uuid;
-
-    #[derive(Clone, Copy)]
-    pub struct Armed { pub at_micros: i64, pub event_id: Uuid }
-    #[derive(Clone, Copy)]
-    pub enum Edit<Offset> {
-        Set { at_micros: i64 },
-        Move { event_id: Uuid, at_micros: i64 },
-        Cancel { event_id: Uuid },
-        SetAtCommit { plus_micros: Offset },
-        MoveAtCommit { event_id: Uuid, plus_micros: Offset },
-        SetMinimum { at_micros: i64, plus_micros: Offset },
-    }
-}
-
 pub mod filter {
     use super::model::ValidTime;
 
@@ -82,27 +66,15 @@ pub mod model {
 
 pub mod submit {
     use crate::timestamp::Timestamp;
-    use super::{Bytes, id::TableRef, row_deadline::{Armed, Edit}};
+    use super::{Bytes, id::TableRef};
 
     #[derive(Clone, Copy)]
     pub enum Instant { At(i64), CommitTime { plus_micros: i64 } }
     #[derive(Clone, Copy)]
     pub enum HistoryWindow { NotBefore(Timestamp), Before(Timestamp), Between { not_before: Timestamp, before: Timestamp } }
     #[derive(Clone, Copy)]
-    pub enum DeadlineMinimumArm { Absolute, CommitRelative }
-    #[derive(Clone, Copy)]
     pub struct VersionAt { pub system_from: Timestamp, pub version: u64, pub ordinal: u64 }
     pub struct Key { pub table: TableRef, pub bytes: Bytes }
-    pub struct RowDeadlineAddress { pub key: Key, pub role: String }
-    pub struct RowDeadlineEdit { pub address: RowDeadlineAddress, pub edit: Edit<i64> }
-    pub struct RowDeadlineEdited {
-        pub mutation_ordinal: u32,
-        pub address: RowDeadlineAddress,
-        pub armed: Option<Armed>,
-        pub minimum_arm: Option<DeadlineMinimumArm>,
-    }
-    pub struct RowDeadlineCancelled { pub mutation_ordinal: u32, pub address: RowDeadlineAddress, pub armed: Armed }
-    pub struct CancelledDeadline { pub address: RowDeadlineAddress, pub armed: Armed }
 }
 
 pub mod changes {
@@ -154,41 +126,6 @@ pub mod proto {
             #[derive(Clone, Copy)]
             #[repr(i32)]
             pub enum OnExpire { Drop = 0, Fold = 1 }
-        }
-    }
-    pub mod row_deadline_edited {
-        #[derive(Clone, Copy)]
-        #[repr(i32)]
-        pub enum MinimumArm { Unspecified = 0, Absolute = 1, CommitRelative = 2 }
-    }
-    pub struct RowDeadlineAddress { pub table: Option<TableRef>, pub key: Option<Vec<u8>>, pub role: Option<String> }
-    pub struct ArmedDeadline { pub at_micros: Option<i64>, pub event_id: Option<Vec<u8>> }
-    pub struct RowDeadlineEdited {
-        pub mutation_ordinal: Option<u32>,
-        pub address: Option<RowDeadlineAddress>,
-        pub armed: Option<ArmedDeadline>,
-        pub minimum_arm: Option<i32>,
-    }
-    pub struct RowDeadlineCancelled {
-        pub mutation_ordinal: Option<u32>,
-        pub address: Option<RowDeadlineAddress>,
-        pub armed: Option<ArmedDeadline>,
-    }
-    pub struct CancelledDeadline { pub address: Option<RowDeadlineAddress>, pub armed: Option<ArmedDeadline> }
-    pub struct RowDeadlineEdit { pub address: Option<RowDeadlineAddress>, pub edit: Option<DeadlineEdit> }
-    pub struct DeadlineEdit { pub kind: Option<deadline_edit::Kind> }
-    pub mod deadline_edit {
-        pub struct Move { pub event_id: Option<Vec<u8>>, pub at_micros: Option<i64> }
-        pub struct MoveAtCommit { pub event_id: Option<Vec<u8>>, pub commit_time_plus_micros: Option<i64> }
-        #[derive(Clone, Copy)]
-        pub struct SetMinimum { pub at_micros: Option<i64>, pub commit_time_plus_micros: Option<i64> }
-        pub enum Kind {
-            SetAtMicros(i64),
-            Move(Move),
-            Cancel(Vec<u8>),
-            SetAtCommitTimePlusMicros(i64),
-            MoveAtCommit(MoveAtCommit),
-            SetMinimum(SetMinimum),
         }
     }
     pub struct Instant { pub kind: Option<instant::Kind> }

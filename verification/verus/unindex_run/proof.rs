@@ -9,7 +9,7 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/cell-due/src/due_queue/unindex_run.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/due_queue/unindex_run.rs"]
 mod unindex_run;
 
 mod laws;

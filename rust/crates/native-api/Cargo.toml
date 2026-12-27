@@ -13,7 +13,6 @@ verify = true
 verus = [
     "logkeeper-effects/verus",
     "rtdb-adapter-api/verus",
-    "rtdb-attachment/verus",
     "rtdb-auth/verus",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
@@ -31,7 +30,6 @@ verus = [
 [dependencies]
 rtdb-adapter-feeds.workspace = true
 rtdb-grpc-flight.workspace = true
-rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-database.workspace = true

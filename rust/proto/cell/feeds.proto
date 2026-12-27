@@ -5,7 +5,6 @@ package rtdb.cell.v1;
 import "cell/heads.proto";
 import "cell/lifecycle.proto";
 import "data/evidence.proto";
-import "data/row_deadlines.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 
@@ -24,189 +23,6 @@ message FeedPositionReply {
     PoolWatchPosition position = 1;
     rtdb.data.v1.Refusal refusal = 2;
   }
-}
-
-// ArmedDeadlines. Served by a node of pool. A writer epoch is refused Forbidden.
-// One page of the pool's armed row deadlines across its databases: deadlines
-// set and not yet fired, read from the due queue's per-shard time index, whose
-// due time (when the pool next fires the deadline, at or after its own time)
-// lies in [not_before_micros, through_micros], in the selected table, under
-// row_key_prefix and of purpose. A deadline leaves this set when it fires; its
-// fired slot is pending until its row ends it, listed pool-wide by
-// FiredDeadlines, read per database by rtdb.data.v1 PendingRowDues and
-// delivered by the pool watch's row_dues.
-// Requires a capability of this cell and pool; a deadline is listed only when
-// the capability reads its database's feed (as the pool feed delivers it), and
-// the others are left out unnamed, take no place on the page and are not named
-// by its continuation.
-// A page examines about 1024 index entries and returns at most limit
-// deadlines, in shard order and by due time within a shard; a page that
-// stops early carries a continuation. A page sequence is no snapshot: a
-// deadline armed, fired, moved or re-sharded while it runs may be listed
-// twice or not at all, so a reader polls.
-
-message ArmedDeadlinesRequest {
-  string pool = 1;
-  // Inclusive bounds on the due time, in Store microseconds.
-  optional sint64 not_before_micros = 2;
-  optional sint64 through_micros = 3;
-  rtdb.data.v1.Table table = 4;
-  // Selects the row keys that start with these bytes; empty selects every row
-  // key of the table.
-  bytes row_key_prefix = 5;
-  // Empty selects every purpose.
-  string purpose = 6;
-  optional bytes continuation = 7;
-  // Zero selects the default page size of 64. Maximum 128.
-  uint32 limit = 8;
-  optional uint64 writer_epoch = 9;
-}
-
-message ArmedDeadlinesReply {
-  oneof outcome {
-    ArmedDeadlinesPage page = 1;
-    rtdb.data.v1.Refusal refusal = 2;
-  }
-}
-
-message ArmedDeadlinesPage {
-  repeated ArmedDeadline deadlines = 1;
-  oneof remainder {
-    bytes continuation = 2;
-    rtdb.data.v1.Empty complete = 3;
-  }
-  // The databases of which this page passed a deadline of the selection, or one
-  // that may be of it, without judging it: a database that is quarantined,
-  // moving or entering or leaving a suspension, one whose deadlines or rows
-  // cannot be read, or one that gave no answer. Once several in a row gave none,
-  // the page stops there, or names the rest of what it had listed. Ascending,
-  // each once, and only a database whose feed the capability reads. complete
-  // speaks of every other database. The reader asks for these again at a steady
-  // pace, and one that stays is an incident. RTDB tells its operator of one that
-  // its pages named for ten minutes. The count is required and equals the length
-  // of the list.
-  repeated bytes unjudged_databases = 4;
-  optional uint64 unjudged_databases_count = 5;
-  // How many index keys this page passed that name no database this build can
-  // read. A deadline of the selection may stand behind each, so complete speaks
-  // of everything but these. The keys are not told, and a repeated question
-  // does not judge them: an operator is told of each as an incident. A sequence
-  // of pages may count one twice. Required, zero included.
-  optional uint64 unnamed_entries = 6;
-}
-
-message ArmedDeadline {
-  bytes database_id = 1;
-  rtdb.data.v1.RowDeadlineAddress address = 2;
-  // The deadline's own time.
-  sint64 at_micros = 3;
-  // When the pool next fires it: at_micros, or later once a firing was
-  // deferred or retried.
-  sint64 due_at_micros = 4;
-  bytes event_id = 5;
-}
-
-// Opaque to clients. The binding covers the request's pool, window and selection.
-
-message ArmedDeadlinesCursor {
-  bytes selection_digest = 1;
-  string shard = 2;
-  string after = 3;
-}
-
-// FiredDeadlines. Served by a node of pool. A writer epoch is refused Forbidden.
-// One page of the pool's fired, unclaimed row deadlines across its databases:
-// deadlines that fired and whose slot is still pending, because no write has
-// cancelled it, re-armed or moved it, or deleted its row. It reads the pool's
-// fired index by table and purpose, by purpose and a table-name prefix, or by
-// database.
-// It visits neither armed deadlines nor databases without candidate fires.
-// Every listed due is verified against its database's head as the page reads
-// it: its slot holds that event fired and pending. An index entry the head
-// shows claimed is forgotten, so a claimed deadline is never listed.
-// Every selection requires a capability of this cell and pool and lists only
-// dues whose database feed it reads. A prefix can be used without pool-wide
-// Read. Entries outside that authority are skipped before they can be counted,
-// verified or named by a continuation.
-// A page counts at most 1024 authorized index entries and returns at most limit dues.
-// Order is the database and then an id that says nothing about the row, with
-// table name first for a prefix selection. It is not the order of the row keys.
-// Entries outside row_key_prefix count too, because an entry names no row. The single continuation resumes strictly
-// after the last entry counted. A page sequence is no snapshot: a readable
-// deadline fired and unclaimed for the whole sequence is listed exactly once,
-// or its database is named in unjudged_databases, or a page counts it in
-// unnamed_entries;
-// one that fires or is claimed while it runs may be listed or not.
-// one_per_database lists one due of each database that has one,
-// of any table and purpose, in database order. It answers which databases owe
-// work, so a database with a large backlog takes one place of a page. A page
-// can end early, also without a due, and then carries a continuation. A
-// sequence that ends with complete has named every readable database that held
-// one fired, unclaimed deadline for the whole sequence, or has named it in
-// unjudged_databases, unless a page counts unnamed_entries. An unavailable
-// index refuses the page.
-
-message FiredDeadlinesRequest {
-  string pool = 1;
-  // Supply exactly one of table, table_prefix or one_per_database.
-  rtdb.data.v1.Table table = 2;
-  // The deadline purpose (row-deadline role). Required with table and
-  // table_prefix, and empty with one_per_database.
-  string purpose = 3;
-  // Selects the row keys that start with these bytes; empty selects every row
-  // key in the selected tables. Empty with one_per_database.
-  bytes row_key_prefix = 4;
-  optional bytes continuation = 5;
-  // Zero selects the default page size of 64. Maximum 128.
-  uint32 limit = 6;
-  optional uint64 writer_epoch = 7;
-  // Selects typed tables in this exact schema whose names start with name.
-  // The name prefix must be a nonempty typed identifier.
-  rtdb.data.v1.Table table_prefix = 8;
-  bool one_per_database = 9;
-}
-
-message FiredDeadlinesReply {
-  oneof outcome {
-    FiredDeadlinesPage page = 1;
-    rtdb.data.v1.Refusal refusal = 2;
-  }
-}
-
-message FiredDeadlinesPage {
-  // Each due as PendingRowDues and the pool watch deliver it: its scope (the
-  // database and its writer epoch at the verified head), address, event,
-  // times and signed ticket.
-  repeated rtdb.data.v1.RowDueEvent dues = 1;
-  oneof remainder {
-    bytes continuation = 2;
-    rtdb.data.v1.Empty complete = 3;
-  }
-  // The databases of which this page passed a deadline of the selection, or one
-  // that may be of it, without judging it: a database that is quarantined,
-  // moving or entering or leaving a suspension, one whose deadlines or rows
-  // cannot be read, or one that gave no answer. Once several in a row gave none,
-  // the page stops there, or names the rest of what it had listed. Ascending,
-  // each once, and only a database whose feed the capability reads. complete
-  // speaks of every other database. The reader asks for these again at a steady
-  // pace, and one that stays is an incident. RTDB tells its operator of one that
-  // its pages named for ten minutes. The count is required and equals the length
-  // of the list.
-  repeated bytes unjudged_databases = 4;
-  optional uint64 unjudged_databases_count = 5;
-  // How many index keys this page passed that name no database this build can
-  // read. A deadline of the selection may stand behind each, so complete speaks
-  // of everything but these. The keys are not told, and a repeated question
-  // does not judge them: an operator is told of each as an incident. A sequence
-  // of pages may count one twice. Required, zero included.
-  optional uint64 unnamed_entries = 6;
-}
-
-// Opaque to clients. The binding covers the request's cell, pool and selection.
-
-message FiredDeadlinesCursor {
-  bytes selection_digest = 1;
-  string after = 2;
 }
 
 // PoolWatch: one poll of the pool feed. Served by a node of pool. A writer
@@ -228,8 +44,7 @@ message PoolWatchRequest {
   // sampled, and then every 30 seconds, the node reads the head of each. The
   // first read that succeeds delivers the present head as a change, whether or
   // not the database advanced, unless databases holds its cursor. From then on
-  // it is followed like one a page named. Its fired deadlines from before are
-  // not listed: the reader lists them.
+  // it is followed like one a page named.
   // A page names in not_covered each of these databases that this feed does not
   // serve the caller. One that no page has named either way could not be read
   // yet and is read again.
@@ -273,16 +88,6 @@ message PoolWatchPage {
   repeated PoolWatchChange changes = 2;
   PoolWatchPosition position = 3;
   repeated PoolWatchLifecycle pool_lifecycle = 4;
-  // The fired, unclaimed row deadlines of each database whose change on this
-  // page advanced its fired index, read from the pool's fired index by
-  // database and verified against the database's head as FiredDeadlines
-  // verifies them; a due the capability may not read is left out. At most 128
-  // per page: a database with more is named in clipped_row_due_databases and
-  // listed in full by FiredDeadlines or PendingRowDues.
-  repeated rtdb.data.v1.RowDueEvent row_dues = 8;
-  // The databases whose fired index this page did not read to its end. The
-  // feed does not deliver the rest: the reader lists them.
-  repeated bytes clipped_row_due_databases = 14;
   // Databases of the request's follow that this feed does not serve the caller
   // now. It is one answer for a database that is absent, serves in another
   // pool, lies outside the intervals, or is not the caller's to read by the
@@ -307,7 +112,7 @@ message PoolWatchPage {
   // owners that node asked, and no quorum signs it.
   bytes seal = 13;
   // How many entries the lists of this page have together. Required, zero too: a list that got lost would read as
-  // an empty one, and the reader would take a change, a due or a gap for nothing to do.
+  // an empty one, and the reader would take a change or a gap for nothing to do.
   optional uint64 listed = 16;
 }
 

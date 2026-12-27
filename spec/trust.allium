@@ -296,7 +296,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Assigned chains constrain Erase with the independent access bit 16.
 -- Rights, label coverage, reader projection, grant identity, expiry, the bearer credential and the target database never enter those bytes, so a narrowed or widened grant, a changed label set, a reissued chain, a rotated leaf key and a new credential of the same actor keep every earlier retry key resolvable.
 -- A receipt found in that namespace is disclosed only under the current credential's authorization and reader scope; a receipt it cannot disclose answers without deciding the key again.
--- The Data adapter scopes submission receipts, change interests, read marks and history pins to the same namespace, never to an account subject alone, which the same subject at another issuer or realm would share.
+-- The Data adapter scopes submission receipts, read marks and history pins to the same namespace, never to an account subject alone, which the same subject at another issuer or realm would share.
 -- Every configured local account carries an incarnation the operator assigns: a new one whenever the name is given to another person, the same one across password changes; the single root account has the fixed root incarnation.
 -- The cell's configured policy digest binds every local account's incarnation, so two nodes that disagree on one (and so on its namespace) never both hold the recorded revision and neither decides a configured read or write.
 -- Premise X-11 (rtdb.allium Premise ledger; StablePrincipal, 13 N-L), for local accounts and OIDC: an issuer-qualified OIDC subject and a local account's (name, incarnation) each name one person while any receipt decided under it, tenant audience, fence lineage or permit that names it is retained. OIDC issuers never reassign a subject; an operator never gives an existing incarnation to another person. A password change keeps the account, and so the namespace, by design.
@@ -643,8 +643,6 @@ rule TypedWriteStaysInTheWriteScope {
     -- Where the place is the label, a write is judged on its place before any row is read.
     -- A definition, a prepared index and a drop need a scope that may write every label, also where the table declares no label.
     -- They change what governs every row of the table, and a native declaration asks the same.
-    -- An edit of a row deadline is judged as a delete of its row, since the deadline ends that row.
-    -- A cancelled deadline asks the same, since it keeps a row that would end.
     -- A put is also judged on the label of each live version that it replaces, as a native put is.
     -- That refusal tells the caller that a version which it may not write is at a key that it named, and nothing of its content.
     -- Without the refusal the caller would destroy that version.
@@ -1038,13 +1036,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Typed Submit consumes that projection for its exact database birth and the rights of its possible effects.
 -- A write also requires Read exactly when its resolution reads stored rows that its caller did not supply, because its answer then tells the caller about those rows.
 -- Guards, uniqueness checks and AtomicAdd require Read because their answers depend on stored rows.
--- An edit of a row deadline is one of them when it names the event that the row must hold, as a move and a cancel do.
--- A set of a row deadline is one of them unless the same batch puts the row over all valid time or adds to it, because its refusal tells whether the row is there.
--- A staged part is judged alone, so a set in one part and the put of its row in another requires Read.
 -- A put of given values, a delete or an erase of given identities requires no Read, although a table's own limits can refuse them.
--- The answer to a removal lists the deadlines that ended with the row, so it tells a caller without Read that a row with a deadline was there.
--- That is a known disclosure, kept because the list is part of the stored receipt and its silent omission would mislead the caller.
--- The signed commitment of a typed decision covers the list, so a caller that got a reply without it could not prove the decision.
 -- A staged part and the terminal part of a publication require the same rights as a typed Submit of their operations.
 -- Publish judges the joined parts as one submission, under the rights and labels that its own caller holds then: the write label, place and unit of every staged row are judged again, and a staged part that reads stored rows requires Read again.
 -- So a capability that was revoked, expired or narrowed after the staging lands nothing that it could not submit at the Publish.
@@ -1120,7 +1112,6 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Append, replay and feed release verify the actor's opaque key, authority arm, authority identifier and authority coordinates before accepting recorded admission bytes.
 -- Re-authorization opens that evidence only in the authenticated target's realm.
 -- A committed write is never admitted again. Its recorded provenance says who admitted it, and what an application does with the work of an actor that was revoked since is the application's rule.
--- A revocation does not end a row deadline that a commit of the revoked actor armed, through a change interest or itself.
 -- A rebind refusal established by authenticated absence at an original birth that has ended is definite.
 
 -- Control records the new authority's stream incarnation and every old authority's complete inventory before completing the cut.

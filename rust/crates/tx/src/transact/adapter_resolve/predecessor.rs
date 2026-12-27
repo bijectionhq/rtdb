@@ -33,12 +33,6 @@ fn add_binding_and_removable_keys(
         let proposed = binding.intent.unit().bytes();
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&proposed)));
     }
-    for (table, key) in submit.removable() {
-        let table = table.table_ref();
-        keys.extend(deadline_ranges(lineage_keys, &class(&table), &table, key.as_deref()).into_iter().map(|range| ReadKey::Seek {
-            table: rtdb_row_deadline_store::row_deadlines_table(), lo: range.0, hi: range.1,
-        }));
-    }
 }
 
 fn add_guard_rows_keys(
@@ -189,7 +183,7 @@ pub(super) fn head(view: &View<'_>) -> Head {
 /// and its receipt.
 /// What the judge asks a predecessor for and the reads of the decision can lack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::transact) enum Piece { Rows, ExpiryEntries, Changes, Coverage, Deadlines }
+pub(in crate::transact) enum Piece { Rows, ExpiryEntries, Changes, Coverage }
 
 impl std::fmt::Display for Piece {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -198,7 +192,6 @@ impl std::fmt::Display for Piece {
             Self::ExpiryEntries => "expiry entries",
             Self::Changes => "changes",
             Self::Coverage => "index coverage",
-            Self::Deadlines => "row deadlines",
         })
     }
 }
@@ -237,12 +230,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     not_known: BTreeSet<Vec<u8>>,
     /// Coverage at the decision basis for each new projection a define names.
     coverage: BTreeMap<(TableName, [u8; 32]), SectionCoverage>,
-    /// The row deadlines armed at the head on each row a branch may remove (by key) and each table it may drop (no
-    /// key): the deadlines a removal cancels.
-    deadlines: BTreeMap<(TableName, Option<Vec<u8>>), Vec<HeldDeadline>>,
-    /// Each row that a branch may write and of which an erase of an earlier record or of this batch names a version, by the
-    /// deadlines that may have ended.
-    asked: BTreeMap<(TableName, Vec<u8>), AskedRow>,
     has_open_ancestor: bool,
     /// The first piece that the judge asked for in this round and that was not read.
     pub(super) lacking: std::sync::OnceLock<(Piece, TableName)>,
@@ -296,7 +283,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             binding_adoption: request.binding_adoption.clone(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
-            coverage: BTreeMap::new(), deadlines: BTreeMap::new(), asked: BTreeMap::new(), row_ends: Default::default(),
+            coverage: BTreeMap::new(), row_ends: Default::default(),
             has_open_ancestor: view_step::open_ancestor_flag(view.meta().ancestors().is_empty(), request.closed_ancestors),
             lacking: Default::default(), awaited: Default::default(),
         }
@@ -316,7 +303,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    fn read_erasure_and_deadlines(&mut self, submit: &adapter::Submit, assigned: Option<Timestamp>) -> Result<()> {
+    fn read_erasure(&mut self, submit: &adapter::Submit, assigned: Option<Timestamp>) -> Result<()> {
         let view = self.view;
         if submit.erases() {
             let found = erasure::unit_versions(view, &self.definitions, submit)?;
@@ -326,30 +313,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let erased = self.unit_versions.iter().map(|version| (version.table.clone(), version.key.clone())).collect();
             self.read_erased_rows(erased, assigned)?;
         }
-        let erased_rows = self.unit_versions.iter().map(|version| (version.table.clone(), Some(version.key.clone())));
-        let removable: BTreeSet<_> = submit.removable().into_iter().chain(erased_rows)
-            .filter(|(table, _)| self.definitions.contains_key(table)).collect();
-        let held = all_read(removable.into_iter().map(|(table, key)| {
-            let held = held_deadlines(view, &table.table_ref(), key.as_deref())?;
-            Ok(((table, key), held))
-        }))?;
-        self.deadlines.extend(held);
         Ok(())
-    }
-
-    fn read_asked_and_closed_units(predecessor: &mut Self, submit: &adapter::Submit, assigned: Option<Timestamp>) -> Result<()> {
-        let view = predecessor.view;
-        let mut asked: BTreeSet<_> = predecessor.unit_versions.iter().map(|version| (version.table.clone(), version.key.clone())).collect();
-        for (table, key) in submit.rows() {
-            if predecessor.definitions.contains_key(&table) && erase_names_row(view, &table.table_ref(), &key) { asked.insert((table, key)); }
-        }
-        let now = assigned.unwrap_or(view.cut.system_time);
-        let asked = all_read(asked.into_iter().filter(|(table, _)| predecessor.definitions.contains_key(table)).map(|(table, key)| {
-            let row = asked_row(view, &table.table_ref(), &key, now)?;
-            Ok(((table, key), row))
-        }))?;
-        predecessor.asked.extend(asked);
-        Self::read_closed_units(predecessor, submit)
     }
 
     fn read_closed_units(predecessor: &mut Self, submit: &adapter::Submit) -> Result<()> {
@@ -403,8 +367,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }).collect();
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
         predecessor.read_guards(request, submit.all_guards(), assigned, answer_replays, submit.rows())?;
-        predecessor.read_erasure_and_deadlines(submit, assigned)?;
-        Self::read_asked_and_closed_units(predecessor, submit, assigned)?;
+        predecessor.read_erasure(submit, assigned)?;
+        Self::read_closed_units(predecessor, submit)?;
         if let Some(time) = assigned {
             let locator = crate::typed::placer::Locator::new(view.head, typed_places);
             predecessor.preload_unit_bindings(submit, &locator, time)?;
@@ -952,18 +916,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         read_pieces::piece(&self.coverage, &(table.clone(), *identity), || self.lacks(Piece::Coverage, table)).copied()
     }
 
-    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> std::result::Result<Vec<HeldDeadline>, Refusal> {
-        let key = (table.clone(), key.map(<[u8]>::to_vec));
-        read_pieces::of_table(self.definitions.contains_key(table), &self.deadlines, &key, || self.lacks(Piece::Deadlines, table))
-            .map(<[HeldDeadline]>::to_vec)
-    }
 
-    fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> std::result::Result<Vec<HeldDeadline>, Refusal> {
-        // A row that is not among them has no version that an erase names, so none of its deadlines has ended.
-        let Some(asked) = self.asked.get(&(table.clone(), key.to_vec())) else { return Ok(Vec::new()) };
-        let erased = erased.iter().map(|at| EraseMark { time: at.system_from, version: at.version, ordinal: at.ordinal }).collect();
-        Ok(asked.ended(&erased))
-    }
 }
 
 fn collect_evolution_coverage_keys<'a>(

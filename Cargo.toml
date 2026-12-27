@@ -9,7 +9,6 @@ default-members = [
     "rust/crates/adapter-server",
     "rust/crates/adapter-services",
     "rust/crates/arrow-ipc",
-    "rust/crates/attachment",
     "rust/crates/auth",
     "rust/crates/aws-dr",
     "rust/crates/azure",
@@ -21,7 +20,6 @@ default-members = [
     "rust/crates/cell-custody",
     "rust/crates/cell-ingress",
     "rust/crates/cell-bridge",
-    "rust/crates/cell-due",
     "rust/crates/cell-evidence",
     "rust/crates/seal-history",
     "rust/crates/served",
@@ -40,7 +38,6 @@ default-members = [
     "rust/crates/deploy-config",
     "rust/crates/domain",
     "rust/crates/dr-recovery",
-    "rust/crates/dues",
     "rust/crates/effects",
     "rust/crates/embedded",
     "rust/crates/engine",
@@ -100,8 +97,6 @@ default-members = [
     "rust/crates/register-schema",
     "rust/crates/resolve",
     "rust/crates/restore-plan",
-    "rust/crates/row-deadline-store",
-    "rust/crates/row-deadlines",
     "rust/crates/s3",
     "rust/crates/scalar",
     "rust/crates/schema-vocab",
@@ -156,17 +151,13 @@ rtdb-adapter-feeds = { path = "rust/crates/adapter-feeds" }
 rtdb-adapter-server = { path = "rust/crates/adapter-server" }
 rtdb-adapter-services = { path = "rust/crates/adapter-services" }
 rtdb-arrow-ipc = { path = "rust/crates/arrow-ipc" }
-rtdb-attachment = { path = "rust/crates/attachment" }
 rtdb-auth = { path = "rust/crates/auth" }
 rtdb-catalog = { path = "rust/crates/catalog" }
 rtdb-cow-tree = { path = "rust/crates/cow-tree" }
 rtdb-erase-ledger = { path = "rust/crates/erase-ledger" }
 rtdb-fold-core = { path = "rust/crates/fold-core" }
 rtdb-fold-persisted = { path = "rust/crates/fold-persisted" }
-rtdb-row-deadline-store = { path = "rust/crates/row-deadline-store" }
-rtdb-row-deadlines = { path = "rust/crates/row-deadlines" }
 rtdb-domain = { path = "rust/crates/domain" }
-rtdb-dues = { path = "rust/crates/dues" }
 rtdb-scalar = { path = "rust/crates/scalar" }
 rtdb-value = { path = "rust/crates/value" }
 rtdb-client = { path = "rust/crates/client" }
@@ -279,7 +270,6 @@ keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23eef9
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-custody = { path = "rust/crates/cell-custody" }
 rtdb-cell-ingress = { path = "rust/crates/cell-ingress" }
-rtdb-cell-due = { path = "rust/crates/cell-due" }
 rtdb-cell-evidence = { path = "rust/crates/cell-evidence" }
 rtdb-seal-history = { path = "rust/crates/seal-history" }
 rtdb-served = { path = "rust/crates/served" }

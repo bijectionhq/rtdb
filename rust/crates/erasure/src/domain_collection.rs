@@ -103,9 +103,7 @@ impl DomainCollection {
             Arc::clone(&self.incidents),
             Arc::new(OpenedParkedFloor { floor: Arc::clone(floor), terminals: self.terminals.clone() }),
             self.objects.clone(),
-        ).with_deadline_copies(floor.due_reporter().map(|reporter| -> Arc<dyn crate::DeadlineCopies> {
-            Arc::new(PoolDeadlineCopies { reporter: Arc::clone(reporter), memory: Arc::clone(&self.options.memory) })
-        })).with_masking_marks(floor.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
+        ).with_masking_marks(floor.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
             .with_pending_retirements(Arc::clone(&self.pending_retirements))
             .with_frame_facts(floor.frame_facts())
             .with_head_codec(floor.head_codec())
@@ -234,40 +232,22 @@ impl DomainReclaim for DomainCollection {
     }
 }
 
-/// The row-deadline copies the pool's timers keep, cleared through the reporter that arms them.
-struct PoolDeadlineCopies {
-    reporter: Arc<dyn rtdb_dues::DueReporter>,
-    memory: Arc<rtdb_budget::memory::MemoryBudget>,
-}
-
-#[async_trait::async_trait]
-impl crate::DeadlineCopies for PoolDeadlineCopies {
-    async fn clear_ended(
-        &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&rtdb_keys::lineage::ErasedPlaces>,
-    ) -> Result<rtdb_log::deadline::ReviewedCopies> {
-        self.reporter.clear_ended_row_deadlines(cell, database, log, basis, &self.memory).await
-    }
-
-    async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &rtdb_keys::lineage::ErasedRows) -> Result<rtdb_erase_ledger::settled::NamedDeadlines> {
-        self.reporter.holds_deadline_of(cell, log, erased, &self.memory).await
-    }
-}
 
 /// Arms what the erase job of an issuer leaves to do. The job runs in the pool that holds the issuer, so it asks as it.
 struct FollowUpDues {
-    reporter: Arc<dyn rtdb_dues::DueReporter>,
+    reporter: Arc<dyn rtdb_fold_persisted::obligations::DueReporter>,
     cell: String,
 }
 
 #[async_trait::async_trait]
 impl crate::EraseFollowUpDues for FollowUpDues {
     async fn arm_rewrite(&self, work: crate::RewriteCondemned) -> Result<()> {
-        let due = rtdb_attachment::due::AfterErase::rewrite_condemned(work.issuer, work.position, work.reader, self.cell.clone(), work.due);
+        let due = rtdb_history::attachment::due::AfterErase::rewrite_condemned(work.issuer, work.position, work.reader, self.cell.clone(), work.due);
         self.reporter.arm_after_erase(work.issuer, due, work.issuer).await
     }
 
     async fn arm_frames(&self, work: crate::DestroyFrames) -> Result<()> {
-        let due = rtdb_attachment::due::AfterErase::destroy_frames(work.issuer, work.position, work.member, work.due);
+        let due = rtdb_history::attachment::due::AfterErase::destroy_frames(work.issuer, work.position, work.member, work.due);
         self.reporter.arm_after_erase(work.issuer, due, work.issuer).await
     }
 }

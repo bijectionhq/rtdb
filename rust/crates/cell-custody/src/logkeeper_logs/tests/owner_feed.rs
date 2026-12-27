@@ -235,7 +235,7 @@ async fn keeper_owner_feed_replay_cannot_substitute_a_current_head_for_a_selecte
     let ceiling = OwnerCursor { seq: 1, ..cursor };
     let through = encode_cursor_token(&ceiling, &AdvanceVector::from([(point.source, point.sequence)]));
     let log = owner.logs.of(&Pool::new("pool")).await.unwrap().database(database);
-    log.create_with_feed_key(Bytes::from_static(b"current"), rtdb_history::row_deadline::RowDeadlineRoots::default(), feed_key).await.unwrap();
+    log.create_with_feed_key(Bytes::from_static(b"current"), rtdb_log::scoped_head::BirthAnnex::default(), feed_key).await.unwrap();
     assert!(owner.logs.tier.scoped_heads().read(&log.db, None).await.is_ok());
 
     let selected = ReplaySpan { to: Some(through.clone()), limit: 1, selection: &owner.selection };

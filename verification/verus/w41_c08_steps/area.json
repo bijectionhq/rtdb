@@ -2,7 +2,7 @@
   "summary": "Pure decisions for re-armed items, the arity of embedded queries, exact primary pages, first changes of a table and continued losses.",
   "caller_sources": [
     "rust/crates/xtql/src/embedded.rs",
-    "rust/crates/cell-due/src/due_queue.rs",
+    "rust/crates/cell/src/maintenance/due_queue.rs",
     "rust/crates/typed-model/src/query.rs",
     "rust/crates/cell/src/lifecycle/seats.rs",
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
@@ -16,7 +16,7 @@
   ],
   "required_functions": {
     "proof::embedded_w41_step::arity_of": "rust/crates/xtql/src/embedded/embedded_w41_step.rs",
-    "proof::due_queue_w41_step::rescheduled": "rust/crates/cell-due/src/due_queue/due_queue_w41_step.rs",
+    "proof::due_queue_w41_step::rescheduled": "rust/crates/cell/src/maintenance/due_queue/due_queue_w41_step.rs",
     "proof::query_w41_step::is_exact_page": "rust/crates/typed-model/src/query/query_w41_step.rs",
     "proof::seats_w41_step::predecessor": "rust/crates/cell/src/lifecycle/seats/seats_w41_step.rs",
     "proof::rows_w41_step::image_known": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
@@ -122,14 +122,14 @@
       "defect": "Lets an arm put off a deadline that the item already had.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_queue_w41_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_queue_w41_step.rs",
           "find": "    let deadline = if at < held.deadline { at } else { held.deadline };\n",
           "replace": "    let deadline = at;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_queue_w41_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_queue_w41_step.rs",
           "function": "rescheduled",
           "category": "postcondition not satisfied"
         }

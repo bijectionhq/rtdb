@@ -38,7 +38,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the first receipt wake uses every published file without an assumed clock floor": "(?s)let earliest_receipt_reclamation_micros = if catalog\\.table_catalog\\(\\)\\.entry\\(&receipts\\)\\.is_some\\(\\) \\{\\s*let tries = catalog\\.tries\\(&receipts\\)\\.await\\?;\\s*rtdb_maintenance::jobs::ReceiptWork::from_files\\(&tries, None\\)\\.next_witness\\.map\\(\\|h\\| h\\.0\\)\\s*\\} else \\{\\s*None\\s*\\};.*?let extra = rtdb_dues::DeriveInput \\{.*?earliest_receipt_reclamation_micros,"
+        "the first receipt wake uses every published file without an assumed clock floor": "(?s)let earliest_receipt_reclamation_micros = if catalog\\.table_catalog\\(\\)\\.entry\\(&receipts\\)\\.is_some\\(\\) \\{\\s*let tries = catalog\\.tries\\(&receipts\\)\\.await\\?;\\s*rtdb_maintenance::jobs::ReceiptWork::from_files\\(&tries, None\\)\\.next_witness\\.map\\(\\|h\\| h\\.0\\)\\s*\\} else \\{\\s*None\\s*\\};.*?let extra = rtdb_fold_persisted::obligations::DeriveInput \\{.*?earliest_receipt_reclamation_micros,"
       }
     },
     {
@@ -70,12 +70,12 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "future horizons rearm above the pacing floor": "(?s)self\\.residency\\.maintain_held.*?maintenance_fire_outcome\\(work, progress, now, delay\\).*?Left::Until\\(at_micros\\) => Left::Until\\(rtdb_cell_due::pacing::pacing_millis\\(at_micros\\)\\),\\s+left => left,\\s+\\};\\s+match fires\\(left, matches!\\(work, MaintenanceWork::ExpireIndex\\(_\\)\\), now_millis, retry_delay_millis\\)"
+        "future horizons rearm above the pacing floor": "(?s)self\\.residency\\.maintain_held.*?maintenance_fire_outcome\\(work, progress, now, delay\\).*?Left::Until\\(at_micros\\) => Left::Until\\(rtdb_cell::maintenance::pacing::pacing_millis\\(at_micros\\)\\),\\s+left => left,\\s+\\};\\s+match fires\\(left, matches!\\(work, MaintenanceWork::ExpireIndex\\(_\\)\\), now_millis, retry_delay_millis\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_runner/firing.rs"
+        "rust/crates/cell/src/maintenance/due_runner/firing.rs"
       ],
       "require": {
         "the maintenance fire reserves before dispatch and settles its successor": "(?s)timers\\.retime\\(work, .*?Attempt::Claim.*?run_claimed\\(self\\.fire_marker.*?let\\s+\\(fired,\\s+again_at,\\s+error\\)\\s+=\\s+fired_outcome\\(outcome,\\s+now\\);.*?ClaimEnd::Discharge => timers\\.settle\\(&claim\\.work, now\\).*?timers\\.retime_fire\\(&claim\\.work, now, again_at, Attempt::Succeeded\\).*?DueKind::Maintenance => .*?self\\.executor\\.maintain\\(db\\(\\)\\?, &MaintenanceWork::Pass\\)"
@@ -83,7 +83,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_queue.rs"
+        "rust/crates/cell/src/maintenance/due_queue.rs"
       ],
       "require": {
         "a simultaneous rearm survives successful settlement": "(?s)pub async fn settle\\(&self, work: &DueWork.*?Cleared::Rearmed = self\\.clear_generation.*?self\\.retime\\(work, now, now, Attempt::Succeeded\\).*?async\\s*fn\\s*unindex_act\\([\\s\\S]*?if\\s*entry\\.generation\\s*!=\\s*generation\\s*\\{\\s*return\\s*Ok\\(Told::Gone\\);\\s*\\}\\s*if\\s*clearing\\s*==\\s*Clearing::Settle\\s*&&\\s*entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\|\\s*claim\\.rearmed\\)\\s*\\{\\s*return\\s*Ok\\(Told::Rearmed\\);\\s*\\}"
@@ -187,8 +187,7 @@
         "the register address includes the realm-checked actor and full issued key": "pub fn key\\(\\&self, cell: \\&Cell\\) \\-> Result<RegisterKey> \\{\\s+let realm = CellName::try_from\\(cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s+if self\\.actor\\.member_in\\(\\&realm\\)\\.is_none\\(\\) \\{\\s+return Err\\(not_admitted\\(\\)\\);\\s+\\}\\s+birth_key\\(cell, \\&digest\\(Purpose::ReceiptOwner, \\&self\\.actor\\), \\&self\\.issued_key\\)\\s+\\}",
         "a binding is named by digests and holds no clear actor or key": "struct\\s+ReceiptBirthRow\\s+\\{\\s+owner:\\s+ActorDigest,\\s+issued_key:\\s+BoundedIdentity,\\s+birth:\\s+ReceiptBirth,\\s+\\}[\\s\\S]*?if\\s+issued_key\\.nonce\\(\\)\\.len\\(\\)\\s+!=\\s+size_of::<ActorDigest>\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(INVALID_RETRY_IDENTITY,\\s+\"A\\s+receipt\\s+birth\\s+is\\s+bound\\s+under\\s+a\\s+derived\\s+ledger\\s+key\"\\)\\);\\s+\\}\\s+ControlFamily::PrincipalReceiptBirth\\.key\\(cell\\.as_str\\(\\),\\s+&\\[&hex_bytes\\(owner\\),\\s+&hex_bytes\\(issued_key\\.as_bytes\\(\\)\\)\\]\\)",
         "existing birth beats the proposed birth and CAS conflict reads the winner": "if let Some\\(original\\) = read_birth\\(\\&register, \\&key, \\&owner\\)\\.await\\? \\{\\s+return Ok\\(original\\);\\s+\\}\\s+rtdb_domain::retry_key::admit_binding\\(owner\\.issued_key\\.horizon\\(\\), now\\)\\?;\\s+let realm = CellName::try_from\\(cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s+let binding = self\\.binding\\(cell, birth\\.database\\)\\.await\\?\\.ok_or_else\\(not_admitted\\)\\?;\\s+if !birth\\.valid\\(\\) \\|\\| birth\\.feed_key != rtdb_log::feed_key::at_birth\\(\\&binding\\.birth\\.feed_key, birth\\.database\\.0\\)\\s+\\|\\| !binding\\.access\\.admits\\(owner\\.actor\\.member_in\\(\\&realm\\)\\)\\s+\\|\\| !self\\.read_route\\(cell, birth\\.database\\)\\.await\\?\\.is_some_and\\(\\|route\\| route\\.value\\.pool == \\*pool\\)\\s+\\{\\s+return Err\\(not_admitted\\(\\)\\);\\s+\\}\\s+let actor = owner\\.revocation\\(cell\\)\\?;\\s+let row = owner\\.row\\(birth\\);\\s+let created = self\\.order_with_terminal_revocations\\(cell, \\|snapshot\\| \\{\\s+if snapshot\\.get\\(\\&actor\\)\\.is_some\\(\\) \\{ return Err\\(not_admitted\\(\\)\\); \\}\\s+Ok\\(register\\.create\\(\\&key, \\&row\\)\\)\\s+\\}\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s+match created \\{\\s+CasOutcome::Applied\\(_\\) => Ok\\(row\\.birth\\),\\s+CasOutcome::Conflict => read_birth\\(\\&register, \\&key, \\&owner\\)\\.await\\?\\.ok_or_else\\(unknown_birth\\),\\s+\\}",
-        "unreadable or mismatched Control rows give no evidence of vacancy": "(?s)async fn read_birth\\(.*?register\\.read\\(key\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?.*?if row\\.value != owner\\.row\\(row\\.value\\.birth\\.clone\\(\\)\\) \\|\\| !row\\.value\\.birth\\.valid\\(\\) \\{\\s*return Err\\(unknown_birth\\(\\)\\);\\s*\\}",
-        "retirement requires lapse and a current lease before deleting the identified row": "Told::Row\\s*\\{\\s*over:\\s*lapsed\\(row\\.value\\.issued_key\\.horizon\\(\\),\\s*Some\\(lease\\.floor\\)\\),\\s*row\\s*\\},[\\s\\S]*?Act::Stands\\(row\\)\\s*=>\\s*\\{\\s*let\\s*row_deadline\\s*=\\s*row\\.value\\.issued_key\\.horizon\\(\\);\\s*if\\s*!self\\.floor_matches_lease\\(cell,\\s*lease,\\s*row_deadline\\)\\.await\\?\\s*\\{\\s*Told::Fenced\\s*\\}\\s*else\\s*\\{\\s*Told::Stands\\(row\\)\\s*\\}\\s*\\}[\\s\\S]*?Act::Delete\\(row\\)\\s*=>\\s*super::delete_row\\(&register,\\s*&row\\)\\.await\\?,"
+        "unreadable or mismatched Control rows give no evidence of vacancy": "(?s)async fn read_birth\\(.*?register\\.read\\(key\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?.*?if row\\.value != owner\\.row\\(row\\.value\\.birth\\.clone\\(\\)\\) \\|\\| !row\\.value\\.birth\\.valid\\(\\) \\{\\s*return Err\\(unknown_birth\\(\\)\\);\\s*\\}"
       },
       "forbid": {
         "receipt birth lookup and creation use no timer but the bounded backoff between CAS attempts": "tokio::time::(?!sleep\\(std::time::Duration::from_micros\\(100 << attempt\\.min\\(6\\)\\)\\))|\\.elapsed\\(\\)"

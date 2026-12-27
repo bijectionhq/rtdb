@@ -84,6 +84,6 @@ mod tests {
         for name in ["unit_bindings", "unit_lineage_attachments", "bounds", "bound_blocks", "bound_times", "bound_ends", "bound_seeds"] {
             assert!(typed_table(OWN, name), "{name}");
         }
-        for name in ["receipts", "batches", "row_deadlines", "_tables", "held", "held$units", "notes"] { assert!(!typed_table(OWN, name), "{name}"); }
+        for name in ["receipts", "batches", "_tables", "held", "held$units", "notes"] { assert!(!typed_table(OWN, name), "{name}"); }
     }
 }

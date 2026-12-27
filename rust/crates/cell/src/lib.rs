@@ -24,7 +24,7 @@
 //!
 //! **Timer before decision:** any timer that covers a decision is created before that decision's CAS. Timers are
 //! create-only, never seal, and never act outside their pool; a fired timer sends a request into its pool, where a
-//! node does the act under the seal rules ([`rtdb_cell_due::due_runner`]).
+//! node does the act under the seal rules ([`crate::maintenance::due_runner`]).
 //!
 //! The registers and timers are inert (T9): every act re-reads the head it depends on, so a stale route, ring or timer
 //! costs a redirect or a wasted wake, never safety.
@@ -89,5 +89,5 @@ pub(crate) mod test_support;
 mod serving_tests;
 
 pub mod node_dues;
-#[cfg(test)]
-mod row_deadline_tests;
+
+pub mod maintenance;

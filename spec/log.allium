@@ -162,8 +162,7 @@
 -- A signed quorum cannot raise the append cutoff, even when every member names the same chain above it.
 -- Both the batch end and its signed commit frontier stay at or below the segment cutoff.
 -- A re-signed batch or an empty beacon may carry a later commit only within that limit.
--- Whole packets, restored markers, time witnesses, deadline decisions and adapter replies use this same signed segment check.
--- A pending deadline decision cannot use a batch extending beyond the held end of a sealed or fenced segment.
+-- Whole packets, restored markers, time witnesses and adapter replies use this same signed segment check.
 -- The exact seal retained for a parked cut carries the checkpoint's segment header, holds the requested position and ends at the checked position and chain.
 -- A committed checkpoint also binds the span, previous chain and plaintext root. Its retained signature may predate commitment.
 -- A rolling writer whose final seal is the first batch of its segment must link that batch to the original chain seed.
@@ -414,7 +413,7 @@
 -- The largest succession stands only beside a Terminal control and fits with the same sections.
 -- A Standing, Resume or Move writes each byte field as one unpadded URL-safe Base64 text. A reader refuses any other form and any text that is not canonical.
 -- The annex is one versioned value of at most 4096 bytes. Its tag names format eleven, and a reader refuses any other tag.
--- Its sections follow in one fixed order: the floor and its log position and time, the row deadline roots, a pending deadline append, the retained deadline slots, the version ceiling, the last masking position, the collection coordinates, the order of a drop, the lineage stamp namespaces, the control and the succession.
+-- Its sections follow in one fixed order: the floor and its log position and time, the version ceiling, the last masking position, the collection coordinates, the order of a drop, the lineage stamp namespaces, the control and the succession.
 -- Every section lies in the head object, so one conditional write changes them together and nothing spills into another object.
 -- No process raises a version ceiling, because a database of one shard has no home that grants leases. Only tests call `raise_version_ceiling`.
 -- Stamp namespaces follow a big-endian count in strictly ascending order, 32 bytes each.
@@ -485,8 +484,8 @@
 -- Invalid direct updates cannot become seals. Every seal presents its own envelope.
 -- A direct update can carry ordinary standing data only. It cannot select a move, a terminal decision or a resume.
 -- A seal's final bounded control must match its preparation. Each reserved kind excludes the other two.
--- Birth requires Cold at version one, at position zero on the empty chain. Its annex contains only inherited deadline roots and an optional Standing.
--- A Hot successor inherits the old annex after resolving pending deadlines against the certified predecessor end.
+-- Birth requires Cold at version one, at position zero on the empty chain. Its annex contains only an optional Standing.
+-- A Hot successor inherits the old annex.
 -- The register may refuse a proposal but always stores the exact head that Logkeeper uses for readback and returns.
 -- Saving signed open votes is optional. Before fencing RTDB waits at most 250 ms and retains at most 16 segment entries.
 -- On takeover Logkeeper selects the highest position held by a quorum of distinct open keepers and the lowest votes that show it.
@@ -979,19 +978,6 @@ rule WriterSubmitGroupingEstimated {
     ensures:
         if acknowledged_submit_batches == 0:
             submits_per_batch == null
-}
-
-rule RowDeadlineRootsFollowExactAppend {
-    -- A reservation binds both resulting roots to the end and authenticated ordered commitments of one keeper append.
-    -- Settlement takes those roots only when that complete atomic append is in the recovered prefix.
-    -- A different append at the same end leaves the preceding roots in place.
-    -- Resolve the historical segment at the reserved position even after a writer change.
-    -- The root-checked PlainBatch supplies membership. Check the header, replication, limits, span and signature independently.
-    -- A singleton selects by its leaf and a longer packet by its signed ordered root.
-    -- Unavailable history does not settle the reservation.
-    when: RowDeadlineAppendSettled(log, through, reserved_last, exact_append, roots_published)
-    ensures:
-        roots_published == (through >= reserved_last and exact_append)
 }
 
 rule UnknownAppendSettlesLive {
@@ -1504,8 +1490,7 @@ rule KeepPreparedMoveHeadFrozen {
 
 rule RaiseRestorableFloor {
     -- Restorable floor advances monotonically via head-annex CAS before retention may retire history below it.
-    -- A policy checkpoint compares the validated hot head once for its floor, physical archive boundary and prepared trim of the interest checkpoints.
-    -- The trim requires matching source slots and no pending deadline append, and preserves the current firing root.
+    -- A policy checkpoint compares the validated hot head once for its floor and physical archive boundary.
     -- A displaced proposal cannot carry those prepared changes across a newer head without revalidation.
     when: FloorRaiseAdmitted(log, new_floor)
     requires: new_floor.value >= log.restorable_floor.value and not log.quarantined
@@ -1740,7 +1725,7 @@ invariant DeclaredLossCoversSuffix {
 -- An ambiguous result is reopened only from the expected successor revision and the matching envelope bytes.
 
 -- SegmentContinuation validates the full successor genesis. A rootless terminal or split fence can bound history reads but cannot be a wake or handover checkpoint.
--- History resolution (`resolve_history_holding`, `checkpoint_genesis`, `predecessor_evidence`, `classify_segment_read_refusal`, and `decided_row_deadline_roots`) never guesses positive release when a keeper returns `Ok(None)` for a declared `Predecessor::Segment`.
+-- History resolution (`resolve_history_holding`, `checkpoint_genesis`, `predecessor_evidence`, `classify_segment_read_refusal`) never guesses positive release when a keeper returns `Ok(None)` for a declared `Predecessor::Segment`.
 -- On a punctured empty predecessor the installed successor's same-database handover checkpoint can release positions at or below its cut, which cannot exceed the fenced end.
 -- Otherwise a decided drop (`Punctured`) releases through the end and a lapsed lease (`Lapsed`) is lost.
 -- A reader release alone confers no deletion authority.
@@ -1759,11 +1744,6 @@ invariant DeclaredLossCoversSuffix {
 -- A scheduled turn, cursor advance or listing cannot acknowledge retirement or pay a lease.
 -- An advancing trim or successful read does not prove retirement.
 -- `Punctured` (a retired `K_S`) proves `HistoryRelease::Dropped`, `Lapsed` (a live or absent `K_S`) reports `HistoryLossEvidence::Lapsed`, and a pending retirement arrives as retryable `Unreachable`.
--- A seal over a Hot head that reserves a row-deadline append fences the segment first, decides the reservation at that end, and names the settled annex in its envelope.
--- The seal goes over exactly the version whose annex was read, so a later annex write refuses it and the settlement runs again.
--- An in-place roll does the same where the head reserves an append, and otherwise leaves the annex to Logkeeper, which carries it unread.
--- A quarantine recovery ends the segment at the held batch and keeps the annex, and the reservation of the recovered segment is settled on the successor.
--- Row-deadline settlement (`decided_row_deadline_roots`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::Uncommitted` only while the reserved position exceeds the end of an active segment.
 -- `held_segment` follows `Predecessor::Checkpoint` links and returns `HeldSegment::Undescribed` on an undescribed `Predecessor::Segment`, rather than reporting `Open`.
 -- `probe_parked_retirement` returns best-effort `opened: Some(segment)` when a regionally tombstoned parked segment's genesis is still readable on keepers so callers can inspect older unretired predecessors without blocking recovery when genesis is gone.
 

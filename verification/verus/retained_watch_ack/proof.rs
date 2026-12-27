@@ -10,8 +10,6 @@ extern crate self as rtdb_typed_model;
 extern crate self as rtdb_schema_vocab;
 extern crate self as rtdb_fold_core;
 extern crate self as rtdb_fold_persisted;
-extern crate self as rtdb_row_deadline_store;
-extern crate self as rtdb_row_deadlines;
 extern crate self as rtdb_domain;
 
 // The native Receipt and Evidence declarations are checked directly.
@@ -20,8 +18,6 @@ extern crate self as rtdb_domain;
 pub struct Payload<const FIELD: usize>(Vec<u8>);
 mod hash { pub type Digest = [u8; 32]; }
 mod id { pub type TableRef = crate::Payload<31>; }
-mod row_deadline { pub type RowAddress = crate::Payload<33>; }
-mod row_deadlines { pub type MaskedPlaces = crate::Payload<32>; }
 mod fence { pub type FenceState = crate::Payload<0>; }
 mod event { pub type EventAdmission = crate::Payload<1>; }
 mod error { pub type Anomaly = crate::Payload<11>; }
@@ -29,11 +25,8 @@ mod submit {
     pub use crate::submission_evidence::Evidence;
     pub type Head = crate::Payload<2>;
     pub type AddResult = crate::Payload<4>;
-    pub type RowDeadlineEdited = crate::Payload<5>;
-    pub type RowDeadlineCancelled = crate::Payload<6>;
     pub type Refusal = crate::Payload<8>;
     pub type Guard = crate::Payload<9>;
-    pub type CancelledDeadline = crate::Payload<10>;
     pub mod decision { pub type Binding = crate::Payload<30>; }
 }
 mod transaction_api {
@@ -161,8 +154,6 @@ use timestamp::Timestamp;
 use std::collections::BTreeMap;
 type Admission = Payload<15>;
 type RowRemovals = Payload<18>;
-type RestoredDeadlines = Payload<29>;
-type ExpiryDeadline = Payload<19>;
 mod log_entry { pub type GenesisAppend = crate::Payload<20>; }
 mod history { pub type IndexHead = crate::Payload<21>; }
 mod erasure { pub type LedgerMark = crate::Payload<22>; }

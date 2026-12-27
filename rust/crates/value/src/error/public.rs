@@ -72,7 +72,6 @@ pub const EXPIRED: Detail = Detail(96);
 pub const SHARD_LATE: Detail = Detail(98);
 pub const NOT_OWNER: Detail = Detail(100);
 pub const GLOBAL_CHANGED: Detail = Detail(102);
-pub const ROW_ABSENT: Detail = Detail(120);
 pub const POOL_NOT_EMPTY: Detail = Detail(121);
 pub const POOL_CLOSED: Detail = Detail(122);
 pub const GRANT_ROOT_ROTATION_STALE: Detail = Detail(123);
@@ -223,7 +222,6 @@ const fn declaration(number: u8) -> Option<(&'static str, Family)> {
         SHARD_LATE => ("rtdb.error/conflict-shard-late", Family::Conflict),
         NOT_OWNER => ("rtdb.error/forbidden-not-owner", Family::Forbidden),
         GLOBAL_CHANGED => ("rtdb/global-changed", Family::Conflict),
-        ROW_ABSENT => ("rtdb.error/conflict-row-absent", Family::Conflict),
         POOL_NOT_EMPTY => ("rtdb.error/conflict-pool-not-empty", Family::Conflict),
         POOL_CLOSED => ("rtdb.error/conflict-pool-closed", Family::Conflict),
         GRANT_ROOT_ROTATION_STALE => ("rtdb.error/conflict-grant-root-rotation-stale", Family::Conflict),

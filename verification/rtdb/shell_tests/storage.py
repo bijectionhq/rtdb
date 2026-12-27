@@ -22,15 +22,6 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("page-successors", law, original, (mutant,))
 
-    def test_secret_store_and_readback_belong_to_the_requested_record(self):
-        law = "the secret of a database is created once and read back"
-        for original, mutant in (
-            ("Told::Opened(self.opened.is_some())", "Told::Opened(true)"),
-            ("series(keys()?, database).create(GENERATION)", "series(keys()?, database).create(2)"),
-            ("&wrapping(database, &record.name())", '&wrapping(database, "")'),
-        ):
-            self.check_rejected_replacements("deadline-copies", law, original, (mutant,))
-
     def test_key_scope_arguments_and_claim_refusal(self):
         ring = "a dedicated keyring uses the domain, full lineage and compartment in order"
         cold = "a cold object binds its immutable name after its unit"

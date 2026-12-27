@@ -16,7 +16,7 @@ use parking_lot::RwLock;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget};
 use tokio::sync::Notify;
 
-use rtdb_attachment::{access::AttachmentAccess, errors::not_held, placement::AttachmentGeneration};
+use rtdb_history::attachment::{access::AttachmentAccess, errors::not_held, placement::AttachmentGeneration};
 
 use crate::DatabaseHandle;
 
@@ -170,7 +170,7 @@ fn no_database(name: &str) -> Anomaly { Anomaly::from_code(crate::errors::NO_SUC
 
 #[cfg(test)]
 mod placement_tests {
-    use rtdb_attachment::placement::AttachmentGeneration;
+    use rtdb_history::attachment::placement::AttachmentGeneration;
 
     use super::{Arc, LocalAttachment, LocalCatalog};
 

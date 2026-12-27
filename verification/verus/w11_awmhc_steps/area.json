@@ -119,7 +119,6 @@
     "proof::speculation_step::prefetch_frame_position": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::prefetch_census_moment": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::prefetch_preresolved_eligible": "rust/crates/writer/src/speculation/speculation_step.rs",
-    "proof::speculation_step::deadline_reader_has_ancestors": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::require_after_decided_valid": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::append_room_available": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -1763,23 +1762,6 @@
         {
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
           "function": "prefetch_preresolved_eligible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_speculation_step_deadline_reader_has_ancestors_ignores_restore": {
-      "defect": "deadline_reader_has_ancestors ignores restore marker.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": "pub fn deadline_reader_has_ancestors(has_restore_marker: bool, ancestors_empty: bool) -> bool {\n    has_restore_marker || !ancestors_empty\n}",
-          "replace": "pub fn deadline_reader_has_ancestors(has_restore_marker: bool, ancestors_empty: bool) -> bool {\n    !ancestors_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "function": "deadline_reader_has_ancestors",
           "category": "postcondition not satisfied"
         }
       ]

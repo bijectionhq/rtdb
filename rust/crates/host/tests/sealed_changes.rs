@@ -29,7 +29,7 @@ use rtdb_auth::{
 };
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::{PoolLogs, head_access::{AdmittedDatabase, HeadAccess}};
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
@@ -52,7 +52,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for DirectoryIngress {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
-        &self, _: &str, _: &Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_attachment::read_bound::ReplicaRead,
+        &self, _: &str, _: &Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_history::attachment::read_bound::ReplicaRead,
     ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         panic!("directory reads use the shared heads route")
     }
@@ -734,7 +734,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 #[tokio::test]
 async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     use rtdb_database::DatabaseHandle;
-    use rtdb_attachment::read_bound::ReadConsistency;
+    use rtdb_history::attachment::read_bound::ReadConsistency;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_session::serving::Attachment;
     use tokio_util::sync::CancellationToken;
@@ -767,7 +767,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
 
     let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap());
     let stale = follower.follower_head().unwrap().cut();
-    let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
+    let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
     let cancellation = CancellationToken::new();
     let below = older.basis.position();
     let query = rtdb_adapter_api::typed::queries(&count_at(db, below).queries).unwrap().remove(0).query;
@@ -787,7 +787,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
         assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_fold_persisted::errors::CUT_RETIRED);
     }
     assert_eq!(
-        attachment.query().admit(rtdb_attachment::read_selector::ReadSelector::exact(older.basis), Timestamp(200), &cancellation).await.err().unwrap().code,
+        attachment.query().admit(rtdb_history::attachment::read_selector::ReadSelector::exact(older.basis), Timestamp(200), &cancellation).await.err().unwrap().code,
         rtdb_fold_persisted::errors::CUT_RETIRED,
     );
 }
@@ -795,7 +795,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
 #[tokio::test]
 async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     use rtdb_database::{DatabaseHandle, read_progress::{FeedAdvance, InflightBasis}};
-    use rtdb_attachment::read_bound::ReadConsistency;
+    use rtdb_history::attachment::read_bound::ReadConsistency;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_session::serving::Attachment;
     use rtdb_typed_model::query::Answer;
@@ -869,7 +869,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(child_db.0).await)).await.unwrap());
     let stale = follower.follower_head().unwrap();
     let held = InflightBasis::of(&stale);
-    let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
+    let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
     let feed = attachment.placed().adapter_feed_family_basis().await.unwrap().unwrap();
     assert!(attachment.placed().adapter_clear_feed(Some(&feed), ()).await.unwrap().is_some());
     let cancellation = CancellationToken::new();
@@ -901,7 +901,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
 
     let child = Arc::new(cell.writer(child_db.0, 3).await);
-    let live = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
+    let live = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open);
     let (fresh, _) = live.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None,
         &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
     assert_eq!(fresh.answers[0].answer, Answer::Count(1));
@@ -977,7 +977,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
         None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
 
     let handle = Arc::new(DatabaseHandle::open(member));
-    let serving = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
+    let serving = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let query = rtdb_adapter_api::typed::queries(&count_at(child, pos).queries).unwrap().remove(0).query;
     let read = || serving.adapter_read_speculative(vec![query.clone()], None, None, &ScopeFilter::Unrestricted, &cancellation, false);
@@ -1018,7 +1018,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     };
     writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
         None, DecisionScope::unrestricted()).await.unwrap();
-    let serving = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&writer))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
+    let serving = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&writer))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let capture = || serving.adapter_read_speculative(vec![], None, None, &ScopeFilter::Unrestricted, &cancellation, false);
     let (_, held, generation, older) = capture().await.unwrap();
@@ -1400,7 +1400,7 @@ async fn a_parked_child_answers_a_binding_probe_until_the_root_erases_the_unit()
     use rtdb_cell::pool_reads::{FamilyMember, PoolReads, PoolReadsParts};
     use rtdb_database::serving::{FamilyPointGrant, MemberRead};
     use rtdb_typed_model::erase::binding::{self, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe};
-    use rtdb_attachment::access::AttachmentAccess;
+    use rtdb_history::attachment::access::AttachmentAccess;
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::{ProtectedRowUnreadable, ScopeTagColumn}};
     use rtdb_domain::cell::Cell as RowCell;
     use tokio_util::sync::CancellationToken;

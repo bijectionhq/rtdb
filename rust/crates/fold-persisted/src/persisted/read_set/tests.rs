@@ -2,19 +2,6 @@ use crate::persisted::page_choice::{Looks, PageSeen, Rows};
 use rtdb_format::page_times::PageTimes;
 use super::*;
 
-#[test]
-fn changing_the_read_cut_discards_settled_deadlines() {
-    use rtdb_value::coord::Cut as Basis;
-
-    let cut = |version| Cut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
-    let event = uuid::Uuid::from_u128(74);
-    let mut reads = ReadSet::new(cut(1));
-    reads.settled_deadlines.insert(event, None);
-    let same = reads.rebase(cut(1), ReadSet::new(cut(1))).unwrap();
-    assert!(same.settled_deadlines.contains_key(&event));
-    let newer = same.rebase(cut(2), ReadSet::new(cut(2))).unwrap();
-    assert!(newer.settled_deadlines.is_empty());
-}
 
 /// Such a row refuses the decision that needs it, and no other. An erase goes on without the cell.
 #[test]

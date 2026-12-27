@@ -1083,7 +1083,6 @@ fn a_node_may_do_all_that_a_pool_move_asks_of_it() {
         (ControlFamily::DueTimeIndex, false, false),
         (ControlFamily::DueBuckets, false, false),
         (ControlFamily::DueItemState, false, false),
-        (ControlFamily::FiredRowDues, false, false),
         // The published membership of the pool that asks for dues, or that is asked.
         (ControlFamily::MembershipSummary, true, false),
         (ControlFamily::MembershipHistory(rtdb_cell_records::records::MembershipHistory::Checkpoint), true, false),

@@ -1,4 +1,4 @@
-//! Node-side [`DueExecutor`] bridging [`DueRunner`](rtdb_cell_due::due_runner::DueRunner) to [`LifecycleActs`],
+//! Node-side [`DueExecutor`] bridging [`DueRunner`](crate::maintenance::due_runner::DueRunner) to [`LifecycleActs`],
 //! [`PoolLog`], [`DueStore`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, X7-r', X12, Amendment 7).
 
@@ -16,26 +16,24 @@ use rtdb_store::register::{Cell, Db, Identified, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Code, Kind, Result};
 use uuid::Uuid;
 
-use rtdb_cell_due::due_runner::{
+use crate::maintenance::due_runner::{
     DueExecutor, DuePlace, Disposal, FireOutcome, MaintenanceWork, HeadFireState,
-    row_deadlines,
 };
 use crate::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
 use rtdb_fold_persisted::domain_reclaim::DomainReclaim as _;
 use rtdb_cell_membership::outcome::Outcome;
 use crate::decide::Place;
-use rtdb_attachment::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, ScopeJobDue};
-use rtdb_attachment::timer::EventTimer;
-use rtdb_cell_due::database_dues::DatabaseDue;
-use rtdb_cell_due::due_queue::{DueKind, DueMarker};
+use rtdb_history::attachment::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, ScopeJobDue};
+use crate::maintenance::database_dues::DatabaseDue;
+use crate::maintenance::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::awaited_births::AwaitedBirths;
 use crate::lifecycle::acts::{DropEvidence, ImportEnd, LifecycleActs, UnboundEnd, WakeBasis};
 use crate::lifecycle::{desk::ActDispatcher, family::Families};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
-use rtdb_cell_due::due_store::DueStore;
+use crate::maintenance::due_store::DueStore;
 use crate::peer::HoldCloseOutcome;
 use rtdb_cell_registers::standing::{Service, Standing, SuspensionId, TerminalDecision};
 
@@ -253,7 +251,7 @@ pub(crate) async fn restore_segment_collections(
     records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>,
     registers: &DueStore, cell: &Cell, pool: &Pool,
 ) -> Result<()> {
-    use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
+    use crate::maintenance::due_runner::BUCKET_REVIEW_EVERY;
     let timers = registers.timers();
     let pass = timers.collection_pass(pool).await?;
     let listed = logkeeper_effects::within(clock, BUCKET_REVIEW_EVERY, records.segment_lease_page(pass.after())).await.ok_or(())
@@ -273,7 +271,7 @@ async fn restore_segment_demand(
     records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>,
     registers: &DueStore, cell: &Cell, pool: &Pool, database: Result<Uuid>,
 ) {
-    use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
+    use crate::maintenance::due_runner::BUCKET_REVIEW_EVERY;
     let db = match database {
         Ok(database) => Db(database),
         Err(error) => {
@@ -538,7 +536,7 @@ impl NodePoolDueWork {
                 tracing::warn!(%issuer, position, %member, code = %error.code.name,
                     "The work that a member still owes an erase did not finish; the next review retries it");
             }
-            return Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(review_at.0) });
+            return Ok(FireOutcome::Later { at: crate::maintenance::pacing::pacing_millis(review_at.0) });
         }
         Err((collector, frames, images))
     }
@@ -592,7 +590,7 @@ impl NodePoolDueWork {
             DestroyLateAction::Done => Ok(FireOutcome::Done),
             DestroyLateAction::RemindTomorrow => {
                 let tomorrow = self.hold_close_now(issuer).await?.0.saturating_add(LOST_REGION_REMINDER_MICROS);
-                Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(tomorrow) })
+                Ok(FireOutcome::Later { at: crate::maintenance::pacing::pacing_millis(tomorrow) })
             }
             DestroyLateAction::Failed => {
                 let errors: Vec<_> = held_late.iter().map(|error| error.code.name).collect();
@@ -786,7 +784,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
         require_base_erase_follow_up(issuer, after)?;
-        if let rtdb_attachment::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, .. } = &after.purpose {
+        if let rtdb_history::attachment::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, .. } = &after.purpose {
             let opener = self.databases.opener();
             let storage = self.databases.collection().erasure_for(&opener.domain_floor());
             let time = KeeperTime::new(&self.log.database(after.database));
@@ -818,7 +816,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()> {
         require_base_erase_follow_up(issuer, after)?;
-        if let rtdb_attachment::due::AfterErasePurpose::RewriteCondemned { .. } = &after.purpose {
+        if let rtdb_history::attachment::due::AfterErasePurpose::RewriteCondemned { .. } = &after.purpose {
             return self.rewrite_condemned_at_writer(issuer, after).await;
         }
         self.retire_routers_at_writer(issuer, after).await?;
@@ -1043,7 +1041,7 @@ pub struct NodeDueParts {
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
-/// Passive node [`DueExecutor`] wired into [`DueRunner`](rtdb_cell_due::due_runner::DueRunner).
+/// Passive node [`DueExecutor`] wired into [`DueRunner`](crate::maintenance::due_runner::DueRunner).
 pub struct NodeDueExecutor {
     cell: Cell,
     pool: Pool,
@@ -1188,7 +1186,7 @@ impl NodeDueExecutor {
     }
 
     async fn maybe_hand_on_lost_rewrite(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
-        if let rtdb_attachment::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, cell, due } = &after.purpose
+        if let rtdb_history::attachment::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, cell, due } = &after.purpose
             && let Some(rtdb_cell_registers::records::DatabaseEnd::Lost(loss)) = self.acts.heads().database_end(issuer).await?
         {
             let taken = AfterErase::rewrite_condemned(*erased_by, after.position, loss.successor.0, cell.clone(), *due);
@@ -1203,7 +1201,7 @@ impl NodeDueExecutor {
     }
 
     async fn fire_after_erase_non_writer(&self, issuer: Db, after: &AfterErase) -> Result<Option<FireOutcome>> {
-        use rtdb_attachment::due::AfterErasePurpose;
+        use rtdb_history::attachment::due::AfterErasePurpose;
         match after.purpose {
             AfterErasePurpose::ReviewArchive { turn } => {
                 use rtdb_erasure::ArchiveVisit;
@@ -1314,7 +1312,7 @@ impl NodeDueExecutor {
             HoldCloseOutcome::Nothing => Ok(FireOutcome::Done),
             HoldCloseOutcome::Elsewhere => {
                 let now = self.work.hold_close_now(issuer).await?;
-                Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(now.0.saturating_add(5_000_000)) })
+                Ok(FireOutcome::Later { at: crate::maintenance::pacing::pacing_millis(now.0.saturating_add(5_000_000)) })
             }
         }
     }
@@ -1584,7 +1582,7 @@ impl NodeDueExecutor {
     async fn run_lifecycle_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
         match purpose {
             DuePurpose::PinExpiry { at_micros } => self.fire_pin_expiry(db, *at_micros).await,
-            DuePurpose::Dispose { at_micros } => self.run_dispose(db, rtdb_cell_due::pacing::pacing_millis(*at_micros)).await,
+            DuePurpose::Dispose { at_micros } => self.run_dispose(db, crate::maintenance::pacing::pacing_millis(*at_micros)).await,
             DuePurpose::Unbound { at_micros } => self.fire_unbound(db, *at_micros).await,
             DuePurpose::Fork { at_micros } => self.fire_fork(db, *at_micros).await,
             DuePurpose::ForkEdge { parent, attempt, at_micros } => self.fire_fork_edge(db, *parent, *attempt, *at_micros).await,
@@ -1604,7 +1602,6 @@ impl NodeDueExecutor {
             DuePurpose::ReceiptReclamation { .. } => self.maintain(db, &MaintenanceWork::Pass).await,
             DuePurpose::FinishErase => self.maintain(db, &MaintenanceWork::FinishErase).await,
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
-            _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner")),
         }
     }
     fn classify_maintenance(state: HeadFireState, work: &MaintenanceWork) -> MaintenanceAction {
@@ -1620,7 +1617,7 @@ impl NodeDueExecutor {
             DuePurpose::Collect { .. } => {
                 let collected = self.work.collect(db).await?;
                 let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-                Ok(match collected.revisit.map(|at| rtdb_cell_due::pacing::pacing_millis(at.0)) {
+                Ok(match collected.revisit.map(|at| crate::maintenance::pacing::pacing_millis(at.0)) {
                     _ if collected.pending != 0 => FireOutcome::NotYet,
                     None => FireOutcome::Done,
                     // The keepers' lower bound can trail this node's clock past the instant.
@@ -1671,10 +1668,6 @@ impl DueExecutor for NodeDueExecutor {
         }
     }
 
-    async fn fire_row_deadline(&self, db: Db, due: &EventTimer) -> Result<()> {
-        let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, due, &self.memory).await?;
-        if fired { Ok(()) } else { Err(log_error(Refusal::Busy)) }
-    }
 
     async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp> {
         let witness = self.acts.heads().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?;
@@ -1711,7 +1704,7 @@ impl DueExecutor for NodeDueExecutor {
         }
     }
 
-    async fn dispose_registers(&self, claimed: &rtdb_cell_due::due_queue::DueMarker) -> Result<Disposal> {
+    async fn dispose_registers(&self, claimed: &crate::maintenance::due_queue::DueMarker) -> Result<Disposal> {
         self.disposal.dispose(claimed).await
     }
 }
@@ -1797,7 +1790,7 @@ mod tests {
             assert_eq!(reopened.retired_key_leases(target.0).await.unwrap().pending_segments, [target.0]);
         }
 
-        use rtdb_cell_due::due_queue::Attempt;
+        use crate::maintenance::due_queue::Attempt;
         let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, target);
         let work = timers.due(&pool, &marker.prefix(), 0, 17).await.unwrap().into_iter()
             .find(|work| work.marker == marker).unwrap();
@@ -1815,7 +1808,7 @@ mod tests {
     #[test]
     fn stalled_demand_reads_do_not_delay_a_healthy_neighbour_until_timeout() {
         use logkeeper_contract::Lsn;
-        use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
+        use crate::maintenance::due_runner::BUCKET_REVIEW_EVERY;
         use rtdb_effects::deterministic::{CallFault, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, SiteFilter};
         use rtdb_reclaim_ledger::collection::CollectionRecords;
 
@@ -1908,9 +1901,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
-        use rtdb_dues::DueReporter;
-        use rtdb_cell_due::due_queue::{Attempt, DueMarker};
-        use rtdb_cell_due::due_runner::CellDueReporter;
+        use rtdb_fold_persisted::obligations::DueReporter;
+        use crate::maintenance::due_queue::{Attempt, DueMarker};
+        use crate::maintenance::due_runner::CellDueReporter;
         use crate::test_support::hosted_cell::HostedCell;
         use rtdb_format::log_record::scope::FreezeAttempt;
         use rtdb_store::register::NodeId;

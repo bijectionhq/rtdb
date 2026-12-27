@@ -172,10 +172,9 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
     match verb {
         Verb::Read => true,
         Verb::DescendantBindingProbe | Verb::Submit | Verb::Changes
-        | Verb::PendingRowDues | Verb::AdvanceRetentionFloor | Verb::Capabilities
+        | Verb::AdvanceRetentionFloor | Verb::Capabilities
         | Verb::WatchSession | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
         | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::RotateGrantRoot | Verb::FeedPosition | Verb::PoolWatch
-        | Verb::ArmedDeadlines | Verb::FiredDeadlines
         | Verb::ServingScope | Verb::WriterContinuation | Verb::Route | Verb::DatabaseEnd | Verb::RetirePool | Verb::RouteChanges
         | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes | Verb::Create | Verb::Drop | Verb::Fork
         | Verb::DiscardFork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::Suspend

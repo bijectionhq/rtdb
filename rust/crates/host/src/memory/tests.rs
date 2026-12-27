@@ -1052,7 +1052,7 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
     let mut client = OperatorClient::new(channel.clone());
     let invalid = RevokePrincipalRequest { principal: vec![1; 31] };
     assert_eq!(client.revoke_principal(invalid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
-    let records = rtdb_cell_due::due_store::DueStore::new(media.registers.clone()).control_records();
+    let records = rtdb_cell::maintenance::due_store::DueStore::new(media.registers.clone()).control_records();
     let cell = Cell::new(MEMORY_CELL);
     assert!(records.terminal_principal_revocations(&cell).await.unwrap().is_empty());
 

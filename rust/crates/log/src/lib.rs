@@ -42,7 +42,6 @@ pub mod restorable_floor;
 pub mod recovery_history;
 mod retry;
 pub mod head_annex;
-pub mod head_snapshot;
 pub mod physical;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod head_step;
@@ -144,4 +143,3 @@ pub mod log_address;
 
 pub mod fence_backed;
 
-pub mod deadline;

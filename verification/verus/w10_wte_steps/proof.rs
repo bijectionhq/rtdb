@@ -3,8 +3,6 @@
 #[path = "../../../rust/crates/writer/src/pipeline/pipeline_step.rs"]
 pub mod pipeline_step;
 
-#[path = "../../../rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs"]
-pub mod row_deadline_step;
 
 #[path = "../../../rust/crates/writer/src/pipeline/seat/seat_step.rs"]
 pub mod seat_step;
@@ -21,7 +19,7 @@ pub mod entry_step;
 #[path = "../../../rust/crates/erasure/src/progress/progress_step.rs"]
 pub mod progress_step;
 
-#[path = "../../../rust/crates/cell-due/src/due_runner/runner_step.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/due_runner/runner_step.rs"]
 pub mod runner_step;
 
 mod laws;

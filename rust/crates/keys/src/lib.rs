@@ -14,7 +14,6 @@ pub mod compartment;
 #[cfg(test)]
 mod contract;
 pub mod database_keys;
-pub mod database_secret;
 pub mod due_signing;
 pub mod family_secrets;
 #[cfg(any(test, feature = "test-support"))]

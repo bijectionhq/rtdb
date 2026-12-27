@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::hash::Digest;
 use rtdb_typed_model::{
     model::{ColumnType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{ChangeError, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL},
+    submit::{ChangeError, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal, RetainedReceipt, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL},
 };
 use rtdb_typed_engine::submit::Predecessor;
 use rtdb_index::total::Overflow;
@@ -38,9 +38,6 @@ struct View {
     erased: BTreeSet<Vec<u8>>,
     /// The projections of staged indexes whose backfill has not covered their table.
     building: BTreeSet<[u8; 32]>,
-    deadlines: Vec<(TableName, rtdb_typed_model::submit::HeldDeadline)>,
-    /// The roles of those of `deadlines` that ended by the clock alone.
-    ended: BTreeSet<&'static str>,
     /// Bound rows (by storage key) this view has not read: the judge asks for them (SHARD-v2 R59).
     bounds_unread: BTreeSet<Vec<u8>>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
@@ -149,15 +146,6 @@ impl Predecessor for View {
 
     fn coverage(&self, _: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> {
         Ok(SectionCoverage { held: 2, missing: u64::from(self.building.contains(identity)), owners: 1 })
-    }
-    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed_model::submit::HeldDeadline>, Refusal> {
-        Ok(self.deadlines.iter()
-            .filter(|(named_table, held)| named_table == table && key.is_none_or(|key| held.row_key == key))
-            .map(|(_, held)| held.clone())
-            .collect())
-    }
-    fn ended_deadlines(&self, table: &TableName, key: &[u8], _: &[VersionAt]) -> Result<Vec<rtdb_typed_model::submit::HeldDeadline>, Refusal> {
-        Ok(self.row_deadlines(table, Some(key))?.into_iter().filter(|held| self.ended.contains(held.role.as_str())).collect())
     }
     fn global_generation(&self, _: &rtdb_typed_model::submit::GlobalRef) -> Option<Version> { None }
     fn erases_in_parts(&self) -> bool { false }
@@ -416,15 +404,6 @@ fn an_unchanged_guard_conflicts_with_a_row_that_expired_since_its_basis() {
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))), "a row the predicate does not match");
 }
 
-#[test]
-fn a_delete_or_a_row_deadline_finds_no_expired_row() {
-    let expired = holding(counter_row(1, Some(110)));
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"c".to_vec(), units: Default::default() };
-    let BatchOutcome::Writes { writes, .. } = outcome(&expired, &submit(vec![delete.clone(), put(b"b", "bob")])) else { panic!("writes") };
-    assert!(writes.iter().all(|write| !matches!(write, Write::Delete { .. })));
-    let BatchOutcome::Writes { writes, .. } = outcome(&holding(counter_row(1, Some(130))), &submit(vec![delete])) else { panic!("writes") };
-    assert!(matches!(writes[0], Write::Delete { .. }));
-}
 
 /// The stored put of `row` at `at`, as the predecessor names it for an erase.
 fn carrying(row: Row, at: i64) -> UnitVersion {
@@ -1011,12 +990,6 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn has_open_ancestor(&self) -> bool { self.0.has_open_ancestor() }
         fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> { self.0.coverage(table, identity) }
-        fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed_model::submit::HeldDeadline>, Refusal> {
-            self.0.row_deadlines(table, key)
-        }
-        fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> Result<Vec<rtdb_typed_model::submit::HeldDeadline>, Refusal> {
-            self.0.ended_deadlines(table, key, erased)
-        }
         fn global_generation(&self, _: &rtdb_typed_model::submit::GlobalRef) -> Option<Version> { None }
         fn binding_time(&self) -> rtdb_typed_model::erase::binding::BindingTime { Default::default() }
         fn binding_adoption(&self) -> Option<&rtdb_typed_model::erase::binding::AdoptionEvidence> { None }
@@ -1251,19 +1224,6 @@ fn a_write_needs_a_label_that_the_caller_may_write() {
         assert_eq!(judged(&by_place, b"team", op).unwrap_err(), Refusal::ProtectedRowUnreadable);
     }
     assert!(matches!(judged(&by_place, b"home", put(b"new", "ada")), Ok(Resolution::Append(_))));
-    // A deadline ends its row, so an edit of one is judged as a delete is.
-    let cancel = |id: &[u8]| {
-        let Mutation::RowDeadline(mut deadline) = arm(id, 0) else { unreachable!() };
-        deadline.edit = rtdb_history::row_deadline::Edit::Cancel { event_id: uuid::Uuid::from_u128(7) };
-        Mutation::RowDeadline(deadline)
-    };
-    for op in [arm(b"c", 500), cancel(b"c")] {
-        assert_eq!(judged(&by_column, b"team", op.clone()).unwrap_err(), Refusal::ProtectedRowUnreadable);
-        assert!(matches!(judged(&by_column, b"other", op), Ok(Resolution::Append(_))));
-    }
-    for op in [arm(b"absent", 500), cancel(b"absent")] {
-        assert_eq!(judged(&by_place, b"team", op).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    }
 }
 
 #[test]
@@ -1572,91 +1532,10 @@ fn ordered_binding_closed_names_the_reference_in_carrier_order() {
     assert_eq!(decide_with(&view, &request).unwrap_err(), refusal);
 }
 
-fn arm(id: &[u8], at_micros: i64) -> Mutation {
-    Mutation::RowDeadline(RowDeadlineEdit {
-        address: rtdb_typed_model::submit::RowDeadlineAddress {
-            key: rtdb_typed_model::submit::Key { table: table().table_ref(), bytes: row_key(b"home", id).into() },
-            role: "expiry".to_owned(),
-        },
-        edit: rtdb_history::row_deadline::Edit::Set { at_micros },
-    })
-}
 
-#[test]
-fn commit_relative_deadlines_use_the_assigned_time_and_deadline_bounds() {
-    use rtdb_history::row_deadline::Edit;
 
-    let view = defined();
-    let relative = |plus_micros| {
-        let Mutation::RowDeadline(mut edit) = arm(b"a", 0) else { unreachable!() };
-        edit.edit = Edit::SetAtCommit { plus_micros };
-        submit(vec![put(b"a", "ada"), Mutation::RowDeadline(edit)])
-    };
-    let order = |request: &Submit| Judge::judge_at(
-        &view, &DecisionScope::unrestricted(), PRINCIPAL, request,
-        Timestamp(120), super::fingerprint, |_| Ok(Timestamp(200)),
-    );
-    for (offset, expected) in [(0, 200), (-200, 0), (i64::MAX, i64::MAX)] {
-        let Resolution::Append(batch) = order(&relative(offset)).unwrap() else { panic!("expected an append") };
-        let BatchOutcome::Writes { row_deadlines, .. } = batch.outcome() else { panic!("expected writes") };
-        assert_eq!(row_deadlines[0].armed.unwrap().at_micros, expected);
-    }
-    assert_eq!(order(&relative(-201)).unwrap_err(), Refusal::RowDeadline { mutation: 1 });
-}
 
-#[test]
-fn mixed_deadline_minimum_uses_the_assigned_time_and_reports_the_winning_arm() {
-    use rtdb_history::row_deadline::Edit;
-    use rtdb_typed_model::submit::DeadlineMinimumArm::{Absolute, CommitRelative};
 
-    let view = defined();
-    let order = |at_micros, plus_micros| {
-        let Mutation::RowDeadline(mut edit) = arm(b"a", 0) else { unreachable!() };
-        edit.edit = Edit::SetMinimum { at_micros, plus_micros };
-        let request = submit(vec![put(b"a", "ada"), Mutation::RowDeadline(edit)]);
-        Judge::judge_at(
-            &view, &DecisionScope::unrestricted(), PRINCIPAL, &request,
-            Timestamp(120), super::fingerprint, |_| Ok(Timestamp(200)),
-        )
-    };
-    for (absolute, offset, expected, arm) in [
-        (160, 0, 160, Absolute),
-        (250, 0, 200, CommitRelative),
-        (183, -17, 183, Absolute),
-        (1, -200, 0, CommitRelative),
-        (300, i64::MAX, 300, Absolute),
-    ] {
-        let Resolution::Append(batch) = order(absolute, offset).unwrap() else { panic!("expected an append") };
-        let BatchOutcome::Writes { row_deadlines, .. } = batch.outcome() else { panic!("expected writes") };
-        let [edited] = row_deadlines.as_slice() else { panic!("expected one deadline edit") };
-        assert_eq!(edited.minimum_arm, Some(arm));
-        assert_eq!(edited.armed.unwrap().at_micros, expected);
-    }
-    assert_eq!(order(100, -201).unwrap_err(), Refusal::RowDeadline { mutation: 1 });
-    assert_eq!(order(-1, 0).unwrap_err(), Refusal::RowDeadline { mutation: 1 });
-}
-
-#[test]
-fn arming_a_deadline_on_a_row_absent_at_the_commit_refuses_row_absent() {
-    assert_eq!(decide(&defined(), &submit(vec![arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 0 });
-    let mut view = defined();
-    let current = row(b"a", "ada", &[]);
-    view.rows.insert((table(), current.key()), vec![current]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
-    assert_eq!(decide(&view, &submit(vec![delete.clone(), arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 1 });
-    assert_eq!(decide(&view, &submit(vec![arm(b"a", 500), delete])).unwrap_err(), Refusal::RowAbsent { mutation: 0 },
-        "a row the batch removes is absent at its commit, whatever the order");
-    let BatchOutcome::Writes { row_deadlines, .. } = outcome(&view, &submit(vec![arm(b"a", 500)])) else { panic!("writes") };
-    assert!(row_deadlines[0].armed.is_some(), "a row present at the commit takes a deadline");
-}
-
-#[test]
-fn arming_a_deadline_on_a_row_expired_at_the_commit_refuses_row_absent() {
-    assert_eq!(decide(&holding(counter_row(1, Some(120))), &submit(vec![arm(b"c", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 0 });
-    assert!(matches!(decide(&holding(counter_row(1, Some(121))), &submit(vec![arm(b"c", 500)])), Ok(Resolution::Append(_))),
-        "live strictly before its expiry");
-
-}
 
 fn expiring_row(id: &[u8], expires: Option<i64>) -> Row { Row { id: id.to_vec(), ..counter_row(1, expires) } }
 
@@ -1682,8 +1561,8 @@ fn page_key() -> rtdb_domain::retry_identity::RetryIdentity {
 fn swept_writes(view: &View, page: Vec<ExpiryEntry>) -> Vec<Write> {
     match sweep(view, page) {
         Ok(Resolution::Append(batch)) => {
-            let BatchOutcome::Writes { writes, adds, row_deadlines, erasures, .. } = batch.into_outcome() else { panic!("writes") };
-            assert!(adds.is_empty() && row_deadlines.is_empty() && erasures.is_empty());
+            let BatchOutcome::Writes { writes, adds, erasures, .. } = batch.into_outcome() else { panic!("writes") };
+            assert!(adds.is_empty() && erasures.is_empty());
             writes
         }
         other => panic!("an appended sweep: {other:?}"),
@@ -1782,75 +1661,32 @@ fn decide_with_principal(view: &impl Predecessor, principal: Digest, submit: &Su
     Judge::judge_at(view, &DecisionScope::unrestricted(), principal, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
 
-fn held(id: &[u8], role: &str, event: u128) -> (TableName, rtdb_typed_model::submit::HeldDeadline) {
-    (table(), rtdb_typed_model::submit::HeldDeadline {
-        row_key: row_key(b"home", id), role: role.to_owned(),
-        armed: rtdb_history::row_deadline::Armed { at_micros: 900, event_id: uuid::Uuid::from_u128(event) },
-    })
-}
-
-fn holding_deadlines(ids: &[&[u8]]) -> View {
+fn holding_rows(ids: &[&[u8]]) -> View {
     let mut view = defined();
-    for (n, id) in ids.iter().enumerate() {
+    for id in ids {
         let current = row(id, "ada", &[b"unit/subject"]);
         view.rows.insert((table(), current.key()), vec![current]);
-        view.deadlines.push(held(id, "expiry", n as u128 + 1));
-        view.deadlines.push(held(id, "owner", n as u128 + 10));
     }
     view
 }
 
-#[test]
-fn a_retract_resolves_its_interval_at_ordering_and_uses_the_predecessors_deadline() {
-    let mut view = holding_deadlines(&[b"a"]);
-    view.definitions.get_mut(&table()).unwrap().def.valid_mode = (true).into();
-    let retract = Mutation::Retract {
-        table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
-        from: Some(Instant::CommitTime { plus_micros: -5 }), to: Some(Instant::At(150)), units: Default::default(),
-    };
-    view.deadlines[0].1.armed.event_id = uuid::Uuid::from_u128(42);
-    let Resolution::Append(batch) = decide(&view, &submit(vec![retract.clone()])).unwrap() else { panic!("append") };
-    let BatchOutcome::Writes { writes, cancelled, .. } = batch.outcome() else { panic!("writes") };
-    assert_eq!(writes, &[Write::Delete {
-        table: table(), key: row_key(b"home", b"a"),
-        valid: DeleteValidTime::Interval(ValidTime { from: 115, to: Some(150) }), units: Default::default(),
-    }]);
-    assert_eq!(cancelled[0].armed.event_id.as_u128(), 42);
-    assert_eq!(super::SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
-    assert_eq!(decide(&view, &submit(vec![retract, arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 1 });
-}
-
-/// A put takes the evidence away that a deadline had ended, so its record names that deadline, once, and only that one. A
-/// delete that follows in the batch names the other.
-#[test]
-fn a_put_reports_each_deadline_of_its_row_that_had_ended() {
-    let mut view = holding_deadlines(&[b"a"]);
-    assert!(cancelled(outcome(&view, &submit(vec![put(b"a", "ada")]))).is_empty());
-    view.ended.insert("owner");
-    let key = row_key(b"home", b"a");
-    assert_eq!(cancelled(outcome(&view, &submit(vec![put(b"a", "ada"), put(b"a", "bob")]))), vec![(0, key.clone(), "owner".into(), 10)]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
-    assert_eq!(cancelled(outcome(&view, &submit(vec![put(b"a", "ada"), delete]))),
-        vec![(0, key.clone(), "owner".into(), 10), (1, key, "expiry".into(), 1)]);
-}
 
 #[test]
-fn a_retract_outside_the_commit_instant_keeps_the_rows_deadlines() {
-    let mut view = holding_deadlines(&[b"a"]);
+fn a_retract_outside_the_commit_instant_leaves_the_current_row() {
+    let mut view = holding_rows(&[b"a"]);
     view.definitions.get_mut(&table()).unwrap().def.valid_mode = (true).into();
     let retract = Mutation::Retract {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
         from: Some(Instant::At(140)), to: Some(Instant::At(150)), units: Default::default(),
     };
-    let BatchOutcome::Writes { writes, cancelled, .. } = outcome(&view, &submit(vec![retract.clone(), retract]))
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![retract.clone(), retract]))
         else { panic!("writes") };
     assert_eq!(writes.len(), 1);
-    assert!(cancelled.is_empty());
 }
 
 #[test]
-fn a_retract_tombstones_only_live_intersections_and_keeps_deadlines_outside_them() {
-    let mut view = holding_deadlines(&[b"a"]);
+fn a_retract_tombstones_only_live_intersections() {
+    let mut view = holding_rows(&[b"a"]);
     let def = &mut view.definitions.get_mut(&table()).unwrap().def;
     def.valid_mode = (true).into();
     def.expires = true;
@@ -1867,11 +1703,10 @@ fn a_retract_tombstones_only_live_intersections_and_keeps_deadlines_outside_them
         from: Some(Instant::At(100)), to: Some(Instant::CommitTime { plus_micros: 30 }), units: Default::default(),
     }]);
     let Resolution::Append(batch) = decide(&view, &request).unwrap() else { panic!("append") };
-    let BatchOutcome::Writes { writes, cancelled, .. } = batch.outcome() else { panic!("writes") };
+    let BatchOutcome::Writes { writes, .. } = batch.outcome() else { panic!("writes") };
     assert_eq!(writes, &[(100, 110), (135, 150)].map(|(from, to)| Write::Delete {
         table: table(), key: key.clone(), valid: DeleteValidTime::Interval(ValidTime { from, to: Some(to) }), units: Default::default(),
     }));
-    assert!(cancelled.is_empty());
     assert_eq!(SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
     let only_gap = submit(vec![Mutation::Retract {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
@@ -1915,36 +1750,6 @@ fn a_publication_closes_units_over_all_of_its_parts() {
     }
 }
 
-fn cancelled(outcome: BatchOutcome) -> Vec<(u32, Vec<u8>, String, u128)> {
-    let BatchOutcome::Writes { cancelled, .. } = outcome else { panic!("writes") };
-    cancelled.into_iter().map(|ended| (ended.mutation_ordinal, ended.address.key.bytes.to_vec(), ended.address.role, ended.armed.event_id.as_u128())).collect()
-}
-
-#[test]
-fn a_typed_delete_cancels_every_deadline_on_its_row_and_its_receipt_lists_them() {
-    let view = holding_deadlines(&[b"a", b"b"]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
-    assert_eq!(cancelled(outcome(&view, &submit(vec![put(b"c", "cy"), delete.clone(), delete]))), vec![
-        (1, row_key(b"home", b"a"), "expiry".to_owned(), 1),
-        (1, row_key(b"home", b"a"), "owner".to_owned(), 10),
-    ], "each deadline once, at its row's first removal, and none of a row the batch keeps");
-}
-
-#[test]
-fn an_erase_by_unit_cancels_the_deadlines_of_a_row_whose_visible_version_it_erases_only() {
-    let mut view = holding_deadlines(&[b"a", b"b"]);
-    let version = |id: &[u8], at: i64| carrying(row(id, "old", &[b"unit/subject"]), at);
-    view.unit_versions = vec![version(b"a", 50)];
-    let current = row(b"b", "bob", &[]);
-    view.rows.insert((table(), current.key()), vec![current]);
-    view.unit_versions.push(version(b"b", 40));
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], requested_at: None });
-    assert_eq!(cancelled(outcome(&view, &submit(vec![erase]))), vec![
-        (0, row_key(b"home", b"a"), "expiry".to_owned(), 1),
-        (0, row_key(b"home", b"a"), "owner".to_owned(), 10),
-    ], "the row whose visible version no longer carries the unit keeps its deadlines");
-}
-
 #[test]
 fn a_drop_refuses_a_row_that_its_batch_put_first() {
     let drop = || Mutation::DropTable { table: table(), permit: [2; 32] };
@@ -1958,47 +1763,15 @@ fn a_drop_refuses_a_row_that_its_batch_put_first() {
 }
 
 #[test]
-fn a_table_drop_cancels_every_deadline_of_its_rows_once() {
-    let view = holding_deadlines(&[b"a", b"b"]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"b".to_vec(), units: Default::default() };
-    let drop = Mutation::DropTable { table: table(), permit: [2; 32] };
-    let ended = cancelled(outcome(&view, &submit(vec![delete, drop])));
-    assert_eq!(ended.iter().filter(|(ordinal, ..)| *ordinal == 0).count(), 2, "the deleted row's deadlines at the delete");
-    assert_eq!(ended.iter().filter(|(ordinal, ..)| *ordinal == 1).count(), 2, "the other row's at the drop");
-    assert_eq!(ended.len(), 4);
-}
-
-#[test]
-fn a_removal_cancels_the_predecessor_s_deadlines_and_a_deadline_the_batch_arms_on_a_recreated_row_stands() {
-    let view = holding_deadlines(&[b"a"]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
-    let BatchOutcome::Writes { cancelled, row_deadlines, .. } = outcome(&view, &submit(vec![delete, put(b"a", "ada"), arm(b"a", 500)])) else { panic!("writes") };
-    assert_eq!(cancelled.len(), 2);
-    assert!(row_deadlines[0].armed.is_some());
-}
-
-#[test]
-fn a_decision_with_cancellations_is_deterministic_and_its_retry_replays_them() {
-    let view = holding_deadlines(&[b"a"]);
+fn a_delete_has_a_deterministic_decision_and_replay() {
+    let view = holding_rows(&[b"a"]);
     let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
     let batch = submit(vec![delete]);
     let (Ok(Resolution::Append(first)), Ok(Resolution::Append(second))) = (decide(&view, &batch), decide(&view, &batch)) else { panic!("appended") };
     assert_eq!(first, second);
     let frame = SubmitFrame::from_batch(first.at_log_position(Version(6)).unwrap()).encode().unwrap();
     let decoded = SubmitFrame::decode(&frame).unwrap();
-    let rtdb_typed_model::submit::Evidence::Applied { cancelled, .. } = decoded.evidence(rtdb_typed_model::submit::batch_digest(&frame)) else { panic!("applied") };
-    assert_eq!(cancelled.len(), 2, "the recorded receipt, which a retry replays, lists the cancellations");
-}
-
-#[test]
-fn a_sweep_cancels_deadlines_of_removed_rows_and_keeps_re_extended_rows_deadlines() {
-    let (mut view, page) = expiring(vec![
-        (vec![expiring_row(b"gone", Some(110))], &[110]),
-        (vec![expiring_row(b"raised", Some(300))], &[110]),
-    ]);
-    view.deadlines = vec![held(b"gone", "owner", 1), held(b"raised", "owner", 2)];
-    let Resolution::Append(batch) = sweep(&view, page).unwrap() else { panic!("applied sweep") };
-    assert_eq!(cancelled(batch.into_outcome()), vec![(0, row_key(b"home", b"gone"), "owner".to_owned(), 1)]);
+    assert!(matches!(decoded.evidence(rtdb_typed_model::submit::batch_digest(&frame)), rtdb_typed_model::submit::Evidence::Applied { .. }));
 }
 
 #[test]

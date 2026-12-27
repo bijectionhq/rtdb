@@ -58,13 +58,6 @@ message Table {
   string name = 2;
 }
 
-message KeyRange {
-  Table table = 1;
-  // Half-open, unsigned lexicographic byte order. No end means unbounded.
-  bytes start = 2;
-  optional bytes end = 3;
-}
-
 message ByteRange {
   bytes start = 1;
   optional bytes end = 2;

@@ -220,12 +220,6 @@ impl GuardedWrite {
         Ok(self)
     }
 
-    pub(crate) fn require_interest_admission(&self) -> Result<()> {
-        if let Some(adapter) = &self.adapter {
-            adapter.submit.require_interest_admission()?;
-        }
-        Ok(())
-    }
 
     pub fn fence_read_count(&self) -> Option<(FenceNamespace, u64)> {
         Some((self.fence_namespace()?, self.adapter.as_ref()?.fence_read_count?))

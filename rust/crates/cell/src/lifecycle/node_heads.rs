@@ -28,8 +28,8 @@ use super::seats::{KeptLook, Reopening, Rolled, Seats, can_pass, counters_pendin
 use super::tenure::Permit;
 use crate::PoolLogs;
 use crate::decide::Place;
-use rtdb_dues::{Disposition, EndDisposition};
-use rtdb_attachment::due::{DueSet, ReportPosition};
+use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
+use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell_registers::records::{
     ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt,
     TerminalSealEvidenceRecord,
@@ -123,7 +123,7 @@ pub(super) fn waits_for_counters(evidence: &super::acts::DropEvidence) -> bool {
 }
 
 fn written_elsewhere(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it"))
+    Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it"))
 }
 
 #[async_trait]
@@ -529,7 +529,7 @@ impl HeadAuthority for NodeHeads {
         self.heads.retire_abandoned_unborn(db).await.inspect_err(|refused| self.seats.report_refused_loss(db, refused))
     }
 
-    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>> {
+    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<crate::maintenance::due_queue::ArmedTimer>> {
         self.seats.arm_unbound_birth(db).await.map(Some)
     }
 
@@ -541,7 +541,7 @@ impl HeadAuthority for NodeHeads {
         Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The birth attempt outlived its bound; retry")
     }
 
-    async fn clear_unbound_birth(&self, armed: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()> {
+    async fn clear_unbound_birth(&self, armed: &crate::maintenance::due_queue::ArmedTimer) -> Result<()> {
         self.seats.clear_unbound_birth(armed).await
     }
 

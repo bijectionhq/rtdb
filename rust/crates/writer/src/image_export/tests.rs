@@ -64,17 +64,6 @@ fn suffix_chunks_keep_every_record_in_order_without_an_empty_tail() {
     }
 }
 
-#[test]
-fn an_export_below_the_checkpoint_floor_never_answers_empty() {
-    for store in [None, Some(7u8)] {
-        for slots in [false, true] {
-            assert!(matches!(export_step::deadlines_from(store, slots, 4, 5), Deadlines::Retired));
-        }
-    }
-    assert!(matches!(export_step::deadlines_from(None::<u8>, false, 5, 5), Deadlines::Empty));
-    assert!(matches!(export_step::deadlines_from(None::<u8>, true, 5, 5), Deadlines::Unreadable));
-    assert!(matches!(export_step::deadlines_from(Some(7), true, 5, 5), Deadlines::Read(7)));
-}
 
 #[tokio::test]
 async fn an_export_refuses_a_cut_the_keepers_have_not_committed() {

@@ -13,7 +13,7 @@
 use rtdb_index::total::Overflow;
 use rtdb_typed_model::filter::{Column, Compare, KeysetSide, ValidSelect};
 use rtdb_typed_model::model::{OnExpire, TableName, ValidTime};
-use rtdb_typed_model::submit::{DeadlineMinimumArm, HistoryWindow, Instant, VersionAt};
+use rtdb_typed_model::submit::{HistoryWindow, Instant, VersionAt};
 use rtdb_value::id::{PlacementClass, TableRef};
 use rtdb_value::logical::TimeUnit;
 use rtdb_value::timestamp::Timestamp;
@@ -22,7 +22,7 @@ use vstd::prelude::*;
 
 use rtdb_tx_contract::proto::{
     self, history_window, instant::Kind as InstantKind, placement_class::Kind as PlacementKind,
-    row_deadline_edited::MinimumArm, typed_column::Kind as ColumnKind, typed_index_def::total::OnExpire as ExpiryWord,
+    typed_column::Kind as ColumnKind, typed_index_def::total::OnExpire as ExpiryWord,
     valid_select::Kind as SelectKind, CompareOp, Empty,
 };
 
@@ -55,12 +55,6 @@ pub open spec fn overflow_tag(code: int, is_refuse: bool, is_clamp: bool) -> boo
 pub open spec fn expiry_tag(code: int, is_drop: bool, is_fold: bool) -> bool {
     &&& (is_drop <==> code == 0)
     &&& (is_fold <==> code == 1)
-}
-
-// lean-link: stored_words = RTDB.Transaction.StoredWords.minimumArmTag
-pub open spec fn minimum_arm_tag(code: int, is_absolute: bool, is_commit_relative: bool) -> bool {
-    &&& (is_absolute <==> code == 1)
-    &&& (is_commit_relative <==> code == 2)
 }
 
 // lean-link: stored_words = RTDB.Transaction.StoredWords.timeUnitTag
@@ -113,12 +107,6 @@ pub open spec fn overflow_says(code: i32) -> Option<Overflow> {
 pub open spec fn expiry_says(code: i32) -> Option<OnExpire> {
     if code == ExpiryWord::Drop as i32 { Some(OnExpire::Drop) }
     else if code == ExpiryWord::Fold as i32 { Some(OnExpire::Fold) }
-    else { None }
-}
-
-pub open spec fn minimum_arm_says(code: i32) -> Option<DeadlineMinimumArm> {
-    if code == MinimumArm::Absolute as i32 { Some(DeadlineMinimumArm::Absolute) }
-    else if code == MinimumArm::CommitRelative as i32 { Some(DeadlineMinimumArm::CommitRelative) }
     else { None }
 }
 
@@ -283,25 +271,6 @@ pub(super) fn on_expire(policy: OnExpire) -> i32 {
 pub(super) fn on_expire_said(code: i32) -> Option<OnExpire> {
     if code == ExpiryWord::Drop as i32 { return Some(OnExpire::Drop); }
     if code == ExpiryWord::Fold as i32 { return Some(OnExpire::Fold); }
-    None
-}
-
-#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures minimum_arm_says(out) == Some(arm),
-    minimum_arm_tag(out as int, arm is Absolute, arm is CommitRelative),
-))]
-pub(super) fn minimum_arm(arm: DeadlineMinimumArm) -> i32 {
-    match arm {
-        DeadlineMinimumArm::Absolute => MinimumArm::Absolute as i32,
-        DeadlineMinimumArm::CommitRelative => MinimumArm::CommitRelative as i32,
-    }
-}
-
-#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures out == minimum_arm_says(code),
-    minimum_arm_tag(code as int, out == Some(DeadlineMinimumArm::Absolute), out == Some(DeadlineMinimumArm::CommitRelative)),
-))]
-pub(super) fn minimum_arm_said(code: i32) -> Option<DeadlineMinimumArm> {
-    if code == MinimumArm::Absolute as i32 { return Some(DeadlineMinimumArm::Absolute); }
-    if code == MinimumArm::CommitRelative as i32 { return Some(DeadlineMinimumArm::CommitRelative); }
     None
 }
 

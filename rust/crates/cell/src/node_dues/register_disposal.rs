@@ -15,14 +15,14 @@ use async_trait::async_trait;
 use logkeeper_effects::WallClock;
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_cell_due::due_queue::DueMarker;
+use crate::maintenance::due_queue::DueMarker;
 use rtdb_cell_membership::membership::{ControlQuery, ControlRank, Membership};
 use crate::peer::{Answer, Dialer, Request};
 use rtdb_cell_registers::registers::Registers;
 
-use rtdb_cell_due::due_runner::Disposal;
+use crate::maintenance::due_runner::Disposal;
 
-/// Passive port through which a node's [`DueExecutor`](rtdb_cell_due::due_runner::DueExecutor) disposes a disposed database's registers.
+/// Passive port through which a node's [`DueExecutor`](crate::maintenance::due_runner::DueExecutor) disposes a disposed database's registers.
 #[async_trait]
 pub trait RegisterDisposal: Send + Sync {
     /// Disposes the registers `claimed` names: the armed `register_disposal` invitation this node's claim indexed.

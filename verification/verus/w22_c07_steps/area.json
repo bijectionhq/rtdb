@@ -19,14 +19,6 @@
     "proof::transaction_step::scoped_visibility": "rust/crates/database/src/transaction_step.rs",
     "proof::laws::receipt_names_do_not_change_visibility": "verification/verus/w22_c07_steps/laws.rs",
     "proof::laws::absent_visibility_inherits_the_exact_scope": "verification/verus/w22_c07_steps/laws.rs",
-    "proof::deadline_step::stated": "rust/crates/grpc/src/deadline_step.rs",
-    "proof::deadline_step::is_digit": "rust/crates/grpc/src/deadline_step.rs",
-    "proof::deadline_step::amount": "rust/crates/grpc/src/deadline_step.rs",
-    "proof::deadline_step::span": "rust/crates/grpc/src/deadline_step.rs",
-    "proof::deadline_step::limit_nanos": "rust/crates/grpc/src/deadline_step.rs",
-    "proof::deadline_step::has_come": "rust/crates/grpc/src/deadline_step.rs",
-    "proof::deadline_step::frame_passes": "rust/crates/grpc/src/deadline_step.rs",
-    "proof::deadline_step::stream_ended": "rust/crates/grpc/src/deadline_step.rs",
     "proof::router_step::service_end": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::method_start": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::same_name": "rust/crates/grpc/src/router_step.rs",
@@ -51,7 +43,6 @@
     "proof::router_pass_step::keeps_seat": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
     "proof::router_pass_step::fails": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
     "proof::router_pass_step::follows_soon": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
-    "proof::deadline_step::a_prefix_is_no_larger": "rust/crates/grpc/src/deadline_step.rs",
     "proof::laws::an_hour_is_its_minutes_and_its_seconds": "verification/verus/w22_c07_steps/laws.rs",
     "proof::laws::only_minutes_and_hours_are_too_long": "verification/verus/w22_c07_steps/laws.rs",
     "proof::laws::a_service_ends_before_its_method": "verification/verus/w22_c07_steps/laws.rs",
@@ -115,137 +106,73 @@
     "w22_c07_deadline_stated": {
       "defect": "Takes a timeout that is stated twice for one.",
       "mutate": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "find": "        Stated::Again\n",
-          "replace": "        Stated::Once\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "function": "stated",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c07_deadline_is_digit": {
       "defect": "Takes every byte from `0` on for a digit.",
       "mutate": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "find": "    48 <= byte && byte <= 57\n",
-          "replace": "    48 <= byte\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "function": "is_digit",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c07_deadline_amount": {
       "defect": "Reads every number as zero.",
       "mutate": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "find": "    Some(total)\n",
-          "replace": "    Some(0)\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "function": "amount",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c07_deadline_span": {
       "defect": "Drops the part of a second.",
       "mutate": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "find": "Some((amount / 1_000_000_000, (amount % 1_000_000_000) as u32))",
-          "replace": "Some((amount / 1_000_000_000, 0))"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "function": "span",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c07_deadline_limit_nanos": {
       "defect": "Ends a call with a very long limit at once.",
       "mutate": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "find": "else { u64::MAX }",
-          "replace": "else { 0 }"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "function": "limit_nanos",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c07_deadline_has_come": {
       "defect": "Lets a call run at the very instant of its end.",
       "mutate": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "find": "    !matches!(now, Ordering::Less)\n",
-          "replace": "    matches!(now, Ordering::Greater)\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "function": "has_come",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c07_deadline_frame_passes": {
       "defect": "Holds the trailers of an answer back at its end.",
       "mutate": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "find": "    !over || !data\n",
-          "replace": "    !over\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "function": "frame_passes",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c07_deadline_stream_ended": {
       "defect": "Leaves a stream open whose body is gone.",
       "mutate": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "find": "        None => true,\n",
-          "replace": "        None => false,\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/grpc/src/deadline_step.rs",
-          "function": "stream_ended",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c07_router_service_end": {

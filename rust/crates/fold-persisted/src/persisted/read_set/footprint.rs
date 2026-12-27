@@ -693,7 +693,6 @@ impl ReadSet {
         }
         if self.cut != at {
             self.coverages.clear();
-            self.settled_deadlines.clear();
         }
         self.cut = at;
         self.merge(fresh)?;

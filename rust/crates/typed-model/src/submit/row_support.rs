@@ -16,13 +16,11 @@ pub(super) enum RestsOn {
     Request,
     /// A stored row.
     Stored,
-    /// Whether the row is there. `given` says that the arm puts it there itself.
-    Presence { given: bool },
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn stored(part: RestsOn) -> bool { part == RestsOn::Stored || part == RestsOn::Presence { given: false } }
+pub(super) open spec fn stored(part: RestsOn) -> bool { part == RestsOn::Stored }
 
 pub(super) open spec fn tells(arm: Seq<RestsOn>) -> bool {
     exists|i: int| 0 <= i < arm.len() && stored(#[trigger] arm[i])
@@ -41,12 +39,12 @@ pub(super) fn tells_of_rows(arm: &[RestsOn]) -> bool {
     ))]
     while next < arm.len() {
         match arm[next] {
-            RestsOn::Stored | RestsOn::Presence { given: false } => {
+            RestsOn::Stored => {
                 #[cfg(verus_keep_ghost)]
                 proof! { assert(stored(arm@[next as int])); }
                 return true;
             }
-            RestsOn::Request | RestsOn::Presence { given: true } => {}
+            RestsOn::Request => {}
         }
         next += 1;
     }

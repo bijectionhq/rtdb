@@ -50,7 +50,7 @@ fn reach(op: &Mutation) -> Reach<&TableName> {
         Mutation::InstantSeries(edit) => step::series(&edit.table),
         Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd { table, .. }) => step::counter(table),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => Reach::Maintenance,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::RequireUnique(_) | Mutation::Interest(_)
+        Mutation::Erase(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => Reach::NoTable,
     }
 }
@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn each_table_that_the_proofs_reserve_has_its_owner() {
         for (schema, name, expected) in [
-            ("rtdb", "receipts", Owner::Engine), ("rtdb", "batches", Owner::Engine), ("rtdb", "row_deadlines", Owner::Engine),
+            ("rtdb", "receipts", Owner::Engine), ("rtdb", "batches", Owner::Engine),
             ("store", "group_counts", Owner::Engine), ("xt", "erased_units", Owner::Engine), ("xt", "count_constraints", Owner::Engine),
             ("xt", "index_router_models", Owner::Engine), ("information_schema", "columns", Owner::Engine),
             ("pg_catalog", "pg_class", Owner::Engine), ("rtdb", "_tables", Owner::Registry), ("app", "_tables", Owner::Registry),

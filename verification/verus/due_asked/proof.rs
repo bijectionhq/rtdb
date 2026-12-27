@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell-due/src/asked_step.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/asked_step.rs"]
 mod asked_step;
 
 mod laws;

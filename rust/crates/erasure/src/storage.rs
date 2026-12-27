@@ -12,9 +12,9 @@ use std::{sync::Arc, time::Duration};
 use rtdb_log::physical::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, domain_reclaim::PassResources, history::DbHead};
-use rtdb_erase_ledger::{erase_ledger::{self, ActiveErases, MaskingMarks}, failed_read::FailedRead, settled::NamedDeadlines};
-use rtdb_keys::lineage::{ErasedPlaces, ErasedRows, LineageKeys, LineageSecrets, ObjectNameKey};
-use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}, restorable_floor::RestorableFloor};
+use rtdb_erase_ledger::{erase_ledger::{self, ActiveErases, MaskingMarks}, failed_read::FailedRead};
+use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
+use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
 use rtdb_fork_staging::staging::ForkStaging;
 use rtdb_store::register::Db;
@@ -89,21 +89,6 @@ pub struct ErasureStorage {
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
     object_retirement: ObjectRetirement,
-    deadline_copies: Option<Arc<dyn DeadlineCopies>>,
-}
-
-/// The stored copies of a database's row deadlines outside its pages: timer payloads, fired entries and superseded index
-/// pages. Each holds its row's key.
-#[async_trait::async_trait]
-pub trait DeadlineCopies: Send + Sync {
-    /// Clears every copy whose deadline ended and answers what is left. `basis` is the history `database` still
-    /// answers from with the places of the rows its erase ended, or the record that nothing reads it again.
-    async fn clear_ended(
-        &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, basis: CopyBasis<&ErasedPlaces>,
-    ) -> Result<ReviewedCopies>;
-
-    /// Whether the database of `log` has a deadline of a row that `erased` names. One without a head is not known.
-    async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &ErasedRows) -> Result<NamedDeadlines>;
 }
 
 impl ErasureStorage {
@@ -137,7 +122,6 @@ impl ErasureStorage {
             incidents,
             parked_floor,
             object_retirement,
-            deadline_copies: None,
         }
     }
 
@@ -169,39 +153,6 @@ impl ErasureStorage {
         self.frame_facts
     }
 
-    /// The deployment's row-deadline copies. Without them no erase or disposal waits for one, so a deployment that keeps
-    /// timers names them.
-    pub fn with_deadline_copies(mut self, copies: Option<Arc<dyn DeadlineCopies>>) -> Self {
-        self.deadline_copies = copies;
-        self
-    }
-
-    pub(crate) fn keeps_deadline_copies(&self) -> bool { storage_step::keeps_copies(self.deadline_copies.as_ref()) }
-
-    /// Clears the row keys `database`'s ended deadlines left outside its pages ([`DeadlineCopies`]), and tells an operator of
-    /// each root of the deadline index that has to go and does not open.
-    pub(crate) async fn clear_ended_deadlines(
-        &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, basis: CopyBasis<&ErasedPlaces>,
-    ) -> Result<EndedCopies> {
-        let copies = match storage_step::deadline_source(self.deadline_copies.as_ref(), EndedCopies::Cleared) {
-            Ok(copies) => copies,
-            Err(answer) => return Ok(answer),
-        };
-        let ReviewedCopies { left, damaged } = copies.clear_ended(cell, database, log, basis).await?;
-        for root in damaged {
-            ErasureIncident::ObjectUnsettled { database, object: rtdb_blob::key::ObjectKey::new(root)? }.raise(self.incidents.as_ref());
-        }
-        Ok(left)
-    }
-
-    /// [`DeadlineCopies::holds_deadline_of`]. A deployment without row deadlines has none.
-    pub(crate) async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &ErasedRows) -> Result<NamedDeadlines> {
-        let copies = match storage_step::deadline_source(self.deadline_copies.as_ref(), NamedDeadlines::Free) {
-            Ok(copies) => copies,
-            Err(answer) => return Ok(answer),
-        };
-        copies.holds_deadline_of(cell, log, erased).await
-    }
 
     pub fn with_masking_marks(mut self, marks: Option<MaskingMarks>) -> Self {
         self.masking_marks = marks;

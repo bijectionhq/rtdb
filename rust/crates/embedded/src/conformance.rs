@@ -4,7 +4,6 @@ use rtdb_local_log::Directory as EmbeddedDirectory;
 use rtdb_conformance::{run, vectors};
 use rtdb_typed_memory::durable::LocalDatabase;
 use rtdb_typed_memory::memory::{ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
-use rtdb_history::{row_deadline::RowRange};
 use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeLimits, Changes}, errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
     interest::{IndexedSelection, Selection}, model::TableName, query::{Answer, Query}, reservation::Order,
@@ -12,7 +11,7 @@ use rtdb_typed_model::{
 };
 use {rtdb_value::{coord::{DatabaseId, LogId, Version}, place::{place_key_range, split_key}, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
-use rtdb_conformance::{Batch, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
+use rtdb_conformance::{Batch, Change, Database, Decision, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
 
 /// The one principal that submits, holds and enrolls in the embedded runner.
 const PRINCIPAL: [u8; 32] = [9; 32];
@@ -90,48 +89,7 @@ impl Memory {
         Ok(runner)
     }
 
-    fn fire(&mut self, through: Timestamp) -> Result<()> {
-        if self.parent.is_terminal() { return Ok(()); }
-        if let Some(dir) = &self.directory {
-            let mut writer = dir.open(self.now)?;
-            writer.fire_due_deadlines(through)??;
-            dir.recover(writer, &mut self.parent, self.now)
-        } else {
-            Ok(self.parent.fire_due_deadlines(through)?)
-        }
-    }
 
-    /// One disclosed event per page, including across WAL and checkpoint reopens.
-    fn pending(&mut self, rows: RowRange<'_>) -> Result<Vec<rtdb_history::row_deadline::FiredRow>> {
-        use rtdb_typed_engine::pending::PendingScope;
-        use rtdb_typed_memory::memory::pending::PendingOutcome;
-        let mut after: Option<Vec<u8>> = None;
-        let mut dues = Vec::new();
-        let mut previous = None;
-        loop {
-            let answer = self.parent.pending_deadlines(PendingScope::of_rows(rows), after.as_deref(), 1, self.now)?;
-            let PendingOutcome::Page(page) = answer else { return Err("unexpected pending restore".into()) };
-            if page.cut.through() != Some(self.parent.cut()) || page.terminal != self.parent.is_terminal()
-                || page.last_restore != self.parent.restore_history().next_back()
-                || page.inherited_restore != self.parent.inherited_restore().map(|link| link.span())
-                || page.dues.len() > 1 || (page.next.is_some() && page.dues.is_empty())
-            {
-                return Err("invalid pending frontier".into());
-            }
-            for due in page.dues {
-                if !rows.contains(&due.row) || previous.as_ref().is_some_and(|prior| *prior >= due.key()) {
-                    return Err("pending rows escaped their selection or did not advance".into());
-                }
-                previous = Some(due.key());
-                dues.push(due);
-            }
-            let Some(token) = page.next else { return Ok(dues) };
-            after = Some(token);
-            if let Some(dir) = &self.directory {
-                self.parent = dir.open(self.now)?.snapshot()?;
-            }
-        }
-    }
 
     fn submit_named(
         &mut self, database: Database, batch: &Batch, retry_key: rtdb_domain::retry_identity::RetryIdentity,
@@ -179,13 +137,11 @@ impl Memory {
                     head,
                     batch_digest,
                     adds,
-                    row_deadlines,
                     ..
                 }) => Decision::Applied(Receipt {
                     position: head.cut.through.0,
                     digest: batch_digest,
                     time: head.time,
-                    deadlines: row_deadlines,
                     adds: adds.into_iter().map(|add| add.effective_delta).collect(),
                 }),
                 Ok(Evidence::Validated { .. }) => Decision::Validated,
@@ -392,31 +348,6 @@ impl Runner for Memory {
         Err("the interest feed did not settle".into())
     }
 
-    async fn dues(
-        &mut self,
-        table: &TableName,
-        place: &[u8],
-        through: Timestamp,
-    ) -> Result<Vec<FiredDue>> {
-        self.fire(through)?;
-        let (start, end) = place_key_range(place).ok_or("invalid place in due range")?;
-        let table = table.table_ref();
-        let range = RowRange {
-            table: Some(&table),
-            start: &start,
-            end: end.as_deref(),
-        };
-        self.pending(range)?
-            .into_iter()
-            .map(|due| {
-                let (place, id) = split_key(&due.row.row_key).ok_or("invalid due key")?;
-                Ok(FiredDue {
-                    due: Due { place: place.to_vec(), id: id.to_vec(), role: due.role },
-                    event: due.slot.armed.event_id,
-                })
-            })
-            .collect()
-    }
 
     async fn await_coverage(&mut self, query: &Query, _: Timestamp) -> Result<()> {
         let read = self.read(Database::Parent, None, query).await?;

@@ -2,7 +2,6 @@
   "summary": "Pure decisions for claimed appends, closed deadline logs, statement snapshots, receipt retention, range access and ordered record entries.",
   "caller_sources": [
     "rust/crates/frame-evidence/src/decision_log.rs",
-    "rust/crates/log/src/deadline.rs",
     "rust/crates/session/src/session.rs",
     "rust/crates/tx/src/transact/adapter_resolve.rs",
     "rust/crates/typed-engine/src/seek.rs",
@@ -20,7 +19,6 @@
     "proof::decision_log_w35_step::sequence_after": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
     "proof::decision_log_w35_step::positions_to": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
     "proof::decision_log_w35_step::shows_tip": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
-    "proof::deadline_w35_step::is_closed": "rust/crates/log/src/deadline/deadline_w35_step.rs",
     "proof::session_w35_step::selects_snapshot": "rust/crates/session/src/session/session_w35_step.rs",
     "proof::adapter_resolve_w35_step::shortest": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
     "proof::adapter_resolve_w35_step::missed": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
@@ -101,18 +99,10 @@
     "w35_c07_deadline_is_closed": {
       "defect": "Gives a segment that still grows an end.",
       "mutate": [
-        {
-          "file": "rust/crates/log/src/deadline/deadline_w35_step.rs",
-          "find": "    !hot\n",
-          "replace": "    hot\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/log/src/deadline/deadline_w35_step.rs",
-          "function": "is_closed",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w35_c07_session_selects_snapshot": {

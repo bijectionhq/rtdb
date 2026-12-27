@@ -5,7 +5,6 @@
     "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs",
     "rust/crates/adapter-services/src/cell/heads/route/seal_history.rs",
     "rust/crates/adapter-services/src/cell/heads/route/footprint.rs",
-    "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs",
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs"
   ],
   "flags": [
@@ -18,7 +17,6 @@
     "proof::page_step::same_reader": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::snapshot_allowed": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::page_step::may_advance_home": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-    "proof::page_step::deadline_progress": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::laws::a_scoped_read_neither_spans_all_places_nor_discloses_the_cut": "verification/verus/directory_page/laws.rs",
     "proof::laws::a_moved_or_rescoped_reader_never_confirms": "verification/verus/directory_page/laws.rs",
     "proof::laws::distinct_owners_cannot_both_request_home_time": "verification/verus/directory_page/laws.rs",
@@ -30,8 +28,6 @@
     "proof::page_step::restored_cuts": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::laws::a_history_refusal_preserves_the_named_cut": "verification/verus/directory_page/laws.rs",
     "proof::laws::the_restore_cap_precedes_the_marker": "verification/verus/directory_page/laws.rs",
-    "proof::page_step::resumes": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
-    "proof::page_step::token_resumes": "rust/crates/adapter-services/src/cell/heads/route/page_step.rs",
     "proof::laws::both_bounds_of_a_range_are_sealed": "verification/verus/directory_page/laws.rs",
     "proof::laws::an_item_that_waits_opens_the_next_page": "verification/verus/directory_page/laws.rs",
     "proof::laws::a_page_ends_where_the_next_opens": "verification/verus/directory_page/laws.rs",
@@ -52,11 +48,6 @@
       "defect": "A read directed at another owner asks Home to advance.",
       "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","find":"        Some(owner) => owner == home,","replace":"        Some(owner) => owner != home,"}],
       "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","function":"may_advance_home","category":"postcondition not satisfied"}]
-    },
-    "a_scoped_deadline_reader_sees_progress": {
-      "defect": "The page discloses a cut to a reader that may see only some rows.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","find":"    if unrestricted { Some((position, time)) } else { None }","replace":"    Some((position, time))"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/page_step.rs","function":"deadline_progress","category":"postcondition not satisfied"}]
     },
     "history_invents_genesis": {
       "defect": "Asking for the latest restore or the floors is answered as asking for position zero.",

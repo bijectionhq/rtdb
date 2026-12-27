@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
-      ],
-      "require": {
-        "a shard frame's edits take the owner's staged delta with the frame's own removals and sweep (SHARD-v2 R69)": "let\\s+automatic\\s*=\\s*AutomaticExpiryEdits::of_transaction\\(tx,\\s*write\\.automatic_expiries\\.clone\\(\\),\\s*restore\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {

@@ -194,7 +194,7 @@ pub mod cell {
         listed! {
             RouteSnapshotPage { routes, closed_pools, draining_pools, unread }, "route_snapshot.listed";
             PoolWatchPage {
-                changes, pool_lifecycle, row_dues, clipped_row_due_databases, not_covered, shard_horizons
+                changes, pool_lifecycle, not_covered, shard_horizons
             }, "pool_watch.listed";
         }
 

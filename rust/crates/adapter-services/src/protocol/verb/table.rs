@@ -16,7 +16,6 @@ pub enum Verb {
     DescendantBindingProbe,
     Submit,
     Changes,
-    PendingRowDues,
     AdvanceRetentionFloor,
     Capabilities,
     WatchSession,
@@ -28,8 +27,6 @@ pub enum Verb {
     RotateGrantRoot,
     FeedPosition,
     PoolWatch,
-    ArmedDeadlines,
-    FiredDeadlines,
     ServingScope,
     WriterContinuation,
     Route,
@@ -92,11 +89,11 @@ pub(crate) fn work(verb: Verb) -> Work {
         Verb::Read
         | Verb::DescendantBindingProbe
         | Verb::Changes
-        | Verb::PendingRowDues
         | Verb::Capabilities | Verb::WatchSession
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots
-        | Verb::FeedPosition | Verb::PoolWatch | Verb::ArmedDeadlines
-        | Verb::FiredDeadlines | Verb::ServingScope | Verb::WriterContinuation
+        | Verb::FeedPosition | Verb::PoolWatch
+
+        | Verb::ServingScope | Verb::WriterContinuation
         | Verb::Route | Verb::DatabaseEnd | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
         | Verb::ReadSuspension | Verb::ListForks | Verb::ReadGrantRoots => Work::Reads,
     }

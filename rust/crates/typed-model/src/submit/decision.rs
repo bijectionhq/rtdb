@@ -28,10 +28,10 @@ impl RefusalClass {
             Refusal::OutsideWindow(WindowSide::Late) => Some(Self::OutsideLate),
             Refusal::ClockExhausted => Some(Self::ClockExhausted),
             Refusal::Fence(_) => Some(Self::Fence),
-            Refusal::Interest(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
+            Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
             | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
-            | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::RowDeadline { .. } | Refusal::Expired { .. }
-            | Refusal::RowAbsent { .. } | Refusal::UnknownTable { .. } | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. }
+            | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::Expired { .. }
+            | Refusal::UnknownTable { .. } | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. }
             | Refusal::InvalidMutation { .. } | Refusal::IncompatibleDefinition { .. } | Refusal::RetryUnverifiable { .. }
             | Refusal::KeyConflict | Refusal::KeyExpired | Refusal::InvalidKey | Refusal::Erased { .. }
             | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
@@ -81,7 +81,7 @@ mod tests {
             },
             batch_digest: [2; 32],
             adds: vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }],
-            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: vec![[4; 16]], fences: Vec::new(),
+            erasures: vec![[4; 16]], fences: Vec::new(),
         }
     }
 

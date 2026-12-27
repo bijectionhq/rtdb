@@ -1,4 +1,4 @@
-import RTDB.Serve.InheritedRestore
+import RTDB.Serve.InheritedFloor
 import RTDB.System.Multi.Logkeeper
 import RTDB.Writer.Tenure
 
@@ -1922,7 +1922,7 @@ end RTDB.System.Multi.HistoryA
 
 namespace RTDB.System.Multi
 
-open Serve.InheritedRestore
+open Serve.InheritedFloor
 
 /-- The expected point comes from opening the registered parent.
     A singleton authenticates the point actually signed by the writer.

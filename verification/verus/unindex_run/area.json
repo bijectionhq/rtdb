@@ -8,12 +8,12 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/cell-due/src/due_queue.rs"
+    "rust/crates/cell/src/maintenance/due_queue.rs"
   ],
   "required_functions": {
-    "proof::unindex_run::begin": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
-    "proof::unindex_run::UnindexRun::on": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
-    "proof::unindex_run::UnindexRun::step": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+    "proof::unindex_run::begin": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
+    "proof::unindex_run::UnindexRun::on": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
+    "proof::unindex_run::UnindexRun::step": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
     "proof::laws::an_arm_that_won_keeps_its_invitation": "verification/verus/unindex_run/laws.rs",
     "proof::laws::an_invitation_goes_after_the_index": "verification/verus/unindex_run/laws.rs",
     "proof::laws::only_a_disposal_uninvites_first": "verification/verus/unindex_run/laws.rs"
@@ -40,14 +40,14 @@
       "defect": "The run forgets whether the item is disposed of.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "find": "UnindexRun { disposing, stage: Stage::Reading }",
           "replace": "UnindexRun { disposing: !disposing, stage: Stage::Reading }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "Somebody arms the erase again at that moment. The index holds it, no runner finds it, and the erase waits for a repair.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "find": "Next::Ask(Act::Store(index), UnindexRun { disposing, stage: Stage::Storing { clean: false } })",
           "replace": "Next::Ask(Act::Uninvite(index), UnindexRun { disposing, stage: Stage::Uninviting })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "The item is indexed as somebody armed it, and the caller hears that it is gone.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "find": "(Stage::Storing { .. }, Told::Moved) => Next::Done(Err(Unfinished::Moved))",
           "replace": "(Stage::Storing { .. }, Told::Moved) => Next::Done(Ok(Cleared::Gone))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "An arm met the claim while the act ran, and what it reported is never acted on.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "find": "(Stage::Reading, Told::Rearmed) => Next::Done(Ok(Cleared::Rearmed))",
           "replace": "(Stage::Reading, Told::Rearmed) => Next::Done(Ok(Cleared::Gone))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "The item is off the index, and its invitation fires it for ever.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "find": "                Next::Ask(Act::Clean(item), UnindexRun { disposing, stage: Stage::Cleaning })",
           "replace": "                Next::Done(Ok(Cleared::Removed(item)))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }

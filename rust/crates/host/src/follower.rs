@@ -22,7 +22,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
 use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
 use rtdb_cell_registers::records::{ControlRecords, MemberRole};
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_cell::peer::served_claims::ServedByPool;
 use rtdb_cell::peer::node::{AdapterIngress, FollowerHandler, FollowerRelays, PoolNodes};
 use rtdb_identity::Certified;
@@ -83,7 +83,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for FollowerAdapter {
 
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
-        read: rtdb_attachment::read_bound::ReplicaRead,
+        read: rtdb_history::attachment::read_bound::ReplicaRead,
     ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
@@ -154,7 +154,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let cell = Cell::new(identity.scope().cell.to_string());
     let node = NodeId::new(identity.node().to_string());
     let registers = DueStore::on(
-        rtdb_cell_registers::registers::Registers::new(store.clone()), effects.entropy().clone(), Some(storage.database_secrets(&effects)),
+        rtdb_cell_registers::registers::Registers::new(store.clone()), effects.entropy().clone(),
     );
     let records = registers.control_records();
     records.require_versioned_terminal_evidence(&cell).await?;

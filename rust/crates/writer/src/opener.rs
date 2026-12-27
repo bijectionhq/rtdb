@@ -9,7 +9,6 @@ use std::{sync::Arc, time::Duration};
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
 use rtdb_log::{PoolLog, segment_log::SegmentLog};
 use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim, PassResources}};
-use rtdb_row_deadline_store::DeadlineStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, database_keys::DatabaseKeys};
 use rtdb_domain::storage_domain::StorageDomain;
@@ -99,8 +98,8 @@ impl DatabaseSettings {
 /// The pool's ports a database's writer reports through and reads from; a test opener may leave any of them out.
 #[derive(Clone)]
 pub struct PoolPorts {
-    /// The writer's sole upward call to report its whole `DueSet` and arm row deadlines (Pass C T16, Amendment 7).
-    pub due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
+    /// The writer's sole upward call to report its whole `DueSet` (Pass C T16, Amendment 7).
+    pub due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers.
     /// Without it no erase commits, and a chain that ever erased is not read.
     pub masking_marks: Option<MaskingMarks>,
@@ -108,8 +107,6 @@ pub struct PoolPorts {
     pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
     /// Control's live reservation charging limits, read when the writer admits a new grant.
     pub reservation_policy: ReservationPolicy,
-    /// Where the writers stage Amendment 7 row-deadline index pages.
-    pub row_deadline_store: Option<DeadlineStore>,
     /// The cell authority used by rare, home-ordered tenure fence writes.
     pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
@@ -129,7 +126,6 @@ impl PoolPorts {
             masking_marks: None,
             census_fence_reader: None,
             reservation_policy: ReservationPolicy::Fixed(None),
-            row_deadline_store: None,
             fence_registers: None,
             principal_revocations: None,
             admission_roots: None,
@@ -406,7 +402,6 @@ impl DatabaseOpener {
             successors: Arc::clone(&self.reclaim) as Arc<dyn SuccessorSource>,
             masking_marks: self.ports.masking_marks.clone(),
             census_fence_reader: self.ports.census_fence_reader.clone(),
-            row_deadline_store: self.ports.row_deadline_store.clone(),
             fence_registers: self.ports.fence_registers.clone(),
             principal_revocations: self.ports.principal_revocations.clone(),
             admission_roots: self.ports.admission_roots.clone(),
@@ -462,12 +457,10 @@ impl DatabaseOpener {
         Ok(self.record_keys().protection(db_id, founder))
     }
 
-    /// Where the writers stage row-deadline index pages.
-    pub fn row_deadline_store(&self) -> Option<&DeadlineStore> { self.ports.row_deadline_store.as_ref() }
 
 
     /// The writer's upward call to report its due set.
-    pub fn due_reporter(&self) -> Option<&Arc<dyn rtdb_dues::DueReporter>> { self.ports.due_reporter.as_ref() }
+    pub fn due_reporter(&self) -> Option<&Arc<dyn rtdb_fold_persisted::obligations::DueReporter>> { self.ports.due_reporter.as_ref() }
 
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from parked images, and has no segment to read from.

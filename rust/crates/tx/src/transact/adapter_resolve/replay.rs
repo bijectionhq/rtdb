@@ -212,13 +212,12 @@ pub(in crate::transact) fn check_record(
         return Err(invalid_record());
     }
     match frame.outcome() {
-        BatchOutcome::Writes { writes, adds: added, row_deadlines, cancelled, erasures, .. } => {
+        BatchOutcome::Writes { writes, adds: added, erasures, .. } => {
             let cut = receipt.timed_cut();
             if manifest.is_some() && tx.staging_settlement().is_none() {
                 return Err(invalid_record());
             }
             let ops = adapter.applied_ops().ok_or_else(invalid_record)?;
-            frame.check_empty_order(adapter)?;
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view)?;
             let operations = super::super::fences::selected_fence_operations(ops);
             let namespace = adapter.fence_namespace();
@@ -245,7 +244,6 @@ pub(in crate::transact) fn check_record(
             )?;
             let mut adds = added.iter();
             let mut erased = erasures.as_slice();
-            let mut deadlines = row_deadlines.iter();
             for (ordinal, op) in ops.iter().enumerate() {
                 if let adapter::Mutation::AtomicAdd(spec) = op {
                     let add = adds.next().ok_or_else(invalid_record)?;
@@ -258,13 +256,8 @@ pub(in crate::transact) fn check_record(
                 if let adapter::Mutation::Erase(_) = op {
                     erased = erasures::take(erased, applied.cut.through, ordinal).ok_or_else(invalid_record)?;
                 }
-                if let adapter::Mutation::RowDeadline(edit) = op {
-                    let expected = rtdb_typed_engine::judge::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
-                        .map_err(|_| invalid_record())?;
-                    if deadlines.next() != Some(&expected) { return Err(invalid_record()); }
-                }
             }
-            if adds.next().is_some() || !erased.is_empty() || deadlines.next().is_some() {
+            if adds.next().is_some() || !erased.is_empty() {
                 return Err(invalid_record());
             }
             use rtdb_fold_persisted::history::CounterDecision;
@@ -308,28 +301,6 @@ pub(in crate::transact) fn check_record(
             if applied_globals.globals() != tx.metadata.globals()
                 || applied_globals.globals().map(|changes| &changes.0) != (!declared.is_empty()).then_some(&declared)
             {
-                return Err(invalid_record());
-            }
-            // Each cancelled deadline's row is one the frame's writes remove, or one they write to, whose deadline had ended
-            // before. Which of them had ended the record alone says: the slices that showed it may be gone.
-            let (mut removed, mut dropped) = (BTreeSet::new(), BTreeSet::new());
-            for write in writes.iter().filter(|_| !cancelled.is_empty()) {
-                match write {
-                    adapter::Write::Delete { table, key, .. } | adapter::Write::Erase { table, key, .. } => {
-                        removed.insert((table.table_ref(), key.clone()));
-                    }
-                    adapter::Write::Put { table, row } => { removed.insert((table.table_ref(), row.key())); }
-                    adapter::Write::Drop(table) => { dropped.insert(table.table_ref()); }
-                    adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } | adapter::Write::SetGlobal { .. }
-                    | adapter::Write::InstantSeries(_) => {}
-                }
-            }
-            if !cancelled.iter().all(|ended| {
-                let key = &ended.address.key;
-                change_step::deadline_grounded(
-                    dropped.contains(&key.table), removed.contains(&(key.table.clone(), key.bytes.to_vec())),
-                )
-            }) {
                 return Err(invalid_record());
             }
             let mut grounds = BTreeMap::<&[u8], &StructFields<Value>>::new();

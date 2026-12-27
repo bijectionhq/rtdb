@@ -56,7 +56,6 @@ pub struct MemberPageTarget {
 /// and may return an empty page with a continuation even under a single-database grant.
 pub enum DirectoryRead<'a> {
     Feed { pool: &'a str, ranges: &'a [rtdb_value::key_range::KeyRange] },
-    Deadlines { pool: &'a str, births: &'a [([u8; 16], Vec<u8>)] },
     Route { pool: &'a PoolName, id: [u8; 16], birth_key: &'a [u8] },
     Journal,
 }
@@ -83,14 +82,6 @@ impl DirectoryRead<'_> {
         match self {
             DirectoryRead::Feed { pool, ranges } => DirectoryFacts::Feed {
                 same_pool: pool == capability.pool().as_str(), ranges: ranges.len(), readable: reads(AccessTarget::Feed(ranges)),
-            },
-            DirectoryRead::Deadlines { pool, births } => DirectoryFacts::Deadlines {
-                same_pool: pool == capability.pool().as_str(),
-                unrestricted: capability.reader_scope() == ScopeFilter::Unrestricted,
-                read: capability.rights().contains(Right::Read),
-                births_readable: births.iter().all(|(id, key)| decision::deadline_birth_admitted(
-                    key.len(), reads(AccessTarget::FeedOf { id: *id, birth_key: key }),
-                )),
             },
             DirectoryRead::Route { pool, id, birth_key } => DirectoryFacts::Route {
                 pool_allowed: capability.leaf().pool_ceiling.admits(pool), key_len: birth_key.len(),

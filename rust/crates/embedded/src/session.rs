@@ -513,7 +513,6 @@ impl EmbeddedDatabase {
                 Lifetime::Done(Err(SweepFailure::Refused(reason))) => return Err(DriveError::Refused(reason)),
                 Lifetime::HeldBack(clock) => DriveReport { more: false, next_expiry: None, withheld: clock.withheld },
             };
-            if let Lifetime::Done(result) = db.fire()? { result.map_err(DriveError::Database)?; }
             if checkpoint || db.checkpoint_due()? { db.checkpoint()?; }
             Ok(report)
         })
@@ -522,14 +521,10 @@ impl EmbeddedDatabase {
     #[cfg(feature = "sim")]
     pub fn head(&self) -> io::Result<TimedCut> { self.shared.core.database.lock().cut() }
 
-    /// The simulator controls each turn, including the ordering of deadline and expiry work.
+    /// The simulator controls each turn, including the ordering of expiry work and checkpoints.
     #[cfg(feature = "sim")]
     pub fn tend(&self) -> io::Result<Lifetime<()>> {
         self.turn(|db| {
-            match db.fire()? {
-                Lifetime::HeldBack(clock) => return Ok(Lifetime::HeldBack(clock)),
-                Lifetime::Done(result) => result.map_err(io::Error::other)?,
-            }
             match db.sweep()? {
                 Lifetime::HeldBack(clock) => return Ok(Lifetime::HeldBack(clock)),
                 Lifetime::Done(result) => { result.map_err(|error| io::Error::other(format!("{error:?}")))?; }

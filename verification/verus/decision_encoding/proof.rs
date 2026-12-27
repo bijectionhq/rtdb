@@ -16,9 +16,6 @@ mod leaf;
 
 // The declarations of the parts `layout.rs` reads, with the names and types of production. Only a leaf's carrier differs.
 mod hash { pub type Digest = [u8; 32]; }
-mod row_deadline {
-    pub struct Armed { pub at_micros: i64, pub event_id: crate::leaf::Event }
-}
 mod fence {
     pub struct FenceNamespace(pub crate::hash::Digest);
     pub struct FenceLineage { pub ledger: crate::coord::DatabaseId, pub marker: u64, pub epoch: u32 }
@@ -33,24 +30,11 @@ mod coord {
 }
 mod id { pub struct TableRef { pub schema: crate::leaf::Text, pub table: crate::leaf::Text } }
 mod submit {
-    use crate::leaf::{RowKey, Text};
-    use crate::row_deadline::Armed;
     pub use crate::evidence::Evidence;
 
     pub struct Head(());
     pub struct Refusal(());
     pub struct AddResult { pub mutation_ordinal: u32, pub effective_delta: i64 }
-    use crate::id::TableRef;
-    pub struct Key { pub table: TableRef, pub bytes: RowKey }
-    pub struct RowDeadlineAddress { pub key: Key, pub role: Text }
-    pub enum DeadlineMinimumArm { Absolute, CommitRelative }
-    pub struct RowDeadlineEdited {
-        pub mutation_ordinal: u32,
-        pub address: RowDeadlineAddress,
-        pub armed: Option<Armed>,
-        pub minimum_arm: Option<DeadlineMinimumArm>,
-    }
-    pub struct RowDeadlineCancelled { pub mutation_ordinal: u32, pub address: RowDeadlineAddress, pub armed: Armed }
 }
 
 #[path = "../../../rust/crates/typed-model/src/submit/evidence.rs"]

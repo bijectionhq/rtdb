@@ -336,7 +336,7 @@ pub struct ResumeSelection {
     pub fence_sealed: Option<EvidenceDigest>,
     #[serde(with = "crate::byte_text")]
     pub sealed: Option<EvidenceDigest>,
-    pub due: rtdb_attachment::due::DueSet,
+    pub due: rtdb_history::attachment::due::DueSet,
 }
 
 impl ResumeSelection {
@@ -1337,7 +1337,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: cut(10, 5), cut: cut(11, 8), verified_through: 11,
-            successor_epoch: 10, fence_sealed: Some(kept(5)), sealed: Some(kept(11)), due: rtdb_attachment::due::DueSet::empty(),
+            successor_epoch: 10, fence_sealed: Some(kept(5)), sealed: Some(kept(11)), due: rtdb_history::attachment::due::DueSet::empty(),
         });
         assert_eq!(
             erased.step(StandingEvent::BeginResume {
@@ -1385,7 +1385,7 @@ mod tests {
             },
             pool: rtdb_store::register::Pool::new("pool"),
             fence: parked_cut, cut: cut(10, 7), verified_through: 10,
-            successor_epoch: 9, fence_sealed: Some(kept(5)), sealed: Some(kept(5)), due: rtdb_attachment::due::DueSet::empty(),
+            successor_epoch: 9, fence_sealed: Some(kept(5)), sealed: Some(kept(5)), due: rtdb_history::attachment::due::DueSet::empty(),
         };
         let resuming = suspended.step(StandingEvent::BeginResume {
             expected_head: ExpectedHead { position: 10, version: 7 },

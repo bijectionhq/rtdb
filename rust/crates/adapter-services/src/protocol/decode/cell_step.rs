@@ -75,23 +75,11 @@ pub fn pool_watch_follow_within(count: usize, max_followed: usize) -> bool {
     count <= max_followed
 }
 
-/// Whether a fired-deadlines request carries a narrowing purpose or row-key prefix.
-#[cfg_attr(verus_keep_ghost, verus_spec(narrowed =>
-    ensures
-        narrowed == (purpose_nonempty || prefix_nonempty),
-))]
-pub fn fired_deadline_narrowed(purpose_nonempty: bool, prefix_nonempty: bool) -> bool {
-    purpose_nonempty || prefix_nonempty
-}
-
 /// Whether a wire table reference is present with nonempty schema and table name.
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>
     ensures
         valid == (has_table && schema_nonempty && name_nonempty),
 ))]
-pub fn due_table_valid(has_table: bool, schema_nonempty: bool, name_nonempty: bool) -> bool {
-    has_table && schema_nonempty && name_nonempty
-}
 
 /// Whether a confirm-scopes batch is nonempty (`count > 0`).
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>

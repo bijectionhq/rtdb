@@ -1,4 +1,4 @@
-// The due queue's bucket digits (`rtdb_cell_due::bucket_bits`): what `DueMarker::prefix`, `DueBucket::child`,
+// The due queue's bucket digits (`rtdb_cell::maintenance::bucket_bits`): what `DueMarker::prefix`, `DueBucket::child`,
 // `DueBucketMap::route` and the cursor check of `ArmedDeadlinePosition::from_parts` place a timer by.
 use crate::bucket_bits::{child_digit, has_children, has_parent, is_bucket_depth, prefix_of, root_digits};
 use vstd::prelude::*;

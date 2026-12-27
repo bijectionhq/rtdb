@@ -13,7 +13,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use super::*;
 use crate::decide::LossEvidence;
-use rtdb_dues::{Disposition, EndDisposition};
+use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim};
 use crate::lifecycle::region_recovery::import_end_step::{Stands, Watch, watch};
 use rtdb_cell_registers::name::DatabaseName;
@@ -1280,7 +1280,7 @@ impl LifecycleActs {
         if terminal_step::drop_finished_is_unbound_drop(is_dropped, matches!(evidence, DropEvidence::Unbound { .. })) {
             let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
             self.write_post_seal_records(db, super::drop_projections(db, evidence)).await?;
-            self.due_reporter.report(db.0, rtdb_attachment::due::ReportPosition::sealed(view.version, view.position), &dropped).await?;
+            self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(view.version, view.position), &dropped).await?;
             self.heads.run_hygiene(db).await?;
         }
         Ok(())

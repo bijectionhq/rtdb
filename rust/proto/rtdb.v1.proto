@@ -434,14 +434,6 @@ message Op {
 }
 message Otherwise { repeated uint32 failed = 1; }
 message Erasure { optional sint64 unreadable_by_micros = 1; }
-message CancelledDeadline {
-  string schema = 1;
-  string table = 2;
-  bytes row_key = 3;
-  string purpose = 4;
-  bytes event_id = 5;
-  sint64 at_micros = 6;
-}
 message Receipt {
   // The canonical bytes of the retry_key that this call sent.
   bytes key = 1;
@@ -456,7 +448,6 @@ message Receipt {
   Erasure erasure = 8;
   reserved 9, 10;
   reserved "decision_clock", "funded_appointment";
-  repeated CancelledDeadline cancelled_deadlines = 11;
   // The write admission RTDB committed with this transaction's events: the
   // provenance of the Permit that admitted the write and the request's
   // client_admission_tag, verbatim. It is never derived from a retrying

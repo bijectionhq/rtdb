@@ -54,10 +54,8 @@ impl SubmissionOrdinals {
 
     pub fn evidence(&self, evidence: &mut Evidence) -> Option<()> {
         match evidence {
-            Evidence::Applied { adds, row_deadlines, cancelled, .. } => {
+            Evidence::Applied { adds, .. } => {
                 self.validate(adds.iter_mut().map(|add| &mut add.mutation_ordinal))?;
-                self.validate(row_deadlines.iter_mut().map(|edit| &mut edit.mutation_ordinal))?;
-                self.validate(cancelled.iter_mut().map(|edit| &mut edit.mutation_ordinal))?;
                 Some(())
             }
             Evidence::Unrecorded(reason) | Evidence::Refused(reason) => self.refusal(reason),
@@ -71,7 +69,7 @@ fn named_mutation(cause: &mut Refusal) -> Option<&mut usize> {
     use Refusal::*;
     match cause {
         CounterBound { mutation } | CounterType { mutation } | ZeroVector { mutation }
-        | RowDeadline { mutation } | Expired { mutation } | RowAbsent { mutation }
+        | Expired { mutation }
         | InvalidMutation { mutation } | IncompatibleDefinition { mutation, .. }
         | IndexBuilding { mutation, .. } | StageHeld { mutation, .. }
         | Erased { mutation, .. } | BindingClosed { mutation, .. }

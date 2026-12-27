@@ -877,19 +877,6 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("history-evidence-requests", law, original, mutants)
 
-    def test_pending_row_dues_decode_the_selection_before_lookup(self):
-        shell = "history-evidence-requests"
-        self.check_rejected_replacements(
-            shell, "pending row dues dispatches the decoded request",
-            "heads.pending_row_dues(decoded).await",
-            ("heads.pending_row_dues(body).await",),
-        )
-        self.check_rejected_replacements(
-            shell, "a pending row due continuation is admitted against the typed selection of the same pool and cell",
-            "selection_binding(&request, &pool, self.heads.access.cell())",
-            ('selection_binding(&request, &pool, "")',),
-        )
-
     def test_a_threshold_root_needs_k_distinct_signers(self):
         shell = "threshold-root"
         for law, original, replacements in (
@@ -2628,22 +2615,9 @@ class ProtocolsShellTests(ShellCase):
             ("let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));",),
         )
 
-    def test_pending_dues_accept_encoder_sized_resume_fields(self):
-        bounds = "pending dues size both envelopes with the maximum escaped fired key (R83)"
-        admission = "the pending dues request admits both encoder-sized resume fields (R83)"
-        for law, original, mutants in (
-            (bounds, "row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES],",
-             ("row_key: vec![1; MAX_ROW_DEADLINE_KEY_BYTES],", "row_key: vec![0; 128],")),
-            (bounds, "let overhead = rtdb_database::read_tokens::PENDING_DUES_TOKEN_OVERHEAD + 1;",
-             ("let overhead = 0;",)),
-            (admission, "request.continuation.as_ref(), cursor_bytes,", ("request.continuation.as_ref(), 256,", "request.continuation.as_ref(), cursor_bytes - 1,")),
-            (admission, "request.watermark.as_ref(), watermark_bytes,", ("request.watermark.as_ref(), 256,", "request.watermark.as_ref(), watermark_bytes - 1,")),
-        ):
-            self.check_rejected_replacements("resumable-tokens", law, original, mutants)
-
     def test_register_and_watch_resume_bounds_match_their_encodings(self):
-        register = "route and deadline continuations include register key bytes and protobuf framing (R83)"
-        for expression in ("ROUTE_SNAPSHOT_CURSOR_BYTES", "ARMED_DEADLINES_CURSOR_BYTES", "FIRED_DEADLINES_CURSOR_BYTES"):
+        register = "route continuations include register key bytes and protobuf framing (R83)"
+        for expression in ("ROUTE_SNAPSHOT_CURSOR_BYTES",):
             self.check_rejected_replacements("resumable-tokens", register, f"request.continuation.as_ref(), *{expression},", ("request.continuation.as_ref(), 1024,",))
         ceiling = "the database watch cursor ceiling includes the full frame and credentials (R83)"
         self.check_rejected_replacements("resumable-tokens", ceiling, "subscribe.encoded_len(), key_len(3), delimiter,",

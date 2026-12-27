@@ -92,7 +92,6 @@ pub mod data_paths {
     pub const READ: &str = crate::requirement::DATA_READ_PATH;
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
-    pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
     pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
 }
 

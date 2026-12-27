@@ -1,6 +1,6 @@
 //! Which of the versions that a rebuild reads belong to the table as it stood at a cut.
 //!
-//! A census, a row-deadline index and the rows of a fork are each made again from the stored history up to a cut. All of them
+//! A census and the rows of a fork are each made again from the stored history up to a cut. All of them
 //! ask [`placed`] where a version lies, and the rows of a fork ask [`answer`] whether a version that lies within the cut is
 //! written. The Verus area `row_at_cut` mounts this file.
 

@@ -39,7 +39,7 @@ pub mod page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roots;
 
-pub use family::{Joined, NamedDeadlines, all_answered, deadline_passes, second_reading};
+pub use family::{Joined, all_answered, second_reading};
 pub use order::{Review, Settled, Step};
 pub use roots::{Kept, NoOlderUploads, Root, RootPastErases};
 
@@ -200,7 +200,7 @@ mod tests {
     const ISSUER: Uuid = Uuid::from_u128(1);
 
     fn finished(position: u64, number: u64) -> Review {
-        [Step::Receipt, Step::Sources, Step::Deadlines, Step::Images, Step::Family].into_iter()
+        [Step::Receipt, Step::Sources, Step::Images, Step::Family].into_iter()
             .fold(Review::of(position, number), |review, step| review.passed(step, true).unwrap())
     }
 

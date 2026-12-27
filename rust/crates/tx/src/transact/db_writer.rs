@@ -21,10 +21,8 @@ use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{EraseMark, LedgerBoundary, LedgerTarget, LineageErasures};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, ReadKey, ReadSet, Shown, ShownRead};
-use rtdb_row_deadlines::{RowRemovals};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
-use rtdb_history::row_deadline::RowAddress;
 use rtdb_typed_model::model::TableName;
 use crate::{claim_step::{EraseSeen, erase_after}, index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
@@ -146,15 +144,6 @@ pub(crate) fn typed_row(
     lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8], from: Timestamp,
 ) -> ReadKey {
     row_read(table, typed_iid(lineage_keys, class, table, key), from)
-}
-
-/// The row stored at `key` of typed table `table`, whose placement class is `class`, as the folded deadline table names it.
-/// Refuses a key that names no place in a placed table, where no row can lie.
-pub(crate) fn folded_row(
-    lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8],
-) -> Result<rtdb_history::row_deadline::armings::FoldedRow> {
-    let iid = crate::typed::placer::row_iid(lineage_keys, class, table, key)?;
-    Ok(rtdb_history::row_deadline::armings::FoldedRow { table: table.clone(), iid })
 }
 
 /// The read a count constraint over `index` makes, evaluated at `at`.
@@ -570,10 +559,6 @@ impl<'a> Reads<'a> {
         Ok(self.point(&batches_table(), batch_iid(position))?.iter().find_map(|event| batch_row_names(event, &scope)))
     }
 
-    pub(crate) fn deadline_identity(&self, armed: rtdb_history::row_deadline::Armed) -> Option<rtdb_history::row_deadline::Armed> {
-        self.set.deadline_identity(armed)
-    }
-
     /// What the signed sections of `table` say of the index of projection `identity` under `generation`
     /// ([`ReadKey::Coverage`]).
     pub(crate) fn coverage(&self, table: &TableRef, identity: [u8; 32], generation: u64) -> Result<rtdb_fold_persisted::index::SectionCoverage> {
@@ -652,53 +637,6 @@ fn mark_in_ledger<R: std::ops::Deref<Target = [LedgerBoundary]>>(rows: Option<&B
     rows.and_then(|rows| rows.get(&iid)).is_some_and(|named| named.iter().any(|boundary| {
         matches!(&boundary.target, LedgerTarget::Exact(versions) if versions.contains(mark))
     }))
-}
-
-/// The rows the record decided at `cut` removes: the one reading of a removal, from the record's effects and metadata
-/// alone, whatever decided it (a typed delete, erase by unit or drop, a SQL delete, erase or drop, the expired-row
-/// sweep, a family member's erase resolution). Every row deadline on a removed row ends in the same decision
-/// (control-plane `NoDeadlineOutlivesItsRow`): the folded deadline table records the removal ([`stage`]) and the writer
-/// stages it into the deadline index before the record's own deadline edits.
-///
-/// A row is removed by a delete covering the commit's valid time, by an erase of the whole row, and by an erase by
-/// unit of its visible version; a table, and every row of
-/// it, by its drop (a drop the same record redefines it after included: its generation starts at the record). Only a
-/// typed table's rows carry deadlines, so only typed tables count.
-///
-/// `ended` are the deadlines that the record's own answer says it ended. Those of a row that it leaves in place had ended
-/// before by the clock alone, or an erase left the row without a version, so only the slot goes ([`RowRemovals::slots`]).
-pub fn row_removals<'a>(
-    cut: Cut, metadata: &super::Metadata, effects: &[Effect], ended: impl IntoIterator<Item = &'a rtdb_typed_model::submit::RowDeadlineAddress>,
-) -> RowRemovals {
-    let mut removals = RowRemovals::default();
-    for effect in effects {
-        if let Some(row) = effect_removed_typed_row(cut, effect) { removals.rows.insert(row); }
-    }
-    removals.tables.extend(ended_tables(cut, metadata).filter(|table| typed_data_table(table)).cloned());
-    removals.slots = ended.into_iter()
-        .map(|address| (RowAddress { table: address.key.table.clone(), row_key: address.key.bytes.to_vec() }, address.role.clone()))
-        .filter(|(row, _)| !removals.removes(row)).collect();
-    removals
-}
-
-fn effect_removed_typed_row(cut: Cut, effect: &Effect) -> Option<RowAddress> {
-    let (table, id, removes) = match effect {
-        Effect::Delete { table, id, valid, .. } | Effect::DeletePlaced { table, id, valid, .. } => (table, id, valid.contains(cut.system_time)),
-        Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, ends_visible: true, .. } => (table, id, true),
-        _ => return None,
-    };
-    let EntityId::Binary(key) = id else { return None; };
-    writer_step::removes_typed_row_deadlines(typed_data_table(table), true, removes)
-        .then(|| RowAddress { table: table.clone(), row_key: key.clone() })
-}
-
-/// The deadlines that the answer of a record says it ended, whether a typed submission or another transaction decided it.
-pub(crate) fn ended_addresses(receipt: &rtdb_tx_contract::receipt::Receipt) -> impl Iterator<Item = &rtdb_typed_model::submit::RowDeadlineAddress> {
-    let adapter = match &receipt.adapter {
-        Some(rtdb_typed_model::submit::Evidence::Applied { cancelled, .. }) => cancelled.as_slice(),
-        _ => &[],
-    };
-    adapter.iter().map(|ended| &ended.address).chain(receipt.cancelled_deadlines.iter().map(|ended| &ended.address))
 }
 
 /// The tables whose rows a record at `cut` ends by a drop. A table that the same record defines again is one of them,
@@ -1027,50 +965,6 @@ fn stage_over(
         }
     }
     super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
-    // The folded deadline table records the rows this record removes ahead of its own deadline edits, in the order the
-    // writer stages both into the deadline index: a removal ends the slots armed before it, and the record's own arms
-    // stand (NoDeadlineOutlivesItsRow).
-    let removals = row_removals(cut, metadata, effects, ended_addresses(settles));
-    let row_deadlines = match adapter_frame {
-        Some(frame) => match frame.outcome() {
-            rtdb_typed_model::judge::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
-            rtdb_typed_model::judge::BatchOutcome::Refused(_) => Vec::new(),
-        },
-        None => Vec::new(),
-    };
-    let table = rtdb_row_deadline_store::row_deadlines_table();
-    let has_table = base.catalog().tables().any(|existing| *existing == table) || base.snapshot().contains_table(&table);
-    if writer_step::row_deadlines_table_needed(!row_deadlines.is_empty(), has_table, !removals.is_empty()) {
-        use rtdb_row_deadline_store::{
-            ROW_DEADLINE_COLUMNS, row_deadline_armed_cells, row_deadline_cleared_cells, row_deadline_slot_id, row_deadline_table_cleared_cells,
-        };
-        buffer.declare_table(table.clone(), ROW_DEADLINE_COLUMNS.map(str::to_owned))?;
-        let valid = Interval::new(cut.system_time, Timestamp::MAX)?;
-        let lineage_keys = base.snapshot().lineage_keys();
-        for dropped in &removals.tables {
-            buffer.put_byte_key(table.clone(), row_deadline_table_cleared_cells(dropped)?, valid)?;
-        }
-        for row in &removals.rows {
-            let row = folded_row(lineage_keys, &buffer.placement(&row.table), &row.table, &row.row_key)?;
-            buffer.put_byte_key(table.clone(), row_deadline_cleared_cells(&row)?, valid)?;
-        }
-        for (row, role) in &removals.slots {
-            // The record's own edit of the slot is its newest entry.
-            if row_deadlines.iter().any(|edit| edit.address.role == *role && edit.address.key.table == row.table && edit.address.key.bytes == row.row_key) {
-                continue;
-            }
-            let row = folded_row(lineage_keys, &buffer.placement(&row.table), &row.table, &row.row_key)?;
-            buffer.delete(table.clone(), &row_deadline_slot_id(&row, role), valid)?;
-        }
-        for edit in row_deadlines {
-            let key = &edit.address.key;
-            let row = folded_row(lineage_keys, &buffer.placement(&key.table), &key.table, &key.bytes)?;
-            match edit.armed {
-                Some(armed) => buffer.put_byte_key(table.clone(), row_deadline_armed_cells(&row, &edit.address.role, armed)?, valid)?,
-                None => buffer.delete(table.clone(), &row_deadline_slot_id(&row, &edit.address.role), valid)?,
-            }
-        }
-    }
     let rows = RowStep::at(buffer.staged_events());
     receipt.clone().append(cut, &mut buffer)?;
     rows.after(true, buffer.staged_events(), table_end(&buffer, &receipts_table())).ok_or_else(crate::errors::invalid_record)?;
@@ -1250,9 +1144,7 @@ fn addressed_event<'a, S: TransactionBase>(
     Ok(Some((table, header)))
 }
 
-/// Whether the event that `effect` stages has to sign the address of the row it changes. A change interest is matched with
-/// [`Effect::changed_row`], and a reader of the history finds a change by its signed address alone, so a change without one
-/// would pass that reader unseen.
+/// History readers find row changes by their signed addresses.
 /// An exact erase stages no event and signs its ledger entry instead ([`keyed_exact_erase_addresses`]).
 fn owes_an_address(effect: &Effect) -> bool {
     effect.row_change().zip(effect.changed_row()).is_some_and(|(change, (table, key))|

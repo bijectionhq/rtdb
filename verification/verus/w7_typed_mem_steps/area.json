@@ -1356,7 +1356,6 @@
       ]
     },
     "w7_decided_applied_ignores_deadlines_len": {
-      "defect": "Ignores row_deadlines length mismatch.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/decided_step.rs",

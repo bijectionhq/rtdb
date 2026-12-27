@@ -7,14 +7,10 @@ use std::{pin::Pin, sync::Arc, time::Duration};
 
 use logkeeper_effects::WallClock;
 use parking_lot::Mutex;
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}};
-use rtdb_row_deadline_store::{ErasedPlaces, ErasedRows};
 use rtdb_domain::typed_tables::IndexStageExpiry;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_dues::{DueReporter, HeadRead, HeldDeadlines, RowDeadlineDue};
-use rtdb_erase_ledger::settled::NamedDeadlines;
-use rtdb_attachment::due::{AfterErase, DuePurpose, DueSet, ReportPosition, ScopeJobDue};
+use rtdb_fold_persisted::obligations::DueReporter;
+use rtdb_history::attachment::due::{AfterErase, DuePurpose, DueSet, ReportPosition, ScopeJobDue};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
@@ -157,28 +153,14 @@ fn duty_of(purpose: &DuePurpose) -> Result<(Duty, i64)> {
         DuePurpose::FinishErase => (Duty::FinishErase, NOW),
         DuePurpose::AfterErase(after) => (Duty::AfterErase(after.clone()), NOW),
         DuePurpose::ScopeJob { due: ScopeJobDue::HoldFenceClose(_), at_micros } => (Duty::HoldClose, *at_micros),
-        DuePurpose::RowDeadline(_) | DuePurpose::App(_) | DuePurpose::Unbound { .. } | DuePurpose::Fork { .. }
+        DuePurpose::App(_) | DuePurpose::Unbound { .. } | DuePurpose::Fork { .. }
         | DuePurpose::ForkEdge { .. } | DuePurpose::LateBirth { .. } | DuePurpose::ForkStaging { .. } | DuePurpose::Dispose { .. }
         | DuePurpose::Awake { .. } => return Err(Anomaly::from_code(
-            rtdb_dues::errors::ROW_DEADLINE_TIMER, format!("A database in memory has no duty for {:?}", purpose.key()),
+            rtdb_fold_persisted::obligations::errors::DUE_EXECUTOR, format!("A database in memory has no duty for {:?}", purpose.key()),
         )),
     })
 }
 
-impl rtdb_row_deadline_store::review::DeadlineReviews for Dues {
-    fn clear_ended_row_deadlines<'a>(
-        &'a self, _cell: &'a str, _database: Uuid, _log: Option<&'a DatabaseLog>, _basis: CopyBasis<&'a ErasedPlaces>,
-        _memory: &'a Arc<MemoryBudget>,
-    ) -> Reported<'a, ReviewedCopies> {
-        Box::pin(std::future::ready(Ok(ReviewedCopies { left: EndedCopies::Cleared, damaged: Default::default() })))
-    }
-
-    fn holds_deadline_of<'a>(
-        &'a self, _cell: &'a str, _log: &'a DatabaseLog, _erased: &'a ErasedRows, _memory: &'a Arc<MemoryBudget>,
-    ) -> Reported<'a, NamedDeadlines> {
-        Box::pin(std::future::ready(Ok(NamedDeadlines::Free)))
-    }
-}
 
 impl DueReporter for Dues {
     fn report<'a>(&'a self, _database: Uuid, _position: ReportPosition, set: &'a DueSet) -> Reported<'a, ()> {
@@ -197,21 +179,6 @@ impl DueReporter for Dues {
         })
     }
 
-    // The writer has no store for row deadlines (`PoolPorts::row_deadline_store`), so none is ever armed and no copy stands.
-
-    fn record_fired_row_deadline<'a>(&'a self, _database: Uuid, _row: &'a RowDeadlineDue) -> Reported<'a, ()> {
-        Box::pin(std::future::ready(Ok(())))
-    }
-
-    fn reconcile_row_deadlines<'a>(&'a self, _database: Uuid, _slots: HeadRead<'a, HeldDeadlines>) -> Reported<'a, ()> {
-        Box::pin(std::future::ready(Ok(())))
-    }
-
-    fn row_deadlines_ended<'a>(
-        &'a self, _database: Uuid, _ended: &'a [RowDeadlineDue], _named: HeadRead<'a, std::collections::BTreeSet<Uuid>>,
-    ) -> Reported<'a, ()> {
-        Box::pin(std::future::ready(Ok(())))
-    }
 }
 
 #[cfg(test)]
@@ -283,7 +250,7 @@ mod tests {
 
     #[test]
     fn a_duty_of_a_cell_is_refused() {
-        assert_eq!(duty_of(&DuePurpose::Awake { at_micros: 0 }).unwrap_err().code, rtdb_dues::errors::ROW_DEADLINE_TIMER);
+        assert_eq!(duty_of(&DuePurpose::Awake { at_micros: 0 }).unwrap_err().code, rtdb_fold_persisted::obligations::errors::DUE_EXECUTOR);
         assert_eq!(duty_of(&DuePurpose::Erase { due_at_micros: None }).unwrap(), (Duty::Erase, NOW));
     }
 }

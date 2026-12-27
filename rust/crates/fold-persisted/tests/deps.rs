@@ -24,7 +24,6 @@ fn deps_stay_within_the_kernel_dag() {
         .collect();
     let allowed: BTreeMap<&str, &[&str]> = BTreeMap::from([
         ("rtdb-arrow-ipc", &[][..]),
-        ("rtdb-attachment", &["rtdb-domain", "rtdb-history", "rtdb-value"][..]),
         ("rtdb-blob", &["rtdb-budget", "rtdb-buggify", "rtdb-effects", "rtdb-value"][..]),
         ("rtdb-budget", &["rtdb-domain", "rtdb-value"][..]),
         ("rtdb-buggify", &[][..]),
@@ -45,10 +44,6 @@ fn deps_stay_within_the_kernel_dag() {
             "rtdb-crypto", "rtdb-domain", "rtdb-effects", "rtdb-history", "rtdb-keys", "rtdb-recovery-proof",
             "rtdb-seal", "rtdb-value",
         ][..]),
-        ("rtdb-dues", &[
-            "rtdb-attachment", "rtdb-budget", "rtdb-erase-ledger", "rtdb-index", "rtdb-log", "rtdb-reclaim",
-            "rtdb-row-deadlines", "rtdb-typed-model", "rtdb-value",
-        ][..]),
         ("rtdb-effects", &["rtdb-buggify", "rtdb-domain", "rtdb-value"][..]),
         ("rtdb-erase-ledger", &[
             "rtdb-blob", "rtdb-budget", "rtdb-buggify", "rtdb-domain", "rtdb-dr-recovery", "rtdb-effects",
@@ -58,10 +53,10 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-fold-core", &["rtdb-budget", "rtdb-domain", "rtdb-history", "rtdb-value"][..]),
         ("rtdb-fold-persisted", &[
             "rtdb-blob", "rtdb-budget", "rtdb-buggify", "rtdb-catalog", "rtdb-columnar", "rtdb-cow-tree",
-            "rtdb-domain", "rtdb-dr-recovery", "rtdb-dues", "rtdb-effects", "rtdb-erase-ledger", "rtdb-fold-core",
+            "rtdb-domain", "rtdb-dr-recovery", "rtdb-effects", "rtdb-erase-ledger", "rtdb-fold-core",
             "rtdb-format", "rtdb-frame-evidence", "rtdb-geometry", "rtdb-history", "rtdb-index", "rtdb-ipc",
             "rtdb-keys", "rtdb-lineage", "rtdb-log", "rtdb-reclaim", "rtdb-reclaim-ledger", "rtdb-record-payload",
-            "rtdb-row-deadlines", "rtdb-schema-vocab", "rtdb-scratch", "rtdb-store", "rtdb-text", "rtdb-text-epochs",
+            "rtdb-schema-vocab", "rtdb-scratch", "rtdb-store", "rtdb-text", "rtdb-text-epochs",
             "rtdb-tx-contract", "rtdb-typed-model", "rtdb-unit-store", "rtdb-value",
         ][..]),
         ("rtdb-format", &[
@@ -106,10 +101,6 @@ fn deps_stay_within_the_kernel_dag() {
             "rtdb-blob", "rtdb-frame-evidence", "rtdb-history", "rtdb-keys", "rtdb-unit-store", "rtdb-value",
         ][..]),
         ("rtdb-recovery-proof", &["rtdb-crypto", "rtdb-domain", "rtdb-value"][..]),
-        ("rtdb-row-deadlines", &[
-            "rtdb-attachment", "rtdb-budget", "rtdb-cow-tree", "rtdb-effects", "rtdb-fold-core", "rtdb-history",
-            "rtdb-keys", "rtdb-log", "rtdb-store", "rtdb-typed-model", "rtdb-value",
-        ][..]),
         ("rtdb-scalar", &[][..]),
         ("rtdb-schema-vocab", &["rtdb-value"][..]),
         ("rtdb-scratch", &["rtdb-effects", "rtdb-seal", "rtdb-value"][..]),

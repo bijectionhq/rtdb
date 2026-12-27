@@ -479,7 +479,6 @@
       ]
     },
     "a_refusal_takes_the_number_of_an_error": {
-      "defect": "A refusal writes the memory budget with the number that an error has for it, which in a refusal is the row deadlines or nothing.",
       "mutate": [
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",

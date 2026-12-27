@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/database/src/lib.rs",
     "rust/crates/database/src/held_read.rs",
-    "rust/crates/attachment/src/read_selector.rs",
+    "rust/crates/history/src/attachment/read_selector.rs",
     "rust/crates/tx/src/system_time.rs"
   ],
   "flags": [

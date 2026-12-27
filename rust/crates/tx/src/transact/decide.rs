@@ -200,7 +200,7 @@ fn finish_plain<'v>(
         key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
             .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
-        adapter: None, reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
+        adapter: None, reservation_guard: None, admission: None, decision: None, 
     };
     let Some(time) = assigned.filter(|_| !answer_only) else {
         return Ok(Decision::Answer(receipt));

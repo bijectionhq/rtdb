@@ -136,12 +136,6 @@ pub const ROOT_DAMAGED: Code = public::CORRUPT_OBJECT.named("rtdb/root-damaged")
 pub const ROOT_NAMES_UNSTORED: Code = Code::new("rtdb/root-names-unstored", Kind::Fault(FaultKind::Internal));
 pub const ROOT_OVERTAKEN: Code = Code::new("rtdb/root-overtaken", Kind::Busy(BusyKind::Busy));
 pub const ROOT_UNSETTLED: Code = Code::new("rtdb/root-unsettled", Kind::Fault(FaultKind::Internal));
-pub const ROW_DEADLINE_EDIT: Code =
-    Code::new("rtdb.adapter/row-deadline-edit", Kind::Incorrect(IncorrectKind::Invalid));
-/// A row deadline mutation would arm more row deadlines than a row holds.
-pub const ROW_DEADLINE_LIMIT: Code =
-    Code::new("rtdb.adapter/row-deadline-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)));
-pub const ROW_DEADLINE_FRAME: Code = Code::new("rtdb.adapter/row-deadline-frame", Kind::Fault(FaultKind::Internal));
 /// The keepers have forgotten the segment that an open head names, so no quorum can fence it and no seal can land. The head is
 /// left as it is.
 pub const SEGMENT_FORGOTTEN: Code = Code::new("rtdb/segment-forgotten", Kind::Fault(FaultKind::Internal));

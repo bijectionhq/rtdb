@@ -7,7 +7,7 @@ use rtdb_store::register::{Db, NodeId};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, MayStand, Result}}, logkeeper_effects::{Monotonic, WallClock}};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell_due::due_runner::limits::within_limits;
+use crate::maintenance::due_runner::limits::within_limits;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
 use crate::databases::catalog_name;
 use crate::handoff::{PreWarmAbort, PreWarmConfig, PreWarmPort, PreWarmReady};
@@ -293,8 +293,8 @@ impl Mover {
         self.residency.finish_parked_erases(db).await
     }
 
-    pub(crate) async fn maintain(&self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
-        use rtdb_cell_due::due_runner::FireOutcome;
+    pub(crate) async fn maintain(&self, db: Db, work: &crate::maintenance::due_runner::MaintenanceWork) -> Result<crate::maintenance::due_runner::FireOutcome> {
+        use crate::maintenance::due_runner::FireOutcome;
 
         let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         let database = DatabaseId::from(db.0);
@@ -318,7 +318,7 @@ impl Mover {
 
     /// Asks the redirected writer for the maintenance. `None` where the registers name another writer by now.
     async fn maintain_at(
-        &self, db: Db, NodeRef { node, .. }: &NodeRef, work: &rtdb_cell_due::due_runner::MaintenanceWork, budget: &DispatchBudget,
+        &self, db: Db, NodeRef { node, .. }: &NodeRef, work: &crate::maintenance::due_runner::MaintenanceWork, budget: &DispatchBudget,
     ) -> Result<Option<MaintenanceProgress>> {
         let Some(candidate) = self.remote_peer(db, budget).await?
             .filter(|candidate| candidate.node().as_str() == node.as_str())
@@ -332,7 +332,7 @@ impl Mover {
     }
 
     pub(crate) async fn scope_job_at_home(
-        &self, db: Db, due: &rtdb_attachment::due::ScopeJobDue,
+        &self, db: Db, due: &rtdb_history::attachment::due::ScopeJobDue,
     ) -> Result<crate::peer::HoldCloseOutcome> {
         use crate::peer::HoldCloseOutcome;
         let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
@@ -374,11 +374,11 @@ impl Mover {
 
     /// The Home writer runs the exact job claimed by the sending due runner.
     pub(crate) async fn scope_job_here(
-        &self, db: Db, due: &rtdb_attachment::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
+        &self, db: Db, due: &rtdb_history::attachment::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
     ) -> Result<crate::peer::HoldCloseOutcome> {
         let seats = self.residency.seats();
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-        let marker = rtdb_cell_due::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, due);
+        let marker = crate::maintenance::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, due);
         if marker.db() != Some(db) || !seats.registers().timers().holds_job_claim(&marker, claimant, now).await? {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
         }
@@ -392,7 +392,7 @@ impl Mover {
     /// would cancel the jobs of the first. An asker that comes meanwhile, or that waits for longer than its question lasts,
     /// gets `StillRunning`. If the pass then fails, the next asker gets that failure, so that its due counts it.
     pub(crate) async fn maintain_here(
-        &self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
+        &self, db: Db, work: &crate::maintenance::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
     ) -> Result<crate::peer::MaintenanceProgress> {
         self.require_maintenance_claim(db, work, claimant).await?;
         let clock = Arc::clone(self.dialer.monotonic());
@@ -416,7 +416,7 @@ impl Mover {
     }
 
     async fn require_maintenance_claim(
-        &self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
+        &self, db: Db, work: &crate::maintenance::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
     ) -> Result<()> {
         let seats = self.residency.seats();
         let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
@@ -428,7 +428,7 @@ impl Mover {
 
     async fn run_asked_pass(
         residency: Arc<NodeServing>, clock: Arc<dyn Monotonic>, db: Db,
-        asked: rtdb_cell_due::due_runner::MaintenanceWork, pass: super::asked_passes::RunningPass,
+        asked: crate::maintenance::due_runner::MaintenanceWork, pass: super::asked_passes::RunningPass,
     ) -> Result<MaintenanceProgress> {
         let ended = within_limits(clock.as_ref(), due_kind(&asked), &format!("asked/{db}"), async {
             let hold = Self::hold_for_due(&residency, &clock, db).await?;
@@ -675,15 +675,15 @@ async fn in_groups<T, R, F: Future<Output = Option<R>>>(
 /// of `Done`, so early coalesced fires, fast host wall clocks, and multi-horizon files re-arm the
 /// maintenance timer rather than deleting it permanently.
 fn maintenance_fire_outcome(
-    work: &rtdb_cell_due::due_runner::MaintenanceWork,
+    work: &crate::maintenance::due_runner::MaintenanceWork,
     progress: crate::peer::MaintenanceProgress,
     now_millis: i64,
     retry_delay_millis: u32,
-) -> rtdb_cell_due::due_runner::FireOutcome {
-    use rtdb_cell_due::due_runner::{FireOutcome, MaintenanceWork};
+) -> crate::maintenance::due_runner::FireOutcome {
+    use crate::maintenance::due_runner::{FireOutcome, MaintenanceWork};
 
     let left = match Left::from(progress) {
-        Left::Until(at_micros) => Left::Until(rtdb_cell_due::pacing::pacing_millis(at_micros)),
+        Left::Until(at_micros) => Left::Until(crate::maintenance::pacing::pacing_millis(at_micros)),
         left => left,
     };
     match fires(left, matches!(work, MaintenanceWork::ExpireIndex(_)), now_millis, retry_delay_millis) {
@@ -795,7 +795,7 @@ async fn a_node_that_hangs_holds_up_only_its_own_moves() {
 #[cfg(test)]
 #[test]
 fn quiet_maintenance_progress_rearms_for_early_fast_clock_and_multi_horizon_receipts() {
-    use rtdb_cell_due::due_runner::{FireOutcome, MaintenanceWork};
+    use crate::maintenance::due_runner::{FireOutcome, MaintenanceWork};
     use rtdb_domain::typed_tables::{IndexStageExpiry, TableName};
 
     let pass = MaintenanceWork::Pass;

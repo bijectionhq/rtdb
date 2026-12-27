@@ -22,12 +22,6 @@ enum HeldBy {
     Sources,
     /// A window of the policy is not over.
     Window,
-    /// A row of which the erase named a version still has a deadline in a database of the family. Whether that deadline ended
-    /// is asked of the time at which the erase took the version ([`rtdb_history::row_deadline::ended_slot`]), and a retired
-    /// entry gives none: a deadline whose row had shown the version only before the erase would end without a reason. The
-    /// entry keeps nothing that is not there anyway, since the slot names the row by itself. A deadline that is armed after this
-    /// look is younger than the erase and does not need the time.
-    Deadline,
     /// A fork or another relative is neither fenced nor disposed.
     Family,
     /// A database of the family stores an image, a page or an upload that the erase covers.
@@ -191,22 +185,6 @@ impl Reclamation<'_> {
                 };
                 retiring = Some(eligible);
             }
-            *held = Some((position, HeldBy::Deadline));
-            let versions: Vec<_> = subjects.versions.iter().flat_map(|(table, rows)| rows.keys().map(|iid| (table.clone(), *iid))).collect();
-            let named = rtdb_keys::lineage::ErasedRows::of(self.storage.lineage_keys(issuer).await?, versions);
-            if !named.is_empty() {
-                let disposals = CollectionRecords::new(store);
-                for &member in &scope {
-                    let said = if disposals.disposal_settled(member).await?.is_some() { None } else {
-                        Some(self.storage.holds_deadline_of(self.time.cell().as_str(), &self.time.log_of(member), &named).await?)
-                    };
-                    if !settled::deadline_passes(said, retiring.is_some()) {
-                        result.pending += 1;
-                        break 'positions;
-                    }
-                }
-            }
-            let Some(review) = review.passed(Step::Deadlines, true) else { break };
             let collection = CollectionRecords::new(store);
             if retiring.is_some() {
                 *held = Some((position, HeldBy::Family));

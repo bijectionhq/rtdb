@@ -6,7 +6,7 @@ use std::time::Duration;
 use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_attachment::placement::AttachmentGeneration;
+use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
 use logkeeper_effects::{WallClock, WallTime};
 use crate::fixtures::hosted_cell::HostedCell;
@@ -94,7 +94,7 @@ impl Running {
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
         let multi = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
-            .with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)
+            .with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)
             .with_capability_scope("pool".to_owned(), rtdb_log::feed_key::at_birth(&[], DATABASE))));
 
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
@@ -112,7 +112,7 @@ impl Running {
             let database = Uuid::from_u128(DATABASE.as_u128() + u128::from(index));
             cell.create(database).await;
             let seat = Seat::new(cell.writer(database, 1).await);
-            let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)));
+            let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)));
             let permit = node.try_reserve_attachment_open().unwrap().expect("an open slot for the fixture database");
             let placement = AttachmentGeneration { database: database.into(), writer_epoch: 1 };
             node.attach_hosted(format!("rtdb_case_{index}"), serving, placement, permit).await.unwrap();

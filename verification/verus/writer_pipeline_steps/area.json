@@ -637,7 +637,6 @@
       ]
     },
     "deadline_trim_runs_while_pending_append": {
-      "defect": "Interest checkpoints are trimmed while a row deadline append is pending.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",

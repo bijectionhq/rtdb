@@ -10,7 +10,6 @@
   "caller_sources": [
     "rust/crates/keys/src/keyrings/leases.rs",
     "rust/crates/keys/src/bucket.rs",
-    "rust/crates/keys/src/database_secret.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs"
   ],
   "required_functions": {

@@ -5,16 +5,15 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_typed_model::judge::BatchOutcome;
 use rtdb_typed_engine::judge::PreparedBatch;
 use rtdb_typed_model::submit::{
-    AddResult, Evidence, Head, Refusal, RetainedReceipt, RowDeadlineCancelled, RowDeadlineEdited, WindowSide, Write,
+    AddResult, Evidence, Head, Refusal, RetainedReceipt, WindowSide, Write,
 };
 use rtdb_tx_contract::proto;
 use crate::family::typed;
-use rtdb_tx_contract::proto::submit_frame::writes::EmptyOrder;
 use crate::model::{FrameOrder, OrderFields};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_step;
-use frame_step::Ordered;
+
 
 impl OrderFields {
     /// Removing the exact nine order fields also gives the reusable
@@ -63,7 +62,6 @@ pub struct SubmitFrame {
     fences: Option<Vec<rtdb_typed_model::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
-    empty_order: EmptyOrder,
 }
 
 impl SubmitFrame {
@@ -83,7 +81,6 @@ impl SubmitFrame {
             fences: None,
             reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
             outcome: batch.into_outcome(),
-            empty_order: EmptyOrder::Unspecified,
         }
     }
 
@@ -100,29 +97,10 @@ impl SubmitFrame {
         self.metadata_digest = digest;
     }
 
-    pub(crate) fn bind_empty_order(&mut self, submit: &rtdb_typed_model::submit::Submit) -> Result<()> {
-        self.empty_order = self.expected_empty_order(submit)?;
-        Ok(())
-    }
-
-    pub(crate) fn check_empty_order(&self, submission: &crate::family::request::RecordedSubmission) -> Result<()> {
-        if self.empty_order != self.expected_empty_order(&submission.submit)? { return Err(invalid_frame()); }
-        Ok(())
-    }
-
-    fn expected_empty_order(&self, submit: &rtdb_typed_model::submit::Submit) -> Result<EmptyOrder> {
-        let BatchOutcome::Writes { .. } = &self.outcome else { return Ok(EmptyOrder::Unspecified) };
-        match frame_step::order_of(self.needs_empty_order(), submit.edits_interests()) {
-            Ordered::ByEffect => Ok(EmptyOrder::Unspecified),
-            Ordered::Interest => Ok(EmptyOrder::Interest),
-            Ordered::Unfounded => Err(invalid_frame()),
-        }
-    }
-
     fn needs_empty_order(&self) -> bool {
         let effectless = match &self.outcome {
-            BatchOutcome::Writes { writes, adds, row_deadlines, erasures, .. } =>
-                frame_step::is_effectless(writes.len(), adds.len(), row_deadlines.len(), erasures.len()),
+            BatchOutcome::Writes { writes, adds, erasures, .. } =>
+                frame_step::is_effectless(writes.len(), adds.len(), erasures.len()),
             BatchOutcome::Refused(_) => false,
         };
         frame_step::needs_order(effectless, self.publication_manifest.is_some(), self.metadata_digest.is_some(), self.fences.is_some())
@@ -165,11 +143,10 @@ impl SubmitFrame {
             metadata_digest: None,
             fences: None,
             reclaimed_bounds: Vec::new(),
-            empty_order: EmptyOrder::Unspecified,
             fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(),
-                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), rows_owed: 0,
+                erasures: Vec::new(), rows_owed: 0,
             },
         })
     }
@@ -178,13 +155,10 @@ impl SubmitFrame {
     fn wire_outcome(&self) -> Result<proto::submit_frame::Outcome> {
         use proto::submit_frame::{Outcome, Writes};
         Ok(match &self.outcome {
-            BatchOutcome::Writes { writes, adds, row_deadlines, cancelled, erasures, .. } => Outcome::Writes(Writes {
+            BatchOutcome::Writes { writes, adds, erasures, .. } => Outcome::Writes(Writes {
                 writes: writes.iter().map(typed::write).collect(),
                 adds: adds.iter().map(typed::add_result).collect(),
-                row_deadlines: row_deadlines.iter().map(typed::row_deadline).collect(),
                 erasures: erasures.iter().map(|id| id.to_vec()).collect(),
-                cancelled: cancelled.iter().map(typed::row_deadline_cancelled).collect(),
-                empty_order: self.empty_order as i32,
             }),
             BatchOutcome::Refused(cause) => wire_refusal(cause)?,
         })
@@ -222,7 +196,7 @@ impl SubmitFrame {
         let publication_manifest = frame.publication_manifest.map(|manifest| digest(Some(manifest))).transpose()?;
         let metadata_digest = frame.metadata_digest.map(|binding| digest(Some(binding))).transpose()?;
         let log = LogId::from_bytes(digest(frame.database_id)?);
-        let (outcome, empty_order) = outcome_of(present(frame.outcome)?)?;
+        let outcome = outcome_of(present(frame.outcome)?)?;
         if !frame_step::companions_stand(metadata_digest.is_some(), None, is_applied(&outcome)) { return Err(invalid_frame()); }
         let fences = frame.fences.map(|fences| fences_of(fences, is_applied(&outcome))).transpose()?;
         let reclaimed_bounds = frame.reclaimed_bounds.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>()?;
@@ -238,14 +212,13 @@ impl SubmitFrame {
             fences,
             outcome,
             reclaimed_bounds,
-            empty_order,
         };
         if opened.states_order() { Ok(opened) } else { Err(invalid_frame()) }
     }
 
     /// Whether the frame says why it is ordered exactly where it has no effect that says it.
     fn states_order(&self) -> bool {
-        frame_step::order_stands(self.needs_empty_order(), self.empty_order != EmptyOrder::Unspecified)
+        !self.needs_empty_order()
     }
 }
 
@@ -269,18 +242,17 @@ fn denies_bound(outcome: &BatchOutcome) -> bool {
 }
 
 /// The outcome that a message states, and why its frame is ordered where it has no effect.
-fn outcome_of(wire: proto::submit_frame::Outcome) -> Result<(BatchOutcome, EmptyOrder)> {
+fn outcome_of(wire: proto::submit_frame::Outcome) -> Result<BatchOutcome> {
     use proto::submit_frame::Outcome;
     let refused = match wire {
         Outcome::Writes(applied) => {
-            let empty_order = EmptyOrder::try_from(applied.empty_order).map_err(|_| invalid_frame())?;
-            return Ok((applied_of(applied)?, empty_order));
+            return applied_of(applied);
         }
         Outcome::Refused(refusal) => time_refusal_of(refusal)?,
         Outcome::CapacityRefused(refusal) => capacity_refusal_of(refusal)?,
         Outcome::FenceRefused(refusal) => Refusal::Fence(crate::family::fences::refusal_of(refusal)?),
     };
-    Ok((BatchOutcome::Refused(refused), EmptyOrder::Unspecified))
+    Ok(BatchOutcome::Refused(refused))
 }
 
 fn time_refusal_of(wire: i32) -> Result<Refusal> {
@@ -313,15 +285,12 @@ fn each<W, T>(wire: Vec<W>, read: impl Fn(W) -> Result<T>) -> Result<Vec<T>> {
 fn applied_of(applied: proto::submit_frame::Writes) -> Result<BatchOutcome> {
     let writes = each(applied.writes, typed::write_of)?;
     let adds = each(applied.adds, typed::add_result_of)?;
-    let row_deadlines = each(applied.row_deadlines, typed::row_deadline_of)?;
     let erasures = each(applied.erasures, |id| <[u8; 16]>::try_from(id).map_err(|_| invalid_frame()))?;
-    let cancelled = each(applied.cancelled, typed::row_deadline_cancelled_of)?;
-    if strays(&writes, &adds, &erasures) || deadlines_stray(&row_deadlines)
-        || cancelled_stray(&writes, &cancelled)
+    if strays(&writes, &adds, &erasures)
     {
         return Err(invalid_frame());
     }
-    Ok(BatchOutcome::Writes { writes, bindings: Vec::new(), adds, row_deadlines, cancelled, erasures, rows_owed: 0 })
+    Ok(BatchOutcome::Writes { writes, bindings: Vec::new(), adds, erasures, rows_owed: 0 })
 }
 
 /// Whether an add changed a value without a write, or results are out of order.
@@ -333,19 +302,6 @@ fn strays(
         || !erasures.is_sorted_by(|left, right| left < right)
 }
 
-fn deadlines_stray(edits: &[RowDeadlineEdited]) -> bool {
-    let ordinals: Vec<u32> = edits.iter().map(|edit| edit.mutation_ordinal).collect();
-    !frame_step::rises(&ordinals) || edits.iter().any(|edit| edit.armed.is_some_and(|armed| armed.event_id.is_nil()))
-}
-
-fn cancelled_stray(writes: &[Write], cancelled: &[RowDeadlineCancelled]) -> bool {
-    let ordinals: Vec<u32> = cancelled.iter().map(|ended| ended.mutation_ordinal).collect();
-    let addresses = cancelled.iter().map(|ended| (&ended.address.key, &ended.address.role)).collect::<std::collections::BTreeSet<_>>();
-    let armed = |ended: &RowDeadlineCancelled|
-        frame_step::was_armed(ended.armed.event_id.is_nil(), rtdb_history::row_deadline::valid_time(ended.armed.at_micros));
-    !frame_step::cancelled_stand(cancelled.len(), writes.len(), addresses.len()) || !frame_step::never_falls(&ordinals)
-        || !cancelled.iter().all(armed)
-}
 
 impl SubmitFrame {
     pub(crate) fn matches_order(&self, order: &crate::model::RecordOrder) -> bool {
@@ -385,9 +341,9 @@ impl SubmitFrame {
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
         match self.outcome() {
-            BatchOutcome::Writes { adds, row_deadlines, cancelled, erasures, .. } => Evidence::Applied {
-                batch_digest: frame_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
-                cancelled: cancelled.clone(), erasures: erasures.clone(),
+            BatchOutcome::Writes { adds, erasures, .. } => Evidence::Applied {
+                batch_digest: frame_digest, adds: adds.clone(),
+                erasures: erasures.clone(),
                 fences: self.fences.clone().unwrap_or_default(),
                 head: self.head(),
             },
@@ -475,10 +431,7 @@ mod tests {
                 writes: writes.iter().map(typed::write).collect(),
                 adds: adds.iter().map(typed::add_result).collect(),
 
-                row_deadlines: Vec::new(),
                 erasures: Vec::new(),
-                cancelled: Vec::new(),
-                empty_order: EmptyOrder::Unspecified as i32,
             })),
             ..valid()
         }
@@ -508,31 +461,6 @@ mod tests {
         assert!(opened.check_metadata_digest(None).is_err());
     }
 
-    #[test]
-    fn an_interest_only_submit_binds_its_selected_edit() {
-        use rtdb_typed_model::submit::{Key, Mutation, RowDeadlineAddress, interest::InterestEdit};
-
-        let mut frame = applied(Vec::new(), Vec::new());
-        let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
-        writes.empty_order = EmptyOrder::Interest as i32;
-        let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
-        let mut submit = rtdb_typed_model::submit::Submit {
-            database_id: [1; 32], retry_key: opened.retry_key().clone(), guards: vec![], within: None,
-            ops: vec![Mutation::Interest(InterestEdit::Withdraw { deadline: RowDeadlineAddress {
-                key: Key { table: rtdb_value::id::TableRef::new("app", "notes"), bytes: bytes::Bytes::from_static(b"k") }, role: "changed".into(),
-            } })],
-            fence_lineage: None, blinding: None,
-        };
-        let check = |submit: &rtdb_typed_model::submit::Submit| {
-            let request = crate::transact::GuardedWrite::adapter([2; 32], submit.clone());
-            let recorded = crate::transact::RecordedRequest::of(&request, crate::transact::Answered::of(opened.outcome()))
-                .unwrap().decode().unwrap();
-            opened.check_empty_order(recorded.submission().unwrap())
-        };
-        check(&submit).unwrap();
-        submit.ops.clear();
-        assert!(check(&submit).is_err());
-    }
 
     #[test]
     fn retired_escrow_refusal_tag_cannot_supply_a_submit_outcome() {
@@ -691,28 +619,4 @@ mod tests {
         assert!(matches!(frame.evidence(rtdb_typed_model::submit::batch_digest(&bytes)), Evidence::Applied { .. }));
     }
 
-    #[test]
-    fn a_frame_s_cancelled_deadlines_round_trip_into_its_receipt_and_an_unordered_or_nil_one_refuses() {
-        use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineCancelled};
-        let notes = TableName::new("app", "notes").unwrap();
-        let cancelled = |ordinal: u32, event: u128| RowDeadlineCancelled {
-            mutation_ordinal: ordinal,
-            address: RowDeadlineAddress { key: Key { table: notes.table_ref(), bytes: bytes::Bytes::from_static(b"k") }, role: format!("expiry-{event}") },
-            armed: rtdb_history::row_deadline::Armed { at_micros: 5, event_id: uuid::Uuid::from_u128(event) },
-        };
-        let with = |ended: Vec<RowDeadlineCancelled>| {
-            let mut frame = applied(vec![Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed_model::submit::DeleteValidTime::FromCommit, units: Default::default() }], Vec::new());
-            let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
-            writes.cancelled = ended.iter().map(typed::row_deadline_cancelled).collect();
-            frame.encode_to_vec()
-        };
-        let bytes = with(vec![cancelled(0, 1), cancelled(0, 2)]);
-        let frame = SubmitFrame::decode(&bytes).unwrap();
-        let Evidence::Applied { cancelled: reported, .. } = frame.evidence(rtdb_typed_model::submit::batch_digest(&bytes)) else { panic!("applied") };
-        assert_eq!(reported, vec![cancelled(0, 1), cancelled(0, 2)]);
-        assert_eq!(frame.encode().unwrap(), bytes, "a frame has one encoding");
-        for invalid in [vec![cancelled(1, 1), cancelled(0, 2)], vec![cancelled(0, 0)], vec![cancelled(0, 1), cancelled(0, 1)]] {
-            assert_eq!(SubmitFrame::decode(&with(invalid)).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
-        }
-    }
 }

@@ -13,13 +13,13 @@ use support::cell::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use logkeeper_contract::NO_ROOT;
-use rtdb_attachment::due::DuePurpose;
+use rtdb_history::attachment::due::DuePurpose;
 use rtdb_cell::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     LifecycleRequest,
 };
 use rtdb_cell::seat::SeatKind;
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_cell_registers::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
 use rtdb_cell_membership::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
@@ -558,7 +558,7 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
         let address = x.log.database(db.0).db.clone();
         logs.advance_head(&address, HeadVersion(u64::MAX - 3)).await;
         let refused = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+        assert_eq!(refused.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
         assert!(matches!(head(&x.log, db).await.value, Head::Open { .. }));
 
         logs.advance_head(&address, HeadVersion(u64::MAX - 2)).await;
@@ -566,7 +566,7 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
         if elsewhere {
             advertise(&registers, &p, &log_member(key(1)), key(1)).await;
             let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
-            assert_eq!(routed.code, rtdb_attachment::errors::DATABASE_NOT_HELD, "the dispatcher sends the drop to its writer");
+            assert_eq!(routed.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD, "the dispatcher sends the drop to its writer");
             assert!(matches!(head(&x.log, db).await.value, Head::Open { .. }));
             expire(&registers, &p, &log_member(key(1))).await;
         }
@@ -739,7 +739,7 @@ async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
 #[tokio::test]
 async fn a_roll_that_loses_its_writer_is_told_and_tried_again_though_nobody_asks() {
     use rtdb_cell::lifecycle::seats::{Rolled, no_reopening, refused_open::OPEN_REFUSED_TOTAL};
-    use rtdb_cell_due::due_queue::DueKind;
+    use rtdb_cell::maintenance::due_queue::DueKind;
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -809,7 +809,7 @@ async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() 
     let name = DatabaseName::parse("n").unwrap();
     let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
     let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
-    assert_eq!(routed.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+    assert_eq!(routed.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
     assert_eq!(head(&x.log, db).await.version, HeadVersion(u64::MAX - 2));
 
     x.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect("the writer's node parks, then ends");
@@ -894,8 +894,8 @@ async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_re
 /// the frames and the images are gone. It wakes nothing.
 #[tokio::test]
 async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its_member_are_gone() {
-    use rtdb_attachment::due::AfterErase;
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::AfterErase;
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
     use rtdb_erasure::{Collector, Reclamation, progress::EraseProgressRecords};
     use rtdb_log::KeeperTime;
     use rtdb_typed_model::{

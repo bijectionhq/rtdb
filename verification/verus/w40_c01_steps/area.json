@@ -4,7 +4,6 @@
     "rust/crates/typed-memory/src/memory/snapshot/cut.rs",
     "rust/crates/client/src/database/evidenced.rs",
     "rust/crates/derivation/src/closure.rs",
-    "rust/crates/history/src/row_deadline.rs",
     "rust/crates/blob-http/src/lib.rs",
     "rust/crates/client/src/answers.rs"
   ],
@@ -31,7 +30,6 @@
     "proof::closure_w40_step::next_ordinal": "rust/crates/derivation/src/closure/closure_w40_step.rs",
     "proof::closure_w40_step::owed": "rust/crates/derivation/src/closure/closure_w40_step.rs",
     "proof::closure_w40_step::undone": "rust/crates/derivation/src/closure/closure_w40_step.rs",
-    "proof::row_deadline_w40_step::leading_id": "rust/crates/history/src/row_deadline/row_deadline_w40_step.rs",
     "proof::blob_http_w40_step::meaning": "rust/crates/blob-http/src/blob_http_w40_step.rs",
     "proof::blob_http_w40_step::is_absent": "rust/crates/blob-http/src/blob_http_w40_step.rs",
     "proof::blob_http_w40_step::read_meaning": "rust/crates/blob-http/src/blob_http_w40_step.rs",
@@ -309,18 +307,10 @@
     "w40_c01_event_leading_id": {
       "defect": "Gives every digest one id.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/row_deadline_w40_step.rs",
-          "find": "    id\n}",
-          "replace": "    [0u8; 16]\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/row_deadline_w40_step.rs",
-          "function": "leading_id",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w40_c01_blob_meaning": {

@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for telling stray pool keys once, declaring raster bands and ordering what survives an edit.",
   "caller_sources": [
-    "rust/crates/cell-due/src/stray_keys.rs",
     "rust/crates/geometry/src/raster.rs",
     "rust/crates/index/src/derive/ended.rs"
   ],
@@ -13,10 +12,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::stray_keys_step::has_room": "rust/crates/cell-due/src/stray_keys_step.rs",
-    "proof::stray_keys_step::telling": "rust/crates/cell-due/src/stray_keys_step.rs",
-    "proof::stray_keys_step::forgets": "rust/crates/cell-due/src/stray_keys_step.rs",
-    "proof::stray_keys_step::tells": "rust/crates/cell-due/src/stray_keys_step.rs",
     "proof::raster_step::is_letter": "rust/crates/geometry/src/raster_step.rs",
     "proof::raster_step::is_digit": "rust/crates/geometry/src/raster_step.rs",
     "proof::raster_step::may_stand": "rust/crates/geometry/src/raster_step.rs",
@@ -37,69 +32,37 @@
     "w28_c11_stray_keys_has_room": {
       "defect": "Keeps one key past the limit.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/stray_keys_step.rs",
-          "find": "    held < limit\n",
-          "replace": "    held <= limit\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/stray_keys_step.rs",
-          "function": "has_room",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c11_stray_keys_telling": {
       "defect": "Tells of a kept key again.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/stray_keys_step.rs",
-          "find": "        Telling::Repeated\n    } else if has_room",
-          "replace": "        Telling::Beside\n    } else if has_room"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/stray_keys_step.rs",
-          "function": "telling",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c11_stray_keys_forgets": {
       "defect": "Forgets the kept keys though there is room.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/stray_keys_step.rs",
-          "find": "Telling::Repeated | Telling::Beside => false",
-          "replace": "Telling::Repeated | Telling::Beside => true"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/stray_keys_step.rs",
-          "function": "forgets",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c11_stray_keys_tells": {
       "defect": "An operator hears of a kept key again.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/stray_keys_step.rs",
-          "find": "        Telling::Repeated => false,\n",
-          "replace": "        Telling::Repeated => true,\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/stray_keys_step.rs",
-          "function": "tells",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c11_raster_is_letter": {

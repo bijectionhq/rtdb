@@ -1,18 +1,9 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{admission_roots_step, control_step, ended_nodes_step, letters_step, outcome_step, purge_step};
+use crate::{admission_roots_step, control_step, ended_nodes_step, letters_step, purge_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// Writer and replay agree on exactly which complete firing payloads carry work.
-fn an_owed_firing_is_installed(changed: usize, trailing: usize) {
-    let owed = control_step::owes_firing(changed);
-    let consumed = control_step::read_out(trailing);
-    let accepted = control_step::fires(changed, trailing);
-    assert(accepted == (owed && consumed));
-    assert(owed && trailing == 0 ==> accepted);
-}
 
 /// Replay after recovery from the older checkpoint has no further collection to apply.
 fn a_second_replay_raises_nothing(retained: u64, recorded: u64, head: u64, observed: u64) {
@@ -45,19 +36,6 @@ fn a_record_follows_one_state_only(
     }
 }
 
-/// A repeated generation opens exactly the named, non-nil event.
-fn repeated_event_round_trip(event: [u8; 16]) -> (out: Result<[u8; 16], outcome_step::EventError>)
-    ensures
-        out == Ok(event) <==> outcome_step::named(event@),
-        out == Err(outcome_step::EventError::Nil) <==> !outcome_step::named(event@),
-{
-    let read = outcome_step::read_event(event.as_slice(), event.as_slice());
-    if let Ok(id) = read {
-        assert(id =~= event);
-    }
-    read
-}
-
 /// M59. Absence and a present zero digest retain their distinct representations.
 fn mask_round_trip(mask: Option<[u8; 32]>) -> (out: Result<Option<[u8; 32]>, purge_step::MaskWidth>)
     ensures out == Ok(mask),
@@ -82,14 +60,6 @@ fn mask_canonical(wire: &[u8]) {
         Err(_) => assert(wire@.len() != 0 && wire@.len() != 32),
     }
 }
-
-/// A generation that repeats the id of an event names that event as well.
-proof fn a_repeated_id_names_the_event(generation: Seq<u8>, event: Seq<u8>)
-    requires generation =~= event, outcome_step::named(event),
-    ensures outcome_step::named(generation),
-{
-}
-
 
 /// A receipt whose log line is settled names no hold.
 proof fn a_settled_log_line_has_no_hold(in_order: bool, holds: nat)

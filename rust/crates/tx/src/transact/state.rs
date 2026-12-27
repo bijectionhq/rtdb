@@ -378,7 +378,7 @@ fn check_adapter_rebind_envelope(
     let receipt_ok = state_step::adapter_receipt_rebind_eligible(
         matches!(receipt.outcome, Outcome::Then), receipt.replayed, receipt.erasure.is_none(),
         matches!(receipt.adapter, Some(rtdb_typed_model::submit::Evidence::Applied { .. })),
-        receipt.reservation_guard.is_none() && receipt.cancelled_deadlines.is_empty(),
+        receipt.reservation_guard.is_none(),
     );
     let tx_ok = state_step::adapter_tx_write_rebind_eligible(
         adapter_tx_plain(tx), other_sections == MetadataSections::default(), adapter_write_plain(write, head),
@@ -396,7 +396,7 @@ fn adapter_submit_before_bound(submit: &rtdb_typed_model::submit::Submit) -> Opt
     let no_fences_global = !submit.has_issued_fence_writes() && !submit.has_fence_writes() && !submit.sets_global();
     let no_sweeps = adapter_submit_no_sweeps(submit);
     let ok = state_step::adapter_submit_rebind_eligible(
-        submit.fence_lineage.is_none(), !submit.erases() && !submit.edits_interests(), no_fences_global, no_sweeps,
+        submit.fence_lineage.is_none(), !submit.erases(), no_fences_global, no_sweeps,
     );
     ok.then_some(before)
 }
@@ -472,11 +472,11 @@ fn adapter_frame_write_rebindable(
 
 fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&Vec<rtdb_typed_model::submit::Write>> {
     use rtdb_typed_model::judge::BatchOutcome;
-    let BatchOutcome::Writes { writes, bindings, row_deadlines, cancelled, erasures, .. } = frame.outcome() else {
+    let BatchOutcome::Writes { writes, bindings, erasures, .. } = frame.outcome() else {
         return None;
     };
     let clean = rebind_step::clean_outcome(
-        !writes.is_empty(), bindings.is_empty(), row_deadlines.is_empty(), cancelled.is_empty(), erasures.is_empty(),
+        !writes.is_empty(), bindings.is_empty(), erasures.is_empty(),
     );
     clean.then_some(writes)
 }
@@ -2462,16 +2462,11 @@ pub(crate) fn prepare(
             // The receipt depends on every row it writes and every row its decision read: an erase covering any of them
             // redacts its body (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
             tx.bind_receipt_units(set)?;
-            let emptied = match prepare_deadlines(&view, &mut tx)? {
-                std::ops::ControlFlow::Continue(emptied) => emptied,
-                std::ops::ControlFlow::Break(missing) => return Ok(Resolved::NeedReads(missing)),
-            };
             let route = Route::Author { publication_intent: typed.and_then(|typed| typed.publication_intent), author };
             let judged = Judged::stage(tx, |mut tx| {
                 let Staged { write, meta, sections, ended_labels } = stage_record(head, &tx, route, memory, &reads)?;
                 tx.ended_labels = ended_labels;
                 attach_appended_sections(&mut tx, &sections);
-                let write = attach_emptied_rows(write, emptied);
                 Ok::<_, Anomaly>((TransactionRecord::Tx(tx), write, (meta, sections)))
             });
             let misses = reads.misses();
@@ -2491,28 +2486,6 @@ fn decision_misses<T>(reads: &Reads<'_>, result: &Result<T>) -> Option<BTreeSet<
     state_step::retry_decision(misses.len(), result.as_ref().is_err_and(db_writer::needs_reads), misses)
 }
 
-fn prepare_deadlines(
-    view: &View<'_>, tx: &mut ResolvedTransact,
-) -> Result<std::ops::ControlFlow<BTreeSet<ReadKey>, BTreeSet<rtdb_history::row_deadline::RowAddress>>> {
-    use std::ops::ControlFlow;
-
-    if tx.adapter_frame.is_none() {
-        let cancelled = super::adapter_resolve::cancelled_deadlines(view, &tx.row_removals(), &tx.effects, tx.receipt.system_time);
-        let misses = view.reads.misses();
-        if let Some(missing) = state_step::retry_decision(misses.len(), false, misses) { return Ok(ControlFlow::Break(missing)); }
-        tx.receipt.cancelled_deadlines = cancelled?;
-    }
-    let emptied = super::adapter_resolve::emptied_rows(view, &tx.effects);
-    let misses = view.reads.misses();
-    if let Some(missing) = state_step::retry_decision(misses.len(), false, misses) { return Ok(ControlFlow::Break(missing)); }
-    Ok(ControlFlow::Continue(emptied?))
-}
-
-fn attach_emptied_rows(
-    write: Arc<StagedWrite>, emptied: BTreeSet<rtdb_history::row_deadline::RowAddress>,
-) -> Arc<StagedWrite> {
-    if emptied.is_empty() { write } else { Arc::new(Arc::unwrap_or_clone(write).with_emptied_rows(emptied)) }
-}
 
 fn check_decision_time(tx: &ResolvedTransact, granted: Timestamp) -> Result<()> {
     if !keeps_grant(tx.receipt.system_time.0, granted.0) { return Err(invalid_record()); }

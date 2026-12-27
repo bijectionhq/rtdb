@@ -13,14 +13,14 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | Subsystem | Spec | Lean namespace | Record | Owning crates |
 | --- | --- | --- | --- | --- |
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
-| `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadline-store`, `rtdb-row-deadlines` |
-| `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-writer-retention`, `rtdb-writer-index`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`, `rtdb-row-deadlines`, `rtdb-dues`, `rtdb-restore-plan` |
+| `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted` |
+| `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-writer-retention`, `rtdb-writer-index`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`, `rtdb-restore-plan` |
 | `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-typed-engine`, `rtdb-database`, `rtdb-adapter-feeds`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `sql` | [sql.allium](../../spec/sql.allium) | `RTDB.Query` | [sql.md](sql.md) | `rtdb-sql-syntax`, `rtdb-sql`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query-operators` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-gc`, `rtdb-erasure`, `rtdb-erase-ledger`, `rtdb-file-rewrite` |
-| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look` |
+| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-served` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-fork-staging`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
@@ -148,7 +148,7 @@ Callers name it directly.
 The `relay` module of `rtdb-domain` judges a relayed answer by the count of this host's clock since it asked, and owns the `RelayWitness` that crosses a hop.
 Logkeeper's law judges one witness and bounds a rate.
 The `actor` module of `rtdb-effects` owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
-`rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, row-deadline slots, and the change-position postings shared by persisted and embedded history. It is [internal to RTDB](#internal-crates).
+`rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, and the change-position postings shared by persisted and embedded history. It is [internal to RTDB](#internal-crates).
 It names no type of Logkeeper's contract: a birth is placed by the plain words of `LinePlace`.
 `rtdb-frame-evidence` owns what a reader proves from a signed Logkeeper frame: the frame header and its coordinates, commit proofs, the decision log's frames, writer fences, selected historical cuts, retained lineage pages, unborn proofs, the audit chain and the certificates.
 It stands in Foundation over `rtdb-history`, because clients and the embedded engine verify the same frames as the servers. It is internal to RTDB too.
@@ -195,11 +195,10 @@ The others take Foundation only, plus `logkeeper-contract` for the frames that `
 
 ## 2. Data models and wire contracts
 
-**Crates.** `rtdb-attachment`, `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-tx-contract`, `rtdb-typed-model`, `rtdb-wire`.
+**Crates.** `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-tx-contract`, `rtdb-typed-model`, `rtdb-wire`.
 
 **Owns.** The passive contracts and codecs that several bands above speak, over the values of Foundation.
-`rtdb-attachment` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), the keyed name of a row deadline (`TimerId`, `EventTimer`), and its refusal once the node lost it.
-It derives none of them: `rtdb-dues` derives what a database owes, and `rtdb-row-deadlines` the name of a timer.
+`rtdb-history` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), and its refusal once the node lost it.
 `rtdb-client-api` owns the interface `Database` that the embedded and the hosted database both answer, and the loop that applies a schema over it ([client.md](client.md)). It holds no runtime, clock or transport. It takes the lease and the coverage of a staged index from `rtdb-index`.
 The consumer of Read and Changes owns external-copy custody and publication.
 No engine crate holds derived-copy custody: `rtdb-typed-model` keeps only the observation contract that a copy reads, and `rtdb-database` follows the physical log.
@@ -312,7 +311,7 @@ Only `rtdb-reclaim-ledger` may name the module, in tests either: `EXCLUSIVE_MODU
 `rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-aws-dr` implements it over KMS.
-`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, the lineage key of each fork family with every use of it (`KeyHomeLineageSecrets`), the key generations that a pool signs dues and seals session state under, and protected-read token key custody.
+`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, the lineage key of each fork family with every use of it (`KeyHomeLineageSecrets`), the key generations that a pool signs and seals session state under, and protected-read token key custody.
 `rtdb-dr-recovery` owns what a Cell does about the loss of its region: the witnessed head of each fork family, the shipping of certified images to the partner region, the settlement of their keys and the succession of the lost writer.
 `KeyRetirement::destroy_recovery_generation` is the one destruction that `rtdb-keys` lets it order, and it names a recovery generation alone.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
@@ -360,7 +359,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
 ## 5. Index
 
-**Crates.** `rtdb-catalog`, `rtdb-dues`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadline-store`, `rtdb-row-deadlines`.
+**Crates.** `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
 `rtdb-catalog` owns the table and trie catalogs, the names, numbers and store keys of catalog pages (`page_names`), publication records and decisions, the table registry, write pressure and derived artefacts.
@@ -369,21 +368,16 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 The top page of a catalog binds the registers of the history, so its page images stay with the state machine that writes them and do not move below it.
 It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
-`rtdb-row-deadlines` decides expiry keys, removals, timer changes and page sweeps without I/O.
-`rtdb-row-deadline-store` owns folded row-deadline slots, automatic expiry timers and declared change interests.
-`rtdb-dues` owns the derivation of what a database owes from the evidence of its head, and the port `DueReporter` through which a writer reports it and arms its timers.
-The control plane implements the port in `rtdb-cell-due`, which names no writer.
+`rtdb-fold-persisted` owns the derivation of what a database owes from the evidence of its head, and the port `DueReporter` through which a writer reports it and arms its timers.
+The control plane implements the port in `rtdb-cell`.
 `rtdb-erase-ledger` owns durable erase entries, masking marks and the purge archive, and the port `ErasureCoverage` through which a job asks what an erase has covered.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.
 
 **Allowed dependencies.** `rtdb-fold-core` may depend on Foundation only.
-`rtdb-row-deadlines` may use Foundation and `rtdb-attachment`.
-`rtdb-row-deadline-store` may use `rtdb-row-deadlines`, Foundation, `rtdb-attachment`, Storage and log, `rtdb-fold-core` and the named deadlines of `rtdb-erase-ledger`.
-`rtdb-dues` may use Foundation, `rtdb-attachment`, Storage and log, `rtdb-row-deadline-store` and `rtdb-row-deadlines`.
 `rtdb-erase-ledger` may use Foundation, Storage and log and `rtdb-fold-core`.
 `rtdb-catalog` may use Foundation, Storage and log, and `rtdb-fold-core`.
-`rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-dues`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-row-deadline-store`, `rtdb-row-deadlines` and `rtdb-tx-contract`.
+`rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core` and `rtdb-tx-contract`.
 
 ## 6. Query engine
 
@@ -486,14 +480,14 @@ The writer takes a transaction that is already resolved.
 **Crates.** `rtdb-database`, `rtdb-adapter-feeds`, `rtdb-typed-memory`, `rtdb-embedded`.
 
 **Owns.** `rtdb-adapter-feeds` owns captured reads, file access, typed reads and change pages.
-`rtdb-database` owns serving handles, followed replicas, recorded erase status, and the node-local attachment catalog, which publishes the `rtdb-attachment` identity of each placement.
+`rtdb-database` owns serving handles, followed replicas, recorded erase status, and the node-local catalog, which publishes the `rtdb-history` identity of each placement.
 The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.
 Its `resolution` module declares the port through which it has a submitted transaction resolved.
 Its serving surface speaks lower-band types: typed adapter submit options are `rtdb-tx-contract::adapter` types, a certified pool read index is its cut, and a retired cut refuses with the `rtdb-fold-persisted` code.
 `rtdb-typed-memory` owns the passive in-process typed database, including its retained history, forks, family erase ledger and restores.
 
-The cell, session and protocols use `rtdb-database` to serve. The registers of the cell take `rtdb-attachment` alone.
+The cell, session and protocols use `rtdb-database` to serve. The registers of the cell take `rtdb-history` alone.
 `rtdb-database` rechecks the erasure basis of each protected answer.
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `rtdb-local-log` and binds its clock, recovery, publication and guarded observation contracts.
 It supplies the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/journal/src/lib.rs) of an installation or a family.
@@ -530,7 +524,7 @@ It joins the query engine to the write path, so neither of them knows the other.
 
 ## 10. Control plane
 
-**Crates.** `rtdb-cell`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`.
+**Crates.** `rtdb-cell`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look`.
 
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
 `rtdb-cell-custody` implements `PoolLogs`, `KeeperAdvanceSource` and `PoolKeks` for the host.
@@ -549,7 +543,7 @@ It answers the read ports of a writer from the registers (`WriterPorts`), judges
 `rtdb-head-look` decides how a database ended and who is told, and reads the End on one head with the credentials of its caller.
 Of RTDB it uses only `rtdb-log` and `rtdb-value`, so a program can link it without the server.
 `rtdb-cell-membership` reads those records to publish and gossip membership, rank candidates, and resolve routes.
-`rtdb-cell-due` uses published membership to own timer shards and drives invitations through a `DueExecutor` supplied by `rtdb-cell`.
+`rtdb-cell` uses published membership to own timer shards and drives invitations through a `DueExecutor` supplied by `rtdb-cell`.
 Its directory continuations use the cell's bound on register-derived fields.
 The cell serves archived Home cuts and handles the idle time requests that let live owner feeds advance.
 The cell confirms database heads.
@@ -559,7 +553,7 @@ Its `head_objects`, `second_key_bucket`, `due_signing` and `pool_kek::key_home` 
 `rtdb-cell::seat::Seat` owns the writer's job supervision, fencing, parking and administration.
 Every writer node registers `rtdb-cell::peer::idle_owner` on its authenticated peer listener.
 `rtdb-cell::head_access::RemoteIdleBeacon` resolves the current Home and requests the Mark-only service through that listener.
-The cell hands serving consumers a placed database through the `rtdb-database` attachment port.
+The cell hands serving consumers a placed database through the `rtdb-database` port.
 The edge serves ingress using the cell's routing contract.
 The cell owns the peer protocol, including admission to adapter relay and the idle-owner Mark service.
 
@@ -758,7 +752,6 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-adapter-api` | `rtdb-cell` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-records` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-membership` | The adapter API owns wire contracts and has no serving dependencies. |
-| `rtdb-adapter-api` | `rtdb-cell-due` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-database` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-session` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-server` | `rtdb-session` | The adapter uses placed database contracts. |
@@ -790,17 +783,13 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-ffi-sql` | `tonic` | An application that embeds RTDB links no network client. |
 | `rtdb-flight-sql` | `rtdb-catalog` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-cow-tree` | The session provides the protocol translator's read ports. |
-| `rtdb-flight-sql` | `rtdb-dues` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-erase-ledger` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-file-rewrite` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-fold-persisted` | The session provides the protocol translator's read ports. |
-| `rtdb-flight-sql` | `rtdb-row-deadline-store` | The session provides the protocol translator's read ports. |
-| `rtdb-flight-sql` | `rtdb-row-deadlines` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-store` | The database serving layer owns access to stored objects. |
 | `rtdb-native-api` | `rtdb-blob` | The database serving layer owns access to stored objects. |
 | `rtdb-native-api` | `rtdb-catalog` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-cow-tree` | The session provides the protocol translator's read ports. |
-| `rtdb-native-api` | `rtdb-dues` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-erase-ledger` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-fold-core` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-file-rewrite` | The session provides the protocol translator's read ports. |
@@ -812,8 +801,6 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-native-api` | `rtdb-plan` | The session prepares and executes the protocol translator's statements. |
 | `rtdb-native-api` | `rtdb-query` | The session prepares and executes the protocol translator's statements. |
 | `rtdb-native-api` | `rtdb-resolve` | The session provides the protocol translator's write ports. |
-| `rtdb-native-api` | `rtdb-row-deadline-store` | The session provides the protocol translator's read ports. |
-| `rtdb-native-api` | `rtdb-row-deadlines` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-sql` | The session prepares and executes the protocol translator's statements. |
 | `rtdb-native-api` | `rtdb-store` | The database serving layer owns access to stored objects. |
 | `rtdb-native-api` | `rtdb-tx` | The session provides the protocol translator's write ports. |
@@ -821,7 +808,6 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-native-api` | `rtdb-writer` | The session provides the protocol translator's write ports. |
 | `rtdb-pgwire` | `rtdb-blob` | The database serving layer owns access to stored objects. |
 | `rtdb-pgwire` | `rtdb-catalog` | The session provides the protocol translator's read ports. |
-| `rtdb-pgwire` | `rtdb-dues` | The session provides the protocol translator's read ports. |
 | `rtdb-pgwire` | `rtdb-erase-ledger` | The session provides the protocol translator's read ports. |
 | `rtdb-pgwire` | `rtdb-fold-core` | The session provides the protocol translator's read ports. |
 | `rtdb-pgwire` | `rtdb-file-rewrite` | The session provides the protocol translator's read ports. |
@@ -854,27 +840,22 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-ffi` | `parquet` | The directory ABI needs only the embedded engine and its local journal. |
 | `rtdb-ffi` | `logkeeper-net` | The directory ABI needs only the embedded engine and its local journal. |
 | `rtdb-ffi` | `logkeeper-keeper` | The directory ABI needs only the embedded engine and its local journal. |
-| `rtdb-row-deadlines` | `tokio` | Timer transitions and sweep plans take their answers from the caller. |
 | `rtdb-restore-plan` | `tokio` | Passive decisions and memory reads use the caller’s executor. |
 | `rtdb-typed-memory` | `tokio` | Passive decisions and memory reads use the caller’s executor. |
 | `rtdb-cell-records` | `rustls` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-sql-indexes` | `rtdb-store` | Section objects are reached only through the captured section ports. |
 | `rtdb-sql-indexes` | `tokio` | Runtime and file access go through ports the host implements. |
-| `rtdb-session` | `rtdb-cell` | Session uses the database attachment contract. |
-| `rtdb-session` | `rtdb-cell-bridge` | Session uses the database attachment contract. |
-| `rtdb-session` | `rtdb-cell-records` | Session uses the database attachment contract. |
-| `rtdb-session` | `rtdb-cell-membership` | Session uses the database attachment contract. |
-| `rtdb-session` | `rtdb-cell-due` | Session uses the database attachment contract. |
+| `rtdb-session` | `rtdb-cell` | Session uses the database contract. |
+| `rtdb-session` | `rtdb-cell-bridge` | Session uses the database contract. |
+| `rtdb-session` | `rtdb-cell-records` | Session uses the database contract. |
+| `rtdb-session` | `rtdb-cell-membership` | Session uses the database contract. |
 | `rtdb-session` | `rtdb-fold-core` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-auth` | A session runs for a principal that somebody else proved. |
 | `rtdb-session` | `rtdb-catalog` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-cow-tree` | The database serving layer provides session's read and write ports. |
-| `rtdb-session` | `rtdb-dues` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-erase-ledger` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-file-rewrite` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-fold-persisted` | The database serving layer provides session's read and write ports. |
-| `rtdb-session` | `rtdb-row-deadline-store` | The database serving layer provides session's read and write ports. |
-| `rtdb-session` | `rtdb-row-deadlines` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-store` | The database serving layer owns access to stored objects. |
 | `rtdb-session` | `rtdb-tx` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-writer` | The database serving layer provides session's read and write ports. |
@@ -896,12 +877,11 @@ It judges evidence through `rtdb_client::evidence`, and holds the conclusions of
 The crates below have no normal or build edge to `keyhome`, `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadline-store`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-engine`, `rtdb-typed-memory`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-engine`, `rtdb-typed-memory`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.
 Take a name off the list when an RTDB type replaces it, and add none that an RTDB type can say.
-`rtdb_log::head_snapshot` replaced it for `rtdb-row-deadline-store`, which names no contract type.
 The crate does not hold the log either: it reads and moves the head through the port `HeadSnapshots`, which has three acts.
 
 `rtdb-writer`, `rtdb-local-log` and the control-plane crates that open or drive a log (`rtdb-cell`, `rtdb-cell-records`, `rtdb-head-look`) are outside the rule and keep their edges.

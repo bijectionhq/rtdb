@@ -10,8 +10,6 @@ mod addresses_step;
 mod second_key_bucket_step;
 #[path = "../../../rust/crates/cell-custody/src/recovery_key_bucket/write_step.rs"]
 mod write_step;
-#[path = "../../../rust/crates/cell-due/src/due_runner/watch_step.rs"]
-mod watch_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs"]
 mod buckets_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs"]

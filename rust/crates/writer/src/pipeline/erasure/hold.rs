@@ -52,7 +52,7 @@ pub struct FamilyCapture {
     masking_marks: Option<MaskingMarks>,
     buffers: Arc<BufferPool>,
     /// The pool's due set, through which a stalled stream's takeover is requested (§2.10-H.19 G6).
-    due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
+    due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
     /// The issuer's log: each family member's log is its sibling.
     log: Option<DatabaseLog>,
     erasure_reader: Arc<ErasureReader>,
@@ -185,7 +185,7 @@ impl WriterCore {
         });
         if !ended
             && let Some(dues) = &self.options.due_reporter
-            && let Err(error) = dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(standing), issuer).await
+            && let Err(error) = dues.arm_hold_fence_close(rtdb_history::attachment::due::HoldFenceClose(standing), issuer).await
         {
             tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
         }
@@ -401,7 +401,7 @@ pub enum StreamTakeover<'a> {
     /// A due of the member's pool asks the member's live writer to bring its lease up to date, and seats a successor over a
     /// writer that is gone, whose seal fences the old tenure in Logkeeper.
     /// Without a due reporter the settle waits out its bound.
-    Wake(Option<&'a dyn rtdb_dues::DueReporter>),
+    Wake(Option<&'a dyn rtdb_fold_persisted::obligations::DueReporter>),
 }
 
 /// A settle that outlived `HOLD_ARM_WAIT` plus its takeover: H.2.6, cause `TakeoverBlocked`, retried by the erase.

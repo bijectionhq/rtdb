@@ -58,7 +58,7 @@ use rtdb_budget::{
     memory::MemoryReservation,
     traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TrafficLane},
 };
-use rtdb_attachment::read_bound::ReadConsistency;
+use rtdb_history::attachment::read_bound::ReadConsistency;
 use rtdb_domain::relay::relay_witness::RelayWitness;
 use rtdb_database::delivery::{parse_relay_witness_header, relay_witness_header};
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
@@ -137,7 +137,7 @@ pub enum DataRoutes {
 pub struct PoolData {
     /// Each request is routed by its `database` field, read locally and written on, or relayed to, the database's writer.
     pub ingress: Arc<dyn AdapterIngress>,
-    /// The batched directory reads: sealed changes, pending row dues, retained footprint, table storage totals.
+    /// The batched directory reads: sealed changes, retained footprint, table storage totals.
     pub heads: Arc<NodeHeads>,
 }
 
@@ -223,9 +223,9 @@ impl LocalRead {
             let route = match self.release.database() {
                 Reading::Catalog(_) => "catalog",
                 Reading::Replica { read, .. } => match read.cut() {
-                    rtdb_attachment::read_bound::ReplicaCut::Certified(_) => "certified",
-                    rtdb_attachment::read_bound::ReplicaCut::Exact(_) => "exact",
-                    rtdb_attachment::read_bound::ReplicaCut::AtLeast(_) => "at_least",
+                    rtdb_history::attachment::read_bound::ReplicaCut::Certified(_) => "certified",
+                    rtdb_history::attachment::read_bound::ReplicaCut::Exact(_) => "exact",
+                    rtdb_history::attachment::read_bound::ReplicaCut::AtLeast(_) => "at_least",
                 },
             };
             tracing::debug!(node = ?self.service.ingress().and_then(|ingress| ingress.serving_node()),
@@ -295,7 +295,7 @@ impl AdmittedRoutes for DataService {
         match path {
             data_paths::SUBMIT => Some(Route::Writer),
             data_paths::READ => Some(Route::Read),
-            data_paths::PENDING_ROW_DUES | data_paths::CAPABILITIES => Some(Route::Ordinary),
+            data_paths::CAPABILITIES => Some(Route::Ordinary),
             data_paths::CHANGES => Some(Route::OwnerChanges),
             _ => None,
         }
@@ -1013,7 +1013,7 @@ impl DataService {
         let CertifiedCut { basis, signed_cut } = index;
         self.admit_needs(admitted, name, read_needs(false))?;
         let ingress = self.ingress().ok_or_else(|| forbidden_status("This process serves no pool replicas"))?;
-        let read = rtdb_attachment::read_bound::ReplicaRead::from_read_index(basis);
+        let read = rtdb_history::attachment::read_bound::ReplicaRead::from_read_index(basis);
         let target = ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)?;
         let ReaderTarget::Replica { attachment, hold } = target else {
             return Err(unavailable_status("The certified follower did not admit the read", RefusalEffect::NotApplied));
@@ -1959,9 +1959,6 @@ impl DataService {
                 streaming, request, move |request: Request<Streaming<proto::ChangesCommand>>| async move { service.changes(request).await },
                 feed_codec::Server::new(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
-            data_paths::PENDING_ROW_DUES => {
-                unary_route!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply, crate::protocol::decode::data::checked_codec())
-            }
             data_paths::CAPABILITIES => unary_route!(service, request, capabilities, proto::Empty, proto::Capabilities, crate::protocol::decode::data::checked_codec()),
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
@@ -2376,7 +2373,6 @@ mod tests {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }
         for path in [
-            data_paths::PENDING_ROW_DUES,
             data_paths::CAPABILITIES,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");
@@ -2480,10 +2476,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn capabilities_publish_change_interests() {
-        assert_eq!(verbs::data_features().iter().filter(|name| **name == "typed.change-interests").count(), 1);
-    }
 
     fn erase() -> SubmitRequest {
         SubmitRequest {
@@ -2535,8 +2527,8 @@ mod tests {
         };
         use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
         use rtdb_cell::seat::Seat;
-        use rtdb_cell_due::due_store::DueStore;
-        use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
+        use rtdb_cell::maintenance::due_store::DueStore;
+        use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit}};
@@ -2590,7 +2582,6 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(rtdb_cell::databases::census_fence_reader(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
@@ -2839,8 +2830,8 @@ mod tests {
         };
         use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
         use rtdb_cell::seat::Seat;
-        use rtdb_cell_due::due_store::DueStore;
-        use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
+        use rtdb_cell::maintenance::due_store::DueStore;
+        use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{CommittedReadOutcome, HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_typed_model::{
@@ -2897,7 +2888,6 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(rtdb_cell::databases::census_fence_reader(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
@@ -3115,8 +3105,8 @@ mod tests {
         use rtdb_reclaim_ledger::held_answers::HeldAnswers;
         use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
         use rtdb_cell::seat::Seat;
-        use rtdb_cell_due::due_store::DueStore;
-        use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
+        use rtdb_cell::maintenance::due_store::DueStore;
+        use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_typed_model::{
@@ -3173,7 +3163,6 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(rtdb_cell::databases::census_fence_reader(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());

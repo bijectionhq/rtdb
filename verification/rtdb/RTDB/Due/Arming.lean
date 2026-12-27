@@ -7,10 +7,10 @@ set_option linter.unusedVariables false
 One item of a kind whose act does all that its database owes: a collection or a maintenance pass.
 
 Production correspondence (`shells/due-report.json`):
-- `rust/crates/cell-due/src/arm_step.rs`: `request`, `forward` and `again` (link area `due_arming`).
-- `rust/crates/cell-due/src/due_queue.rs`: `DueRegisters::arm_indexed` (`arm`), `retime_occurrence` under
+- `rust/crates/cell/src/maintenance/arm_step.rs`: `request`, `forward` and `again` (link area `due_arming`).
+- `rust/crates/cell/src/maintenance/due_queue.rs`: `DueRegisters::arm_indexed` (`arm`), `retime_occurrence` under
   `Attempt::Claim` (`claim`), `retime_fire` and `settle` (`finish`).
-- `rust/crates/cell-due/src/due_runner/firing.rs`: `DueRunner::fire_work` (`ending`).
+- `rust/crates/cell/src/maintenance/due_runner/firing.rs`: `DueRunner::fire_work` (`ending`).
 
 A request is an arm for now. `before` says that one stands which no act has answered, and `since` that one came after
 the claim, so the running act may have read before it. An act reads after its claim, so a fire that settles or names a

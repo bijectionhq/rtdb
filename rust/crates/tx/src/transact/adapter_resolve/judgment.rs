@@ -18,7 +18,7 @@ pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evide
     };
     Receipt {
         key: key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
+        erasure: None, adapter: Some(evidence), reservation_guard: None, admission: None, decision: None, 
     }
 }
 
@@ -71,7 +71,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     if !submit.admits_fence_writes(&adapter.visibility) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized))));
     }
-    request.require_interest_admission()?;
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
@@ -309,7 +308,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     // The record keeps the arm this outcome applied, or the arm a bound had no room for, and commits to the rest.
     let recorded = RecordedRequest::of_canonical(request, &input.canonical_request, Answered::of(batch.outcome()))?;
     batch.set_metadata_digest(metadata.submit_digest()?);
-    batch.bind_empty_order(submit)?;
     batch.set_time_assignment(time)?;
     let frame = batch.encode()?;
     let evidence = batch.evidence(adapter::batch_digest(&frame));
@@ -332,7 +330,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure,
-        adapter: Some(evidence), reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
+        adapter: Some(evidence), reservation_guard: None, admission: None, decision: None, 
     };
     let census_moment = Timestamp(judgment_step::census_time(
         census_moment.map(|time| time.0), cut.system_time.0, view.meta().census_fold().moment_time().0,

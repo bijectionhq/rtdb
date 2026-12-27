@@ -520,11 +520,6 @@ impl Standalone {
         self.at_end_of_life(|local, now| local.sweep_expired(now, nonce))
     }
 
-    /// Fires every deadline that is due.
-    pub fn fire(&mut self) -> io::Result<Lifetime<Result<(), Anomaly>>> {
-        self.compact()?;
-        self.at_end_of_life(LocalDatabase::fire_due_deadlines)
-    }
 
     /// Gives up the history below `floor`, as far as no pin keeps it. The caller names the version, so the clock has no say.
     pub fn raise_floor(&mut self, floor: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {

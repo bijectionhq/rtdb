@@ -1843,10 +1843,7 @@ impl Collector {
         for (database, receipt) in &receipts {
             // A writer that the End cut off can still store a file, a staged payload or an index page that no head names. It loses
             // its keys and then its last request ends, so the listings that discharge the erase come after both.
-            let cleared = match self.clear_late_writes(*database, receipt, now).await? {
-                Some(unread) => Some(self.clear_unread_deadlines(None, unread).await? == EndedCopies::Cleared),
-                None => None,
-            };
+            let cleared = self.clear_late_writes(*database, receipt, now).await?.map(|()| true);
             let Some((member, end)) = erasure_step::disposal_credit(*database, receipt.end, cleared) else { return Ok(None) };
             covered.insert(member, end);
         }

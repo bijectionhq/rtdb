@@ -136,7 +136,6 @@ pub const PEER_CODEC: Code = Code::new("rtdb.peer/codec", Kind::Fault(FaultKind:
 pub const PEER_IDENTITY: Code = Code::new("rtdb.multi/peer-identity", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const PEER_MALFORMED_FRAME: Code = Code::new("rtdb.peer/malformed-frame", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PEER_SCOPE: Code = Code::new("rtdb.multi/peer-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub const PENDING_ROW_DUES: Code = Code::new("rtdb.cell/pending-row-dues", Kind::Incorrect(IncorrectKind::Invalid));
 /// The code of a planned create or fork whose earlier attempt's head its timer ended before the name bound: that
 /// attempt made nothing, so the caller may plan another database.
 pub const PLANNED_ENDED: Code = public::ID_TAKEN.named("rtdb.multi/planned-ended");
@@ -189,15 +188,6 @@ pub const RESTORE_TARGET: Code = Code::new("rtdb.multi/restore-target", Kind::In
 pub const RETIRE_POOL_KEY: Code = Code::new("rtdb.cell/retire-pool-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RETRY_CONFLICT: Code = Code::new("rtdb.multi/retry-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const ROUTE: Code = Code::new("rtdb.multi/route", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const ROW_DEADLINE_EARLY: Code = Code::new("rtdb.cell/row-deadline-early", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const ROW_DEADLINE_PAYLOAD: Code = Code::new("rtdb.cell/row-deadline-payload", Kind::Fault(FaultKind::Internal));
-/// Reserved for persisted failures from the retired deadline owner lookup.
-pub const ROW_DEADLINE_UNRESOLVED: Code = Code::new("rtdb.cell/row-deadline-unresolved", Kind::Unavailable(UnavailableKind::Unavailable));
-/// A row deadline fired at the owner of its row's place, whose database holds no slot of the row, though the place moved to
-/// it after the deadline was armed and its slots move with it (SHARD-v2 R12, SHARD-v1 V8): the deadline would never be
-/// enforced, so the fire fails loudly and the cell raises an incident. A row genuinely removed ends its slot first, and
-/// its due is forgotten, so it never reaches this.
-pub const ROW_DEADLINE_SLOT_MISSING: Code = Code::new("rtdb.cell/row-deadline-slot-missing", Kind::Fault(FaultKind::Internal));
 /// A member advertised a role its certificate does not name: a pool member cannot advertise a stateless analytical
 /// reader, and a reader or follower cannot advertise another role.
 pub const MEMBER_CERTIFICATE_ROLE: Code = Code::new("rtdb.cell/member-certificate-role", Kind::Incorrect(IncorrectKind::Invalid));
@@ -207,7 +197,6 @@ pub const MEMBER_CURRENT: Code = Code::new("rtdb.cell/member-current", Kind::Con
 pub const MEMBER_EVIDENCE: Code = Code::new("rtdb.cell/member-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 /// No record names the exact process instance an operator asked about. That is no evidence that it ended.
 pub const MEMBER_INSTANCE: Code = Code::new("rtdb.cell/member-instance", Kind::Conflict(ConflictKind::Conflict));
-pub const ROW_DEADLINE_READ_MOVED: Code = Code::new("rtdb.cell/row-deadline-read-moved", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SEAL: Code = Code::new("rtdb.multi/seal", Kind::Fault(FaultKind::Internal));
 pub const SEAL_TERMINAL: Code = Code::new("rtdb.multi/seal-terminal", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SEAL_TERMINAL_SPLIT: Code = Code::new("rtdb.multi/seal-terminal-split", Kind::Fault(FaultKind::Internal));
@@ -266,9 +255,6 @@ pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupport
 /// The pool's one cut-view opener already holds its bound of open views, whatever their head selector: the read takes no
 /// new one, never queues, and may retry (`CutView` CV4).
 pub const ANALYTICAL_VIEWS_FULL: Code = Code::new("rtdb.analytical/views-full", Kind::Busy(BusyKind::Busy));
-/// A page of row deadlines lists more fork databases than one page may open. A smaller limit lists fewer, and a retry
-/// finds the forks this one opened still followed.
-pub const DEADLINE_PAGE_FORKS: Code = Code::new("rtdb.cell/deadline-page-forks", Kind::Busy(BusyKind::Busy));
 pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 
 pub const WORKER_UNREACHABLE: Code =

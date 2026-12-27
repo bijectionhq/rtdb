@@ -6,37 +6,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Why a frame without an effect is still ordered.
-#[derive(Clone, Copy)]
-pub(super) enum Ordered {
-    /// It has an effect, so it says nothing.
-    ByEffect,
-    Interest,
-    /// Nothing gives it a place in the order.
-    Unfounded,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
 /// Each ordinal is higher than every one before it.
 pub(super) open spec fn rising(ordinals: Seq<u32>) -> bool {
     forall|i: int, j: int| 0 <= i < j < ordinals.len() ==> #[trigger] ordinals[i] < #[trigger] ordinals[j]
-}
-
-/// No ordinal is lower than one before it.
-pub(super) open spec fn climbing(ordinals: Seq<u32>) -> bool {
-    forall|i: int, j: int| 0 <= i < j < ordinals.len() ==> #[trigger] ordinals[i] <= #[trigger] ordinals[j]
-}
-
-pub(super) open spec fn founded(needs: bool, declares: bool) -> Ordered {
-    if !needs {
-        Ordered::ByEffect
-    } else if declares {
-        Ordered::Interest
-    } else {
-        Ordered::Unfounded
-    }
 }
 
 }
@@ -65,52 +40,12 @@ pub(super) fn rises(ordinals: &[u32]) -> bool {
     true
 }
 
-/// Whether no ordinal is lower than the one before it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> climbing(ordinals@),
-))]
-pub(super) fn never_falls(ordinals: &[u32]) -> bool {
-    if ordinals.is_empty() {
-        return true;
-    }
-    let mut at = 1;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            1 <= at <= ordinals@.len(),
-            forall|i: int, j: int| 0 <= i < j < at ==> #[trigger] ordinals@[i] <= #[trigger] ordinals@[j],
-        decreases ordinals@.len() - at,
-    ))]
-    while at < ordinals.len() {
-        if ordinals[at - 1] > ordinals[at] {
-            return false;
-        }
-        at += 1;
-    }
-    true
-}
-
-/// Whether cancelled deadlines may stand: a write ended them, and each ended another address.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> ((cancelled > 0 ==> writes > 0) && addresses == cancelled),
-))]
-pub(super) fn cancelled_stand(cancelled: usize, writes: usize, addresses: usize) -> bool {
-    (cancelled == 0 || writes != 0) && addresses == cancelled
-}
-
-/// Whether a deadline that a write ended was armed: it had an event, at a time that a deadline can have.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (nil_event || !valid_time),
-))]
-pub(super) fn was_armed(nil_event: bool, valid_time: bool) -> bool {
-    !nil_event && valid_time
-}
-
 /// Whether the outcome of an applied batch holds nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (writes == 0 && adds == 0 && deadlines == 0 && erasures == 0),
+    ensures out <==> (writes == 0 && adds == 0 && erasures == 0),
 ))]
-pub(super) fn is_effectless(writes: usize, adds: usize, deadlines: usize, erasures: usize) -> bool {
-    writes == 0 && adds == 0 && deadlines == 0 && erasures == 0
+pub(super) fn is_effectless(writes: usize, adds: usize, erasures: usize) -> bool {
+    writes == 0 && adds == 0 && erasures == 0
 }
 
 /// Whether a frame has to say why it is ordered: it applied nothing, and nothing beside the outcome is bound to it.
@@ -119,16 +54,6 @@ pub(super) fn is_effectless(writes: usize, adds: usize, deadlines: usize, erasur
 ))]
 pub(super) fn needs_order(effectless: bool, manifest: bool, metadata: bool, fences: bool) -> bool {
     effectless && !manifest && !metadata && !fences
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == founded(needs, declares)))]
-pub(super) fn order_of(needs: bool, declares: bool) -> Ordered {
-    if !needs { Ordered::ByEffect } else if declares { Ordered::Interest } else { Ordered::Unfounded }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (needs == stated)))]
-pub(super) fn order_stands(needs: bool, stated: bool) -> bool {
-    needs == stated
 }
 
 /// Whether the companions of an outcome may stand. A refusal has neither metadata nor fences, and `fences` says whether those

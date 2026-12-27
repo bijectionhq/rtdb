@@ -12,7 +12,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::{held_read::HeldRead, read_progress::InflightBasis};
 use rtdb_adapter_feeds::read_tokens::{ReadTokenIssuer, ReadTokens};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
-use rtdb_attachment::read_selector::ReadSelector;
+use rtdb_history::attachment::read_selector::ReadSelector;
 use rtdb_domain::claim::{evidence::{Claim, ClaimEvidence}, footprint::ClaimFootprint};
 use rtdb_adapter_feeds::read_capture::ReadCut;
 use rtdb_session::{

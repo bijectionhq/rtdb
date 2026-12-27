@@ -6,7 +6,6 @@ import "rtdb.admission.v1.proto";
 
 import "data/erasure_and_retention.proto";
 import "data/evidence.proto";
-import "data/row_deadlines.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 
@@ -167,12 +166,9 @@ message Mutation {
     AtomicAdd atomic_add = 31;
     EraseUnits erase = 6;
     Floor floor = 7;
-    RowDeadlineEdit row_deadline = 8;
     Retract retract = 9;
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 11;
-    // Requires typed.change-interests.
-    ChangeInterestEdit interest = 12;
     // Requires typed.ordered-unit-binding-proposals.
     PutBound put_bound = 22;
     Delete delete_row = 28;
@@ -329,13 +325,6 @@ message Applied {
   // One result per atomic add in the batch, in ordinal
   // order, including zero deltas. A retained retry returns the original results.
   repeated AddResult adds = 5;
-  repeated RowDeadlineEdited row_deadlines = 6;
-  // Every row deadline armed before the batch, fired or not, that ended
-  // because the batch removed its row: deleted it, erased its visible version
-  // or dropped its table. No deadline outlives its row. Each is listed once,
-  // at the first removal of its row, in mutation order. A retained retry
-  // returns the original list.
-  repeated RowDeadlineCancelled cancelled_deadlines = 9;
   reserved 10;
   reserved "condition_adds";
   reserved 11;
@@ -447,7 +436,7 @@ message AnswerErased {
 // until the key's answer lapses and the retry is refused KeyExpired.
 // Purge has its own deadline, which erase_status reports.
 //
-// Only a request of erases by unit that cancelled no row deadline can hear it.
+// Only a request of erases by unit can hear it.
 // The answer of any other erasing request would tell of the rows it erased, so
 // RTDB withholds it: such a request is answered AnswerErased, late or retried.
 message ErasedLate {

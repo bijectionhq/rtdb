@@ -12,13 +12,12 @@ mod vectors;
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
-use rtdb_history::row_deadline::Edit;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{
     changes::ChangeAction, erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
     generation_floor::GenerationLease, interest::Selection, model::{Row, TableDef, TableName, Value},
     query::{Group, Query}, read::Described,
-    submit::{DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited},
+    submit::{EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal},
 };
 use rtdb_value::{coord::DatabaseId, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
 
@@ -137,13 +136,6 @@ pub enum Operation {
         through: Mark,
         selection: Selection,
     },
-    /// End the event of the one due at `place` through `through`, in the commit of `batch`.
-    CancelDue { batch: Batch, table: TableName, place: Vec<u8>, through: Timestamp },
-    Dues {
-        table: TableName,
-        place: Vec<u8>,
-        through: Timestamp,
-    },
     AwaitCoverage {
         query: Query,
         until: Timestamp,
@@ -191,15 +183,6 @@ pub struct Receipt {
     pub digest: [u8; 32],
     pub adds: Vec<i64>,
     pub time: Option<Timestamp>,
-    pub deadlines: Vec<RowDeadlineEdited>,
-}
-
-#[derive(Clone, Debug)]
-pub struct ExpectedDeadline {
-    pub mutation_ordinal: u32,
-    pub address: RowDeadlineAddress,
-    pub when: Instant,
-    pub minimum_arm: Option<DeadlineMinimumArm>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -333,20 +316,6 @@ impl EventKind {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Due {
-    pub place: Vec<u8>,
-    pub id: Vec<u8>,
-    pub role: String,
-}
-
-/// A due and the event that its handler ends.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FiredDue {
-    pub due: Due,
-    pub event: uuid::Uuid,
-}
-
 #[derive(Clone, Debug)]
 pub enum Coverage {
     Observed,
@@ -360,7 +329,6 @@ pub enum Expected {
         mark: Mark,
         adds: Vec<i64>,
     },
-    Armed { mark: Mark, deadlines: Vec<ExpectedDeadline> },
     Replay(Mark),
     Validated,
     Refused(Refusal),
@@ -391,7 +359,6 @@ pub enum Expected {
         invalidated: Option<Mark>,
     },
     SealedIndexed { keys: Vec<(Vec<u8>, Vec<u8>)>, registry_changed_at: Option<Mark> },
-    Dues(Vec<Due>),
     FloorPinnedAt(Mark),
     /// The raised floor stops at or below the mark, as a shared database may hold older cuts too.
     BindingConflict {
@@ -447,12 +414,6 @@ pub trait Runner {
     ) -> impl Future<Output = Result<InterestEvents>>;
     fn seal(&mut self) -> impl Future<Output = Result<()>>;
     fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> impl Future<Output = Result<SealedWindow>>;
-    fn dues(
-        &mut self,
-        table: &TableName,
-        place: &[u8],
-        through: Timestamp,
-    ) -> impl Future<Output = Result<Vec<FiredDue>>>;
     fn await_coverage(
         &mut self,
         query: &Query,
@@ -482,27 +443,6 @@ impl Observations {
             (Decision::Applied(receipt), Expected::Applied { mark, adds }) => {
                 assert_ne!(receipt.digest, [0; 32]);
                 assert_eq!(&receipt.adds, adds);
-                assert!(self.receipts.insert(*mark, receipt).is_none());
-            }
-            (Decision::Applied(receipt), Expected::Armed { mark, deadlines }) => {
-                assert_ne!(receipt.digest, [0; 32]);
-                assert!(receipt.adds.is_empty());
-                let time = receipt.time.expect("an ordered arming has an assigned time");
-                assert_eq!(receipt.deadlines.len(), deadlines.len());
-                let mut events = BTreeSet::new();
-                for (edit, expected) in receipt.deadlines.iter().zip(deadlines) {
-                    assert_eq!(edit.mutation_ordinal, expected.mutation_ordinal);
-                    assert_eq!(edit.address, expected.address);
-                    assert_eq!(edit.minimum_arm, expected.minimum_arm);
-                    let armed = edit.armed.expect("expected an armed deadline");
-                    let when = match expected.when {
-                        Instant::At(at) => at,
-                        Instant::CommitTime { plus_micros } => time.0.saturating_add(plus_micros),
-                    };
-                    assert_eq!(armed.at_micros, when);
-                    assert!(!armed.event_id.is_nil());
-                    assert!(events.insert(armed.event_id));
-                }
                 assert!(self.receipts.insert(*mark, receipt).is_none());
             }
             (Decision::Applied(receipt), Expected::Replay(mark)) => {
@@ -864,30 +804,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     }
                     _ => panic!("expected change keys or images"),
                 }
-            }
-            Operation::Dues {
-                table,
-                place,
-                through,
-            } => {
-                let Expected::Dues(expected) = expected else {
-                    panic!("expected dues")
-                };
-                let dues = runner.dues(table, place, *through).await?;
-                assert!(dues.iter().all(|fired| !fired.event.is_nil()), "{}", vector.name);
-                let dues = dues.into_iter().map(|fired| fired.due).collect::<Vec<_>>();
-                assert_eq!(&dues, expected, "{}", vector.name);
-            }
-            Operation::CancelDue { batch, table, place, through } => {
-                let [fired] = <[FiredDue; 1]>::try_from(runner.dues(table, place, *through).await?).expect("one due to cancel");
-                let mut batch = batch.clone();
-                batch.ops.push(Mutation::RowDeadline(RowDeadlineEdit {
-                    address: RowDeadlineAddress {
-                        key: Key { table: table.table_ref(), bytes: row_key(&fired.due.place, &fired.due.id).into() }, role: fired.due.role,
-                    },
-                    edit: Edit::Cancel { event_id: fired.event },
-                }));
-                observed.decision(runner.submit(&batch).await?, expected);
             }
             Operation::AwaitCoverage { query, until } => {
                 runner.await_coverage(query, *until).await?

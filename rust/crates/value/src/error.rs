@@ -155,7 +155,6 @@ impl Kind {
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::KeySize)) => "rtdb.error/incorrect-limit-exceeded-key-size",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)) => "rtdb.error/incorrect-limit-exceeded-row-count",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)) => "rtdb.error/incorrect-limit-exceeded-record-size",
-            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)) => "rtdb.error/incorrect-limit-exceeded-row-deadlines",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::SeriesBytes)) => "rtdb.error/incorrect-limit-exceeded-series-bytes",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinRead)) => "rtdb.error/incorrect-limit-exceeded-pin-read",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinDurable)) => "rtdb.error/incorrect-limit-exceeded-pin-durable",
@@ -891,7 +890,6 @@ mod tests {
             public::PIN_CONFLICT.code(),
             public::OUT_OF_WINDOW.code(),
             public::STALE_WORK_BOUND_LOWERED.code(),
-            Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)).code(),
             Kind::NotFound(NotFoundKind::KeyExpired).code(),
             public::CUT_RETIRED.code(),
             Kind::NotFound(NotFoundKind::NotRetained).code(),
@@ -922,7 +920,6 @@ mod tests {
             let json = serde_json::to_value(Anomaly::from_code(code.clone(), "refused")).unwrap();
             assert_eq!(serde_json::from_value::<Anomaly>(json).unwrap().code, code);
         }
-        assert_eq!(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)).limit(), Some(LimitKind::RowDeadlines));
         for detail in [public::KEY_LOST, public::REGRESSED] {
             let fault = detail.code().kind;
             assert_eq!((fault.category(), fault.retry(), fault.effect()), (AnomalyCategory::Fault, Retry::Never, OutcomeEffect::MayHaveApplied));
@@ -944,7 +941,6 @@ mod tests {
             (public::STANDING_STATE.code(), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::Erased { unit: b"u".to_vec() }).code(), Kind::Conflict(ConflictKind::Conflict)),
             (public::EXPIRED.code(), Kind::Conflict(ConflictKind::Conflict)),
-            (public::ROW_ABSENT.code(), Kind::Conflict(ConflictKind::Conflict)),
             (public::CAPACITY_EXCEEDED.code(), Kind::Conflict(ConflictKind::Conflict)),
             (public::SHARD_LATE.code(), Kind::Conflict(ConflictKind::Conflict)),
             (public::NOT_OWNER.code(), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
@@ -1063,7 +1059,7 @@ mod tests {
         ];
         for limit in [LimitKind::MemoryBudget, LimitKind::Configuration, LimitKind::Program, LimitKind::MessageSize,
             LimitKind::RequestSize, LimitKind::QuerySpill, LimitKind::BatchSize, LimitKind::KeySize, LimitKind::RowCount,
-            LimitKind::RecordSize, LimitKind::RowDeadlines, LimitKind::SeriesBytes, LimitKind::PinRead, LimitKind::PinDurable, LimitKind::PinSystem, LimitKind::PinAccount] {
+            LimitKind::RecordSize, LimitKind::SeriesBytes, LimitKind::PinRead, LimitKind::PinDurable, LimitKind::PinSystem, LimitKind::PinAccount] {
             kinds.push(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)));
         }
         for dimension in [Overload::AwakeState, Overload::WakesInFlight, Overload::Forks, Overload::Connections,

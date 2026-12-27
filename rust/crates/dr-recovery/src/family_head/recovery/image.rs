@@ -182,9 +182,6 @@ pub struct ImageBase {
     /// Every page and file the catalog root reaches, and every file a catalog publication of the suffix names, so the
     /// suffix folds over these units alone. Strictly ordered by name.
     pub units: Vec<ImageUnit>,
-    /// What the source's deadline slots hold for its replacement at the certified cut, which lies at or above this
-    /// closure's, as `rtdb-row-deadlines` encodes it. No unit holds it, so an image without it is refused.
-    pub deadlines: Zeroizing<Vec<u8>>,
     /// The source's erases at or below the certified cut that have no receipt yet, as `rtdb_erase_ledger::carried` encodes them.
     /// A source without one still says so, and an image that says nothing is refused.
     pub open_erases: Zeroizing<Vec<u8>>,
@@ -269,7 +266,7 @@ impl ImageBase {
         if !image_step::base_coordinates(
             self.database.is_nil(), self.position, self.cut.basis.database_id() == *self.database.as_bytes(),
             self.cut.system_time == Timestamp::MIN,
-        ) || !image_step::base_contents(self.root_publish.len(), self.deadlines.len(), self.open_erases.len())
+        ) || !image_step::base_contents(self.root_publish.len(), self.open_erases.len())
             || !image_step::base_catalog(
                 self.retired_effects.is_sorted_by(|a, b| a < b),
                 self.units.is_sorted_by(|a, b| a.name < b.name),
@@ -295,7 +292,7 @@ impl ImageBase {
         for unit in &self.units {
             out.array(3).str(&unit.name).bytes(&unit.sealed_digest).bytes(&unit.bytes);
         }
-        out.bytes(&self.deadlines).bytes(&self.open_erases);
+        out.bytes(&self.open_erases);
         write_birth(out, &self.birth);
         write_founder(out, self.founder);
         self.replaced.write(out);
@@ -324,7 +321,6 @@ impl ImageBase {
                     bytes: Zeroizing::new(input.bytes()?.to_vec()),
                 })
             })?,
-            deadlines: Zeroizing::new(input.bytes()?.to_vec()),
             open_erases: Zeroizing::new(input.bytes()?.to_vec()),
             birth: read_birth(input)?,
             founder: read_founder(input)?,

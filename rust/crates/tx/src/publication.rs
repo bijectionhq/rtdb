@@ -211,9 +211,6 @@ impl Part {
         self.ops().any(|op| matches!(op, Mutation::Erase(_)))
     }
 
-    pub fn require_interest_admission(&self) -> rtdb_value::error::Result<()> {
-        rtdb_typed_model::submit::interest::require_admission(self.ops())
-    }
 
     pub(crate) fn unit_writes(&self) -> impl Iterator<Item = UnitWrite<'_>> {
         self.ops().filter_map(UnitWrite::of)

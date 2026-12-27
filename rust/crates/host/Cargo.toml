@@ -53,13 +53,11 @@ verus = [
     "logkeeper-effects/verus",
     "rtdb-adapter-api?/verus",
     "rtdb-adapter-services?/verus",
-    "rtdb-attachment/verus",
     "rtdb-auth/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
     "rtdb-cell/verus",
-    "rtdb-cell-due/verus",
     "rtdb-cell-membership/verus",
     "rtdb-cell-registers/verus",
     "rtdb-crypto/verus",
@@ -103,7 +101,6 @@ rtdb-cell-ingress.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-telemetry.workspace = true
-rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 rcgen = { version = "=0.14.10", optional = true }
 tempfile = { workspace = true, optional = true }
@@ -133,7 +130,6 @@ rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 parking_lot.workspace = true
 rtdb-cell.workspace = true
-rtdb-cell-due.workspace = true
 rtdb-cell-membership.workspace = true
 rtdb-cell-registers.workspace = true
 # The session node that a process serves.

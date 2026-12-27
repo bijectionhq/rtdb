@@ -87,7 +87,7 @@ impl TreeRoot {
     /// Reads [`Self::encode_into`]'s 40 bytes off the front of `bytes`.
     pub fn take(bytes: &mut &[u8]) -> Option<Self> {
         let (tree, rest) = Self::restore(bytes).ok()?;
-        if !crate::row_deadline::removal::tree_root_valid(tree.size, MAX_LEAVES, tree.root == empty_root()) {
+        if !crate::merkle_bounds::tree_root_valid(tree.size, MAX_LEAVES, tree.root == empty_root()) {
             return None;
         }
         *bytes = rest;
@@ -110,7 +110,7 @@ impl RangeProof {
     /// The proof of the `n` leaves from `first` of `leaves`; `None` for an empty run or one that reaches past the end.
     pub fn prove(leaves: &[Hash], first: u64, n: u64) -> Option<Self> {
         let size = leaves.len() as u64;
-        let end = crate::row_deadline::removal::range_proof_end(first, n, size)?;
+        let end = crate::merkle_bounds::range_proof_end(first, n, size)?;
         let mut proof = Self { first, left: Vec::new(), right: Vec::new() };
         collect(leaves, 0, first, end, &mut proof);
         Some(proof)
@@ -123,7 +123,7 @@ impl RangeProof {
     }
 
     /// The index just past the run of `n` leaves this proof opens.
-    pub fn end(&self, n: usize) -> Option<u64> { crate::row_deadline::removal::merkle_run_end(self.first, n) }
+    pub fn end(&self, n: usize) -> Option<u64> { crate::merkle_bounds::merkle_run_end(self.first, n) }
 }
 
 /// Adds the hashes that a proof of `[first, end)` takes from the subtree of `leaves`, whose first leaf has index `lo`.

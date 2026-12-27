@@ -74,11 +74,6 @@ pub(crate) fn first_seal(previous: u64, start: u64, same_chain: bool) -> FirstSe
     }
 }
 
-/// Whether a head reports row deadlines that fired since the head before it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (fired && !same_root)))]
-pub(crate) fn fires_rows(fired: bool, same_root: bool) -> bool {
-    fired && !same_root
-}
 
 /// Whether a page tells more of its completeness than the one delivered last.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!same && given)))]

@@ -6,7 +6,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::atomic::{AtomicI64, AtomicUsize, Ordering}, time::Duration};
 
 use parking_lot::Mutex;
-use rtdb_cell_due::due_store::DueStore;
+use crate::maintenance::due_store::DueStore;
 use rtdb_cell_registers::records::NamedRecord;
 use rtdb_crypto::Signer;
 use rtdb_effects::manual::SharedWall;

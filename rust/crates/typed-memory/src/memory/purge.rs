@@ -1122,12 +1122,6 @@ impl MemoryDatabase {
         }
     }
 
-    fn purge_state_armings(state: &mut State, masked: &BTreeSet<uuid::Uuid>) {
-        state.deadlines.retain(|_, slots| {
-            slots.retain_armings(|event| !masked.contains(&event));
-            !slots.is_empty()
-        });
-    }
 
     fn purge_state_tables(state: &mut State, affected_tables: Vec<TableName>, versions: &BTreeSet<rtdb_index::projection::VersionId>) {
         for name in affected_tables {
@@ -1153,9 +1147,6 @@ impl MemoryDatabase {
         }
     }
 
-    fn state_has_masked_armings(state: &State, masked: &BTreeSet<uuid::Uuid>) -> bool {
-        state.deadlines.values().any(|slots| slots.arming_events().any(|event| masked.contains(&event)))
-    }
 
     fn affected_cut_tables(state: &State, versions: &BTreeSet<rtdb_index::projection::VersionId>) -> Vec<TableName> {
         state.tables.iter()
@@ -1180,18 +1171,13 @@ impl MemoryDatabase {
         entry: &mut Entry,
         units: &BTreeSet<KeyId>,
         versions: &BTreeSet<rtdb_index::projection::VersionId>,
-        masked: &BTreeSet<uuid::Uuid>,
         work: &mut PurgeWork,
     ) {
         let affected_tables = Self::affected_cut_tables(&entry.state, versions);
-        let ended_interests = entry.state.has_erased_interests(units);
-        let ended_armings = Self::state_has_masked_armings(&entry.state, masked);
         let affected_series = Self::affected_cut_series(&entry.state, units);
-        if purge_step::cut_needs_payload_purge(!affected_tables.is_empty(), ended_armings || ended_interests, !affected_series.is_empty()) {
+        if purge_step::cut_needs_payload_purge(!affected_tables.is_empty(), !affected_series.is_empty()) {
             let state = Arc::make_mut(&mut entry.state);
             Self::purge_state_series(state, affected_series, units);
-            if ended_interests { state.end_erased_interests(units); }
-            if ended_armings { Self::purge_state_armings(state, masked); }
             Self::purge_state_tables(state, affected_tables, versions);
             Self::purge_state_sections(state, versions, work);
             work.snapshots += 1;
@@ -1201,14 +1187,13 @@ impl MemoryDatabase {
 
     pub(super) fn purge_payloads(&mut self, units: &BTreeSet<KeyId>) -> PurgeWork {
         self.answers.get_mut().expect("memory answer holds").retain(|_, held| !held.erasure.intersects(|unit| units.contains(unit), |_, _| false));
-        self.masked_armings.extend(self.state.erased_armings(units));
         let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.erased_events(units)).map(|event| event.version).collect();
         let mut work = PurgeWork::default();
         let series = SeriesInstants::of(&self.history, units);
         let mut before: Option<Arc<State>> = None;
         for position in self.history.keys().copied().collect::<Vec<_>>() {
             let entry = Arc::make_mut(self.history.get_mut(&position).expect("a retained cut exists"));
-            Self::purge_cut_entry(entry, units, &versions, &self.masked_armings, &mut work);
+            Self::purge_cut_entry(entry, units, &versions, &mut work);
             let edits_series = SeriesInstants::edits(entry).next().is_some();
             if edits_series { self.keyed_history.forget(position, &entry.feed, &self.row_iids); }
             {

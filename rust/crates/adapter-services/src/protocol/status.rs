@@ -194,7 +194,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_) | Reason::BirthPoolUncovered(_)
         | Reason::RestoreGivenUp(_) | Reason::InvalidMutation(_)
         | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::Erased(_)
-        | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::Duplicate(_) | Reason::CapacityExceeded(_)
+        | Reason::Expired(_) | Reason::Duplicate(_) | Reason::CapacityExceeded(_)
         | Reason::PoolNotEmpty(_) | Reason::PoolClosed(_) | Reason::VersionMismatch(_) => Class::StateForbids,
     }
 }

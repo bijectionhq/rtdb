@@ -60,7 +60,6 @@
         "rust/crates/cell/src/lifecycle/started.rs",
         "rust/crates/cell/src/peer/image_holders.rs",
         "rust/crates/cell/src/pool_reads.rs",
-        "rust/crates/cell/src/row_deadline_tests.rs",
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs",
         "rust/crates/erasure/src/passes/collector.rs",
         "rust/crates/erasure/src/passes/erasure.rs",
@@ -80,7 +79,6 @@
         "rust/crates/writer/src/pipeline/test_support/cell.rs",
         "rust/crates/writer/src/pipeline/writer.rs",
         "rust/crates/writer/src/pipeline/writer/decisions.rs",
-        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
         "rust/crates/writer/src/pipeline/writer/submission.rs",
         "rust/crates/writer/src/pipeline/writer/tests.rs",
         "rust/crates/writer/src/speculation.rs"
@@ -93,7 +91,7 @@
       "paths": [
         "rust/crates/catalog/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
-        "rust/crates/cell-due/src/**/*.rs",
+        "rust/crates/cell/src/maintenance/**/*.rs",
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/erase-ledger/src/**/*.rs",
         "rust/crates/erasure/src/**/*.rs",

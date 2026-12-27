@@ -16,7 +16,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_registers::records::NamedRecord;
 use rtdb_cell_registers::records::NameRecord;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_log::{
     PoolLog, ProvenRoot, append_capacity::AppendKind, log_address, scoped_head::{RecordedCut, ScopedHeadRegisters}, seat::Seat,
     succession::Successor, terminal::LogEnding,
@@ -103,10 +103,6 @@ async fn watch_access_checks_coverage_and_signed_expiry() {
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     let capability = principal.capability().unwrap();
     let renewed = || fixture.heads.renewed(&principal);
-    for (births, admitted) in [(vec![], true), (vec![([1; 16], vec![1]), ([2; 16], vec![3])], false)] {
-        let page = DirectoryRead::Deadlines { pool: "pool", births: &births };
-        assert_eq!(watch.release_directory(&fixture.heads, renewed().await.unwrap(), page).is_ok(), admitted);
-    }
     watch.release_directory(&fixture.heads, renewed().await.unwrap(), DirectoryRead::Feed { pool: "pool", ranges: &ranges }).unwrap();
     assert!(capability.check(capability.expires_at()).is_err());
 }
@@ -124,7 +120,7 @@ async fn pool_feed_is_scoped_to_its_configured_pool() {
 async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads() {
     let fixture = Fixture::with_parts(DueStore::in_memory(), Default::default());
     let database = DatabaseId::from(fixture.bind_with_birth_access("orders", 1, None).await.0);
-    let access = rtdb_attachment::tenant_access::TenantAccess::for_local(
+    let access = rtdb_history::attachment::tenant_access::TenantAccess::for_local(
         rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(), "other", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
     ).unwrap();
     let denied = DatabaseId::from(fixture.bind_with_birth_access("other", 3, Some(access)).await.0);
@@ -1195,7 +1191,6 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         head: observed.head.value.clone(),
         annex_bytes: observed.head.annex.clone(),
         standing: Ok(rtdb_cell::pool_feed::FeedStanding::Serving),
-        previous_fired_root: None,
         source_id: 29,
         source_seq: 5,
         seal: Some((Arc::new(segment.genesis.clone()), live_seal)),
@@ -1318,7 +1313,7 @@ async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves()
     let (cell, source, dest) = (Cell::new("cell"), Pool::new("pool"), Pool::new("dest"));
     let ledger = Db(Uuid::from_u128(52));
     records.create_named(&cell, ledger, &NamedRecord {
-        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
+        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open),
         lineage_policy: rtdb_history::lineage::LineagePolicy::Immutable, ..NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     records.claim_route(&cell, "journal", &source, ledger, true).await.unwrap();
@@ -1414,7 +1409,7 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
     let move_candidate = Db(Uuid::from_u128(61));
     let records = fixture.registers.control_records();
     records.create_named(&cell, move_candidate, &NamedRecord {
-        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
+        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open),
         ..NamedRecord::new("moving", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     records.claim_route(&cell, "moving", &pool, move_candidate, true).await.unwrap();
@@ -1463,7 +1458,7 @@ async fn history_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 
 #[tokio::test]
 async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_grant_that_names_its_birth() {
     use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
-    use rtdb_attachment::access::AttachmentAccess;
+    use rtdb_history::attachment::access::AttachmentAccess;
     use rtdb_history::lineage::BirthStatement;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
@@ -1512,48 +1507,11 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
     }
 }
 
-#[tokio::test]
-async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant() {
-    use rtdb_cell_due::{database_dues::DatabaseDue, due_queue::DueMarker};
-    use rtdb_attachment::tenant_access::TenantAccess;
-    use rtdb_attachment::timer::{DueTarget, EventTimer, TimerId};
-    use rtdb_trust::capability::{Coverage, LabelCoverage};
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(0)));
-    let fixture = Fixture::with_sealed_changes(DueStore::new(store.clone()), storage.storage().clone());
-    let access = TenantAccess::for_local(
-        rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(), "other", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
-    ).unwrap();
-    let db = fixture.bind_with_birth_access("other", 63, Some(access)).await;
-    let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
-    let dues: Vec<_> = (0..3_u128).map(|n| {
-        let timer = EventTimer {
-            target: DueTarget::Unsharded, id: TimerId::of_test(64 + n), table: rtdb_value::id::TableRef::new("app", "leases"),
-            role: "owner".into(), at_micros: 1_000_000,
-        };
-        DatabaseDue::named(DueMarker::of_row_deadline(pool.clone(), db, &timer), "n", serde_json::to_string(&timer).unwrap())
-    }).collect();
-    fixture.registers.arm_database_dues(&cell, db, Some(&pool), &dues).await.unwrap();
-    let issue = route_feed_chains(&fixture, store).await;
-    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-    let narrowed = Coverage::Database { id: db.0.into_bytes(), birth_key: db.0.as_bytes().to_vec(), labels: LabelCoverage::All };
-    for coverage in [Coverage::Cell, narrowed] {
-        let page = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None).armed_deadlines(proto::ArmedDeadlinesRequest {
-            pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "leases".into() }),
-            not_before_micros: Some(0), through_micros: Some(2_000_000), limit: 1, ..Default::default()
-        }.try_into().unwrap()).await.unwrap().into_value();
-        assert_eq!(page, proto::ArmedDeadlinesPage {
-            deadlines: Vec::new(), remainder: Some(proto::armed_deadlines_page::Remainder::Complete(Empty {})),
-            unjudged_databases: Vec::new(), unjudged_databases_count: Some(0), unnamed_entries: Some(0),
-        });
-    }
-}
 
 #[tokio::test]
 async fn a_fork_filter_opens_only_for_the_audience_of_the_child_or_of_its_parent_before_the_attach() {
     use rtdb_cell_registers::records::ForkSource;
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -1605,7 +1563,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     use rtdb_cell_registers::records::{
         DatabaseEnd, DropBasis, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase, DropCoverage, DropStatement,
     };
-    use rtdb_attachment::access::AttachmentAccess;
+    use rtdb_history::attachment::access::AttachmentAccess;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_domain::end_order::{DropOrdered, EndOrder};
 
@@ -2359,7 +2317,7 @@ async fn capable_head(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db
 
 #[tokio::test]
 async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id() {
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_trust::capability::{Coverage, DUE_TICKET_MICROS, LabelCoverage};
     use rtdb_domain::scope::ScopeGrant;
 
@@ -2924,7 +2882,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let dest_logs = fixture.add_destination(&dest_pool);
     let dest_born = dest_logs.database(born_in_dest.0);
     fixture.registers.control_records().create_named(&cell, born_in_dest, &NamedRecord {
-        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open), ..NamedRecord::new("born-dest", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open), ..NamedRecord::new("born-dest", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     fixture.registers.control_records().claim_route(&cell, "born-dest", &dest_pool, born_in_dest, true).await.unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
@@ -3118,7 +3076,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
 #[tokio::test]
 async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_root_of_the_chain() {
     use proto::{table_storage_totals_entry::Outcome as TotalsOutcome, retained_footprint_entry::Outcome as FootprintOutcome};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
@@ -3366,7 +3324,7 @@ async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_r
     let within = |ordinal: u128| (u128::from(b'a') << 120) | ordinal;
     let idle = fixture.create("idle", within(1)).await;
     let outside = fixture.create("outside", u128::from(b'c') << 120).await;
-    let hidden = fixture.bind_with_birth_access("hidden", within(2), Some(rtdb_attachment::tenant_access::TenantAccess::Hidden)).await;
+    let hidden = fixture.bind_with_birth_access("hidden", within(2), Some(rtdb_history::attachment::tenant_access::TenantAccess::Hidden)).await;
     fixture.born(hidden, &empty_root()).await.unwrap();
     let late = Db(Uuid::from_u128(within(3)));
 
@@ -3451,106 +3409,3 @@ async fn an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complet
     assert!(claimed <= fixture.heads.pool_watch.as_ref().unwrap().wall.now().as_micros(), "the owner's word alone goes no further");
 }
 
-#[tokio::test]
-async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_resuming() {
-    use rtdb_lineage::birth_records::write_birth;
-    use proto::fired_deadlines_page::Remainder;
-    use rtdb_cell_due::fired_dues::FiredDue;
-    use rtdb_cell_registers::grant_roots::GrantRoots;
-use rtdb_row_deadlines::RowDeadlineTimer;
-use rtdb_row_deadline_store::RowDeadlineIndex;
-use rtdb_attachment::timer::DueTarget;
-    use rtdb_history::row_deadline::RowAddress;
-    use rtdb_trust::capability::RootVersions;
-    use rtdb_history::row_deadline::{Edit, Slots};
-    use rtdb_value::id::TableRef;
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let pool = Pool::new("pool");
-    let purpose = "owner";
-    let memory = MemoryBudget::new(1 << 20);
-    let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
-    let fixture = Fixture::with_sealed_changes(DueStore::new(store.clone()), storage.storage().clone());
-    let deadlines = fixture.registers.deadlines();
-    let mut timer_of_b = None;
-    let log = fixture.logs.of(&pool).await.unwrap();
-    for (name, feed, ordinal) in [
-        ("leases_a", b'b', 1_u128),
-        ("leases_b", b'a', 2),
-        ("leases_c", b'b', 3),
-        ("leases_d", b'a', 4),
-    ] {
-        let db = fixture.create(name, (u128::from(feed) << 120) | ordinal).await;
-        write_birth(storage.storage().store(), db.0, db.0).await.unwrap();
-        let table = TableRef::new("app", name);
-        let row_key = b"lease".to_vec();
-        let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
-        let event_id = Uuid::from_u128(ordinal);
-        let mut slots = Slots::default();
-        slots.edit(purpose, Edit::Set { at_micros: 10 }, || event_id).unwrap();
-        let index = RowDeadlineIndex::new(deadlines, &memory, "cell", db);
-        let armed = index.stage_rows(Default::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
-        let (fired, _) = index.stage_fire(armed, row, purpose, event_id, 10).await.unwrap().unwrap();
-        let timer = deadlines.timer_names("cell", db).await.unwrap().timer(&RowDeadlineTimer {
-            table, row_key, role: purpose.into(), at_micros: 10, event_id, target: DueTarget::Unsharded,
-        });
-        if name == "leases_b" { timer_of_b = Some(timer.id); }
-        fixture.registers.fired_dues().record(&pool, &FiredDue { db, timer }).await.unwrap();
-        let db_log = log.database(db.0);
-        db_log.publish_row_deadline_fire(db_log.head().await.unwrap(), fired).await.unwrap();
-    }
-
-    GrantRoots::new(store.clone(), Cell::new("cell")).activate_signer(&pool, 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
-    let principal = feed_range_reader(&fixture, store).await;
-    let roots = &fixture.heads.pool_watch.as_ref().unwrap().roots;
-    roots.for_version(RootVersions { cell: 1, signer: 1 }).await.unwrap();
-    tokio::time::timeout(Q, async {
-        while roots.signer().is_none() {
-            tokio::task::yield_now().await;
-        }
-    }).await.unwrap();
-
-    let backend = Arc::clone(&fixture.heads).bind(principal, None);
-    let request = proto::FiredDeadlinesRequest {
-        pool: pool.to_string(), table: None, table_prefix: Some(proto::Table { schema: "app".into(), name: "leases_".into() }),
-        purpose: purpose.into(), row_key_prefix: Bytes::new(), continuation: None, limit: 1, writer_epoch: None,
-        one_per_database: false,
-    };
-    let first = backend.fired_deadlines(request.clone().try_into().unwrap()).await.unwrap();
-    let first = first.split().0;
-    let [due] = first.dues.as_slice() else { panic!("expected one readable due on the first page"); };
-    assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_b");
-    assert_eq!(due.owner, Some(0));
-    assert_eq!(due.lineage_id.as_deref(), Some(due.scope.as_ref().unwrap().r#ref.as_ref().unwrap().database_id.as_ref()), "a founder names its own family");
-    let Some(Remainder::Continuation(continuation)) = first.remainder else { panic!("expected a continuation"); };
-    let cursor = proto::FiredDeadlinesCursor::decode(continuation.clone()).unwrap();
-    assert!(cursor.after.ends_with(&timer_of_b.unwrap().to_string()));
-
-    let one_each = proto::FiredDeadlinesRequest { pool: pool.to_string(), one_per_database: true, limit: 1, ..Default::default() };
-    assert!(backend.fired_deadlines(proto::FiredDeadlinesRequest {
-        continuation: Some(continuation.clone()), ..one_each.clone()
-    }.try_into().unwrap()).await.is_err(), "a continuation belongs to its selection");
-    let (mut names, mut page) = (Vec::new(), one_each.clone());
-    loop {
-        let answer = backend.fired_deadlines(page.try_into().unwrap()).await.unwrap().into_value();
-        names.extend(answer.dues.into_iter().map(|due| due.address.unwrap().table.unwrap().name));
-        match answer.remainder.unwrap() {
-            Remainder::Continuation(next) => {
-                let after = proto::FiredDeadlinesCursor::decode(next.clone()).unwrap().after;
-                assert!(after.starts_with("61"), "a token names no database outside the caller's range: {after}");
-                page = proto::FiredDeadlinesRequest { continuation: Some(next), ..one_each.clone() };
-            }
-            Remainder::Complete(_) => break,
-        }
-    }
-    assert_eq!(names, ["leases_b", "leases_d"], "the databases with a fire that the caller reads, without naming a table or purpose");
-
-    let last = backend.fired_deadlines(proto::FiredDeadlinesRequest {
-        continuation: Some(continuation), limit: 2, ..request
-    }.try_into().unwrap()).await.unwrap().into_value();
-    let [due] = last.dues.as_slice() else { panic!("expected one readable due on the last page"); };
-    assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_d");
-    assert_eq!(due.owner, Some(0));
-    assert_eq!(due.lineage_id.as_deref(), Some(due.scope.as_ref().unwrap().r#ref.as_ref().unwrap().database_id.as_ref()), "a founder names its own family");
-    assert_eq!(last.remainder, Some(Remainder::Complete(Empty {})));
-}

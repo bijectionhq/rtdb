@@ -24,11 +24,6 @@ pub enum Step {
     Receipt,
     /// Each job and member is as the receipt counted it, and each database that joined since ended or was born clean.
     Sources,
-    /// No database that the review knew has a deadline of a row that the entry names, or one without a head could have it and the
-    /// entry stays ([`super::deadline_passes`]). It says nothing of a later fork: one from
-    /// a cut before the erase can hold such a deadline. So whoever leaves the rows of a settled erase out reads them from the
-    /// ledger before it takes a deadline as ended.
-    Deadlines,
     /// Each root that a member keeps reflects the erase, and no upload is open.
     Images,
     /// The family, read again, has no fork whose first root is unproven.
@@ -56,7 +51,7 @@ pub struct Review {
 verus! {
 
 pub open spec fn turn_of(step: Step) -> int {
-    match step { Step::Receipt => 0, Step::Sources => 1, Step::Deadlines => 2, Step::Images => 3, Step::Family => 4 }
+    match step { Step::Receipt => 0, Step::Sources => 1, Step::Images => 2, Step::Family => 3 }
 }
 
 impl Review {
@@ -92,7 +87,7 @@ impl Review {
             out matches Some(next) ==> next.at() == self.at() && next.entry() == self.entry() && next.done() == self.done() + 1,
     ))]
     pub fn passed(self, step: Step, passes: bool) -> Option<Self> {
-        let turn = match step { Step::Receipt => 0, Step::Sources => 1, Step::Deadlines => 2, Step::Images => 3, Step::Family => 4 };
+        let turn = match step { Step::Receipt => 0, Step::Sources => 1, Step::Images => 2, Step::Family => 3 };
         if !passes || self.steps != turn { return None; }
         Some(Self { steps: turn + 1, ..self })
     }
@@ -101,11 +96,11 @@ impl Review {
 /// How far the ledger is settled once `review` is through, or none where a reading is missing or an entry lies between.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Some <==> review.done() == 5 && is_next(settled, review.at(), review.entry()),
+        out is Some <==> review.done() == 4 && is_next(settled, review.at(), review.entry()),
         out matches Some(next) ==> next.through == review.at() && next.entries == review.entry(),
 ))]
 pub fn raised(settled: Option<Settled>, review: Review) -> Option<Settled> {
-    if review.steps != 5 { return None; }
+    if review.steps != 4 { return None; }
     let last = match settled { Some(last) => Some((last.through, last.entries)), None => None };
     match following(last, review.position, review.number) {
         Some((_, entries)) => Some(Settled { through: review.position, entries }),

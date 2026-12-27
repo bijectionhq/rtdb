@@ -49,7 +49,7 @@ use crate::protocol::{
     status::WriteRefused,
 };
 use rtdb_database::MinCut;
-use rtdb_attachment::read_bound::ReplicaRead;
+use rtdb_history::attachment::read_bound::ReplicaRead;
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 use crate::protocol::principal::{submit_principal};
 use rtdb_auth::{Coverage, Principal, Right, RightSet};
@@ -1888,7 +1888,7 @@ mod tests {
 
         use prost::Message as _;
         use crate::protocol::proto::refusal::WriterEpochStale;
-        use rtdb_cell_due::due_store::DueStore;
+        use rtdb_cell::maintenance::due_store::DueStore;
         use rtdb_cell::seat::Seat;
         use rtdb_typed_model::submit::AdapterReceipt;
         use rtdb_value::timestamp::Timestamp;
@@ -1904,11 +1904,10 @@ mod tests {
         async fn writer(cell: &HostedCell, registers: &DueStore) -> (Arc<HostedDatabase>, u64, Seat) {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-                ports.row_deadline_store = Some(registers.deadlines().clone());
                 ports.census_fence_reader = Some(rtdb_cell::databases::census_fence_reader(registers.control_records()));
             }));
             let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-            let writer = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
+            let writer = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let epoch = writer.local_writer_epoch().await.unwrap();
             (writer, epoch, seat)
         }
@@ -1916,9 +1915,9 @@ mod tests {
         /// The bounded read a request names: a replica is bound only to one.
         fn bounded(request: &ReadRequest) -> ReplicaRead {
             let at = typed_wire::ReadAt::from_wire(request.selector.as_ref());
-            match rtdb_attachment::read_bound::ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) {
-                rtdb_attachment::read_bound::ReadConsistency::Bounded(read) => read,
-                rtdb_attachment::read_bound::ReadConsistency::Linearizable => panic!("{request:?} is not a bounded read"),
+            match rtdb_history::attachment::read_bound::ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) {
+                rtdb_history::attachment::read_bound::ReadConsistency::Bounded(read) => read,
+                rtdb_history::attachment::read_bound::ReadConsistency::Linearizable => panic!("{request:?} is not a bounded read"),
             }
         }
 
@@ -2198,7 +2197,7 @@ mod tests {
                 report_work: true,
                 ..read()
             };
-            let writer = Arc::new(HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
+            let writer = Arc::new(HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let read = Arc::new(protected_reading(&writer, Some(epoch)).await);
             let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
@@ -2800,7 +2799,7 @@ mod tests {
 
             let successor = Seat::new(cell.logs().writer(DATABASE, 2).await.unwrap());
             successor.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            assert_eq!(status().erase_status(above, 0, &cancellation).await.err().unwrap().code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+            assert_eq!(status().erase_status(above, 0, &cancellation).await.err().unwrap().code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
         }
 
         /// What a deposed writer replayed answers for its own cut. It says nothing about the present.
@@ -2818,7 +2817,7 @@ mod tests {
 
             let successor = Seat::new(cell.logs().writer(DATABASE, 2).await.unwrap());
             successor.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            let not_held = rtdb_attachment::errors::DATABASE_NOT_HELD;
+            let not_held = rtdb_history::attachment::errors::DATABASE_NOT_HELD;
             assert_eq!(writer.adapter_definition(&table, &cancellation).await.unwrap_err().code, not_held);
             assert_eq!(writer.require_keyed_history().await.unwrap_err().code, not_held);
             assert_eq!(writer.handle().feed_head().await.unwrap_err().code, not_held);
@@ -3083,7 +3082,7 @@ mod tests {
             ).await.err().expect("unreadable winner refuses the guard");
             assert!(matches!(refusal_of(&refused), Reason::ProtectedRowUnreadable(_)));
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
+            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
             let place = bytes::Bytes::from_static(b"home");
             let request = ReadRequest {
@@ -3149,7 +3148,7 @@ mod tests {
             define(&writer).await;
             let defined = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
+            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
@@ -3177,7 +3176,7 @@ mod tests {
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let defined = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
+            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
@@ -3221,7 +3220,7 @@ mod tests {
                 .await.unwrap();
             assert!(matches!(newer.adapter, Some(typed::Evidence::Applied { .. })));
             let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open));
+            let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let applied = follower.handle().follower_head().unwrap().cut().basis;
             assert!(applied.position() >= newer.basis.position() && newer.basis.position() > basis.position());
 
@@ -3261,14 +3260,14 @@ mod tests {
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
+            let follower = HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open);
             for evidence in [
                 rtdb_adapter_feeds::feeds::AdapterReadEvidence::None,
                 rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact,
             ] {
                 let refused = follower.adapter_read(Vec::new(), None, evidence, &ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.err()
                     .expect("a replica refuses a head read");
-                assert_eq!(refused.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+                assert_eq!(refused.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
             }
             writer.adapter_read(Vec::new(), None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &CancellationToken::new(), false)
                 .await.expect("the writer answers a head read at its confirmed head");

@@ -2,7 +2,7 @@
   "summary": "Joined key ranges, the owed page of a due tenure, the end that a typed cell tells and the memory charge of transaction metadata.",
   "caller_sources": [
     "rust/crates/value/src/index_key/ranges.rs",
-    "rust/crates/cell-due/src/due_runner/tenure.rs",
+    "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
     "rust/crates/fold-persisted/src/typed_cell.rs",
     "rust/crates/tx-contract/src/transaction_api/submission.rs"
   ],
@@ -19,11 +19,11 @@
     "proof::ranges_step::ends_later": "rust/crates/value/src/index_key/ranges_step.rs",
     "proof::ranges_step::holds_none": "rust/crates/value/src/index_key/ranges_step.rs",
     "proof::ranges_step::sole": "rust/crates/value/src/index_key/ranges_step.rs",
-    "proof::tenure_step::pages_now": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
-    "proof::tenure_step::after_fire": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
-    "proof::tenure_step::after_merge": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
-    "proof::tenure_step::leaves_retry": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
-    "proof::tenure_step::after_listing": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+    "proof::tenure_step::pages_now": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
+    "proof::tenure_step::after_fire": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
+    "proof::tenure_step::after_merge": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
+    "proof::tenure_step::leaves_retry": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
+    "proof::tenure_step::after_listing": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
     "proof::typed_cell_step::ticks": "rust/crates/fold-persisted/src/typed_cell_step.rs",
     "proof::typed_cell_step::told_end": "rust/crates/fold-persisted/src/typed_cell_step.rs",
     "proof::submission_step::metadata_charge": "rust/crates/tx-contract/src/transaction_api/submission_step.rs",
@@ -126,14 +126,14 @@
       "defect": "Reads a page in a sweep.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "find": "Repair::AtOnce | Repair::At(_) => !sweeping,",
           "replace": "Repair::AtOnce | Repair::At(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "function": "pages_now",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "Puts off a page that is owed at once after a failed fire.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "find": "        (held, _) => held,\n",
           "replace": "        (held, None) => held,\n        (_, Some(at)) => Repair::At(at),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "function": "after_fire",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "Drops an owed page after a merge.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "find": "pub(super) fn after_merge<T>(held: Repair<T>, retry: Option<T>) -> Repair<T> {\n    match retry {\n        Some(at) => Repair::At(at),\n        None => held,",
           "replace": "pub(super) fn after_merge<T>(held: Repair<T>, retry: Option<T>) -> Repair<T> {\n    match retry {\n        Some(at) => Repair::At(at),\n        None => Repair::Settled,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "function": "after_merge",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "Forgets what an earlier page left to try again.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "find": "    held || page\n",
           "replace": "    page\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "function": "leaves_retry",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "Settles after a listing that something changed under.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "find": "    } else if changed {\n        Repair::AtOnce\n",
           "replace": "    } else if changed {\n        Repair::Settled\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/tenure_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
           "function": "after_listing",
           "category": "postcondition not satisfied"
         }

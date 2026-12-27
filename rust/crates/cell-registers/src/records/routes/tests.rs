@@ -1267,6 +1267,6 @@ async fn a_departed_database_is_gone_only_at_its_end_and_a_stale_pool_learns_the
     assert_eq!(records.departure(cell, &from, database, &head_in("p3", true)).await.unwrap(), Departure::Gone);
 
     let stranger = records.departure(cell, &Pool::new("p4"), database, &head_in("p3", false)).await.unwrap_err();
-    assert_eq!(stranger.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+    assert_eq!(stranger.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
     assert!(!stranger.to_string().contains("p3"), "a pool that never held the database does not name the one that does");
 }

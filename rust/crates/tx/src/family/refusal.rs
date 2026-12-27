@@ -31,14 +31,14 @@ fn cause_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
         | Refusal::GenerationBelowFloor { .. } | Refusal::Erased { .. } | Refusal::Fence(_) => barrier_kind(cause),
         Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::Expired { .. }
-        | Refusal::RowDeadline { .. } | Refusal::RowAbsent { .. } | Refusal::InvalidMutation { .. } => mutation_kind(cause),
+        | Refusal::InvalidMutation { .. } => mutation_kind(cause),
         Refusal::KeyConflict | Refusal::KeyExpired | Refusal::InvalidKey | Refusal::EvidenceUnavailable | Refusal::ReservationDeferred { .. } => key_kind(cause),
         Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. } | Refusal::UnknownTable { .. }
         | Refusal::IncompatibleDefinition { .. } => table_kind(cause),
         Refusal::Duplicate { .. } | Refusal::CapacityExceeded(_) => index_kind(cause),
         Refusal::HistoryRegressed { .. } | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_)
-        | Refusal::ConstraintAboveWriter | Refusal::Interest(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }
+        | Refusal::ConstraintAboveWriter | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }
         | Refusal::Unauthorized | Refusal::Unsupported { .. } | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
         | Refusal::BindingUnread { .. } | Refusal::BindingParked | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired
         | Refusal::InvalidPredicate { .. } | Refusal::UnitIdTooShort => Err(unrecorded()),
@@ -91,8 +91,6 @@ fn mutation_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::CounterType { mutation } => Kind::CounterType(ordinal(mutation)),
         Refusal::ZeroVector { mutation } => Kind::ZeroVector(ordinal(mutation)),
         Refusal::Expired { mutation } => Kind::Expired(ordinal(mutation)),
-        Refusal::RowDeadline { mutation } => Kind::RowDeadline(ordinal(mutation)),
-        Refusal::RowAbsent { mutation } => Kind::RowAbsent(ordinal(mutation)),
         Refusal::InvalidMutation { mutation } => Kind::InvalidMutation(ordinal(mutation)),
         _ => return Err(unrecorded()),
     })
@@ -169,8 +167,8 @@ fn cause_of(kind: Kind) -> Result<Refusal> {
         Kind::OutsideWindow(_) | Kind::NotAfterPredecessor(_) | Kind::LeadsTooFar(_) | Kind::ClockExhausted(_) | Kind::RetryUnverifiable(_) => clock_cause(kind),
         Kind::BasisRetired(_) | Kind::BasisAfterPredecessor(_) | Kind::AssertFailed(_) | Kind::GenerationBelowFloor(_)
         | Kind::Erased(_) | Kind::Fence(_) => barrier_cause(kind),
-        Kind::CounterBound(_) | Kind::CounterType(_) | Kind::ZeroVector(_) | Kind::Expired(_) | Kind::RowDeadline(_)
-        | Kind::RowAbsent(_) | Kind::InvalidMutation(_) => mutation_cause(kind),
+        Kind::CounterBound(_) | Kind::CounterType(_) | Kind::ZeroVector(_) | Kind::Expired(_)
+        | Kind::InvalidMutation(_) => mutation_cause(kind),
         Kind::KeyConflict(_) | Kind::KeyExpired(_) | Kind::InvalidKey(_) | Kind::EvidenceUnavailable(_) => key_cause(kind),
         Kind::IndexBuilding(_) | Kind::StageHeld(_) | Kind::UnknownTable(_) | Kind::IncompatibleDefinition(_) => table_cause(kind),
         Kind::Duplicate(_) | Kind::CapacityExceeded(_) => index_cause(kind),
@@ -234,8 +232,6 @@ fn mutation_cause(kind: Kind) -> Result<Refusal> {
         Kind::CounterType(mutation) => Refusal::CounterType { mutation: index(mutation, "refused mutation")? },
         Kind::ZeroVector(mutation) => Refusal::ZeroVector { mutation: index(mutation, "refused mutation")? },
         Kind::Expired(mutation) => Refusal::Expired { mutation: index(mutation, "refused mutation")? },
-        Kind::RowDeadline(mutation) => Refusal::RowDeadline { mutation: index(mutation, "refused mutation")? },
-        Kind::RowAbsent(mutation) => Refusal::RowAbsent { mutation: index(mutation, "refused mutation")? },
         Kind::InvalidMutation(mutation) => Refusal::InvalidMutation { mutation: index(mutation, "refused mutation")? },
         _ => return Err(misread()),
     })

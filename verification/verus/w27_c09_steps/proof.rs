@@ -4,7 +4,7 @@
 mod index_key_step;
 #[path = "../../../rust/crates/tx/src/transact/record_floor_step.rs"]
 mod record_floor_step;
-#[path = "../../../rust/crates/cell-due/src/selected_move_step.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/selected_move_step.rs"]
 mod selected_move_step;
 #[path = "../../../rust/crates/host/src/meters/untaken_jobs_step.rs"]
 mod untaken_jobs_step;

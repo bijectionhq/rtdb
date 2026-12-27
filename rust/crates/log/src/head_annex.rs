@@ -6,8 +6,7 @@ use {rtdb_value::{coord::Version, field, format_tag}, rtdb_domain::end_order::En
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_history::row_deadline::RowDeadlineRoots;
-use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend}, restorable_floor::RestorableFloor, scoped_head::EvidenceDigest, succession::Succession};
+use crate::{WitnessedDeadline, restorable_floor::RestorableFloor, scoped_head::EvidenceDigest, succession::Succession};
 
 #[allow(clippy::indexing_slicing, reason = "The namespace comparison proves every index is in bounds.")]
 #[path = "head_annex_step.rs"]
@@ -31,7 +30,7 @@ pub use control::ControlKind;
 pub use standing::{STANDING_TAG, quarantined, suspension_fence};
 
 /// The tag of the one annex layout. Any other tag is refused.
-const TAG: &[u8] = format_tag::named(b"rtdb/head-annex/v11\0");
+const TAG: &[u8] = format_tag::named(b"rtdb/head-annex/v12\0");
 const CONTROL: &[u8] = format_tag::named(b"rtdb/annex-control/v1\0");
 /// The most lineage namespaces that one head lists. Callers choose the names of lineages, so without a bound one of them could
 /// fill the annex, and then no park, suspension, move, quarantine or End could be written. At this bound the largest control
@@ -98,8 +97,7 @@ impl Control {
     }
 }
 
-/// Owner-sectioned head annex carried by Logkeeper heads (Pass C §3.1, §4; Amendment 7 keeps
-/// row-deadline roots alongside `RestorableFloor` and the opaque control-plane `Standing` section).
+/// Owner-sectioned head annex carried by Logkeeper heads.
 ///
 /// Every section lies in the annex itself, so one write of a head changes them together. `rtdb-log` frames and transports
 /// `control`, and interprets only its quarantine mark ([`quarantined`]) and the fence of its suspension
@@ -112,10 +110,6 @@ pub struct HeadAnnex {
     pub collected_before: u64,
     /// A clean pass has released the copies below this bound. Previously issued leases can still be active.
     pub collection_candidate: Option<(u64, WitnessedDeadline)>,
-    pub row_deadlines: RowDeadlineRoots,
-    pub row_deadline_append: Option<RowDeadlineAppend>,
-    /// The final slot root of an ended head, available only as retained fork evidence.
-    pub retained_deadline_slots: Option<[u8; 32]>,
     /// `None` is the default standing.
     pub control: Option<Control>,
     /// The order that made the End, in the write that ended the database. `None` on a head that lives, and where no drop order
@@ -140,7 +134,6 @@ impl Default for HeadAnnex {
     fn default() -> Self {
         Self {
             floor: RestorableFloor::default(), floor_lsn: None, collected_before: 0, collection_candidate: None,
-            row_deadlines: RowDeadlineRoots::default(), row_deadline_append: None, retained_deadline_slots: None,
             control: None, end_order: None, version_ceiling: None, lineage_stamps: BTreeSet::new(),
             last_masking: Lsn(0), succession: None,
         }
@@ -156,9 +149,6 @@ impl HeadAnnex {
         let position = read_word(input)?;
         let floor_lsn = read_optional(input)?.map(u64::from_be_bytes).map(Lsn);
         let time_micros = read_optional(input)?.map(i64::from_be_bytes);
-        let row_deadlines = read_roots(input)?;
-        let row_deadline_append = read_append(input)?;
-        let retained_deadline_slots = read_optional(input)?;
         let version_ceiling = read_optional(input)?.map(u64::from_be_bytes).map(Version);
         let last_masking = Lsn(read_word(input)?);
         let [flags] = field::array::<1>(input)?;
@@ -172,8 +162,8 @@ impl HeadAnnex {
         let succession = succession::read(input)?;
         if !control::complete(input.len(), position, floor_lsn.is_some(), time_micros.is_some()) { return None; }
         let value = Self {
-            floor: RestorableFloor { position, time_micros }, floor_lsn, collected_before, collection_candidate, row_deadlines,
-            row_deadline_append, retained_deadline_slots, control, end_order, version_ceiling, lineage_stamps, last_masking,
+            floor: RestorableFloor { position, time_micros }, floor_lsn, collected_before, collection_candidate,
+            control, end_order, version_ceiling, lineage_stamps, last_masking,
             succession,
         };
         (value.admissible() && value != Self::default()).then_some(value)
@@ -192,7 +182,6 @@ impl HeadAnnex {
         }
     }
 
-    pub fn has_pending_row_deadline_append(&self) -> bool { self.row_deadline_append.is_some() }
 
     /// The control of this annex, where it is of the required kind.
     pub fn selected_control(&self, kind: ControlKind) -> Option<&Control> {
@@ -215,7 +204,7 @@ impl HeadAnnex {
         let ending = self.selected_control(ControlKind::Terminal).is_some();
         let ordered = match &self.control {
             None => self.end_order.is_none(),
-            Some(control) => control::valid_order(control.kind(), self.end_order.is_some(), self.row_deadlines.slots.is_some()),
+            Some(control) => control::valid_order(control.kind(), self.end_order.is_some()),
         };
         let default_standing = matches!(&self.control, Some(Control::Standing(body)) if body.is_empty());
         ordered && !default_standing && self.succession.as_ref().is_none_or(|next| ending && succession::admissible(next))
@@ -232,9 +221,6 @@ impl HeadAnnex {
         out.extend_from_slice(&self.floor.position.to_be_bytes());
         put_optional(&mut out, self.floor_lsn.map(|at| at.0.to_be_bytes()));
         put_optional(&mut out, self.floor.time_micros.map(i64::to_be_bytes));
-        put_roots(&mut out, self.row_deadlines);
-        put_append(&mut out, self.row_deadline_append);
-        put_optional(&mut out, self.retained_deadline_slots);
         put_optional(&mut out, self.version_ceiling.map(|ceiling| ceiling.0.to_be_bytes()));
         out.extend_from_slice(&self.last_masking.0.to_be_bytes());
         let mut collected = Vec::new();
@@ -255,31 +241,6 @@ impl HeadAnnex {
 }
 
 fn read_word(input: &mut &[u8]) -> Option<u64> { field::array(input).map(u64::from_be_bytes) }
-
-fn read_roots(input: &mut &[u8]) -> Option<RowDeadlineRoots> {
-    Some(RowDeadlineRoots { slots: read_optional(input)?, fired: read_optional(input)? })
-}
-
-fn put_roots(bytes: &mut Vec<u8>, roots: RowDeadlineRoots) {
-    put_optional(bytes, roots.slots);
-    put_optional(bytes, roots.fired);
-}
-
-fn read_append(input: &mut &[u8]) -> Option<Option<RowDeadlineAppend>> {
-    let [tag] = field::array::<1>(input)?;
-    if !step::read_tag(tag)? { return Some(None); }
-    let at = Lsn(read_word(input)?);
-    let commitment = field::array(input)?;
-    Some(Some(RowDeadlineAppend::new(at, commitment, read_roots(input)?)?))
-}
-
-fn put_append(out: &mut Vec<u8>, append: Option<RowDeadlineAppend>) {
-    out.push(step::append_tag(append.is_some()));
-    let Some(append) = append else { return };
-    out.extend_from_slice(&append.at().0.to_be_bytes());
-    out.extend_from_slice(&append.commitment());
-    put_roots(out, append.next());
-}
 
 fn read_namespaces(input: &mut &[u8]) -> Option<BTreeSet<[u8; 32]>> {
     let count = u16::from_be_bytes(field::array(input)?);
@@ -330,11 +291,6 @@ mod tests {
             floor_lsn: Some(Lsn(5)),
             collected_before: 7,
             collection_candidate: Some((8, WitnessedDeadline::from_micros(-5))),
-            row_deadlines: RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) },
-            row_deadline_append: RowDeadlineAppend::new(
-                Lsn(10), [3; 32], RowDeadlineRoots { slots: Some([4; 32]), fired: Some([5; 32]) },
-            ),
-            retained_deadline_slots: Some([6; 32]),
             control: Control::standing(Bytes::from_static(b"standing-payload")),
             end_order: None,
             version_ceiling: Some(Version(1 << 32)),
@@ -355,7 +311,6 @@ mod tests {
 
     fn ended(succession: Succession) -> HeadAnnex {
         HeadAnnex {
-            row_deadlines: RowDeadlineRoots { slots: None, fired: Some([2; 32]) }, row_deadline_append: None,
             control: Some(Control::Terminal { digest: EvidenceDigest::stored([8; 32]) }), end_order: Some(EndOrder::named([6; 32])), succession: Some(succession),
             ..full()
         }
@@ -484,13 +439,11 @@ mod tests {
     #[test]
     fn only_an_end_names_an_order_or_a_successor() {
         let end = ended(split(2));
-        let slots = RowDeadlineRoots { slots: Some([1; 32]), fired: None };
         let named_twice = Succession::Split { children: vec![child(1, "p"), child(1, "q")] };
         for annex in [
             HeadAnnex { control: full().control, ..end.clone() },
             HeadAnnex { control: None, ..end.clone() },
             HeadAnnex { end_order: None, control: full().control, ..end.clone() },
-            HeadAnnex { row_deadlines: slots, ..end.clone() },
             HeadAnnex { succession: Some(split(1)), ..end.clone() },
             HeadAnnex { succession: Some(split(MAX_SPLIT_SUCCESSORS + 1)), ..end.clone() },
             HeadAnnex { succession: Some(named_twice), ..end },

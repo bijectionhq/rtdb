@@ -44,11 +44,11 @@
         "rust/crates/deploy/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/restore-plan/src/**/*.rs",
-        "rust/crates/dues/src/**/*.rs",
+        "rust/crates/fold-persisted/src/obligations/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
-        "rust/crates/cell-due/src/**/*.rs",
+        "rust/crates/cell/src/maintenance/**/*.rs",
         "rust/crates/log/src/**/*.rs",
         "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs"

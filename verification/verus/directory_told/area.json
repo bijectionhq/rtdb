@@ -2,7 +2,6 @@
   "summary": "What a caller hears when a sealed database or the feed of a pool did not answer. An end is told only where one is recorded, a read that failed is told as such, and lost history is always told as lost.",
   "caller_sources": [
     "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs",
-    "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs",
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs",
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs"
   ],

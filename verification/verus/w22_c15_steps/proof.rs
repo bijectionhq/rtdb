@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell-due/src/due_kind.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/due_kind.rs"]
 mod due_kind;
 #[path = "../../../rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs"]
 mod checkpoint;
@@ -14,7 +14,7 @@ mod fresh_step;
 mod statement_batch_step;
 #[path = "../../../rust/crates/session/src/inputs/input_step.rs"]
 mod input_step;
-#[path = "../../../rust/crates/cell-due/src/asked_dues_step.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/asked_dues_step.rs"]
 mod asked_dues_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/expiry_carries_step.rs"]
 mod expiry_carries_step;

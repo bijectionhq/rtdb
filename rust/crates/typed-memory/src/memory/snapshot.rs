@@ -91,7 +91,6 @@ struct Opening {
     limits: Option<reservation::Limits>,
     restores: Vec<RestoreLink>,
     inherited_restores: Option<Shared<Vec<RestoreLink>>>,
-    masked: BTreeSet<uuid::Uuid>,
 }
 
 /// The family that a snapshot carries, and the units that its entries may not name.
@@ -123,13 +122,12 @@ pub struct MaterializedSnapshot {
     restores: Shared<Vec<RestoreLink>>,
     inherited_restores: Option<Shared<Vec<RestoreLink>>>,
     family: purge::Family,
-    masked: Shared<BTreeSet<uuid::Uuid>>,
     answers: HeldAnswers,
 }
 
 /// A size belongs to the immutable entry and the one that it is an edit of, never to its position alone.
 /// Weak identity also invalidates a hit when Arc::make_mut edits a cut
-/// during collection, purge or a stationary deadline firing.
+/// during collection or purge.
 #[derive(Default)]
 pub(crate) struct FullSnapshotSize {
     entries: BTreeMap<u64, (CutIdentity, usize)>,
@@ -230,7 +228,6 @@ impl MemoryDatabase {
             restores: self.restores.clone(),
             inherited_restores: self.inherited_restores.clone(),
             erasures,
-            masked_armings: self.masked_armings.clone(),
             answers: Mutex::new(answers),
             member,
             #[cfg(any(test, feature = "test-support"))]
@@ -248,7 +245,7 @@ impl MemoryDatabase {
             book: self.reservations.clone(), limits: self.reservation_limits, restores: self.restores.clone(),
             inherited_restores: self.inherited_restores.clone(),
             family: self.erasures.lock().expect("memory erase ledger").clone(),
-            masked: self.masked_armings.clone(), answers: self.answers.lock().expect("memory answer holds").clone(),
+            answers: self.answers.lock().expect("memory answer holds").clone(),
         }
     }
 
@@ -335,7 +332,6 @@ impl MemoryDatabase {
             self.reservation_limits,
             self.restores.iter().copied().map(store_restore).collect::<Vec<_>>(),
             self.inherited_restores.as_ref().map(|links| links.iter().copied().map(store_restore).collect::<Vec<_>>()),
-            &*self.masked_armings,
         ));
         self.retention.freeze().encode(out)?;
         if write_ledger { family.encode_full_snapshot(DatabaseId(self.id), out)?; }
@@ -391,7 +387,7 @@ impl MemoryDatabase {
         let globals = decode_globals(input, &opening)?;
         let answers = decode_answers(input, opening.floor, opening.head)?;
         let (history, keyed_history) = decode_history(input, &opening, &lineage, &lineage.row_iids)?;
-        let Opening { birth, head, window, limits, restores, inherited_restores, masked, .. } = opening;
+        let Opening { birth, head, window, limits, restores, inherited_restores, .. } = opening;
         admit_evidence(birth, &answers, &receipts, &globals)?;
         let agrees = |at: Version, recorded: Option<Timestamp>| snapshot_step::time_agrees(
             history.get(&at.0).map(|entry| entry.state.time.map(|time| time.0)), recorded.map(|time| time.0),
@@ -405,7 +401,7 @@ impl MemoryDatabase {
             id, key, row_iids: lineage.row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
             reservations: Shared(Arc::new(book)), reservation_limits: limits, restores: Shared(Arc::new(restores)), inherited_restores,
-            erasures: lineage.family, masked_armings: Shared(Arc::new(masked)),
+            erasures: lineage.family,
             answers: Mutex::new(Shared(Arc::new(answers))), member: Some(lineage.member),
             #[cfg(any(test, feature = "test-support"))]
             fault_hook: None,
@@ -431,8 +427,8 @@ impl Lineage {
 }
 
 fn decode_opening(input: &mut &[u8]) -> Result<Opening> {
-    let ((cut, root, reported), floor, head, window, limits, restores, inherited_restores, masked):
-        ((u64, u64, Option<Version>), u64, u64, _, _, Vec<StoredRestore>, Option<Vec<StoredRestore>>, _) = snapshot_read!(input);
+    let ((cut, root, reported), floor, head, window, limits, restores, inherited_restores):
+        ((u64, u64, Option<Version>), u64, u64, _, _, Vec<StoredRestore>, Option<Vec<StoredRestore>>)  = snapshot_read!(input);
     let birth = BirthLine { cut, root, reported };
     let restores = restores.into_iter().map(load_restore).collect::<Vec<_>>();
     let inherited_restores = inherited_restores.map(|stored| Shared(Arc::new(stored.into_iter().map(load_restore).collect::<Vec<_>>())));
@@ -446,7 +442,7 @@ fn decode_opening(input: &mut &[u8]) -> Result<Opening> {
     if !snapshot_step::opening_admitted(cut, root, floor, head, &spans, inherited.last().map(|link| link.marker.0), clocks_valid, linked) {
         return Err(invalid());
     }
-    Ok(Opening { birth, floor, head, window, limits, restores, inherited_restores, masked })
+    Ok(Opening { birth, floor, head, window, limits, restores, inherited_restores })
 }
 
 /// The inherited restores of a snapshot end at the root of its parent, and its birth rests on them.
@@ -594,7 +590,7 @@ impl MaterializedSnapshot {
         snapshot_write!(out, (
             self.birth.stored(), floor, self.head, self.window, self.limits,
             self.restores.iter().copied().map(store_restore).collect::<Vec<_>>(),
-            self.inherited_restores.as_ref().map(|links| links.iter().copied().map(store_restore).collect::<Vec<_>>()), &*self.masked,
+            self.inherited_restores.as_ref().map(|links| links.iter().copied().map(store_restore).collect::<Vec<_>>()),
         ));
         self.pins.encode(out)?;
         family.encode_snapshot(DatabaseId(self.id), out)?;

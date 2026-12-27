@@ -105,19 +105,6 @@ pub(super) fn register_head(head: u64, position: Option<u64>) -> u64 {
     match position { None => head, Some(next) => next }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (changed > 0)))]
-pub(super) fn owes_firing(changed: usize) -> bool {
-    changed != 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (changed > 0 && trailing == 0),
-))]
-// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.firingPayload
-pub(super) fn fires(changed: usize, trailing: usize) -> bool {
-    trailing == 0 && changed != 0
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (observed == recorded && same_clamp),
 ))]
@@ -232,9 +219,6 @@ fn replay_keeps_the_exact_clock_and_restores_a_missing_floor_only_once() {
     assert!(!floor_agrees(2, 3));
     assert!(!floor_agrees(4, 3));
     assert!(floor_agrees(3, 3));
-    assert!(!owes_firing(0));
-    assert!(owes_firing(1));
-    assert_eq!(owes_firing(usize::MAX), fires(usize::MAX, 0));
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -264,9 +248,6 @@ fn every_decision_keeps_its_predecessor_and_uses_the_entire_record() {
     assert_eq!(advanced_entry(true, Some(i64::MIN)), Some(i64::MIN));
     assert_eq!(register_head(5, None), 5);
     assert_eq!(register_head(5, Some(6)), 6);
-    assert!(fires(1, 0));
-    assert!(!fires(0, 0));
-    assert!(!fires(1, 1));
     assert!(collection_admitted(6, 6, true));
     assert!(!collection_admitted(6, 6, false));
     assert!(!collection_admitted(5, 6, true));

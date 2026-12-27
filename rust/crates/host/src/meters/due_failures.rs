@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_cell_due::due_runner::{DueRunner, TimerFailureCounters};
+use rtdb_cell::maintenance::due_runner::{DueRunner, TimerFailureCounters};
 use rtdb_value::error::Result;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,7 +28,7 @@ fn series(failures: &TimerFailureCounters) -> Vec<rtdb_observe::registry::Observ
 #[test]
 fn each_kind_of_due_has_an_overdue_series_that_names_only_the_kind() {
     let series = series(&TimerFailureCounters::default());
-    for kind in rtdb_cell_due::due_queue::DueKind::ALL {
+    for kind in rtdb_cell::maintenance::due_queue::DueKind::ALL {
         let tags = BTreeMap::from([("kind".to_owned(), kind.as_str().to_owned()), ("phase".to_owned(), "overdue".to_owned())]);
         assert_eq!(series.iter().filter(|series| series.name == "rtdb_due_failures_total" && series.tags == tags).count(), 1, "{kind:?}");
     }

@@ -490,7 +490,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
         let node_heads = Arc::new(NodeHeads::new(
             heads, seats.clone(), logs.clone(), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
         ));
-        let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "node");
+        let reporter = crate::maintenance::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "node");
         (Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
             Cell::new("cell"),
             pool.clone(),
@@ -713,7 +713,6 @@ async fn table_totals_fence_the_first_batch_after_a_wake_and_after_a_resume() {
     let database = fixture.log.database();
     let shared_logs = fixture.cell.logs().with_storage(
         fixture.cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(fixture.access.registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(rtdb_cell_bridge::writer_ports::WriterPorts::new(fixture.access.registers.control_records())));
         }),
     );

@@ -342,11 +342,6 @@ macro_rules! typed_submission_fixture {
             at_place(Some(Filter::And(vec![bound(Compare::Ge, lo), bound(Compare::Lt, hi)])))
         }
 
-        /// The row-deadline address of the adapter row `id`: its typed table and storage key.
-        fn deadline_key(id: &[u8]) -> Key {
-            Key { table: adapter_table().table_ref(), bytes: Bytes::from(adapter_key(id)) }
-        }
-
         /// Defines the adapter table on `writer`'s database; returns the writer's adapter epoch.
         async fn define_rows(cell: &Cell, writer: &mut WriterCore) -> u64 {
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;

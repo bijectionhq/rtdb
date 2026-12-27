@@ -14,7 +14,7 @@ use proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
         Busy, CapacityExceeded, Conflict, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
-        Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
+        Overloaded, Reason, Suspended, Undone, UnknownTable, Unsupported,
         Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, ReservationStockExhausted, conflict::Standing,
     },
 };
@@ -136,7 +136,6 @@ fn row_conflict(leaf: refusal_step::RowConflict<'_>) -> Reason {
         Leaf::UnitErasedSinceDecision => Reason::UnitErasedSinceDecision(Empty {}),
         Leaf::EraseRetired => Reason::EraseRetired(Empty {}),
         Leaf::Expired => Reason::Expired(Expired { mutation_index: None }),
-        Leaf::RowAbsent => Reason::RowAbsent(RowAbsent { mutation_index: None }),
         Leaf::GenerationEnded => Reason::GenerationEnded(Empty {}),
         Leaf::GenerationBelowFloor => Reason::GenerationBelowFloor(Default::default()),
     }
@@ -326,7 +325,6 @@ fn limit_reason(error: &Anomaly, class: AnomalyLimit) -> Reason {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
         Limit::Page => (LimitKind::PageBytes.into(), rtdb_typed_model::errors::max_page_bytes(error)),
-        Limit::Deadlines => (LimitKind::RowDeadlines.into(), Some(anomaly_step::limit_told(rtdb_history::row_deadline::MAX_ROW_DEADLINES))),
         Limit::Series | Limit::Ordinary(AnomalyLimit::RowCount) =>
             (table::refused_limit_number(class), error.context.get("limit").and_then(|value| value.as_u64())),
         Limit::Ordinary(original) => (table::refused_limit_number(original), None),
@@ -557,7 +555,7 @@ mod tests {
         assert!(matches!(reason(Kind::Conflict(ConflictKind::Conflict).code()), Reason::InvalidRequest(_)));
         for class in [AnomalyLimit::MemoryBudget, AnomalyLimit::Configuration, AnomalyLimit::Program,
             AnomalyLimit::MessageSize, AnomalyLimit::RequestSize, AnomalyLimit::QuerySpill, AnomalyLimit::KeySize,
-            AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines, AnomalyLimit::SeriesBytes,
+            AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::SeriesBytes,
             AnomalyLimit::PinRead, AnomalyLimit::PinDurable, AnomalyLimit::PinSystem, AnomalyLimit::PinAccount] {
             let number = table::refused_limit_number(class);
             assert_eq!(table::refused_limit_of(number), Some(class));
@@ -595,8 +593,6 @@ mod tests {
     const PIN_CONFLICT: Code = public::PIN_CONFLICT.named("rtdb/pin-conflict");
     const PIN_OUT_OF_WINDOW: Code = public::OUT_OF_WINDOW.named("rtdb/pin-out-of-window");
     const PIPELINE_FULL: Code = Code::new("rtdb/pipeline-full", Kind::Busy(rtdb_value::error::BusyKind::Busy));
-    const ROW_DEADLINE_EDIT: Code = Code::new("rtdb.adapter/row-deadline-edit", Kind::Incorrect(IncorrectKind::Invalid));
-    const ROW_DEADLINE_LIMIT: Code = Code::new("rtdb.adapter/row-deadline-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)));
     const WRITER_QUARANTINED: Code = public::QUARANTINED.named("rtdb/writer-quarantined");
 
     #[test]
@@ -879,23 +875,6 @@ mod tests {
                 feed_item: None,
             }))
         );
-        assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_LIMIT, "limit")),
-            Some(Reason::LimitExceeded(LimitExceeded {
-                kind: LimitKind::RowDeadlines.into(),
-                limit: Some(8),
-                feed_item: None,
-            }))
-        );
-        assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_EDIT, "stale")),
-            Some(Reason::InvalidRequest(Default::default()))
-        );
-        assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_EDIT, "limit").with_context("kind", "limit".into())),
-            Some(Reason::InvalidRequest(Default::default())),
-            "the context fills a payload; it never chooses the refusal"
-        );
     }
 
     #[test]
@@ -935,7 +914,6 @@ mod tests {
             (public::RESTORE_GIVEN_UP.code(), Reason::RestoreGivenUp(Empty {})),
             (Kind::Conflict(ConflictKind::Erased { unit: b"subject".to_vec() }).code(), Reason::Erased(Erased { mutation_index: None, unit: b"subject".to_vec().into() })),
             (public::EXPIRED.code(), Reason::Expired(Expired { mutation_index: None })),
-            (public::ROW_ABSENT.code(), Reason::RowAbsent(RowAbsent { mutation_index: None })),
             (Kind::Interrupted(InterruptedKind::Withdrawn).code(), Reason::Withdrawn(Empty {})),
             (public::CAPACITY_EXCEEDED.code(), Reason::CapacityExceeded(CapacityExceeded::default())),
             (public::POOL_NOT_EMPTY.code(), Reason::PoolNotEmpty(Default::default())),

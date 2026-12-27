@@ -15,7 +15,7 @@ use rtdb_erasure::{DisposalStep, DropOrder, RuledDrop};
 use rtdb_reclaim::{EndedBranch, StatementDigest, OrderedHolds};
 
 use crate::{databases::WriterDatabases, head_evidence::feed_end};
-use rtdb_cell_due::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore};
+use crate::maintenance::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore};
 
 pub(crate) struct DisposalRunner {
     wall: Arc<dyn WallClock>,
@@ -307,10 +307,6 @@ impl DisposalRunner {
         {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
-        let unread = rtdb_log::deadline::UnreadHead::of_ended(&ended);
-        rtdb_cell_due::due_runner::row_deadlines::forget_copies(
-            &self.registers, &self.pool, self.cell.as_str(), unread, &opener.settings().memory,
-        ).await?;
         let next = collect_drop_record(&self.registers, &self.pool, db, now, &time).await?;
         let unborn = ended.kind() == rtdb_log::ended::EndKind::Unborn;
         let named = next.is_none() && unborn && self.registers.control_records().named(&self.cell, db).await?.is_some();
@@ -402,7 +398,6 @@ async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Poo
     registers.control_records().forget_census_fence(cell, db).await?;
     registers.control_records().forget_quarantine(cell, db).await?;
     rtdb_log::terminal_register::TerminalRegisters::new(shared).forget_seal(cell, db).await?;
-    registers.fired_dues().forget_database(pool, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
         if disposal_step::clear_before_disposal(marker.db() == Some(db), marker.kind == DueKind::Dispose, marker.kind.outlives_disposal()) {
@@ -429,8 +424,8 @@ pub(super) async fn collect_drop_record(
     }) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }
-    let retain_through = rtdb_cell_due::due_runner::drop_deadline_retained_through(&record);
-    let next = rtdb_cell_due::due_runner::drop_expiry_at(&record);
+    let retain_through = crate::maintenance::due_runner::drop_deadline_retained_through(&record);
+    let next = crate::maintenance::due_runner::drop_expiry_at(&record);
     if let Some(at) = disposal_step::expiry_wait(now, next) { return Ok(Some(at)); }
     let witnessed = time.witness().await?;
     if !matches!(WitnessedDeadline::from_micros(disposal_step::after_retention(retain_through)).judge(witnessed), DeadlineVerdict::Past) {
@@ -520,7 +515,7 @@ fn disposal_retry_uses_the_collection_outcome() {
 #[cfg(test)]
 #[tokio::test]
 async fn completed_storage_disposal_retires_timers_and_marks() {
-    use rtdb_cell_due::due_queue::DueMarker;
+    use crate::maintenance::due_queue::DueMarker;
     use rtdb_erase_ledger::masking_mark::MaskingMarkRegisters;
     use rtdb_cell_registers::records::{ParkedSeal, QuarantineRecord, QuarantineStatus};
     use rtdb_log::terminal_register::TerminalRegisters;
@@ -1065,11 +1060,11 @@ impl PoolShardOwners for EveryOwner {
 
 /// Claims `marker`'s armed invitation for `by`, as a firing shard owner does, and returns the claim's successor.
 #[cfg(test)]
-pub(super) async fn claimed(registers: &DueStore, marker: &DueMarker, by: &NodeId) -> rtdb_cell_due::due_queue::DueWork {
+pub(super) async fn claimed(registers: &DueStore, marker: &DueMarker, by: &NodeId) -> crate::maintenance::due_queue::DueWork {
     let timers = registers.timers();
     let work = timers.due(&marker.pool, &marker.prefix(), marker.at, 16).await.unwrap().into_iter()
         .find(|work| work.marker == *marker).expect("the invitation is queued in its root shard");
-    timers.retime(&work, marker.at, marker.at + 1_000, rtdb_cell_due::due_queue::Attempt::Claim { by }).await.unwrap().expect("the claim wins").work
+    timers.retime(&work, marker.at, marker.at + 1_000, crate::maintenance::due_queue::Attempt::Claim { by }).await.unwrap().expect("the claim wins").work
 }
 
 #[cfg(test)]
@@ -1172,7 +1167,7 @@ async fn register_disposal_refuses_a_node_that_does_not_hold_the_claim_from_a_sh
     not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_stranger, &owns, &Dropped, 0, &key).await);
     let moved = OwnerOf { node: stranger.clone(), rank_key: claimed_from.rank_key(&pool) };
     not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &moved, &Dropped, 0, &key).await);
-    let elsewhere = rtdb_cell_due::due_queue::DueBucket::roots().into_iter().find(|shard| *shard != claimed_from).unwrap();
+    let elsewhere = crate::maintenance::due_queue::DueBucket::roots().into_iter().find(|shard| *shard != claimed_from).unwrap();
     let other_shard = OwnerOf { node: owner.clone(), rank_key: elsewhere.rank_key(&pool) };
     not_owner(RegisterDisposer(&registers).fire_register_disposal(&cell, &as_owner, &other_shard, &Dropped, 0, &key).await);
     assert!(records.named(&cell, db).await.unwrap().is_some(), "a refused request disposes nothing");

@@ -6,7 +6,7 @@ extern crate self as rtdb_effects;
 pub mod exclusive;
 pub mod actor { pub use crate::exclusive; }
 
-#[path = "../../../rust/crates/cell-due/src/due_runner/tenure.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/due_runner/tenure.rs"]
 mod tenure;
 
 mod laws;

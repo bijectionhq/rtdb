@@ -228,7 +228,7 @@ impl Subscriber {
                 self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
             }
             let born_here = |_: &rtdb_cell_registers::records::Pool, birth_key: &[u8]| Ok(birth_key == self.interval.start);
-            let admits = |access: &rtdb_attachment::access::AttachmentAccess| access.admits(self.principal.tenant_member());
+            let admits = |access: &rtdb_history::attachment::access::AttachmentAccess| access.admits(self.principal.tenant_member());
             match node.access.moved_from(watch.serving_pool(), self.database, admits, born_here).await {
                 Ok(Some(route)) => {
                     self.ended = true;
@@ -252,7 +252,7 @@ impl Subscriber {
             };
             let cursors = database_cursors(self.resume.database.iter().cloned().collect());
             let read = self.memory.reserve(2 * CHANGE_BYTES).map_err(|_| watch_bytes_refusal())?;
-            let ReadPage { page, full, position, first, .. } = match watch.poll_interval(&node, &self.principal, request, Some(self.database), &cursors, false).await {
+            let ReadPage { page, full, position, first, .. } = match watch.poll_interval(&node, &self.principal, request, Some(self.database), &cursors).await {
                 Ok(read) => read,
                 Err(Reason::CursorExpired(expired)) => {
                     self.rescan(Reason::CursorExpired(expired));

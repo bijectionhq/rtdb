@@ -1,14 +1,12 @@
 {
   "summary": "Pure decisions for change interests, the answers to an order, the rights of a caller, service groups, the terminal reply of a Submit, embedded reads, cyclic listings and the pages of a custodian.",
   "caller_sources": [
-    "rust/crates/typed-model/src/submit/interest.rs",
     "rust/crates/client/src/admin/messages.rs",
     "rust/crates/client/src/caller.rs",
     "rust/crates/log/src/log_address.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
     "rust/crates/typed-memory/src/memory/reads.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
-    "rust/crates/writer/src/pipeline/writer/row_deadlines/interests.rs",
     "rust/crates/typed-model/src/replication/observation.rs"
   ],
   "flags": [
@@ -19,10 +17,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::interest_w40_step::names_deadline": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-    "proof::interest_w40_step::begins_place": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-    "proof::interest_w40_step::is_on": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-    "proof::interest_w40_step::does_nothing": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
     "proof::messages_w40_step::is_same": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
     "proof::messages_w40_step::is_pair": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
     "proof::messages_w40_step::is_proof": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
@@ -44,8 +38,6 @@
     "proof::reads_w40_step::is_of_cut": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
     "proof::reads_w40_step::is_primary_page": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
     "proof::collection_w40_step::turn": "rust/crates/reclaim-ledger/src/collection/collection_w40_step.rs",
-    "proof::interests_w40_step::takes_nothing": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
-    "proof::interests_w40_step::is_slot_of": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
     "proof::observation_w40_step::is_page": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
     "proof::observation_w40_step::is_of_scope": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
     "proof::observation_w40_step::is_reached": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
@@ -67,69 +59,37 @@
     "w40_c05_interest_names_deadline": {
       "defect": "Takes an address with an empty key.",
       "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-          "find": "role && key > 0 && key <= most && typed\n",
-          "replace": "role && key <= most && typed\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-          "function": "names_deadline",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w40_c05_interest_begins_place": {
       "defect": "Refuses a family prefix of the greatest length.",
       "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-          "find": "    len <= most\n",
-          "replace": "    len < most\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-          "function": "begins_place",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w40_c05_interest_is_on": {
       "defect": "Tells an interest of a table of the same name in another schema.",
       "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-          "find": "    same_schema && same_name\n",
-          "replace": "    same_name\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-          "function": "is_on",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w40_c05_interest_does_nothing": {
       "defect": "Drops a new registry when no slot changes with it.",
       "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-          "find": "    no_slots && !new_registry\n",
-          "replace": "    no_slots\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/interest/interest_w40_step.rs",
-          "function": "does_nothing",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w40_c05_messages_is_same": {
@@ -492,35 +452,19 @@
     "w40_c05_interests_takes_nothing": {
       "defect": "Overlooks an erase that took only samples.",
       "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
-          "find": "    rows == 0 && series == 0\n",
-          "replace": "    rows == 0\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
-          "function": "takes_nothing",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w40_c05_interests_is_slot_of": {
       "defect": "Ends an interest for the slot of another row.",
       "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
-          "find": "    same_role && same_row\n",
-          "replace": "    same_role\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
-          "function": "is_slot_of",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w40_c05_observation_is_page": {

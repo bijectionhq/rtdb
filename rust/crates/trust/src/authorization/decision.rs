@@ -103,7 +103,6 @@ pub(crate) fn member_page_admitted(member: &[u8; 16], now: i64, expires_at: i64)
 
 pub(crate) enum DirectoryFacts {
     Feed { same_pool: bool, ranges: usize, readable: bool },
-    Deadlines { same_pool: bool, unrestricted: bool, read: bool, births_readable: bool },
     Route { pool_allowed: bool, key_len: usize, readable: bool },
     Journal { cell_wide: bool, readable: bool },
 }
@@ -111,8 +110,6 @@ pub(crate) enum DirectoryFacts {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (same_cell && match facts {
         DirectoryFacts::Feed { same_pool, ranges, readable } => same_pool && ranges > 0 && readable,
-        DirectoryFacts::Deadlines { same_pool, unrestricted, read, births_readable } =>
-            same_pool && unrestricted && read && births_readable,
         DirectoryFacts::Route { pool_allowed, key_len, readable } => pool_allowed && key_len > 0 && readable,
         DirectoryFacts::Journal { cell_wide, readable } => cell_wide && readable,
     }),
@@ -121,32 +118,17 @@ pub(crate) fn directory_admitted(same_cell: bool, facts: DirectoryFacts) -> bool
     if !same_cell { return false; }
     match facts {
         DirectoryFacts::Feed { same_pool, ranges, readable } => same_pool && ranges != 0 && readable,
-        DirectoryFacts::Deadlines { same_pool, unrestricted, read, births_readable } =>
-            same_pool && unrestricted && read && births_readable,
         DirectoryFacts::Route { pool_allowed, key_len, readable } => pool_allowed && key_len != 0 && readable,
         DirectoryFacts::Journal { cell_wide, readable } => cell_wide && readable,
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (key_len > 0 && readable)))]
-pub(crate) fn deadline_birth_admitted(key_len: usize, readable: bool) -> bool {
-    readable && key_len != 0
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{DirectoryFacts, deadline_birth_admitted, directory_admitted};
+    use super::{DirectoryFacts, directory_admitted};
 
     #[test]
     fn directory_pages_require_their_own_scope_in_the_same_cell() {
-        let deadlines = |reads, every_birth| DirectoryFacts::Deadlines {
-            same_pool: true, unrestricted: true, read: reads, births_readable: every_birth,
-        };
-        assert!(directory_admitted(true, deadlines(true, true)));
-        assert!(!directory_admitted(false, deadlines(true, true)));
-        assert!(!directory_admitted(true, deadlines(false, true)));
-        assert!(!directory_admitted(true, deadlines(true, deadline_birth_admitted(0, true))));
-        assert!(!directory_admitted(true, deadlines(true, deadline_birth_admitted(1, false))));
         assert!(!directory_admitted(true, DirectoryFacts::Feed { same_pool: true, ranges: 0, readable: true }));
         assert!(!directory_admitted(true, DirectoryFacts::Route { pool_allowed: true, key_len: 0, readable: true }));
         assert!(!directory_admitted(true, DirectoryFacts::Journal { cell_wide: false, readable: true }));

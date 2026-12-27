@@ -715,13 +715,6 @@ impl Writes<'_> {
     async fn restore_prefix(&mut self, writer_epoch: AppendAuthority, kept: &cursor::Kept, head: Lsn) -> Result<()> {
         self.database.catch_up(Lsn(kept.head())).await?;
         self.database.require_authority(writer_epoch)?;
-        if let Some(seat) = self.database.db_log.seat() {
-            if let Err(error) = row_deadlines::settle(&seat.log).await {
-                // A reservation that this segment cannot settle is settled by the roll of the next recovery.
-                self.database.seat.phase.recover(RecoveryCause::Reservation);
-                return Err(error);
-            }
-        }
         self.database.settle_last_restore(writer_epoch).await?;
         self.database.open_automatic_expiry().await?;
         self.database.bound_reclaim.restart();

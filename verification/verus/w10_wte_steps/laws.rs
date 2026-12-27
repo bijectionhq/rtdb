@@ -1,5 +1,5 @@
 //! End-to-end laws over the pure Verus decision modules carved out of
-//! `writer` (`pipeline`, `pipeline/writer/row_deadlines`, `pipeline/seat`, `pipeline/writer/ports`),
+//! `writer` (`pipeline`, `pipeline/seat`, `pipeline/writer/ports`),
 //! `tx` (`transact/adapter_resolve/predecessor`, `transact/entry`),
 //! `erasure` (`progress`), and `cell-due` (`due_runner`).
 
@@ -7,7 +7,6 @@ use crate::entry_step::*;
 use crate::pipeline_step::*;
 use crate::ports_step::*;
 use crate::progress_step::*;
-use crate::row_deadline_step::*;
 use crate::runner_step::*;
 use crate::seat_step::*;
 use crate::view_step::*;
@@ -28,28 +27,6 @@ proof fn pipeline_authority_follower_and_saturating_sound(
     ensures
         !(!has_writer && follower_count == 0),
         (if micros <= u64::MAX as u128 { micros as u64 } else { u64::MAX }) == u64::MAX,
-{
-}
-
-/// Skipping deadline decode requires every edit flag to be clear and the registry of declared interests empty,
-/// and a control append with a deadline index requires `restores == has_rewind`.
-proof fn row_deadlines_skip_and_restore_sound(
-    skip_decode: bool,
-    interest_edits: bool,
-    auto_empty: bool,
-    removals_empty: bool,
-    registry_empty: bool,
-    has_index: bool,
-    restores: bool,
-    has_rewind: bool,
-)
-    requires
-        interest_edits || !auto_empty || !removals_empty || !registry_empty,
-        has_index,
-        restores != has_rewind,
-    ensures
-        !(skip_decode && !interest_edits && auto_empty && removals_empty && registry_empty),
-        !(!has_index || restores == has_rewind),
 {
 }
 

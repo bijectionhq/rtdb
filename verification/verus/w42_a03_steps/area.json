@@ -1,7 +1,7 @@
 {
   "summary": "Erase follow-up routing, the longest silence of a secondary key bucket, and the eight-byte prefix and lowercase digits of a register ring position.",
   "caller_sources": [
-    "rust/crates/attachment/src/due.rs",
+    "rust/crates/history/src/attachment/due.rs",
     "rust/crates/host/src/meters/key_home.rs",
     "rust/crates/cell-registers/src/registers.rs"
   ],
@@ -13,7 +13,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::due_step::evidence_fields": "rust/crates/attachment/src/due/due_step.rs",
+    "proof::due_step::evidence_fields": "rust/crates/history/src/attachment/due/due_step.rs",
     "proof::key_home_w42_step::longer": "rust/crates/host/src/meters/key_home/key_home_w42_step.rs",
     "proof::registers_w42_step::ring_prefix": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
     "proof::registers_w42_step::hex_digit": "rust/crates/cell-registers/src/registers/registers_w42_step.rs",
@@ -98,14 +98,14 @@
       "defect": "Loses the issuer of a rewrite.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
           "find": "Evidence::Rewrite(r) => (Owed::Rewrite, Some(r), None),",
           "replace": "Evidence::Rewrite(_) => (Owed::Rewrite, None, None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/due_step.rs",
+          "file": "rust/crates/history/src/attachment/due/due_step.rs",
           "function": "evidence_fields",
           "category": "postcondition not satisfied"
         }

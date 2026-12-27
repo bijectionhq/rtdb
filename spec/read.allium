@@ -1400,7 +1400,7 @@ entity SealedSnapshotRead {
 -- Of the declarations that one commit sets, the last one counts from its version on.
 -- A typed read shows no row written before the newest drop of its table at or below its cut (RTDB.Erase.DroppedRows.a_dead_row_is_never_shown).
 -- Such a row is skipped before it nominates a key, counts for a limit or covers valid time, so each plan gives the same answer.
--- While the name is dropped such a read shows no row at all, those that the commit of the drop wrote first included, so no row deadline acts for one.
+-- While the name is dropped such a read shows no row at all, those that the commit of the drop wrote first included.
 -- The definitions are those of the line that a restore or a fork left, so a drop that a restore undid, or that a fork was taken before, hides no row.
 -- A drop, a definition of the same name and a new row can share one commit: a read at that commit shows the new row alone, and a read before it shows the old rows.
 -- A positioned change uses its own version's visibility declaration, for its new image and for every image that it replaces.
@@ -1535,8 +1535,6 @@ entity SealedSnapshotRead {
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
 -- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.
--- PendingRowDues applies the captured row declaration and label to the winning image under the admitted erasure mask before selecting visible page entries for a restricted reader.
--- PendingRowDues still checks masked row liveness at HOME for an unrestricted reader.
 -- Unrestricted visibility requires no label or declaration check. A due need not include its row image.
 -- The restricted reader receives neither hidden due addresses nor raw history progress.
 -- Only disclosed due positions advance the sealed continuation and watermark.
@@ -2287,7 +2285,6 @@ entity FollowedRead {
     -- Each database contributing to a page requires current authority.
     -- A native read also checks that the attachment still serves the captured basis.
     -- Directory entries and sealed history recheck the answering pool and grant.
-    -- Armed and fired deadline pages require current unrestricted Read in their pool and feed coverage of every disclosed birth, even when the selection yields no entries.
     -- Feed positions and pool polls require current Read over the selected intervals.
     -- A database route is released after confirming the destination under the caller's grant, and journal changes, cursor floors and snapshots require current whole-cell authority.
     -- Watch events and pool feed pages recheck authority before entering the queue.
@@ -2382,7 +2379,7 @@ entity FollowedRead {
 entity CutView {
     -- One read of a database at a fixed cut, opened by the node's one opener (`CutViews::open_cut_view`) for an analytical statement or any other one-off cut read.
     -- The opener takes a head selector: Latest (the live head, after the pool, head scope and standing are checked), Observed (a live head version the caller already read, under the same check), Recorded (a family member's recorded head), Sealed (a confirmed sealed hold's terminal head) or Ended (an ended member's head).
-    -- Sealed changes, the owner feed archive, row deadline reads, dormant family members, analytical statements and typed reads on an analytical reader all open their view through it; none opens a read-only seat of its own.
+    -- Sealed changes, the owner feed archive, dormant family members, analytical statements and typed reads on an analytical reader all open their view through it; none opens a read-only seat of its own.
     -- A view opens a read-only seat replayed to the head its selector names and captures that head once.
     -- It runs no task: nothing follows the log on its behalf, and its head and cut never change.
     -- It holds no history pin; a cut that must outlive a floor raise is held by a pin lease, and the view only observes the raise.

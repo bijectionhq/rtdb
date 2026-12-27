@@ -38,7 +38,6 @@ pub mod floor_raise;
 mod grant;
 pub(crate) use grant::ReportedEquivocation;
 pub use grant::{Drained, EquivocationRecorder, EquivocationReport, Narrowing, SeatGrant, WriterAdmission, retired_suspension};
-mod interests;
 mod lineage_masks;
 pub mod erasure;
 mod bound_reclaim;
@@ -140,8 +139,8 @@ pub struct WriterOptions {
     pub units: rtdb_unit_store::unit_store::LineageStore,
     /// The storage domain, whose objects the database's erase ledger is named under.
     pub domain: String,
-    /// The writer's sole upward call to report its whole `DueSet` as of a `ReportPosition` and arm row deadlines (Pass C §1.4, T16, Amendment 7).
-    pub due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
+    /// The writer's sole upward call to report its whole `DueSet` as of a `ReportPosition` (Pass C §1.4, T16, Amendment 7).
+    pub due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
     /// The catalog page cache the domain's databases share on this node.
     pub page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     /// The successors the domain's erase jobs recorded, which the database's heads read its files through.
@@ -151,8 +150,6 @@ pub struct WriterOptions {
     pub masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
     /// The database's census read fence, which the writer honours when attached.
     pub census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
-    /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
-    pub row_deadline_store: Option<rtdb_row_deadline_store::DeadlineStore>,
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
     /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
@@ -372,8 +369,6 @@ pub struct WriterCore {
     unfinished_erase: erasure::FinishPause,
     /// Paces the attempts of the writer to record an erase of an ancestor.
     unrecorded_erase: erasure::FinishPause,
-    /// Where the sweep of the deadline index stands.
-    deadline_pages: Arc<rtdb_row_deadline_store::PageSweep>,
     bound_reclaim: bound_reclaim::BoundReclaim,
     bound_seed: bound_seed::BoundSeeding,
     recent_frames: recent_frames::RecentFrames,
@@ -482,7 +477,6 @@ impl WriterCore {
             row_expiry: expiry::OwnerExpiry::default(),
             unfinished_erase: erasure::FinishPause::default(),
             unrecorded_erase: erasure::FinishPause::default(),
-            deadline_pages: Arc::default(),
             bound_reclaim: bound_reclaim::BoundReclaim::default(),
             bound_seed: bound_seed::BoundSeeding::default(),
             recent_frames: recent_frames::RecentFrames::default(),
@@ -695,7 +689,6 @@ impl WriterCore {
 
     async fn settle_seated_start(&mut self) -> Result<()> {
         if let Some(seat) = self.db_log.seat() {
-            writer::row_deadlines::settle(&seat.log).await?;
         }
         Ok(())
     }

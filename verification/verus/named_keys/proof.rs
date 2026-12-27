@@ -50,8 +50,6 @@ pub mod at_order;
 mod seen;
 #[path = "../../../rust/crates/typed-engine/src/judge/removals.rs"]
 mod removals;
-#[path = "../../../rust/crates/typed-engine/src/judge/told.rs"]
-mod told;
 
 mod laws;
 

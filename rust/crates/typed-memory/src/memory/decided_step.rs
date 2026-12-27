@@ -21,18 +21,6 @@ pub enum PinFenceVerdict {
     OutsideLateWindow,
 }
 
-/// Checks the applied-arm payload invariants of a decoded `DecidedSubmit`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (digest_matches && deadlines_len == arm_deadlines_len),
-))]
-pub fn applied_payload_coherent(
-    digest_matches: bool,
-    deadlines_len: usize,
-    arm_deadlines_len: usize,
-) -> bool {
-    digest_matches && deadlines_len == arm_deadlines_len
-}
-
 /// Checks full structural coherence of a decoded `DecidedSubmit`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -107,10 +95,3 @@ pub fn custody_edep_next(
     }
 }
 
-/// Checks whether `MemoryDatabase::commit` has change interests to decide.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_branch && !(no_edits && none_declared)),
-))]
-pub fn decides_interests(has_branch: bool, no_edits: bool, none_declared: bool) -> bool {
-    has_branch && !(no_edits && none_declared)
-}

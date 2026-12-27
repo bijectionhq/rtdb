@@ -9,7 +9,6 @@
   ],
   "caller_sources": [
     "rust/crates/log/src/database_scope.rs",
-    "rust/crates/log/src/deadline.rs",
     "rust/crates/log/src/restorable_floor.rs",
     "rust/crates/log/src/version_ceiling.rs"
   ],

@@ -84,7 +84,6 @@ impl SettlePort<'_> {
             Ask::Time => self.read_time().await?,
             Ask::Write => Told::Shown(self.write().await?),
             Ask::Timers => {
-                seats.reconcile_restored_row_deadlines(db).await?;
                 Told::Done
             }
             Ask::Outcome => {
@@ -168,7 +167,6 @@ impl AnswerPort<'_> {
                 Err(error) => return Err(log_error(error)),
             }),
             Ask::Timers => {
-                seats.reconcile_restored_row_deadlines(db).await?;
                 Told::Done
             }
         })
@@ -214,7 +212,7 @@ fn unsettled(db: Db, port: &SettlePort<'_>, end: Unsettled<Anomaly>) -> Result<A
             head_moved(db, format!("expected version {}, found {}", port.order()?.version, port.observed()?.head.version.0))
         }
         Unsettled::NotParked => {
-            Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first"))
+            Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first"))
         }
         Unsettled::OtherStanding => head_moved(db, "the standing that admitted the restore changed"),
         Unsettled::LaterCommit => later_commit(db, port.last_commit),
@@ -395,30 +393,6 @@ impl Seats {
         }
     }
 
-    /// Brings the pool's timers and fired entries in step with the restored head. The restore is answered only after it.
-    async fn reconcile_restored_row_deadlines(&self, db: Db) -> Result<()> {
-        use rtdb_cell_due::due_runner::row_deadlines::{StoredCopies, reconcile_restored};
-        use rtdb_log::deadline::RowDeadlineHead;
-
-        let log = self.log(db);
-        let stored = StoredCopies::list(&self.registers, &self.pool, db).await?;
-        let head = log.head().await.map_err(log_error)?;
-        if let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.map_err(log_error)? {
-            // A writer that opened the database since arms a timer before the head names it.
-            let stored = if RowDeadlineHead::from_head(&head).is_ok() { stored } else { StoredCopies::default() };
-            reconcile_restored(
-                &self.registers,
-                &self.pool,
-                &log,
-                &stored,
-                roots,
-                self.node.as_str(),
-                &self.databases.opener().settings().memory,
-            )
-            .await?;
-        }
-        Ok(())
-    }
 
     pub(in crate::lifecycle) async fn kept_seal(&self, db: Db, named: Option<EvidenceDigest>) -> Result<Option<KeptSeal>> {
         crate::kept_seal::read(&self.log(db), named).await
@@ -518,7 +492,7 @@ impl Seats {
         match decide::place(head, self.me, &self.pool)? {
             Place::Ended { .. } => return Err(ended(db)),
             Place::Writer(_) => {
-                return Err(Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
+                return Err(Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
             }
             Place::Here | Place::Parked { .. } => {}
         }
@@ -591,28 +565,9 @@ async fn restored_standing(log: &DatabaseLog, base: &Versioned<Head>, writer_epo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cell_due::due_store::DueStore;
+    use crate::maintenance::due_store::DueStore;
     use uuid::Uuid;
     use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
     use super::super::movement::tests::TestDatabases;
 
-    #[tokio::test]
-    async fn a_restore_does_not_answer_over_timers_whose_head_it_cannot_read() {
-        let cell = HostedCell::new(Arc::new(|| Timestamp(10))).with_scoped_heads();
-        let db = Db(Uuid::from_u128(0x70a));
-        cell.create(db.0).await;
-        let seats = Seats::new(SeatsParts {
-            cell: Cell::new("cell"),
-            pool: Pool::new("pool"),
-            node: NodeId::new("node-2"),
-            me: [2; 32],
-            own: cell.logs().observer_pool(),
-            databases: Arc::new(TestDatabases::of(&cell)),
-            registers: DueStore::in_memory(),
-            residency: Arc::new(Residency::new(8, 4)),
-        });
-        seats.reconcile_restored_row_deadlines(db).await.expect("a readable head reconciles its timers");
-        let unread = seats.reconcile_restored_row_deadlines(Db(Uuid::from_u128(0x70b))).await;
-        assert!(unread.is_err(), "no head was read, so nothing is known of its timers");
-    }
 }

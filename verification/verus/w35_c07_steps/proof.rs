@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/frame-evidence/src/decision_log_w35_step.rs"]
 mod decision_log_w35_step;
-#[path = "../../../rust/crates/log/src/deadline/deadline_w35_step.rs"]
-mod deadline_w35_step;
 #[path = "../../../rust/crates/session/src/session/session_w35_step.rs"]
 mod session_w35_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs"]

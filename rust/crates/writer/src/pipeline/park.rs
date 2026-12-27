@@ -3,8 +3,8 @@
 //! fence and the seal.
 
 use rtdb_value::error::public;
-use rtdb_dues::Disposition;
-use rtdb_attachment::due::DueSet;
+use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_history::attachment::due::DueSet;
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef};
 use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;

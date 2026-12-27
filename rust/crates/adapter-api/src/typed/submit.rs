@@ -1,11 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use rtdb_history::row_deadline::Edit;
 use rtdb_typed_model::{
     fence::FenceIncarnation,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{EraseUnits, HistoryWindow, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
+    submit::{EraseUnits, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition},
 };
 use rtdb_typed_model::erase::binding::BindingRef;
 use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::retry_identity::RetryIdentity};
@@ -135,9 +134,9 @@ pub(super) fn mutation_to_wire<'a>(
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::DropTable { .. } =>
             table_op(mutation),
         Mutation::InstantSeries(_) | Mutation::Delete { .. } | Mutation::AtomicAdd(_)
-        | Mutation::RowDeadline(_) | Mutation::Retract { .. } => row_op(mutation),
+        | Mutation::Retract { .. } => row_op(mutation),
         Mutation::RequireUnique(condition) => Some(proto::mutation::Op::RequireUnique(unique_to_wire(condition))),
-        Mutation::Erase(_) | Mutation::Interest(_) => checked_op(mutation)?,
+        Mutation::Erase(_) => checked_op(mutation)?,
         Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => None,
     };
@@ -185,7 +184,6 @@ fn row_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
             id: Bytes::copy_from_slice(&d.id), column: d.column.clone(), delta: Some(d.delta),
             min: d.min, max: d.max,
         }),
-        Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
         Mutation::Retract { table, place, id, from, to, units } => {
             let bound = |limit| Some(crate::carried::bound_message(limit));
             Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(*from), to: bound(*to), units: units_to_wire(units) })
@@ -200,7 +198,6 @@ fn checked_op(mutation: &Mutation) -> Result<Option<proto::mutation::Op>, Status
 
     Ok(Some(match mutation {
         Mutation::Erase(erase) => Op::Erase(erase_to_wire(erase)?),
-        Mutation::Interest(edit) => Op::Interest(super::interests::interest_to_wire(edit)?),
         _ => return Ok(None),
     }))
 }
@@ -264,28 +261,6 @@ fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> proto::RowId {
     }
 }
 
-fn deadline_to_wire(deadline: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
-    use proto::row_deadline_edit::{Cancel, Edit as Wire, Move, MoveAtCommit, SetMinimum};
-
-    let edit = match deadline.edit {
-        Edit::Set { at_micros } => Wire::SetAtMicros(at_micros),
-        Edit::Move { event_id, at_micros } => Wire::Move(Move {
-            event_id: Bytes::copy_from_slice(event_id.as_bytes()), at_micros: Some(at_micros),
-        }),
-        Edit::Cancel { event_id } => Wire::Cancel(Cancel { event_id: Bytes::copy_from_slice(event_id.as_bytes()) }),
-        Edit::SetAtCommit { plus_micros } => Wire::SetAtCommitTimePlusMicros(plus_micros),
-        Edit::MoveAtCommit { event_id, plus_micros } => Wire::MoveAtCommit(MoveAtCommit {
-            event_id: Bytes::copy_from_slice(event_id.as_bytes()), commit_time_plus_micros: Some(plus_micros),
-        }),
-        Edit::SetMinimum { at_micros, plus_micros } => Wire::SetMinimum(SetMinimum {
-            at_micros: Some(at_micros), commit_time_plus_micros: Some(plus_micros),
-        }),
-    };
-    proto::RowDeadlineEdit {
-        address: Some(super::interests::address_to_wire(&deadline.address)),
-        edit: Some(edit),
-    }
-}
 
 fn put_image(row: &PutRow) -> Result<(rows::SubmitRow, Vec<proto::CommitTerm>), Status> {
     let (columns, mut terms) = put_columns(row)?;

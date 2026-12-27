@@ -572,7 +572,7 @@ mod tests {
 
     #[tokio::test]
     async fn handoff_and_maintenance_frames_require_the_selected_live_writer() {
-        use rtdb_cell_due::{due_runner::MaintenanceWork, due_store::DueStore};
+        use crate::maintenance::{due_runner::MaintenanceWork, due_store::DueStore};
 
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();

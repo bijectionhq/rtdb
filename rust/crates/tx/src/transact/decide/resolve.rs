@@ -97,7 +97,6 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
         erasure: Some(erase_by),
         adapter: None,
         reservation_guard: None, admission: None, decision: None,
-        cancelled_deadlines: Vec::new(),
     };
     let request = canonical_resolution(resolution, dependency);
     let tx = ResolvedTransact {
@@ -157,7 +156,7 @@ mod tests {
             receipt: Receipt {
                 key: key.key, basis: Basis::new([2; 16], 7), system_time: Timestamp(30),
                 outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
+                reservation_guard: None, admission: None, decision: None, 
             },
             fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
             effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part: 0, more: false }],
@@ -208,7 +207,7 @@ mod tests {
                     receipt: Receipt {
                         key: key.key, basis: Basis::new(member, 7), system_time: Timestamp(30),
                         outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                        reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
+                        reservation_guard: None, admission: None, decision: None, 
                     },
                     fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
                     effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part, more: false }],

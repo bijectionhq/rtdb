@@ -159,8 +159,8 @@ pub enum Request {
     ShipRecoveryImage(crate::lifecycle::region_recovery::shipping::HeldShipment),
     /// The designated recovery node asks the routed pool to briefly seat and re-park this exact Sealed head.
     RefreshParkRecovery { db: Db, expected_version: u64 },
-    Maintain { db: Db, work: rtdb_cell_due::due_runner::MaintenanceWork },
-    RunScopeJob { db: Db, due: rtdb_attachment::due::ScopeJobDue },
+    Maintain { db: Db, work: crate::maintenance::due_runner::MaintenanceWork },
+    RunScopeJob { db: Db, due: rtdb_history::attachment::due::ScopeJobDue },
     /// A pool node asks which database its caller's retry key is bound to.
     ReadReceiptBirth { caller: KeyCaller, key: BoundedIdentity },
     /// A pool node binds its caller's retry key to a database of its pool.
@@ -177,7 +177,7 @@ pub enum Request {
     /// Live data-pool node advances Control's monotone keeper-witnessed floor (with exact policy/effective bounds) and sweeps up to `limit` expired bounded births.
     ReclaimReceiptBirths { witness: rtdb_cell_registers::timing::ForkTimeWitness, limit: u32 },
     /// A node of another data pool asks this pool to arm work of a database that it holds ([`pool_dues`]).
-    ArmDues(rtdb_cell_due::asked_dues::AskedDues),
+    ArmDues(crate::maintenance::asked_dues::AskedDues),
     /// The control process asks a node for the newest KEK generation of the node's own pool, or to replace it.
     PoolKek(crate::pool_kek::PoolKekRequest),
 }
@@ -761,7 +761,7 @@ pub fn unreachable(addr: &str) -> Anomaly {
 mod tests {
     #[test]
     fn hold_close_scope_job_keeps_its_member_payload() {
-        use rtdb_attachment::due::{HoldFenceClose, ScopeJobDue};
+        use rtdb_history::attachment::due::{HoldFenceClose, ScopeJobDue};
 
         let db = Db(uuid::Uuid::from_u128(3));
         let due = ScopeJobDue::HoldFenceClose(HoldFenceClose(db.0));
@@ -912,7 +912,7 @@ mod tests {
 
     #[test]
     fn only_a_member_of_another_data_pool_asks_for_dues() {
-        use rtdb_cell_due::asked_dues::{AskedDues, AskedFollowUp, AskedWork};
+        use crate::maintenance::asked_dues::{AskedDues, AskedFollowUp, AskedWork};
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let (database, asker) = (Db(uuid::Uuid::from_u128(7)), Db(uuid::Uuid::from_u128(8)));
         let ask = Request::ArmDues(AskedDues { database, asker, works: vec![

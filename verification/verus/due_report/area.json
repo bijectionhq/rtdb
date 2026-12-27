@@ -1,49 +1,48 @@
 {
   "summary": "What a database's stored due report does with an incoming one. Positions order by head version, then a cover below every sealed report, then the log position. A higher sealed report replaces the stored one, an equal or higher cover joins it at its position, a lower sealed report joins a stored cover, and every other report changes nothing. Link area due_report proves the step equal to Lean RTDB.Due.Report.step. fires_no_later says which entry of one duty the join of two sets keeps, where no instant is now; toward_firing_is_lawful makes it a join of rtdb_value::algebra, and link area due_report proves it Lean RTDB.Due.Report.minOpt. The production purpose selects the merge key, earliest payload, pool routing and ownership of each erase follow-up. Invitation decoding accepts only matching Home evidence.",
   "caller_sources": [
-    "rust/crates/attachment/src/due.rs"
+    "rust/crates/history/src/attachment/due.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::report_step::is_below": "rust/crates/attachment/src/due/report_step.rs",
-    "proof::report_step::report_step": "rust/crates/attachment/src/due/report_step.rs",
+    "proof::report_step::is_below": "rust/crates/history/src/attachment/due/report_step.rs",
+    "proof::report_step::report_step": "rust/crates/history/src/attachment/due/report_step.rs",
     "proof::laws::a_cover_never_replaces_a_report": "verification/verus/due_report/laws.rs",
     "proof::laws::a_later_seal_replaces": "verification/verus/due_report/laws.rs",
     "proof::laws::a_repeated_seal_changes_nothing": "verification/verus/due_report/laws.rs",
     "proof::laws::a_lower_seal_joins_a_stored_cover": "verification/verus/due_report/laws.rs",
-    "proof::first_step::fires_no_later": "rust/crates/attachment/src/due/first_step.rs",
-    "proof::first_step::toward_firing_is_lawful": "rust/crates/attachment/src/due/first_step.rs",
+    "proof::first_step::fires_no_later": "rust/crates/history/src/attachment/due/first_step.rs",
+    "proof::first_step::toward_firing_is_lawful": "rust/crates/history/src/attachment/due/first_step.rs",
     "proof::laws::the_order_of_covers_is_irrelevant": "verification/verus/due_report/laws.rs",
     "proof::laws::due_now_stays": "verification/verus/due_report/laws.rs",
-    "proof::timer::DueTarget::is_unsharded": "rust/crates/attachment/src/timer.rs",
-    "proof::purpose::AfterErase::review_archive": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::AfterErase::router_retirement": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::AfterErase::rewrite_condemned": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::AfterErase::destroy_frames": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::AfterErase::issuer": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::invitation": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::DuePurpose::is_pool_level": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::DuePurpose::key": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::DuePurpose::due_at": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::DuePurpose::join": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::report_step::joined_update": "rust/crates/attachment/src/due/report_step.rs",
-    "proof::report_step::superseded_key": "rust/crates/attachment/src/due/report_step.rs"
+    "proof::purpose::AfterErase::review_archive": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::purpose::AfterErase::router_retirement": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::purpose::AfterErase::rewrite_condemned": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::purpose::AfterErase::destroy_frames": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::purpose::AfterErase::issuer": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::purpose::invitation": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::purpose::DuePurpose::is_pool_level": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::purpose::DuePurpose::key": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::purpose::DuePurpose::due_at": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::purpose::DuePurpose::join": "rust/crates/history/src/attachment/due/purpose.rs",
+    "proof::report_step::joined_update": "rust/crates/history/src/attachment/due/report_step.rs",
+    "proof::report_step::superseded_key": "rust/crates/history/src/attachment/due/report_step.rs"
   },
   "controls": {
     "a_cover_outranks_its_seal": {
       "defect": "A cover ranks above the sealed report of its version.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "find": "        (None, Some(_)) => true,\n        (_, None) => false,",
           "replace": "        (None, Some(_)) => false,\n        (_, None) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "function": "is_below",
           "category": "postcondition not satisfied"
         }
@@ -53,14 +52,14 @@
       "defect": "A cover takes the stored report's place, so a seal that never lands makes the tenure's reports stale.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "find": "    } else if sealed.is_none() {\n        ReportStep::Join",
           "replace": "    } else if sealed.is_none() {\n        ReportStep::Replace"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "function": "report_step",
           "category": "postcondition not satisfied"
         }
@@ -70,14 +69,14 @@
       "defect": "A report of the tenure that stayed is dropped while a cover is stored.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "find": "if held_sealed.is_none() && sealed.is_some() { ReportStep::Join } else { ReportStep::Keep }",
           "replace": "ReportStep::Keep"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "function": "report_step",
           "category": "postcondition not satisfied"
         }
@@ -87,14 +86,14 @@
       "defect": "A duty that is due now waits for the instant another cover names.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/first_step.rs",
+          "file": "rust/crates/history/src/attachment/due/first_step.rs",
           "find": "        (None, _) => true,\n        (Some(_), None) => false,",
           "replace": "        (None, _) => false,\n        (Some(_), None) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/first_step.rs",
+          "file": "rust/crates/history/src/attachment/due/first_step.rs",
           "function": "fires_no_later",
           "category": "postcondition not satisfied"
         }
@@ -103,32 +102,24 @@
     "attachment_is_unsharded": {
       "defect": "A shard hint is accepted as Home.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer.rs",
-          "find": "Self::Shard(s) => TargetKind::Shard(s)",
-          "replace": "Self::Shard(_) => TargetKind::Unsharded"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer.rs",
-          "function": "is_unsharded",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "attachment_review_archive": {
       "defect": "A new archive review skips the first turn.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 0 } }",
           "replace": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 1 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "review_archive",
           "category": "postcondition not satisfied"
         }
@@ -138,14 +129,14 @@
       "defect": "Retirement is reported as archive review.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "Self { position, database, purpose: AfterErasePurpose::RouterRetirement }",
           "replace": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 0 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "router_retirement",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +146,14 @@
       "defect": "The issuer is asked to rewrite instead of the reader.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "due_step::follow_up_pair(issuer, reader, true)",
           "replace": "due_step::follow_up_pair(issuer, reader, false)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "rewrite_condemned",
           "category": "postcondition not satisfied"
         }
@@ -172,14 +163,14 @@
       "defect": "The member owns the destruction invitation.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "due_step::follow_up_pair(issuer, member, false)",
           "replace": "due_step::follow_up_pair(issuer, member, true)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "destroy_frames",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +180,14 @@
       "defect": "A condemned rewrite identifies the reader as issuer.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "due_step::issuer(self.database, rewrite)",
           "replace": "self.database"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "issuer",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +197,14 @@
       "defect": "Rewrites with an empty cell name become executable.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "Some((payload, true, true)), None) => Ok(Evidence::Rewrite(payload))",
           "replace": "Some((payload, true, _)), None) => Ok(Evidence::Rewrite(payload))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "invitation",
           "category": "postcondition not satisfied"
         }
@@ -223,14 +214,14 @@
       "defect": "An archive review wakes the database.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "due_step::pool_level(pool_job, review)",
           "replace": "due_step::pool_level(pool_job, false)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "is_pool_level",
           "category": "postcondition not satisfied"
         }
@@ -240,14 +231,14 @@
       "defect": "A row expiry collides with pin expiry.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "Self::RowExpiry { .. } => DueKey::RowExpiry,",
           "replace": "Self::RowExpiry { .. } => DueKey::PinExpiry,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "key",
           "category": "postcondition not satisfied"
         }
@@ -257,14 +248,14 @@
       "defect": "Immediate work is deferred to a timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Immediate,",
           "replace": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Scheduled(1),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "due_at",
           "category": "postcondition not satisfied"
         }
@@ -274,14 +265,14 @@
       "defect": "Equal instants lose the first payload.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "find": "if fires_no_later(self.due_at(), other.due_at()) { self } else { other }",
           "replace": "if fires_no_later(other.due_at(), self.due_at()) { other } else { self }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/purpose.rs",
+          "file": "rust/crates/history/src/attachment/due/purpose.rs",
           "function": "join",
           "category": "postcondition not satisfied"
         }
@@ -291,14 +282,14 @@
       "defect": "A changed cover is discarded and an unchanged cover is published.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "find": "if unchanged { None } else { Some((held, merged)) }",
           "replace": "if unchanged { Some((held, merged)) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "function": "joined_update",
           "category": "postcondition not satisfied"
         }
@@ -308,14 +299,14 @@
       "defect": "A retained key is superseded instead of a removed key.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "find": "if retained { None } else { Some(key) }",
           "replace": "if retained { Some(key) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "file": "rust/crates/history/src/attachment/due/report_step.rs",
           "function": "superseded_key",
           "category": "postcondition not satisfied"
         }

@@ -30,7 +30,6 @@ pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
         outcome,
         replayed: receipt.replayed,
         unreadable_by: receipt.erasure,
-        cancelled_deadlines: receipt.cancelled_deadlines,
         admission: receipt.admission,
     }
 }
@@ -191,36 +190,6 @@ impl ResolvedEffects {
     }
 }
 
-#[cfg(test)]
-#[test]
-fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations() {
-    let basis = rtdb_value::coord::Cut::new([2; 16], 9);
-    let time = rtdb_value::timestamp::Timestamp(50);
-    let cancelled = rtdb_typed_model::submit::CancelledDeadline {
-        address: rtdb_typed_model::submit::RowDeadlineAddress {
-            key: rtdb_typed_model::submit::Key { table: rtdb_value::id::TableRef::new("app", "orders"), bytes: vec![1].into() },
-            role: "expiry".into(),
-        },
-        armed: rtdb_history::row_deadline::Armed { at_micros: 55, event_id: uuid::Uuid::from_u128(1) },
-    };
-    let receipt = native_receipt(Receipt {
-        key: RetryIdentity::perpetual([3; 16]).unwrap(),
-        basis,
-        system_time: time,
-        outcome: Outcome::Then,
-        replayed: true,
-        erasure: Some(rtdb_value::timestamp::Timestamp(60)),
-        adapter: None,
-        cancelled_deadlines: vec![cancelled.clone()],
-        reservation_guard: None, admission: None, decision: None,
-    });
-    assert_eq!(receipt.basis, basis);
-    assert_eq!(receipt.system_time, time);
-    assert_eq!(receipt.unreadable_by, Some(rtdb_value::timestamp::Timestamp(60)));
-    assert_eq!(receipt.cancelled_deadlines, [cancelled]);
-    assert!(matches!(receipt.outcome, NativeOutcome::Then));
-    assert!(receipt.replayed);
-}
 
 #[cfg(test)]
 #[test]

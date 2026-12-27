@@ -1,6 +1,5 @@
 //! Cross-step invariants over the pure state-machine decision modules carved from
 //! `rtdb-query` (`context`),
-//! `rtdb-typed-memory` (`memory/deadlines`),
 //! `rtdb-lang` (`functions/collection`, `value_ops`, `catalog`),
 //! `rtdb-sql` (`bind`),
 //! `rtdb-query-operators` (`expression_execution`), and
@@ -11,10 +10,8 @@ use crate::cancellation;
 use crate::catalog_step;
 use crate::collection_step;
 use crate::context_step;
-use crate::deadlines_step;
 use crate::expression_execution_step;
 use crate::fused_top_k_step;
-use crate::pending_step;
 use crate::value_ops_step;
 use crate::window_step;
 use vstd::prelude::*;
@@ -30,23 +27,6 @@ fn either_token_stops_evaluation<C>(query: bool, owner: bool, code: C) -> (out: 
     let outcome = cancellation::check_observation(observed, code);
     assert((outcome is Err) <==> (query || owner));
     outcome
-}
-
-/// Projection agrees with a firing at the same instant, including the due instant itself.
-fn parked_deadline_agrees_with_firing(at: i64, lower: i64, terminal: bool, undone: bool) {
-    let projected = pending_step::projected_lower(terminal, undone, lower);
-    let shown = pending_step::deferred_due(at, projected);
-    let due = deadlines_step::armed_slot_is_due(at, lower);
-    assert(shown == (!terminal && !undone && due));
-}
-
-/// A later head can accept an old watermark but must prepare a new read.
-fn older_mark_requires_new_preparation(cut: u64, prepared: u64, later: u64)
-    requires cut <= prepared, prepared < later,
-{
-    let resumable = pending_step::resume_stands(true, cut, later, true);
-    let current = pending_step::head_stands(prepared, later, true);
-    assert(resumable && !current);
 }
 
 /// Query context steps require both parent span and tracer for operator evidence,
@@ -80,17 +60,6 @@ fn context_step_invariants_hold(name_len: usize, table_count: usize) {
     if let Some(sb) = context_step::session_budget_bytes(32usize) {
         assert(sb as int == 32int * 1_048_576int);
     }
-}
-
-/// Deadline steps remove an empty slot and keep a held one, fire a slot at its very instant, and check a row over an
-/// ordered window (`end >= since`).
-fn deadlines_step_invariants_hold(since: i64, now: i64) {
-    let rm = deadlines_step::slot_map_action(true);
-    let ins = deadlines_step::slot_map_action(false);
-    assert((rm is Remove) && (ins is Insert));
-    let due_eq = deadlines_step::armed_slot_is_due(now, now);
-    let win = deadlines_step::deadline_row_check_window(since, now);
-    assert(due_eq && win.0 == since && win.1 >= since && win.1 >= now);
 }
 
 /// Collection steps reject fixed-size lists and non-integer indices in `NTH`,

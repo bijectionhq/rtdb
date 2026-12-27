@@ -526,7 +526,7 @@ async fn a_landing_adopts_the_units_that_its_branch_attached_beside_others_and_b
     let attach = |unit| BindingIntent::Attach { unit, descendant: DESCENDANT };
     let named = |subject: u8, intent| BindingRef { place: PLACE.to_vec(), subject: [subject; 32], intent };
 
-    for on in [BTreeSet::new(), BTreeSet::from([Feature::Bound, Feature::Units, Feature::Deadline])] {
+    for on in [BTreeSet::new(), BTreeSet::from([Feature::Bound, Feature::Units])] {
         let mut pairs = Pairs::opened("a landing".into(), on.clone()).await?;
         let Some(Mutation::PutBound { table, row, .. }) = pairs.next().ops(Batch::Bind).pop() else { panic!("a bound put") };
         let put = |id: u8| Mutation::Put { table: table.clone(), row: rtdb_typed_model::submit::PutRow { id: vec![id], ..row.clone() } };

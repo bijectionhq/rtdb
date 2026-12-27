@@ -220,7 +220,6 @@ impl WriterCore {
         let Some(StageLease::Requested { until } | StageLease::Admitted { until, .. }) = body.stage_lease() else {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A staged part must have a lease"));
         };
-        body.part().require_interest_admission()?;
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;

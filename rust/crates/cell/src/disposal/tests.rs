@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::*;
 use rtdb_cell_registers::records::NameRecord;
-use rtdb_cell_due::due_queue::DueMarker;
+use crate::maintenance::due_queue::DueMarker;
 
 #[tokio::test]
 async fn only_a_fork_that_wrote_nothing_and_has_no_root_can_skip_coverage() {
@@ -252,7 +252,7 @@ async fn a_disposal_that_clears_an_unbound_timer_arms_the_late_birth_timer_first
         }
         let drop = crate::test_support::cell_logs::unordered_drop();
         registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
-        logs.set_time(rtdb_cell_due::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
+        logs.set_time(crate::maintenance::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
         let ended = logs.end(db.0).await.unwrap();
         // A repeat finds no unbound timer and arms nothing more.
         for _ in 0..2 { runner.dispose_until(ended).await.unwrap(); }
@@ -309,7 +309,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         objects.create(key.as_str(), vec![1_u8]).await.unwrap();
     }
     for location in [&former, &pool] {
-        let report = (rtdb_attachment::due::ReportPosition::cover(1), rtdb_attachment::due::DueSet::empty());
+        let report = (rtdb_history::attachment::due::ReportPosition::cover(1), rtdb_history::attachment::due::DueSet::empty());
         registers.control_records().apply_due_report(&cell, location, db, report.0, report.1).await.unwrap();
         registers.control_records().index_name(&cell, db, location, name).await.unwrap();
         registers.control_records().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
@@ -341,7 +341,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let drop = crate::test_support::cell_logs::unordered_drop();
     let drop_key = registers.control_records().drop_key(&pool, db).unwrap().into_string();
     registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
-    fixture_logs.set_time(rtdb_cell_due::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
+    fixture_logs.set_time(crate::maintenance::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
     let ended = fixture_logs.end(db.0).await.unwrap();
     let runner = DisposalRunner::new(rtdb_effects::system::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases::of(&cell_fixture)));
     assert!(runner.dispose_until(ended).await.unwrap().is_some());
@@ -418,7 +418,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
                 for location in [&former, &pool] {
                     let late = registers.control_records().apply_due_report(
-                        &cell, location, db, rtdb_attachment::due::ReportPosition::cover(9), rtdb_attachment::due::DueSet::empty(),
+                        &cell, location, db, rtdb_history::attachment::due::ReportPosition::cover(9), rtdb_history::attachment::due::DueSet::empty(),
                     ).await.unwrap();
                     assert!(matches!(late, rtdb_cell_registers::records::ApplyReportOutcome::Ignored));
                 }
@@ -451,7 +451,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::MembershipHistory(_)
             | rtdb_cell_records::records::ControlFamily::MembershipSummary
             | rtdb_cell_records::records::ControlFamily::DueBuckets
-            | rtdb_cell_records::records::ControlFamily::FiredRowDues
             | rtdb_cell_records::records::ControlFamily::Receipt
             | rtdb_cell_records::records::ControlFamily::ReceiptWatermark
             | rtdb_cell_records::records::ControlFamily::ReceiptSweep
@@ -491,8 +490,8 @@ mod drop_record_tests {
     use crate::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
     use rtdb_cell_registers::timing::RETRY_FOR;
     use rtdb_cell_registers::records::DropRecord;
-    use rtdb_cell_due::due_queue::DueKind;
-    use rtdb_cell_due::due_store::DueStore;
+    use crate::maintenance::due_queue::DueKind;
+    use crate::maintenance::due_store::DueStore;
 
     struct UnreachableClock;
 
@@ -527,7 +526,7 @@ mod drop_record_tests {
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(),
             Some(next + DISPOSAL_RETRY_MS));
         assert_eq!(drops.dropped(&pool, db).await.unwrap(), Some(record));
-        let retire = rtdb_cell_due::due_queue::DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+        let retire = crate::maintenance::due_queue::DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
         assert!(!registers.timers().armed(&retire).await.unwrap());
 
         keepers.set_time(retain_through + 1);
@@ -546,7 +545,7 @@ mod drop_record_tests {
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
         registers.control_records().record_drop(&pool, db, &record).await.unwrap();
-        let expiry = rtdb_cell_due::due_queue::DueMarker::of_db(pool.clone(), rtdb_cell_due::due_runner::drop_expiry_at(&record), DueKind::Dispose, db);
+        let expiry = crate::maintenance::due_queue::DueMarker::of_db(pool.clone(), crate::maintenance::due_runner::drop_expiry_at(&record), DueKind::Dispose, db);
         registers.timers().arm(&expiry, "node").await.unwrap();
 
         let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();

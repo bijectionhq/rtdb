@@ -1,7 +1,7 @@
 //! Composition of the production decisions at their boundary cases.
 
 use crate::{
-    authority_step, columnar_step, database_secret_step, domain_step, partner_node_step,
+    authority_step, columnar_step, domain_step, partner_node_step,
     read_rules, run_ends::RunEnds, values_funded_step, values_step,
 };
 use vstd::prelude::*;
@@ -52,20 +52,6 @@ fn a_region_is_selected_exactly_when_represented(
         let listed = authority_step::regional_member(left, right, (region, key));
         assert(listed);
     }
-}
-
-proof fn a_refusal_survives_read_back<T, E>(error: E, held: Option<T>)
-    ensures
-        database_secret_step::delivered(database_secret_step::completed(Err(error), held))
-            == Err(error),
-{
-}
-
-proof fn the_winning_key_survives_read_back<T>(key: T)
-    ensures
-        database_secret_step::delivered(database_secret_step::completed::<T, ()>(Ok(()), Some(key)))
-            == Ok(Some(key)),
-{
 }
 
 proof fn physical_filters_commute<T>(extension: bool, null: bool, cell: T)

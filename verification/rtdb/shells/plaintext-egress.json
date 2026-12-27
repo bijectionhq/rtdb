@@ -4,12 +4,12 @@
       "paths": [
         "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/catalog/src/**/*.rs",
-        "rust/crates/cell-due/src/**/*.rs",
+        "rust/crates/cell/src/maintenance/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/database/src/**/*.rs",
-        "rust/crates/dues/src/**/*.rs",
+        "rust/crates/fold-persisted/src/obligations/**/*.rs",
         "rust/crates/erasure/src/**/*.rs",
         "rust/crates/file-rewrite/src/**/*.rs",
         "rust/crates/flight-sql/src/**/*.rs",
@@ -79,7 +79,7 @@
         "rust/crates/token-issuer/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/restore-plan/src/**/*.rs",
-        "rust/crates/dues/src/**/*.rs"
+        "rust/crates/fold-persisted/src/obligations/**/*.rs"
       ],
       "exclude": ["rust/crates/writer/src/pipeline/tests/**/*.rs"],
       "forbid": {

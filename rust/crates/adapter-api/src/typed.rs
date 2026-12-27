@@ -58,7 +58,6 @@ macro_rules! spatial_relations {
 mod encode;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod total_frame;
-mod interests;
 mod submit;
 pub mod submit_stream;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -71,7 +70,6 @@ pub use answer::{
 };
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
 pub use join::{join, join_answer, join_answer_to_wire, join_to_wire};
-pub use interests::interest_from_wire;
 pub use submit::{incarnation, submit_for_incarnation, retry_key_from_wire, retry_key_to_wire, submit_to_wire};
 pub use rtdb_value::coord::SpeculativeGeneration;
 

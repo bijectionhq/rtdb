@@ -3,15 +3,14 @@
 //! Only the engine interprets register state, deadline slots and floor evidence.
 
 use super::{MemoryDatabase, Result, ancestry, retention::Retention, snapshot::invalid};
-use super::clock_step::{Control, all_held, carries_register, clock_move, control_code, may_fire, published_at, register_of_clock};
+use super::clock_step::{Control, all_held, carries_register, clock_move, control_code, published_at, register_of_clock};
 use super::control_step::{
     RegisterMotion, StationaryEntry, advanced_entry, basis_stands, body_end, collection_admitted,
-    collection_request, fires, floor_agrees, follows, owes_firing, raises_floor, read_out, register_fits,
+    collection_request, floor_agrees, follows, raises_floor, read_out, register_fits,
     register_floor, register_head, register_motion, same_digest, stationary_entry, witnessed_at,
 };
 use rtdb_history::{
     history_pin::{FloorClamp, RaisedFloor},
-    row_deadline::{RowAddress, Slots},
 };
 use rtdb_index::read_token::TokenPayload;
 use rtdb_read_token::TokenSealer;
@@ -189,36 +188,6 @@ impl MemoryDatabase {
         }
         self.retention.replace_register(next);
         if let Some((position, time)) = published_at(position, at) { self.publish_control(position, time); }
-        Ok(())
-    }
-
-    fn firing_basis(&self, changes: &BTreeMap<RowAddress, Slots>) -> Result<Digest> {
-        let mut bytes = Vec::new();
-        for row in changes.keys() {
-            let previous = self.state.deadlines.get(row);
-            snapshot_write!(&mut bytes, (row, previous));
-        }
-        Ok(Sha256::digest(bytes).into())
-    }
-
-    /// Select due slots once at the already folded witness. Persist their post-images before installation.
-    pub fn journal_firing(&self) -> Result<Option<Vec<u8>>> {
-        self.publication.require_control()?;
-        self.require_live()?;
-        if !may_fire(self.is_terminal()) { return Err(invalid()); }
-        let changes = self.due_changes();
-        if !owes_firing(changes.len()) { return Ok(None); }
-        let mut body = Vec::new();
-        snapshot_write!(&mut body, (control_code(Control::Firing), self.state.ancestry.0, self.storage_witness(), self.firing_basis(&changes)?, changes));
-        self.seal_control(self.head, body).map(Some)
-    }
-
-    pub(crate) fn install_firing(&mut self, bytes: &[u8]) -> Result<()> {
-        if !may_fire(self.is_terminal()) { return Err(invalid()); }
-        let mut input = self.control_body(bytes, Control::Firing)?;
-        let (prior, changes): (Digest, BTreeMap<RowAddress, Slots>) = snapshot_read!(&mut input);
-        if !fires(changes.len(), input.len()) || !same_digest(&prior, &self.firing_basis(&changes)?) { return Err(invalid()); }
-        self.install_fired(changes);
         Ok(())
     }
 

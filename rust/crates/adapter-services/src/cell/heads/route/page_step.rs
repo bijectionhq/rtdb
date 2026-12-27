@@ -52,14 +52,6 @@ pub(super) fn may_advance_home(hint: Option<u32>, home: u32) -> bool {
     }
 }
 
-/// A scoped deadline page reports no raw progress and therefore carries no opening for it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (if unrestricted { Some((position, time)) } else { None }),
-))]
-pub(super) fn deadline_progress(unrestricted: bool, position: u64, time: Option<i64>) -> Option<(u64, Option<i64>)> {
-    if unrestricted { Some((position, time)) } else { None }
-}
-
 /// The bound of a range of changes that lies above the terminal cut of a sealed database, if one does.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> after <= terminal && (through is Some ==> through->0 <= terminal),
@@ -187,53 +179,15 @@ pub(super) fn restored_cuts(marker: u64, cap: u64, cap_time: Option<i64>) -> ((u
     ((marker, cap_time), (cap, cap_time))
 }
 
-/// The first byte of a sealed token of pending deadlines says which of the two it is.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const PENDING_CURSOR: u8 = 1;
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const PENDING_WATERMARK: u8 = 2;
-
-/// How a list of pending deadlines resumes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Resumes {
-    Cursor,
-    Watermark,
-    /// The token is not of the kind that the caller presents it as.
-    Refused,
-}
-
-/// `continued` says that the caller presents the token as a continuation, and not as a watermark.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Cursor <==> tag == Some(PENDING_CURSOR) && continued,
-    out is Watermark <==> tag == Some(PENDING_WATERMARK) && !continued,
-))]
-pub(super) fn resumes(tag: Option<u8>, continued: bool) -> Resumes {
-    match tag {
-        Some(tag) if tag == PENDING_CURSOR && continued => Resumes::Cursor,
-        Some(tag) if tag == PENDING_WATERMARK && !continued => Resumes::Watermark,
-        _ => Resumes::Refused,
-    }
-}
-
-/// Whether a token of pending deadlines resumes the question that it comes with. `after` is the size of the key it stopped at.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_question && after > 0)))]
-pub(super) fn token_resumes(same_question: bool, after: usize) -> bool {
-    same_question && after > 0
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_scoped_snapshot_never_opens_every_place_or_discloses_raw_progress() {
+    fn a_scoped_snapshot_never_opens_every_place() {
         assert!(snapshot_allowed(false, false));
         assert!(!snapshot_allowed(false, true));
         assert!(snapshot_allowed(true, true));
-        assert_eq!(deadline_progress(false, 8, Some(10)), None);
-        assert_eq!(deadline_progress(true, 0, None), Some((0, None)));
     }
 
     #[test]
@@ -260,11 +214,5 @@ mod tests {
         assert_eq!(room(true, 0, 90, 10, 100), Room::Takes);
         assert_eq!(room(false, 5, 90, 10, 100), Room::Full);
         assert_eq!(room(true, 0, 101, 10, 100), Room::TooLarge);
-    }
-
-    #[test]
-    fn a_watermark_is_no_continuation() {
-        assert_eq!(resumes(Some(PENDING_WATERMARK), true), Resumes::Refused);
-        assert_eq!(resumes(None, false), Resumes::Refused);
     }
 }

@@ -761,7 +761,6 @@ impl LogkeeperLogs {
             head_version: observed.head.version.0,
             head: observed.head.value.clone(),
             annex_bytes: observed.head.annex.clone(),
-            previous_fired_root: None,
             source_id,
             source_seq: entry.seq,
             seal: Some((evidence.genesis, evidence.seal)),

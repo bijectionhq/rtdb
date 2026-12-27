@@ -46,7 +46,6 @@
     "proof::capabilities_step::wait_millis": "rust/crates/native-api/src/grpc/capabilities_step.rs",
     "proof::capabilities_step::key_bytes": "rust/crates/native-api/src/grpc/capabilities_step.rs",
     "proof::capabilities_step::key_bounds": "rust/crates/native-api/src/grpc/capabilities_step.rs",
-    "proof::capabilities_step::row_deadlines": "rust/crates/native-api/src/grpc/capabilities_step.rs",
     "proof::sent_rows_step::include_column": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
     "proof::sent_rows_step::pair": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
     "proof::sent_rows_step::row_at": "rust/crates/native-api/src/grpc/query/sent_rows_step.rs",
@@ -590,23 +589,6 @@
         {
           "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
           "function": "key_bounds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c20_capabilities_row_deadlines": {
-      "defect": "Advertises an unsupported per-row deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
-          "find": "    0\n",
-          "replace": "    1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/native-api/src/grpc/capabilities_step.rs",
-          "function": "row_deadlines",
           "category": "postcondition not satisfied"
         }
       ]

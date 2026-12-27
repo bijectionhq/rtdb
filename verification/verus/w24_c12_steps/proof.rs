@@ -6,8 +6,6 @@ mod pool_domain_step;
 mod recent_frames_step;
 #[path = "../../../rust/crates/deploy/src/providers/key_home_step.rs"]
 mod key_home_step;
-#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs"]
-mod deadlines_step;
 #[path = "../../../rust/crates/resolve/src/resolver/transaction_reads_step.rs"]
 mod transaction_reads_step;
 #[path = "../../../rust/crates/adapter-services/src/admin/grant_roots_step.rs"]

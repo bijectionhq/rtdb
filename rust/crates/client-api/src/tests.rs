@@ -61,7 +61,7 @@ fn request() -> Submit {
 pub(crate) fn applied() -> Evidence {
     Evidence::Applied {
         head: Head { cut: LogCut { log: LogId::of(ID), through: Version(4) }, time: Some(Timestamp(9)) },
-        batch_digest: [2; 32], adds: vec![], row_deadlines: vec![], cancelled: vec![], erasures: vec![],
+        batch_digest: [2; 32], adds: vec![], erasures: vec![],
         fences: vec![],
     }
 }

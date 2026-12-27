@@ -55,8 +55,6 @@ self_describing_skips=(
   'rust/crates/fold-persisted/src/meta/fold_meta.rs:(admitted_schemas|ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|history_window_micros|index_since|kept_names|latest_custody_revocation|pins|restores|scoped_holds|shard_placement|succeeds_loss|witnessed_lo)'
   'rust/crates/fold-persisted/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
   # The placement map is reached only through fold metadata's CBOR.
-  # A row-deadline timer is JSON alone: an invitation's payload and the fired index's register envelope.
-  'rust/crates/row-deadlines/src/lib.rs:(target|escrow)'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|includes_expired|nullness|offset|ordered_top_k|score)'
   # The binary record writes a receipt through `record_receipt`, which leaves this out.
   'rust/crates/tx-contract/src/receipt.rs:adapter'

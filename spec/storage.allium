@@ -1135,7 +1135,7 @@ rule CreateOnlyRegister {
     -- When an in-doubt PreparedWrite or PreparedDelete fails to read back during Register::settle or Register::settle_delete, settlement returns OUTCOME_UNKNOWN rather than downgrading doubt to a read error.
     -- Bounded Register::exchange loops and ForkStaging::attach / ForkStaging::settle settle lost replies through PreparedWrite / PreparedDelete without silently resending Pending writes or authorizing transfer after a non-unknown refusal or interrupted read-back.
     -- A new logical mutation draws a fresh WriteId.
-    -- Immutable content-addressed publications and deterministic transactional values (such as folded-table and copy-on-write row-deadline entries) carry no random write identity.
+    -- Immutable content-addressed publications and deterministic transactional values (such as folded-table entries) carry no random write identity.
     when: RegisterCreateRequested(store, key, tag)
     requires: not store.registers.contains(key)
 

@@ -2,7 +2,7 @@
 //!
 //! Covers valid-time read widening, claim-read dispatch, generation filtering, kept-event
 //! authentication checks, table-drop cut checks, pin settlement, OID restaging convergence,
-//! application-table filtering, row-deadline emission, and text-publication mode selection.
+//! application-table filtering, and text-publication mode selection.
 //!
 //! `verification/verus/fold_tx_engine_steps` mounts this file.
 
@@ -152,19 +152,6 @@ pub fn address_authoring_enabled(is_author: bool, schema_admitted: bool) -> bool
     is_author && schema_admitted
 }
 
-/// Whether `stage_over` must stage entries into the folded `row_deadlines` system table.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> has_edits || (table_exists && has_removals),
-))]
-pub fn row_deadlines_table_needed(
-    has_edits: bool,
-    table_exists: bool,
-    has_removals: bool,
-) -> bool {
-    has_edits || (table_exists && has_removals)
-}
-
 /// Mode for advancing `DbHead` at a cut (expiry sweep vs normal transaction).
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -240,15 +227,3 @@ pub fn erased_after_metadata_hit(
     retired_after || closing_after || named_after
 }
 
-/// Whether a typed row removal effect removes a row's deadlines.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> is_typed_table && is_binary_key && removes_row,
-))]
-pub fn removes_typed_row_deadlines(
-    is_typed_table: bool,
-    is_binary_key: bool,
-    removes_row: bool,
-) -> bool {
-    is_typed_table && is_binary_key && removes_row
-}

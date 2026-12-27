@@ -31,8 +31,6 @@ pub mod cell_paths {
     pub const SEALS_AFTER: &str = "/rtdb.cell.v1.Cell/SealsAfter";
     pub const RESTORE_CHAIN: &str = "/rtdb.cell.v1.Cell/RestoreChain";
     pub const FORK_FILTER_OPENING: &str = "/rtdb.cell.v1.Cell/ForkFilterOpening";
-    pub const ARMED_DEADLINES: &str = "/rtdb.cell.v1.Cell/ArmedDeadlines";
-    pub const FIRED_DEADLINES: &str = "/rtdb.cell.v1.Cell/FiredDeadlines";
     pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
     pub const WRITER_CONTINUATION: &str = "/rtdb.cell.v1.Cell/WriterContinuation";
     pub const DATABASE_END: &str = "/rtdb.cell.v1.Cell/DatabaseEnd";
@@ -277,10 +275,6 @@ where
     /// Switch the same authenticated relay to the administrative service.
     pub fn into_admin(self) -> AdminClient<T> { AdminClient { inner: self.inner } }
 
-    unary!(
-        /// The pending row dues of one database: replaces Flight's `pending_row_dues` exchange.
-        pending_row_dues, data_paths::PENDING_ROW_DUES, data::PendingRowDuesRequest, data::PendingRowDuesReply
-    );
     unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
 }
 
@@ -324,14 +318,6 @@ where
     unary!(seals_after, cell_paths::SEALS_AFTER, cell::SealsAfterRequest, cell::SealsAfterReply);
     unary!(restore_chain, cell_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
     unary!(fork_filter_opening, cell_paths::FORK_FILTER_OPENING, cell::ForkFilterOpeningRequest, cell::ForkFilterOpeningReply);
-    unary!(
-        /// One page of the pool's armed row deadlines by due time and row selection.
-        armed_deadlines, cell_paths::ARMED_DEADLINES, cell::ArmedDeadlinesRequest, cell::ArmedDeadlinesReply
-    );
-    unary!(
-        /// One page of the pool's fired, unclaimed row deadlines of one table and purpose under a row-key prefix.
-        fired_deadlines, cell_paths::FIRED_DEADLINES, cell::FiredDeadlinesRequest, cell::FiredDeadlinesReply
-    );
     unary!(serving_scope, cell_paths::SERVING_SCOPE, cell::ServingScopeRequest, cell::ServingScopeReply);
     unary!(
         /// Whether the writer that serves a database continues the one that the caller knew.
@@ -486,11 +472,10 @@ mod tests {
         );
         client.read(data::ReadRequest::default()).await.unwrap_err();
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
-        client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
         client.capabilities(data::Empty::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
-            data_paths::PENDING_ROW_DUES, data_paths::CAPABILITIES,
+            data_paths::CAPABILITIES,
         ]);
     }
 
@@ -531,8 +516,6 @@ mod tests {
         client.seals_after(cell::SealsAfterRequest::default()).await.unwrap_err();
         client.restore_chain(cell::RestoreChainRequest::default()).await.unwrap_err();
         client.fork_filter_opening(cell::ForkFilterOpeningRequest::default()).await.unwrap_err();
-        client.armed_deadlines(cell::ArmedDeadlinesRequest::default()).await.unwrap_err();
-        client.fired_deadlines(cell::FiredDeadlinesRequest::default()).await.unwrap_err();
         client.serving_scope(cell::ServingScopeRequest::default()).await.unwrap_err();
         client.writer_continuation(cell::WriterContinuationRequest::default()).await.unwrap_err();
         client.database_end(cell::DatabaseEndRequest::default()).await.unwrap_err();
@@ -541,7 +524,7 @@ mod tests {
         client.list_forks(cell::ListForksRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
-            cell_paths::FORK_FILTER_OPENING, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES,
+            cell_paths::FORK_FILTER_OPENING,
             cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
             cell_paths::CONFIRM_SCOPES, cell_paths::READ_SUSPENSION, cell_paths::LIST_FORKS,
         ]);

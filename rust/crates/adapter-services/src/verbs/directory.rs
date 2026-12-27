@@ -1,5 +1,5 @@
 //! The checks of the directory verbs: heads, seals after a cut, restore chains, the pool feed's position, poll and head
-//! replay, sealed changes, pending row dues, the retained footprint and the table totals, and their answers.
+//! replay, sealed changes, the retained footprint and the table totals, and their answers.
 
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};

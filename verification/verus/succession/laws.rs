@@ -38,7 +38,7 @@ fn what_is_final_holds_as_at_the_head(succession: Succession, owed: Owed)
 }
 
 /// SUCC-4: whoever holds the rows and definitions of the cut has a timer for the first row that expires and for the end of
-/// each prepared index. Whoever takes the database's place has those of its deadlines and conversions, too.
+/// each prepared index.
 fn every_newborn_has_its_timers(succession: Succession, owed: Owed)
     requires stands_in_rows(owed),
 {
@@ -46,7 +46,6 @@ fn every_newborn_has_its_timers(succession: Succession, owed: Owed)
     let armed = timers(succession);
     assert(fate matches Fate::TakenOver { timer, .. } && (timer is FirstExpiry || timer is IndexStages));
     assert(armed.first_expiry && armed.index_stages);
-    assert(!(succession is Branch) ==> armed.deadlines && armed.conversions);
 }
 
 }

@@ -1,4 +1,4 @@
-//! What this pool arms when a node of another one asks for it ([`rtdb_cell_due::asked_dues`]).
+//! What this pool arms when a node of another one asks for it ([`crate::maintenance::asked_dues`]).
 //!
 //! The request is a hint. This pool decides from its own records whether the asker may ask, what is owed and when, and it
 //! arms that in its own queue. So a pool with wrong or stolen credentials can at worst cause runs that find nothing to do.
@@ -9,9 +9,9 @@ mod asked_dues_step;
 
 use super::*;
 use crate::node_dues::{LedgerSays, ledger_says};
-use rtdb_cell_due::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
-use rtdb_cell_due::asked_step::{Asker, closes_hold, may_ask};
-use rtdb_cell_due::database_dues::DatabaseDue;
+use crate::maintenance::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
+use crate::maintenance::asked_step::{Asker, closes_hold, may_ask};
+use crate::maintenance::database_dues::DatabaseDue;
 use rtdb_cell_registers::records::ForkDisposition;
 use rtdb_value::error::{BusyKind, Kind};
 use rtdb_erasure::progress::EraseProgressRecords;

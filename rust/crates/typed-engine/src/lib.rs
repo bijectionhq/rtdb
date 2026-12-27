@@ -22,7 +22,6 @@ pub mod optimizer;
 pub mod ordered_merge;
 mod page_note;
 pub mod planning;
-pub mod pending;
 pub mod query;
 pub mod replication;
 pub mod seek;

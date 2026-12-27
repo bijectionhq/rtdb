@@ -1,5 +1,5 @@
 // The pacing millisecond of a microsecond deadline (Lean `RTDB.System.Units.ceilMillis`, `ceilMillis_spec`): what
-// `due::due_commit`, the due queue and the row-deadline window in `cell` arm their timers at.
+// `due::due_commit`, the due queue in `cell` arm their timers at.
 use crate::pacing::pacing_millis;
 use vstd::prelude::*;
 

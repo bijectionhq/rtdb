@@ -112,7 +112,6 @@ fn a_superseded_writer_withholds_clock_and_maintenance_answers() {
     assert!(first.checkpoint_due().is_err());
     assert!(first.clock().is_err());
     assert!(first.confirm_clock(Timestamp(START)).is_err());
-    assert!(first.fire().is_err());
     assert!(second.checkpoint_due().is_ok());
 }
 
@@ -150,7 +149,6 @@ fn the_evidence_shows_the_newest_version_also_behind_a_stationary_decision() {
     assert!(single_log(&frame, [8; 16], 1).is_err());
 
     // Folding a time is a decision that leaves the version as it is.
-    assert!(matches!(database.fire().unwrap(), Lifetime::Done(Ok(()))));
     let tip = database.tip().unwrap();
     assert!(tip.sequence > shown.sequence && tip.version == shown.version && tip.ordinal > 0);
     let (behind, frame) = database.evidence().unwrap();
@@ -229,7 +227,6 @@ fn a_clock_that_jumps_by_more_than_a_day_ends_no_lifetime_until_it_is_confirmed(
     let Lifetime::HeldBack(reading) = database.sweep().unwrap() else { panic!("the sweep believed the clock") };
     assert_eq!(reading.withheld, Some(Timestamp(START + 2 * DAY)));
     assert!(reading.now < Timestamp(START + HOUR));
-    assert!(matches!(database.fire().unwrap(), Lifetime::HeldBack(_)));
     decide(&mut database, &request(2, vec![put(3, "meanwhile")]));
     assert!(database.cut().unwrap().system_time < Timestamp(START + HOUR));
 

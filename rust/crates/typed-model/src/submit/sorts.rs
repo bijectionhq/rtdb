@@ -23,8 +23,6 @@ pub(crate) enum Sort {
     /// `issued` says that an issuer stands behind it.
     Fence { issued: bool },
     Global,
-    /// A declared change interest.
-    Interest,
     /// The pages of the writer's own upkeep.
     Sweep,
     Reclaim,
@@ -44,7 +42,6 @@ pub enum Ask {
     Erase,
     Fence,
     IssuedFence,
-    Interest,
     Global,
     /// Does it write state that has no label, other than a fence?
     Unlabelled,
@@ -61,11 +58,10 @@ verus! {
 pub(crate) open spec fn answered(sort: Sort, ask: Ask) -> bool {
     match ask {
         Ask::Round => sort is Bound || sort is Erase || sort is SettleCounter,
-        Ask::Append => sort is Series || sort is AddCounter || sort is SettleCounter || sort is Fence || sort is Global || sort is Interest,
+        Ask::Append => sort is Series || sort is AddCounter || sort is SettleCounter || sort is Fence || sort is Global,
         Ask::Erase => sort is Erase,
         Ask::Fence => sort is Fence,
         Ask::IssuedFence => sort == (Sort::Fence { issued: true }),
-        Ask::Interest => sort is Interest,
         Ask::Global => sort is Global,
         Ask::Unlabelled => sort is Global || sort is SettleCounter,
         Ask::OwnCounter => sort is AddCounter,
@@ -100,12 +96,11 @@ pub(crate) fn answers(sort: Sort, ask: Ask) -> bool {
     match ask {
         Ask::Round => matches!(sort, Sort::Bound | Sort::Erase | Sort::SettleCounter),
         Ask::Append => matches!(
-            sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Fence { .. } | Sort::Global | Sort::Interest
+            sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Fence { .. } | Sort::Global
         ),
         Ask::Erase => matches!(sort, Sort::Erase),
         Ask::Fence => matches!(sort, Sort::Fence { .. }),
         Ask::IssuedFence => matches!(sort, Sort::Fence { issued: true }),
-        Ask::Interest => matches!(sort, Sort::Interest),
         Ask::Global => matches!(sort, Sort::Global),
         Ask::Unlabelled => matches!(sort, Sort::Global | Sort::SettleCounter),
         Ask::OwnCounter => matches!(sort, Sort::AddCounter),

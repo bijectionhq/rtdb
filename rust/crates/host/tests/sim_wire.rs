@@ -45,7 +45,7 @@ use logkeeper_net::{SharedFaults, SimWire, WireFaults, WireOp, WireStep, WireTra
 use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::seat::Seat;
-use rtdb_attachment::placement::AttachmentGeneration;
+use rtdb_history::attachment::placement::AttachmentGeneration;
 use logkeeper_effects::{WallClock, WallTime};
 use rtdb_buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats};
 use rtdb_effects::{
@@ -330,7 +330,7 @@ impl SimPgServer {
         let seat = Seat::new(cell.writer(DB_ID, 1).await);
         let serving = Arc::new(Attachment::new(
             rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
-                .with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)
+                .with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)
                 .with_capability_scope("pool".to_owned(), rtdb_log::feed_key::at_birth(&[], DB_ID)),
         ));
         let auth = Authenticator::open(
@@ -1345,7 +1345,7 @@ impl SimGrpcServer {
         let seat = Seat::new(cell.writer(DB_ID, 1).await);
         let serving = Arc::new(Attachment::new(
             rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
-                .with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)
+                .with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)
                 .with_capability_scope("pool".to_owned(), rtdb_log::feed_key::at_birth(&[], DB_ID)),
         ));
         let auth = Authenticator::open(

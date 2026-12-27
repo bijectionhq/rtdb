@@ -9,8 +9,6 @@
   {
     "name": "omit_owner_lineage",
     "file": "rust/crates/conformance/src/hosted.rs",
-    "find": "seq![Feature::PendingDuesScope, Feature::RowDueOwnerLineage]",
-    "replace": "seq![Feature::PendingDuesScope]",
     "theorem": "link_features_spec"
   }
 ]

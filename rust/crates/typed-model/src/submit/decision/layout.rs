@@ -11,10 +11,9 @@
 
 use crate::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue};
 use crate::submit::{
-    AddResult, DeadlineMinimumArm, Evidence, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited,
+    AddResult, Evidence,
 };
-use rtdb_history::row_deadline::Armed;
-use rtdb_value::{coord::{DatabaseId, Version}, framing::Framing, hash::Digest, hashing::Hashing, id::TableRef};
+use rtdb_value::{coord::{DatabaseId, Version}, framing::Framing, hash::Digest, hashing::Hashing};
 use super::leaf;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::hashing::sha256;
@@ -58,28 +57,13 @@ pub struct Binding {
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
-// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.address
-pub open spec fn address_layout(schema: Seq<u8>, table: Seq<u8>, key: Seq<u8>, role: Seq<u8>) -> Seq<u8> {
-    framed_layout(schema) + framed_layout(table) + framed_layout(key) + framed_layout(role)
-}
-
-// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.deadline
-pub open spec fn deadline_layout(ordinal: Seq<u8>, address: Seq<u8>, armed: Option<Seq<u8>>, minimum: u8) -> Seq<u8> {
-    ordinal + address + option_layout(armed) + seq![minimum]
-}
-
-// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.cancelled
-pub open spec fn cancelled_layout(ordinal: Seq<u8>, address: Seq<u8>, armed: Seq<u8>) -> Seq<u8> {
-    ordinal + address + armed
-}
-
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.applied
 pub open spec fn applied_layout(
-    batch: Seq<u8>, adds: Seq<Seq<u8>>, row_deadlines: Seq<Seq<u8>>, cancelled: Seq<Seq<u8>>,
+    batch: Seq<u8>, adds: Seq<Seq<u8>>,
     erasures: Seq<Seq<u8>>, fences: Seq<Seq<u8>>, admission: Option<Seq<u8>>,
 ) -> Seq<u8> {
-    tagged_layout(1u8, batch + many_layout(adds) + many_layout(row_deadlines)
-        + many_layout(cancelled) + many_layout(erasures) + many_layout(fences)
+    tagged_layout(1u8, batch + many_layout(adds)
+        + many_layout(erasures) + many_layout(fences)
         + option_layout(admission))
 }
 
@@ -105,38 +89,8 @@ pub open spec fn class_code(class: RefusalClass) -> u8 {
     }
 }
 
-pub open spec fn minimum_code(minimum: Option<DeadlineMinimumArm>) -> u8 {
-    match minimum {
-        None => 0u8,
-        Some(DeadlineMinimumArm::Absolute) => 1u8,
-        Some(DeadlineMinimumArm::CommitRelative) => 2u8,
-    }
-}
-
 pub open spec fn add_bytes() -> spec_fn(AddResult) -> Seq<u8> {
     |add: AddResult| half(add.mutation_ordinal) + word(add.effective_delta as u64)
-}
-
-pub open spec fn address_bytes(address: RowDeadlineAddress) -> Seq<u8> {
-    address_layout(
-        leaf::text_bytes(address.key.table.schema), leaf::text_bytes(address.key.table.table), leaf::row_key_bytes(address.key.bytes),
-        leaf::text_bytes(address.role),
-    )
-}
-
-pub open spec fn armed_bytes(armed: Armed) -> Seq<u8> {
-    word(armed.at_micros as u64) + leaf::event_bytes(armed.event_id)
-}
-
-pub open spec fn edited_bytes() -> spec_fn(RowDeadlineEdited) -> Seq<u8> {
-    |edited: RowDeadlineEdited| deadline_layout(
-        half(edited.mutation_ordinal), address_bytes(edited.address),
-        match edited.armed { None => None, Some(armed) => Some(armed_bytes(armed)) }, minimum_code(edited.minimum_arm),
-    )
-}
-
-pub open spec fn cancelled_bytes() -> spec_fn(RowDeadlineCancelled) -> Seq<u8> {
-    |ended: RowDeadlineCancelled| cancelled_layout(half(ended.mutation_ordinal), address_bytes(ended.address), armed_bytes(ended.armed))
 }
 
 pub open spec fn erasure_bytes() -> spec_fn([u8; 16]) -> Seq<u8> {
@@ -166,10 +120,10 @@ pub open spec fn outcome_bytes(outcome: Outcome<'_>) -> Seq<u8> {
     match outcome {
         Outcome::Applied { evidence, admission } => match *evidence {
             Evidence::Applied {
-                head: _, batch_digest, adds, row_deadlines, cancelled, erasures, fences,
+                head: _, batch_digest, adds, erasures, fences,
             } => applied_layout(
                 batch_digest@, all(adds@, add_bytes()),
-                all(row_deadlines@, edited_bytes()), all(cancelled@, cancelled_bytes()), all(erasures@, erasure_bytes()),
+                all(erasures@, erasure_bytes()),
                 all(fences@, fence_bytes()),
                 match admission { None => None, Some(admission) => Some(framed_layout(admission@)) },
             ),
@@ -248,100 +202,6 @@ fn put_adds(to: &mut Framing, items: &[AddResult]) {
     }
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, add_bytes()))); }
-}
-
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(ensures final(to)@ == old(to)@ + address_bytes(*address)))]
-fn put_address(to: &mut Framing, address: &RowDeadlineAddress) {
-    let RowDeadlineAddress { key: Key { table: TableRef { schema, table }, bytes }, role } = address;
-    to.bytes(leaf::text(schema));
-    to.bytes(leaf::text(table));
-    to.bytes(leaf::row_key(bytes));
-    to.bytes(leaf::text(role));
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + address_bytes(*address)); }
-}
-
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(ensures final(to)@ == old(to)@ + armed_bytes(*armed)))]
-fn put_armed(to: &mut Framing, armed: &Armed) {
-    let Armed { at_micros, event_id } = armed;
-    to.word(*at_micros as u64);
-    to.fixed(leaf::event(event_id));
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + armed_bytes(*armed)); }
-}
-
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(ensures final(to)@ == old(to)@ + edited_bytes()(*edited)))]
-fn put_edited(to: &mut Framing, edited: &RowDeadlineEdited) {
-    let RowDeadlineEdited { mutation_ordinal, address, armed, minimum_arm } = edited;
-    to.half(*mutation_ordinal);
-    put_address(to, address);
-    match armed {
-        None => to.tag(0),
-        Some(armed) => {
-            to.tag(1);
-            put_armed(to, armed);
-        }
-    }
-    to.tag(match minimum_arm {
-        None => 0,
-        Some(DeadlineMinimumArm::Absolute) => 1,
-        Some(DeadlineMinimumArm::CommitRelative) => 2,
-    });
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + edited_bytes()(*edited)); }
-}
-
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, edited_bytes()))))]
-fn put_deadlines(to: &mut Framing, items: &[RowDeadlineEdited]) {
-    to.count(items.len());
-    let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, edited_bytes(), 0))); }
-    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
-        invariant
-            i <= items@.len(),
-            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, edited_bytes(), i as nat)),
-        decreases items@.len() - i,
-    ))]
-    while i < items.len() {
-        put_edited(to, &items[i]);
-        #[cfg(all(verus_keep_ghost, typed_area))]
-        proof! {
-            each_push(items@, edited_bytes(), i as nat);
-            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, edited_bytes(), i as nat + 1)));
-        }
-        i += 1;
-    }
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, edited_bytes()))); }
-}
-
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, cancelled_bytes()))))]
-fn put_cancelled(to: &mut Framing, items: &[RowDeadlineCancelled]) {
-    to.count(items.len());
-    let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, cancelled_bytes(), 0))); }
-    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
-        invariant
-            i <= items@.len(),
-            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, cancelled_bytes(), i as nat)),
-        decreases items@.len() - i,
-    ))]
-    while i < items.len() {
-        let RowDeadlineCancelled { mutation_ordinal, address, armed } = &items[i];
-        to.half(*mutation_ordinal);
-        put_address(to, address);
-        put_armed(to, armed);
-        #[cfg(all(verus_keep_ghost, typed_area))]
-        proof! {
-            each_push(items@, cancelled_bytes(), i as nat);
-            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, cancelled_bytes(), i as nat + 1)));
-        }
-        i += 1;
-    }
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, cancelled_bytes()))); }
 }
 
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, erasure_bytes()))))]
@@ -443,7 +303,7 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
     match outcome {
         Outcome::Applied { evidence, admission } => match *evidence {
             Evidence::Applied {
-                head: _, batch_digest, adds, row_deadlines, cancelled, erasures, fences,
+                head: _, batch_digest, adds, erasures, fences,
             } => {
                 to.tag(1);
                 to.fixed(batch_digest);
@@ -462,22 +322,6 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                     let p1 = many_layout(all(adds@, add_bytes()));
                     seq_assoc(tag_prefix, body, p1);
                     body = body + p1;
-                    assert(to@ == tag_prefix + body);
-                }
-                put_deadlines(&mut to, row_deadlines.as_slice());
-                #[cfg(all(verus_keep_ghost, typed_area))]
-                proof! {
-                    let part = many_layout(all(row_deadlines@, edited_bytes()));
-                    seq_assoc(tag_prefix, body, part);
-                    body = body + part;
-                    assert(to@ == tag_prefix + body);
-                }
-                put_cancelled(&mut to, cancelled.as_slice());
-                #[cfg(all(verus_keep_ghost, typed_area))]
-                proof! {
-                    let part = many_layout(all(cancelled@, cancelled_bytes()));
-                    seq_assoc(tag_prefix, body, part);
-                    body = body + part;
                     assert(to@ == tag_prefix + body);
                 }
                 put_erasures(&mut to, erasures.as_slice());

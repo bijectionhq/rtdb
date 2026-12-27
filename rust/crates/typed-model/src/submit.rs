@@ -19,7 +19,6 @@ mod scope_ceiling;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page;
-pub mod interest;
 mod recorded;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_cut;
@@ -55,7 +54,6 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use rtdb_history::row_deadline::{Refusal as SlotRefusal, RowAddress, Slots};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, SpeculativeGeneration, TimedCut, Version}, error::Result as AnomalyResult,
@@ -134,7 +132,7 @@ pub struct AdapterWriter {
     pub epoch: u64,
 }
 
-/// One row a row deadline names: its table and its `_id`.
+/// A row by its table and `_id`.
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Key {
     pub table: TableRef,
@@ -143,93 +141,6 @@ pub struct Key {
 
 impl Key {
     pub fn typed_table(&self) -> Option<TableName> { TableName::new(&self.table.schema, &self.table.table) }
-}
-
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub struct RowDeadlineAddress {
-    pub key: Key,
-    pub role: String,
-}
-
-impl RowDeadlineAddress {
-    pub fn row(&self) -> RowAddress { RowAddress { table: self.key.table.clone(), row_key: self.key.bytes.to_vec() } }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct RowDeadlineEdit {
-    pub address: RowDeadlineAddress,
-    pub edit: rtdb_history::row_deadline::Edit<i64>,
-}
-
-impl RowDeadlineEdit {
-    /// Whether it applies only to the event it names, so its refusal compares the event that the row holds.
-    fn names_event(&self) -> bool {
-        use rtdb_history::row_deadline::Edit;
-        match self.edit {
-            Edit::Move { .. } | Edit::MoveAtCommit { .. } | Edit::Cancel { .. } => true,
-            Edit::Set { .. } | Edit::SetAtCommit { .. } | Edit::SetMinimum { .. } => false,
-        }
-    }
-
-    /// Previews a selected edit on the slots left after the batch's row removals.
-    /// Relative edits use the absolute time from the selected receipt.
-    pub fn preview_slots(&self, mut slots: Slots, receipt: &RowDeadlineEdited) -> Result<Slots, DeadlinePreviewError> {
-        let edit = self.edit.resolve_relative(|_| receipt.armed.map(|armed| armed.at_micros))
-            .ok_or(DeadlinePreviewError::ReceiptMismatch)?;
-        let armed = slots.edit(&self.address.role, edit, || {
-            // The nil event of a receipt that armed nothing refuses the edit.
-            receipt.armed.map_or(uuid::Uuid::nil(), |armed| armed.event_id)
-        }).map_err(DeadlinePreviewError::Refused)?;
-        if armed != receipt.armed { return Err(DeadlinePreviewError::ReceiptMismatch); }
-        Ok(slots)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DeadlinePreviewError {
-    ReceiptMismatch,
-    Refused(SlotRefusal),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct RowDeadlineEdited {
-    pub mutation_ordinal: u32,
-    pub address: RowDeadlineAddress,
-    pub armed: Option<rtdb_history::row_deadline::Armed>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub minimum_arm: Option<DeadlineMinimumArm>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum DeadlineMinimumArm {
-    Absolute,
-    CommitRelative,
-}
-
-/// A row deadline the batch cancelled by removing its row (NoDeadlineOutlivesItsRow): operation `mutation_ordinal` of
-/// the batch deleted the row, erased its visible version or dropped its table, and the deadline `armed`, armed
-/// at the predecessor (fired or not), ended with it. A row the batch removes twice is reported at its first removal.
-/// A batch that writes to a row reports as well each deadline of it that had ended before, by the clock alone.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct RowDeadlineCancelled {
-    pub mutation_ordinal: u32,
-    pub address: RowDeadlineAddress,
-    pub armed: rtdb_history::row_deadline::Armed,
-}
-
-/// A deadline ended by the removal effects of an ordinary or internal transaction.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct CancelledDeadline {
-    pub address: RowDeadlineAddress,
-    pub armed: rtdb_history::row_deadline::Armed,
-}
-
-/// One armed row deadline as the predecessor holds it: its row's storage key, its purpose and its schedule.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HeldDeadline {
-    pub row_key: Vec<u8>,
-    pub role: String,
-    pub armed: rtdb_history::row_deadline::Armed,
 }
 
 /// A guard, judged at the batch's predecessor.
@@ -414,8 +325,6 @@ pub enum Mutation {
     /// Ends the live row. `units` are what the removal depends on, judged whether or not the row is there.
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8>, units: BTreeSet<Vec<u8>> },
     Erase(EraseUnits),
-    RowDeadline(RowDeadlineEdit),
-    Interest(interest::InterestEdit),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
     /// A page of the writer's reclamation of ended bound generations (transaction.allium `ReclaimEndedBound`).
@@ -437,30 +346,19 @@ pub enum Mutation {
 }
 
 /// Whether the answer to `arm` tells the caller about stored rows that the request does not give. Such an arm needs Read.
-/// A deadline set on a row that the arm does not write whole tells whether that row is there.
 pub fn reads_rows(arm: &[Mutation]) -> bool {
-    let written: BTreeSet<Key> = if arm.iter().any(|op| matches!(op, Mutation::RowDeadline(_) | Mutation::Interest(_))) {
-        arm.iter().filter_map(Mutation::live_row).collect()
-    } else {
-        BTreeSet::new()
-    };
-    let parts: Vec<_> = arm.iter().map(|op| op.rests_on(&written)).collect();
+    let parts: Vec<_> = arm.iter().map(|op| op.rests_on()).collect();
     tells_of_rows(&parts)
 }
 
 impl Mutation {
-    /// What its answer rests on, where its arm leaves the rows `written` live.
-    fn rests_on(&self, written: &BTreeSet<Key>) -> RestsOn {
+    fn rests_on(&self) -> RestsOn {
         match self {
             Self::AtomicAdd(_) | Self::RequireUnique(_) => RestsOn::Stored,
-            Self::RowDeadline(edit) if edit.names_event() => RestsOn::Stored,
-            Self::RowDeadline(edit) => RestsOn::Presence { given: written.contains(&edit.address.key) },
-            Self::Interest(interest::InterestEdit::Declare(interest)) =>
-                RestsOn::Presence { given: written.contains(&interest.deadline.key) },
             Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
             | Self::PutBound { .. } | Self::Delete { .. } | Self::Retract { .. } | Self::Erase(_)
-            | Self::Interest(interest::InterestEdit::Withdraw { .. }) | Self::SweepExpired(_) | Self::ReclaimBounds(_)
+            | Self::SweepExpired(_) | Self::ReclaimBounds(_)
             | Self::SeedBound(_) | Self::Fence(_)
             | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => RestsOn::Request,
         }
@@ -481,29 +379,17 @@ impl Mutation {
             Self::SettleOwnerCounter(_) => Sort::SettleCounter,
             Self::Fence(write) => Sort::Fence { issued: write.issuer().is_some() },
             Self::SetGlobal { .. } => Sort::Global,
-            Self::Interest(_) => Sort::Interest,
             Self::SweepExpired(_) => Sort::Sweep,
             Self::ReclaimBounds(_) => Sort::Reclaim,
             Self::SeedBound(_) => Sort::Seed,
             Self::ExpireIndexStage(_) => Sort::ExpireStage,
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
-            | Self::RowDeadline(_) | Self::RequireUnique(_) | Self::AtomicAdd(_) => Sort::Plain,
+            | Self::RequireUnique(_) | Self::AtomicAdd(_) => Sort::Plain,
         }
     }
 
     pub fn answers(&self, ask: Ask) -> bool { sorts::answers(self.sort(), ask) }
-
-    /// The row that it leaves live at the commit, whatever is stored.
-    fn live_row(&self) -> Option<Key> {
-        let (table, place, id) = match self {
-            Self::Put { table, row } | Self::PutBound { table, row, .. }
-                if submit_w41_step::is_unbounded(row.valid_from.is_some(), row.valid_to.is_some()) =>
-                (table, &row.place, &row.id),
-            _ => return None,
-        };
-        Some(Key { table: table.table_ref(), bytes: row_key(place, id).into() })
-    }
 
     /// Binding references in their original order within the carrier.
     pub fn binding_refs(&self) -> &[crate::erase::binding::BindingRef] {
@@ -513,11 +399,7 @@ impl Mutation {
         }
     }
 
-    /// The rows that the judge may end for this operation, by storage key, and the table that it drops, without a key. The judge
-    /// reads their row deadlines at the head to cancel them with the row, so it cannot decide where one is missing here.
-    ///
-    /// The rows of an erase are known once the versions of its units are read. The judge also ends accounts of bounds, after it
-    /// has cancelled the deadlines, and asks for none on them.
+    /// The rows that the judge may end for this operation, by storage key, and the table that it drops, without a key.
     fn ends(&self) -> Vec<(TableName, Option<Vec<u8>>)> {
         use crate::erase::binding::{BindingIntent, attachment_table};
         match self {
@@ -532,8 +414,8 @@ impl Mutation {
                 BindingIntent::Propose(_) | BindingIntent::Existing(_) | BindingIntent::Attach { .. } => None,
             }).collect(),
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. } | Self::PrepareIndex { .. }
-            | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::AtomicAdd(_) | Self::Erase(_) | Self::InstantSeries(_) | Self::RowDeadline(_)
-            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Interest(_) | Self::Fence(_) | Self::SetGlobal { .. }
+            | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::AtomicAdd(_) | Self::Erase(_) | Self::InstantSeries(_)
+            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Fence(_) | Self::SetGlobal { .. }
             | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => Vec::new(),
         }
     }
@@ -665,18 +547,12 @@ pub fn row_addresses<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSe
     rows
 }
 
-fn deadline_row(address: &RowDeadlineAddress) -> Option<(TableName, Vec<u8>)> {
-    Some((address.key.typed_table()?, address.key.bytes.to_vec()))
-}
-
 /// The one row that `op` names. The pages of the writer's upkeep name many ([`add_rows`]).
 fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
     match op {
         Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => Some((table.clone(), row_key(&row.place, &row.id))),
         Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => Some((table.clone(), row_key(place, id))),
         Mutation::InstantSeries(edit) => Some((edit.table.clone(), row_key(&edit.place, &edit.series_id))),
-        Mutation::RowDeadline(edit) => deadline_row(&edit.address),
-        Mutation::Interest(edit) => deadline_row(edit.deadline()),
         Mutation::AtomicAdd(d) => Some((d.table.clone(), row_key(&d.place, &d.id))),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
@@ -696,9 +572,9 @@ fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
             rows.extend(page.keys.iter().map(|key| (page.table.clone(), key.clone())));
         }
         Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
-        | Mutation::RowDeadline(_) | Mutation::AtomicAdd(_)
+        | Mutation::AtomicAdd(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Interest(_)
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         => {}
     }
@@ -723,10 +599,9 @@ fn named_table(op: &Mutation) -> Option<&TableName> {
         Mutation::InstantSeries(edit) => Some(&edit.table),
         Mutation::ExpireIndexStage(expiry) => Some(&expiry.table),
         Mutation::RequireUnique(condition) => Some(&condition.table),
-        Mutation::Interest(interest::InterestEdit::Declare(interest)) => Some(&interest.table),
-        Mutation::Interest(interest::InterestEdit::Withdraw { .. }) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+        Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
-        | Mutation::SeedBound(_) | Mutation::RowDeadline(_) => None,
+        | Mutation::SeedBound(_) => None,
     }
 }
 
@@ -740,8 +615,6 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
             tables.extend(rows.iter().map(|row| row.table.clone()));
         }
         Mutation::SeedBound(page) => tables.extend([page.table.clone(), crate::bound::bound_seeds_table().table]),
-        Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
-        Mutation::Interest(edit) => tables.extend(edit.deadline().key.typed_table()),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
         | Mutation::DropTable { .. } | Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::AtomicAdd(_)
         | Mutation::InstantSeries(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_)
@@ -768,8 +641,8 @@ pub fn new_units<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<Ve
             Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
             Mutation::InstantSeries(edit) => units.extend(edit.units().into_iter().flatten().cloned()),
             Mutation::Erase(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
-            | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_)
-            | Mutation::Interest(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+            | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. }
+            | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
             | Mutation::RequireUnique(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
             | Mutation::SettleOwnerCounter(_) | Mutation::AtomicAdd(_) => {}
         }
@@ -785,7 +658,7 @@ pub fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
         Mutation::InstantSeries(edit) => edit.units(),
         Mutation::Erase(erase) => Some(&erase.units),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_) | Mutation::Interest(_)
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. }
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::AtomicAdd(_) => None,
@@ -848,9 +721,6 @@ impl Submit {
         self.ops.iter()
     }
 
-    /// Whether the batch edits a declared change interest.
-    pub fn edits_interests(&self) -> bool { self.asks(Ask::Interest) }
-
     /// Whether an operation of the batch answers `ask`.
     fn asks(&self, ask: Ask) -> bool { self.all_ops().any(|op| op.answers(ask)) }
 
@@ -859,10 +729,6 @@ impl Submit {
 
     /// Whether it carries one operation and nothing besides.
     fn is_alone(&self) -> bool { page::is_alone(self.ops.len(), self.guards.len(), self.within.is_some()) }
-
-    pub fn require_interest_admission(&self) -> rtdb_value::error::Result<()> {
-        interest::require_admission(self.all_ops())
-    }
 
     /// Every typed table the submission names, its registry included where it defines or drops one.
     pub fn tables(&self) -> BTreeSet<TableName> {
@@ -946,7 +812,7 @@ impl Submit {
     /// Every row that the judge may end ([`Mutation::ends`]).
     pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> { self.all_ops().flat_map(Mutation::ends).collect() }
 
-    /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
+    /// Every row an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
         row_addresses(self.all_ops())
     }
@@ -1094,13 +960,8 @@ pub enum Refusal {
     /// defines such an index over one that this batch puts or a column fills in. A zero vector has no distance to anything, so
     /// a search would leave its row out. A column without such an index takes it.
     ZeroVector { mutation: usize },
-    RowDeadline { mutation: usize },
     /// Put `mutation` expires at or before commit time.
     Expired { mutation: usize },
-    /// The batch's row-deadline edit `mutation` arms a deadline (a set or a move) on a row absent at the batch's
-    /// commit time ([`Row::live_at`](crate::model::Row::live_at)): never put, removed by the batch, or expired.
-    /// A row the batch itself puts or adds to counts as present. No deadline outlives its row, so none is armed without one.
-    RowAbsent { mutation: usize },
     /// A guard, mutation or condition names a table no definition holds.
     UnknownTable { table: TableName },
     /// A define names an index that needs a live stage and complete coverage.
@@ -1196,9 +1057,6 @@ pub enum Refusal {
     /// The judge needs this exact signed-prefix count at the same predecessor.
     #[serde(skip)]
     UniqueUnread(BTreeSet<UniqueRead>),
-    /// The edit of a change interest was refused before the rows or the receipt were published.
-    #[serde(skip)]
-    Interest(Box<rtdb_value::error::Anomaly>),
     Fence(crate::fence::FenceRefusal),
     #[serde(skip)]
     IncarnationChanged,
@@ -1291,8 +1149,6 @@ pub enum Recorded {
 
         batch_digest: Digest,
         adds: Vec<AddResult>,
-        row_deadlines: Vec<RowDeadlineEdited>,
-        cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
         fences: Vec<crate::fence::FenceState>,
     },
@@ -1428,11 +1284,10 @@ impl Evidence {
     /// the request's fingerprint and the batch digest beside the retry key both are taken over, so whoever reads it can
     /// test guesses of anything else the request names: a guard's comparand, a written or deleted row.
     /// So the request must be erases by unit and nothing else. Each erase's marker already keeps the digest of its unit.
-    /// A cancelled deadline names an erased row.
     pub fn acknowledges_only(&self, submit: &Submit) -> bool {
         match self {
-            Self::Applied { cancelled, .. } => page::tells_only_its_cut(
-                submit.guards.len(), cancelled.len(), submit.ops.iter().all(|op| op.answers(Ask::Erase)),
+            Self::Applied { .. } => page::tells_only_its_cut(
+                submit.guards.len(), submit.ops.iter().all(|op| op.answers(Ask::Erase)),
             ),
             Self::Refused(_) | Self::Validated { .. } | Self::Unrecorded(_) => false,
         }
@@ -1461,10 +1316,10 @@ impl Evidence {
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         let head = self.reply_cut(head)?;
         match self {
-            Self::Applied { head: _, batch_digest, adds, row_deadlines, cancelled, erasures, fences } => Some(Recorded::Applied {
-                head, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
+            Self::Applied { head: _, batch_digest, adds, erasures, fences } => Some(Recorded::Applied {
+                head, batch_digest: *batch_digest, adds: adds.clone(), 
 
-                cancelled: cancelled.clone(), erasures: erasures.clone(),
+                erasures: erasures.clone(),
                 fences: fences.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
@@ -1476,8 +1331,8 @@ impl Evidence {
 impl From<Recorded> for Evidence {
     fn from(recorded: Recorded) -> Self {
         match recorded {
-            Recorded::Applied { head, batch_digest, adds, row_deadlines, cancelled, erasures, fences } =>
-                Self::Applied { head, batch_digest, adds, row_deadlines, cancelled, erasures, fences },
+            Recorded::Applied { head, batch_digest, adds, erasures, fences } =>
+                Self::Applied { head, batch_digest, adds, erasures, fences },
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }
@@ -1610,13 +1465,6 @@ impl Write {
         }
     }
 
-    /// The address whose change an interest observes: the row that the write names, or the series that it edits.
-    pub fn changed_address(&self) -> Option<(&TableName, Vec<u8>)> {
-        match self {
-            Self::InstantSeries(edit) => Some((&edit.table, edit.row_key())),
-            write => write.row_key(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1636,65 +1484,7 @@ mod tests {
         assert!(Mutation::Erase(EraseUnits { units: BTreeSet::new(), permit: [0; 32], requested_at: None }).needs_round());
     }
 
-    #[test]
-    fn a_deadline_edit_reads_unless_its_arm_writes_the_whole_row() {
-        use rtdb_history::row_deadline::Edit;
 
-        let table = TableName::new("app", "notes").unwrap();
-        let put = |id: &[u8], valid_from| Mutation::Put { table: table.clone(), row: PutRow {
-            id: id.to_vec(), place: b"home".to_vec(), units: BTreeSet::new(), valid_from, valid_to: None, expires: None,
-            columns: BTreeMap::new(),
-        } };
-        let edit = |id: &[u8], edit| Mutation::RowDeadline(RowDeadlineEdit {
-            address: RowDeadlineAddress {
-                key: Key { table: table.table_ref(), bytes: row_key(b"home", id).into() }, role: "due".into(),
-            },
-            edit,
-        });
-        let event_id = uuid::Uuid::from_u128(1);
-        let sets = [Edit::Set { at_micros: 5 }, Edit::SetAtCommit { plus_micros: 5 }, Edit::SetMinimum { at_micros: 5, plus_micros: 5 }];
-        for set in sets {
-            assert!(reads_rows(&[edit(b"a", set)]));
-            assert!(reads_rows(&[put(b"b", None), edit(b"a", set)]));
-            assert!(reads_rows(&[put(b"a", Some(Instant::At(9))), edit(b"a", set)]));
-            assert!(!reads_rows(&[put(b"a", None), edit(b"a", set)]));
-            assert!(!reads_rows(&[edit(b"a", set), put(b"a", None)]));
-        }
-        for named in [
-            Edit::Move { event_id, at_micros: 5 }, Edit::MoveAtCommit { event_id, plus_micros: 5 }, Edit::Cancel { event_id },
-        ] {
-            assert!(reads_rows(&[put(b"a", None), edit(b"a", named)]));
-        }
-        assert!(!reads_rows(&[put(b"a", None)]));
-    }
-
-    #[test]
-    fn deadline_slot_preview_uses_the_selected_receipt_and_keeps_the_exact_event_guard() {
-        use rtdb_history::row_deadline::{Armed, Edit, Slot};
-        use uuid::Uuid;
-
-        let address = RowDeadlineAddress {
-            key: Key { table: TableRef::new("public", "notes"), bytes: Bytes::from_static(b"row") },
-            role: "due".into(),
-        };
-        let old_event = Uuid::from_u128(1);
-        let armed = Armed { at_micros: 42, event_id: Uuid::from_u128(2) };
-        let edit = RowDeadlineEdit {
-            address: address.clone(), edit: Edit::MoveAtCommit { event_id: old_event, plus_micros: 2 },
-        };
-        let receipt = RowDeadlineEdited { mutation_ordinal: 0, address, armed: Some(armed), minimum_arm: None };
-        let mut before = Slots::default();
-        before.edit("due", Edit::Set { at_micros: 5 }, || old_event).unwrap();
-        before.fire("due", old_event, 5).unwrap();
-
-        let after = edit.preview_slots(before.clone(), &receipt).unwrap();
-        assert_eq!(after.get("due"), Some(Slot::Armed(armed)));
-        assert_eq!(edit.preview_slots(after, &receipt), Err(DeadlinePreviewError::Refused(SlotRefusal::StaleEvent)));
-        let absolute = RowDeadlineEdit { edit: Edit::Move { event_id: old_event, at_micros: 41 }, ..edit };
-        assert_eq!(absolute.preview_slots(before.clone(), &receipt), Err(DeadlinePreviewError::ReceiptMismatch));
-        let unarmed = RowDeadlineEdited { armed: None, ..receipt };
-        assert_eq!(absolute.preview_slots(before, &unarmed), Err(DeadlinePreviewError::Refused(SlotRefusal::StaleEvent)));
-    }
 
     fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], requested_at: None }) }
 

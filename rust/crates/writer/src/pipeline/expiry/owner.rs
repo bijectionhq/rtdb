@@ -1,29 +1,20 @@
-use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
+use std::{collections::BTreeSet, num::NonZeroUsize, time::Duration};
 
 use logkeeper_effects::Tick;
-use logkeeper_contract::{Refusal as LogRefusal, WriteError};
-use rtdb_fold_persisted::{HeadState, expiry_entries::{expiry_keys, shown_ends}};
-use rtdb_row_deadlines::{ExpiryDeadline, RowRemovals};
-use rtdb_row_deadline_store::RowDeadlineIndex;
-use rtdb_history::row_deadline::RowAddress;
-use rtdb_history::row_deadline::RowDeadlineRoots;
-use rtdb_log::{deadline::{HeadRoots, RowDeadlineHead}, segment_log::SeatedLog};
-use rtdb_store::register::Db;
+use rtdb_fold_persisted::expiry_entries::{ExpiryDeadline, RowAddress, expiry_keys, shown_ends};
 use rtdb_typed_model::{
-    erase::row_ends::takes_up, model::TableName, seek,
+    erase::row_ends::ShownEnd, model::TableName, seek,
     submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, WindowSide},
 };
 use rtdb_tx::request::RequestKind;
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::error::{Anomaly, Result};
 
-use super::{CLOCK_RETRY, WriterCore, expiry_indexes, sweep_error};
+use super::{CLOCK_RETRY, WriterCore, sweep_error};
 use crate::pipeline::{Role, writer::fewer_rows};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owner_step;
-
-use owner_step::Opening;
 
 #[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
 const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
@@ -100,106 +91,44 @@ impl WriterCore {
 
     pub(in crate::pipeline) async fn open_automatic_expiry(&mut self) -> Result<()> {
         self.row_expiry.invitation.forget();
-        if self.options.row_deadline_store.is_none() {
-            return Ok(());
-        }
-        let head = self.applied_head()?;
-        let restore = head.meta.newest_incarnation();
-        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let index = self.automatic_expiry_index(seat)?;
-        let mut next = None;
-        for _ in 0..8 {
-            let named = open_roots(seat).await?;
-            let roots = named.roots();
-            let coverage = index.automatic_expiry_coverage(roots).await?;
-            match owner_step::opening(coverage, restore, expiry_indexes(&head).next().is_some()) {
-                Opening::Reads => {
-                    next = Some(index.next_automatic_expiry(roots).await?);
-                    break;
-                }
-                Opening::Nothing => {
-                    next = Some(None);
-                    break;
-                }
-                Opening::Seeds => (),
-            }
-            let seeded = self.seed_automatic_expiry(&head, &index, roots, head.cut(), restore).await?;
-            if publish_roots(seat, named.step(roots, seeded)).await? {
-                next = Some(index.next_automatic_expiry(seeded).await?);
-                break;
-            }
-        }
-        self.row_expiry.observed(next.ok_or_else(|| rtdb_log::log_error(LogRefusal::Busy))?);
+        let next = self.expiry_page(i64::MAX, None).await?.first().map(|entry| entry.at_micros);
+        self.row_expiry.observed(next);
         Ok(())
     }
 
-    /// The entries of `held` whose end no version of their row has at `cut`.
-    async fn ended_entries(&self, head: &HeadState, cut: TimedCut, held: Vec<ExpiryDeadline>) -> Result<Vec<ExpiryDeadline>> {
-        let mut tables = BTreeMap::<TableRef, Vec<ExpiryDeadline>>::new();
-        for entry in held { tables.entry(entry.row.table.clone()).or_default().push(entry); }
-        let mut ended = Vec::new();
-        for (table, entries) in tables {
-            if !head.meta.tables(cut.basis).any(|(known, _)| *known == table) {
-                ended.extend(entries);
-                continue;
-            }
-            let resident = head.make_resident(std::slice::from_ref(&table)).await?;
-            let keys = entries.iter().map(|entry| entry.row.row_key.clone()).collect();
-            let shown = shown_ends(&resident, &self.buffers, &self.options.memory, &table, cut, keys).await?;
-            ended.extend(entries.into_iter().filter(|entry| {
-                owner_step::has_ended(shown.get(&entry.row.row_key).map(|ends| takes_up(ends, entry.at_micros)))
-            }));
-        }
-        Ok(ended)
+    async fn expiry_page(&self, through: i64, after: Option<&ExpiryDeadline>) -> Result<Vec<ExpiryDeadline>> {
+        let head = self.applied_head()?;
+        self.expiry_page_at(&head, head.cut(), through, after).await
     }
 
-    /// Projects the folded expiry entries at a birth, first admission, or restore. An entry whose end no version of its row
-    /// has at `cut` is left out ([`takes_up`]): a rewritten row keeps its earlier entry until a sweep ends it, and an erased row
-    /// must not be named again. By the same rule an entry that the index holds already stays. In a fork that is more than the
-    /// folded entries say: an ancestor's erase hides its entry here also where the fork wrote a version with the same end.
-    /// The seat publishes the coverage marker with the complete root.
-    pub(in crate::pipeline) async fn seed_automatic_expiry(
-        &self, head: &HeadState, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, cut: TimedCut, restore: u64,
-    ) -> Result<RowDeadlineRoots> {
-        let mut roots = self.retire_ended(head, index, roots, cut).await?;
+    pub(in crate::pipeline) async fn expiry_page_at(
+        &self, head: &rtdb_fold_persisted::HeadState, cut: rtdb_value::coord::TimedCut,
+        through: i64, after: Option<&ExpiryDeadline>,
+    ) -> Result<Vec<ExpiryDeadline>> {
+        let mut earliest = BTreeSet::new();
         for (table, typed) in head.meta.tables(cut.basis).filter_map(|(table, _)| Some((table, seek::expiry_table(table)?))) {
-            roots = self.seed_table(head, index, roots, cut, table, typed.table_ref()).await?;
+            let rows = typed.table_ref();
+            let resident = head.make_resident(&[table.clone(), rows.clone()]).await?;
+            let mut from = Vec::new();
+            loop {
+                let keys = expiry_keys(&resident, &self.buffers, &self.options.memory, table, cut, &from, &[], PAGE.get()).await?;
+                let Some((last, _)) = keys.last() else { break; };
+                from = owner_step::behind(last.clone());
+                let named = named_rows(&keys)?;
+                let nominated = named.iter().map(|(key, _)| key.clone()).collect();
+                let shown = shown_ends(&resident, &self.buffers, &self.options.memory, &rows, cut, nominated).await?;
+                let entries = named.into_iter()
+                    .filter(|(key, at)| shown.get(key).is_some_and(|ends| expires_together(ends, *at)))
+                    .map(|(row_key, at)| ExpiryDeadline::row(RowAddress { table: rows.clone(), row_key }, at));
+                for entry in entries {
+                    if entry.at_micros <= through && after.is_none_or(|last| &entry > last) {
+                        earliest.insert(entry);
+                        if earliest.len() > PAGE.get() { earliest.pop_last(); }
+                    }
+                }
+            }
         }
-        index.cover_automatic_expiry(roots, restore).await
-    }
-
-    /// Takes the entries out of the index whose end no version of their row has at `cut`.
-    async fn retire_ended(
-        &self, head: &HeadState, index: &RowDeadlineIndex<'_>, mut roots: RowDeadlineRoots, cut: TimedCut,
-    ) -> Result<RowDeadlineRoots> {
-        let mut passed = None;
-        loop {
-            let old = index.automatic_expiry_page(roots, i64::MAX, PAGE, passed.as_ref()).await?;
-            let Some(last) = old.last() else { return Ok(roots); };
-            passed = Some(last.clone());
-            let ended = self.ended_entries(head, cut, old).await?;
-            roots = index.stage_automatic_expiry(roots, &RowRemovals::default(), retire(ended)).await?;
-        }
-    }
-
-    /// Adds the folded entries of `rows` that the expiry index `table` holds, a page at a time.
-    async fn seed_table(
-        &self, head: &HeadState, index: &RowDeadlineIndex<'_>, mut roots: RowDeadlineRoots, cut: TimedCut, table: &TableRef, rows: TableRef,
-    ) -> Result<RowDeadlineRoots> {
-        let resident = head.make_resident(&[table.clone(), rows.clone()]).await?;
-        let mut from = Vec::new();
-        loop {
-            let keys = expiry_keys(&resident, &self.buffers, &self.options.memory, table, cut, &from, &[], PAGE.get()).await?;
-            let Some((last, _)) = keys.last() else { return Ok(roots); };
-            from = owner_step::behind(last.clone());
-            let named = named_rows(&keys)?;
-            let nominated = named.iter().map(|(key, _)| key.clone()).collect();
-            let shown = shown_ends(&resident, &self.buffers, &self.options.memory, &rows, cut, nominated).await?;
-            let entries = named.into_iter()
-                .filter(|(key, at)| !owner_step::has_ended(shown.get(key).map(|ends| takes_up(ends, *at))))
-                .map(|(row_key, at)| (ExpiryDeadline::row(RowAddress { table: rows.clone(), row_key }, at), true)).collect();
-            roots = index.stage_automatic_expiry(roots, &RowRemovals::default(), entries).await?;
-        }
+        Ok(earliest.into_iter().collect())
     }
 
     pub(in crate::pipeline) async fn sweep_row_expiry_page(&mut self) -> Result<bool> {
@@ -210,23 +139,14 @@ impl WriterCore {
         if !owner_step::has_come(next, now) { return Ok(false); }
 
         let through = self.keeper_time().await?.lower().0;
-        let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
-        let mut deadlines = {
-            let index = self.automatic_expiry_index(&seat)?;
-            let roots = open_roots(&seat).await?.roots();
-            index.automatic_expiry_page(roots, through, PAGE, self.row_expiry.stuck.as_ref()).await?
-        };
+        let mut deadlines = self.expiry_page(through, self.row_expiry.stuck.as_ref()).await?;
         if owner_step::starts_over(deadlines.len(), self.row_expiry.stuck.is_some()) {
             self.row_expiry.stuck = None;
             self.defer_row_expiry_by(STUCK_RETRY);
             return Ok(false);
         }
-        let Some(wrote) = self.sweep_deadlines(&seat, &mut deadlines).await? else { return Ok(false); };
-        let next = {
-            let index = self.automatic_expiry_index(&seat)?;
-            let roots = open_roots(&seat).await?.roots();
-            index.next_automatic_expiry(roots).await?
-        };
+        let Some(wrote) = self.sweep_deadlines(&mut deadlines).await? else { return Ok(false); };
+        let next = self.expiry_page(i64::MAX, None).await?.first().map(|entry| entry.at_micros);
         self.row_expiry.observed(next);
         if owner_step::waits_for_keepers(next, through, now) {
             self.defer_row_expiry();
@@ -235,14 +155,13 @@ impl WriterCore {
     }
 
     /// Whether the sweep of `deadlines` wrote a record, or none if it waits before it goes on.
-    async fn sweep_deadlines(&mut self, seat: &SeatedLog, deadlines: &mut Vec<ExpiryDeadline>) -> Result<Option<bool>> {
+    async fn sweep_deadlines(&mut self, deadlines: &mut Vec<ExpiryDeadline>) -> Result<Option<bool>> {
         if deadlines.is_empty() { return Ok(Some(false)); }
         let basis = self.applied_head()?.cut().basis.position();
         let Some(receipt) = self.order_fitting_page(deadlines).await? else { return Ok(None); };
         match receipt.adapter {
             Some(Evidence::Applied { .. }) => Ok(Some(true)),
             Some(Evidence::Validated { .. }) => {
-                self.retire_validated_expiries(seat, std::mem::take(deadlines)).await?;
                 Ok(Some(false))
             }
             Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => {
@@ -270,24 +189,6 @@ impl WriterCore {
         }
     }
 
-    fn automatic_expiry_index(&self, seat: &SeatedLog) -> Result<RowDeadlineIndex<'_>> {
-        let objects = self.options.row_deadline_store.as_ref().ok_or_else(rtdb_log::no_writer)?;
-        Ok(RowDeadlineIndex::new(objects, &self.options.memory, seat.log.db.cell.as_str(), Db(seat.log.database())))
-    }
-
-    /// A page that keeps all its rows may validate without an append.
-    /// It retires only its exact nominations under the writer's current seat.
-    async fn retire_validated_expiries(&self, seat: &SeatedLog, deadlines: Vec<ExpiryDeadline>) -> Result<()> {
-        let index = self.automatic_expiry_index(seat)?;
-        let entries = retire(deadlines);
-        for _ in 0..8 {
-            let named = open_roots(seat).await?;
-            let roots = named.roots();
-            let next = index.stage_automatic_expiry(roots, &RowRemovals::default(), entries.clone()).await?;
-            if next == roots || publish_roots(seat, named.step(roots, next)).await? { return Ok(()); }
-        }
-        Err(rtdb_log::log_error(LogRefusal::Busy))
-    }
 }
 
 /// The key and the end of each live row that a page of folded expiry keys names.
@@ -315,25 +216,20 @@ pub(in crate::pipeline) fn never_fits(refused: Anomaly) -> Result<Anomaly> {
     if owner_step::is_refused_again(refused.code == too_large, refused.code == over_memory) { Ok(refused) } else { Err(refused) }
 }
 
-fn retire(deadlines: Vec<ExpiryDeadline>) -> BTreeMap<ExpiryDeadline, bool> {
-    deadlines.into_iter().map(|deadline| (deadline, false)).collect()
+/// The sweep deletes a row only after its last valid-time slice expires.
+/// A slice without an end keeps the row. An unreadable slice must be judged by the ordered sweep.
+fn expires_together(ends: &[ShownEnd], at: i64) -> bool {
+    if ends.contains(&ShownEnd::Unread) { return true; }
+    ends.contains(&ShownEnd::At(at)) && ends.iter().all(|end| matches!(end, ShownEnd::At(time) if *time <= at))
 }
 
-async fn open_roots(seat: &SeatedLog) -> Result<HeadRoots> {
-    let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
-    if !owner_step::keeps_seat(observed.value.segment().map(|current| current.id == seat.segment().id)) {
-        return Err(rtdb_log::no_writer());
-    }
-    let RowDeadlineHead::Open(_) = RowDeadlineHead::from_head(&observed).map_err(rtdb_log::log_error)? else {
-        return Err(rtdb_log::no_writer());
-    };
-    HeadRoots::of(observed).map_err(rtdb_log::log_error)
-}
-
-async fn publish_roots(seat: &SeatedLog, staged: HeadRoots) -> Result<bool> {
-    match seat.log.publish_head_roots(staged).await {
-        Ok(_) => Ok(true),
-        Err(WriteError::Definite(LogRefusal::HeadMoved { .. })) => Ok(false),
-        Err(error) => Err(rtdb_log::write_error(error)),
-    }
+#[test]
+fn the_folded_expiry_walk_nominates_only_the_last_end_of_a_live_row() {
+    use ShownEnd::{At, Never, Unread};
+    assert!(!expires_together(&[], 3));
+    assert!(!expires_together(&[At(2), At(3)], 2));
+    assert!(expires_together(&[At(2), At(3)], 3));
+    assert!(!expires_together(&[At(2), At(3)], 4));
+    assert!(!expires_together(&[At(3), Never], 3));
+    assert!(expires_together(&[Unread], 3));
 }

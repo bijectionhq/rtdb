@@ -6,7 +6,7 @@ mod reservation_w41_step;
 mod simulation_w41_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/append/append_w41_step.rs"]
 mod append_w41_step;
-#[path = "../../../rust/crates/attachment/src/tenancy/tenancy_w41_step.rs"]
+#[path = "../../../rust/crates/history/src/attachment/tenancy/tenancy_w41_step.rs"]
 mod tenancy_w41_step;
 #[path = "../../../rust/crates/embedded/src/registered/registered_w41_step.rs"]
 mod registered_w41_step;

@@ -51,7 +51,6 @@ pub fn native_capabilities(caller: EffectiveCapabilities) -> Capabilities {
             max_page_rows, max_change_groups,
             max_wait_millis: capabilities_step::wait_millis(MAX_WAIT.as_millis()),
             min_key_bytes, max_key_bytes,
-            max_row_deadlines: capabilities_step::row_deadlines(),
         }),
         caller: Some(caller),
     }

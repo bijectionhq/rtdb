@@ -275,7 +275,6 @@ enum Decision<'a> {
     Submit { record: &'a [u8], after: &'a [u8], collection: &'a [u8] },
     Register(&'a [u8]),
     Answers(&'a [u8]),
-    Firing(&'a [u8]),
     Publication(&'a [u8]),
     Collection(&'a [u8]),
     Witness,
@@ -287,7 +286,6 @@ impl<'a> Decision<'a> {
             DecisionKind::Submit => Self::Submit { record: body, after, collection },
             DecisionKind::Register => Self::Register(body),
             DecisionKind::Answers => Self::Answers(body),
-            DecisionKind::Firing => Self::Firing(body),
             DecisionKind::Collection => Self::Collection(body),
             DecisionKind::Publication => Self::Publication(body),
             DecisionKind::Witness => Self::Witness,
@@ -300,7 +298,6 @@ impl<'a> Decision<'a> {
             Self::Submit { record, after, collection } => (DecisionKind::Submit, record, after, collection),
             Self::Register(bytes) => (DecisionKind::Register, bytes, empty, empty),
             Self::Answers(bytes) => (DecisionKind::Answers, bytes, empty, empty),
-            Self::Firing(bytes) => (DecisionKind::Firing, bytes, empty, empty),
             Self::Collection(bytes) => (DecisionKind::Collection, bytes, empty, empty),
             Self::Publication(bytes) => (DecisionKind::Publication, bytes, empty, empty),
             Self::Witness => (DecisionKind::Witness, empty, empty, empty),
@@ -332,10 +329,6 @@ impl<'a> Decision<'a> {
             }
             Self::Answers(bytes) => {
                 database.restore_journal_answers(bytes).map_err(io::Error::other)?;
-                Ok(Installed::Stationary)
-            }
-            Self::Firing(bytes) => {
-                database.install_firing(bytes).map_err(io::Error::other)?;
                 Ok(Installed::Stationary)
             }
             Self::Collection(bytes) => database.install_collection(bytes).map(Installed::Collection).map_err(io::Error::other),
@@ -899,26 +892,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         }
     }
 
-    /// Only the current writer may publish deadline changes. Replaying a
-    /// committed firing installs its recorded slots without planning again.
-    pub fn fire_registered(
-        &mut self, permit: crate::memory::family::register::FiringPermit,
-    ) -> io::Result<Result<(), Anomaly>> {
-        let _grant = match permit.activate(&self.database) {
-            Ok(grant) => grant,
-            Err(error) => return Ok(Err(error)),
-        };
-        self.fire()
-    }
 
-    pub fn fire(&mut self) -> io::Result<Result<(), Anomaly>> {
-        require!(!self.stopped(), "stopped WAL writer");
-        match self.database.journal_firing() {
-            Ok(Some(record)) => self.publish(Decision::Firing(&record), &[], Root::Keeps).map(|_| Ok(())),
-            Ok(None) => Ok(Ok(())),
-            Err(error) => Ok(Err(error)),
-        }
-    }
 
     pub fn collect(&mut self, target: Version) -> io::Result<Result<Collection, Anomaly>> {
         require!(!self.stopped(), "stopped WAL writer");
@@ -937,11 +911,10 @@ mod tests {
 
     #[test]
     fn each_decision_has_one_tag_and_five_length_delimited_fields() -> io::Result<()> {
-        let cases: [(u8, Decision<'_>, [&[u8]; 4]); 6] = [
+        let cases: [(u8, Decision<'_>, [&[u8]; 4]); 5] = [
             (1, Decision::Submit { record: b"r", after: b"a", collection: b"c" }, [b"h", b"r", b"a", b"c"]),
             (2, Decision::Register(b"r"), [b"h", b"r", b"", b""]),
             (3, Decision::Answers(b"r"), [b"", b"r", b"", b""]),
-            (4, Decision::Firing(b"r"), [b"", b"r", b"", b""]),
             (5, Decision::Collection(b"r"), [b"", b"r", b"", b""]),
             (6, Decision::Witness, [b"", b"", b"", b""]),
         ];

@@ -85,8 +85,6 @@ pub enum LimitKind {
     /// The log record of the decision is larger than one append of the log carries. The request can be within its own
     /// envelope: a record also holds what the decision derived, such as the copies of an erase under a hold.
     RecordSize,
-    /// A row carries more row deadlines than its head holds.
-    RowDeadlines,
     /// A reduction exceeds its stored value byte limit or a write exceeds the retained series metadata budget.
     SeriesBytes,
     PinRead,

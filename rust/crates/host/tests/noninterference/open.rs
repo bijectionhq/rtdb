@@ -91,7 +91,7 @@ async fn sql_grant_and_revoke_do_not_report_cosmetic_success() {
 
 #[tokio::test]
 async fn held_statement_reads_follow_their_admitted_database() {
-    use rtdb_attachment::read_selector::ReadSelector;
+    use rtdb_history::attachment::read_selector::ReadSelector;
     use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
 
     let world = World::start(Difference::OtherDatabase, false).await;

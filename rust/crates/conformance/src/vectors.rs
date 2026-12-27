@@ -1,7 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}};
 
 use bytes::Bytes;
-use rtdb_history::row_deadline::Edit;
 use rtdb_index::total::TotalFrame;
 use rtdb_typed_model::{
     erase::binding,
@@ -9,12 +8,12 @@ use rtdb_typed_model::{
     generation_floor::GenerationFloor, instant, interest::Selection,
     model::{ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row, TableDef, TableName, TotalBound, ValidMode, ValidTime, Value},
     query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
-    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, DeadlineMinimumArm, EraseUnits, AtomicAdd, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdit, Term, UniqueCondition, WindowSide},
+    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, EraseUnits, AtomicAdd, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal, Term, UniqueCondition, WindowSide},
 };
 use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{place::{Selector, row_key}, timestamp::Timestamp, key_id::GenerationUnit}};
 
 use crate::{
-    Batch, BoundIntentSpec, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Operation, ReadAnswer, Stage, Vector,
+    Batch, BoundIntentSpec, Change, Check, Coverage, Database, EventKind, Expected, InterestTarget, Operation, ReadAnswer, Stage, Vector,
 };
 
 mod builders;
@@ -33,7 +32,6 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     let mut vectors = f.evolution();
     vectors.extend(f.lifecycle());
     vectors.push(f.activation());
-    vectors.push(f.deadline_terms());
     vectors.push(f.place_closure());
     vectors.push(f.literal_destinations());
     vectors.push(f.indexed_destinations());
@@ -62,7 +60,6 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.retraction());
     vectors.push(f.uniqueness());
     vectors.push(f.instant_series());
-    vectors.push(f.change_interests());
     vectors.push(f.indexed_sealed_changes());
     vectors.push(f.erased_put());
     vectors.push(f.erased_delete());
@@ -72,7 +69,6 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.unit_bindings());
     vectors.push(f.retention());
     vectors.push(f.dropped_and_defined_again());
-    vectors.push(f.frozen_deadlines());
     vectors
 }
 
@@ -672,32 +668,6 @@ impl Fixture {
         }
     }
 
-    fn frozen_deadlines(&self) -> Vector {
-        let def = self.def("frozen_deadlines");
-        let through = self.time(5);
-        let pending = || Check {
-            operation: Operation::Dues { table: def.table.clone(), place: HERE.to_vec(), through },
-            expected: Expected::Dues(vec![
-                Due { place: HERE.to_vec(), id: vec![1], role: "run".into() },
-                Due { place: HERE.to_vec(), id: vec![2], role: "run".into() },
-            ]),
-        };
-        Vector {
-            name: "a terminal deadline walk preserves its exact fired image",
-            features: &["typed.pending-dues-scope"],
-            setup: vec![self.batch(1, vec![define(&def)])],
-            operation: vec![
-                applied(self.batch(2, vec![
-                    put(&def, row(HERE, 1, "one")), deadline(&def, HERE, 1, "run", self.time(3)),
-                    put(&def, row(HERE, 2, "two")), deadline(&def, HERE, 2, "run", self.time(3)),
-                    deadline(&def, HERE, 2, "later", self.time(300)),
-                ]), "armed"),
-                pending(),
-                Check { operation: Operation::Seal, expected: Expected::Done },
-                pending(),
-            ],
-        }
-    }
 
     fn place_closure(&self) -> Vector {
         let mut def = with_text(&self.def("place_closure"));
@@ -709,17 +679,13 @@ impl Fixture {
             filter: None,
             projection: rtdb_typed_model::interest::ChangeProjection::Full,
         };
-        let due_time = self.time(5);
         let key = (HERE.to_vec(), vec![1]);
         let update = self.batch(
             2,
             vec![
                 put(&def, row(HERE, 1, "fox")),
                 put(&def, row(THERE, 1, "fox")),
-                deadline(&def, HERE, 1, "run", due_time),
-                deadline(&def, THERE, 1, "run", due_time),
                 put(&def, row(THERE, 2, "second")),
-                deadline(&def, THERE, 2, "run", due_time),
             ],
         );
         let expected = || cells(HERE, 1, [("body", Value::Utf8("fox".into()))]);
@@ -727,8 +693,8 @@ impl Fixture {
         by_family.predicate.places.clear();
         by_family.predicate.families.insert(b"tenant".to_vec());
         Vector {
-            name: "C4 place closure of rows, ranking, aggregates, change images and row dues",
-            features: &["typed.family-admission", "typed.pending-dues-scope"],
+            name: "C4 place closure of rows, ranking, aggregates, change images",
+            features: &["typed.family-admission"],
             setup: vec![],
             operation: vec![
                 applied(
@@ -773,29 +739,6 @@ impl Fixture {
                         selection,
                     },
                     expected: Expected::Changes(vec![key]),
-                },
-                Check {
-                    operation: Operation::Dues {
-                        table: def.table.clone(),
-                        place: HERE.to_vec(),
-                        through: due_time,
-                    },
-                    expected: Expected::Dues(vec![Due {
-                        place: HERE.to_vec(),
-                        id: vec![1],
-                        role: "run".into(),
-                    }]),
-                },
-                Check {
-                    operation: Operation::Dues {
-                        table: def.table.clone(),
-                        place: THERE.to_vec(),
-                        through: due_time,
-                    },
-                    expected: Expected::Dues(vec![
-                        Due { place: THERE.to_vec(), id: vec![1], role: "run".into() },
-                        Due { place: THERE.to_vec(), id: vec![2], role: "run".into() },
-                    ]),
                 },
             ],
         }
@@ -1362,39 +1305,6 @@ impl Fixture {
         }
     }
 
-    fn deadline_terms(&self) -> Vector {
-        let def = self.def("deadline_terms");
-        let relative = 60_000_000;
-        let minimum = 70_000_000;
-        let first = |role: &str| RowDeadlineAddress {
-            key: Key { table: def.table.table_ref(), bytes: Bytes::from(row_key(HERE, &[1])) },
-            role: role.to_owned(),
-        };
-        let terms = [
-            (first("relative"), Edit::SetAtCommit { plus_micros: relative }, Instant::CommitTime { plus_micros: relative }, None),
-            (first("earlier"), Edit::SetMinimum { at_micros: i64::MAX, plus_micros: minimum },
-                Instant::CommitTime { plus_micros: minimum }, Some(DeadlineMinimumArm::CommitRelative)),
-            (first("absolute"), Edit::SetMinimum { at_micros: 1, plus_micros: minimum },
-                Instant::At(1), Some(DeadlineMinimumArm::Absolute)),
-        ];
-        let mut writes = vec![put(&def, row(HERE, 1, "with deadlines"))];
-        let mut deadlines = Vec::new();
-        for (index, (address, edit, when, minimum_arm)) in terms.into_iter().enumerate() {
-            writes.push(Mutation::RowDeadline(RowDeadlineEdit { address: address.clone(), edit }));
-            deadlines.push(ExpectedDeadline { mutation_ordinal: index as u32 + 1, address, when, minimum_arm });
-        }
-        let batch = self.batch(2, writes);
-        Vector {
-            name: "row deadlines settle against the assigned commit time and replay the selected minimum",
-            features: &["typed.row-deadline-commit-time", "typed.row-deadline-minimum"],
-            setup: vec![self.batch(1, vec![define(&def)])],
-            operation: vec![
-                submit(batch.clone(), Expected::Armed { mark: "armed", deadlines }),
-                applied(self.batch(3, vec![put(&def, row(HERE, 2, "later"))]), "later"),
-                submit(batch, Expected::Replay("armed")),
-            ],
-        }
-    }
 
     fn generation_admission(&self) -> Vector {
         let def = self.def("generation_admission");
@@ -1730,10 +1640,6 @@ impl Fixture {
                 submit(
                     self.batch(6, vec![put(&counter, expired)]),
                     Expected::Refused(Refusal::Expired { mutation: 0 }),
-                ),
-                submit(
-                    self.batch(7, vec![deadline(&def, HERE, 2, "run", self.time(90))]),
-                    Expected::Refused(Refusal::RowAbsent { mutation: 0 }),
                 ),
                 applied(
                     self.batch(8, vec![put(&def, row(HERE, 1, "changed"))]),
@@ -2262,47 +2168,6 @@ impl Fixture {
         }
     }
 
-    /// Both the declared interest and its deadline outlive the event: a change that comes while the due is fired arms the next
-    /// event in the commit that ends this one.
-    fn change_interests(&self) -> Vector {
-        use rtdb_typed_model::submit::interest::{ChangeInterest, InterestEdit};
-
-        let (jobs, seats) = (self.def("interest_jobs"), self.def("interest_seats"));
-        let address = RowDeadlineAddress {
-            key: Key { table: jobs.table.table_ref(), bytes: Bytes::from(row_key(HERE, &[1])) }, role: "changed".into(),
-        };
-        let interest = ChangeInterest {
-            deadline: address.clone(), table: seats.table.clone(), places: Some(Selector::Places([HERE.to_vec()].into())),
-        };
-        let dues = |through, fired: bool| Check {
-            operation: Operation::Dues { table: jobs.table.clone(), place: HERE.to_vec(), through },
-            expected: Expected::Dues(fired.then(|| Due { place: HERE.to_vec(), id: vec![1], role: "changed".into() }).into_iter().collect()),
-        };
-        let cancel = |batch, through, mark| Check {
-            operation: Operation::CancelDue { batch, table: jobs.table.clone(), place: HERE.to_vec(), through },
-            expected: Expected::Applied { mark, adds: vec![] },
-        };
-        Vector {
-            name: "a declared interest arms its deadline in each matching commit and again when a change came after the firing",
-            features: &["typed.change-interests", "typed.pending-dues-scope"],
-            setup: vec![self.batch(1, vec![define(&jobs), define(&seats), put(&jobs, row(HERE, 1, "job"))])],
-            operation: vec![
-                applied(self.batch(2, vec![Mutation::Interest(InterestEdit::Declare(interest))]), "declared"),
-                applied(self.batch(3, vec![put(&seats, row(THERE, 1, "outside"))]), "outside"),
-                dues(self.time(3), false),
-                applied(self.batch(4, vec![put(&seats, row(HERE, 1, "first"))]), "first"),
-                dues(self.time(4), true),
-                applied(self.batch(5, vec![put(&seats, row(HERE, 2, "second"))]), "second"),
-                cancel(self.batch(6, vec![]), self.time(5), "rearmed"),
-                dues(self.time(6), true),
-                cancel(self.batch(7, vec![]), self.time(6), "settled"),
-                dues(self.time(7), false),
-                applied(self.batch(8, vec![Mutation::Interest(InterestEdit::Withdraw { deadline: address })]), "withdrawn"),
-                applied(self.batch(9, vec![put(&seats, row(HERE, 3, "third"))]), "third"),
-                dues(self.time(9), false),
-            ],
-        }
-    }
 
     fn erased_put(&self) -> Vector {
         let def = self.def("erased_put");
@@ -2738,18 +2603,6 @@ fn put(def: &TableDef, mut row: PutRow) -> Mutation {
     }
 }
 
-fn deadline(def: &TableDef, place: &[u8], id: u8, role: &str, at: Timestamp) -> Mutation {
-    Mutation::RowDeadline(RowDeadlineEdit {
-        address: RowDeadlineAddress {
-            key: Key {
-                table: def.table.table_ref(),
-                bytes: Bytes::from(row_key(place, &[id])),
-            },
-            role: role.into(),
-        },
-        edit: Edit::Set { at_micros: at.0 },
-    })
-}
 
 fn add(def: &TableDef, place: &[u8], column: &str, delta: i64) -> AtomicAdd {
     AtomicAdd {

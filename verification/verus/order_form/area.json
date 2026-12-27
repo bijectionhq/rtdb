@@ -1,5 +1,5 @@
 {
-  "summary": "Which fields of a request go together: how a change feed opens, how a read of sealed changes is bounded, what a page of fired deadlines lists, whom an attached fork is for, and what ends a parent. A request whose fields contradict each other makes no order, and no field of it is dropped.",
+  "summary": "Production decisions in order form for the listed callers.",
   "caller_sources": [
     "rust/crates/adapter-services/src/protocol/decode/data.rs",
     "rust/crates/adapter-services/src/protocol/decode/cell.rs"

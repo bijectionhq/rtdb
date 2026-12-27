@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_attachment;
+extern crate self as rtdb_history;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_value;
 
@@ -16,8 +16,11 @@ pub mod coord {
     pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::Version};
 }
 
-#[path = "../../../rust/crates/attachment/src/read_selector.rs"]
+#[path = "../../../rust/crates/history/src/attachment/read_selector.rs"]
 pub mod read_selector;
+pub mod attachment {
+    pub use crate::read_selector;
+}
 mod laws;
 #[path = "../../../rust/crates/database/src/head_choice.rs"]
 mod head_choice;

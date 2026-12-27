@@ -25,8 +25,8 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::protocol::decode::cell::{
-    DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolWatch,
+    DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop,
+    DecodedFeedPosition, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolWatch,
     DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
 };
@@ -1293,7 +1293,6 @@ pub(crate) fn advertises_home_unit_prefix() -> bool {
 pub fn capabilities() -> proto::Capabilities {
     proto::Capabilities {
         append_envelope: Some(APPEND_ENVELOPE),
-        max_row_deadlines: rtdb_history::row_deadline::MAX_ROW_DEADLINES as u32,
         revision: option_env!("RTDB_REVISION").unwrap_or_default().into(),
         features: data_features().to_vec(),
         home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::key_id::HOME_UNIT_PREFIX),
@@ -1310,35 +1309,7 @@ pub async fn pool_watch(
     Ok(UnaryAnswer::from_read(backend.pool_watch(decoded).await, pool_watch_reply))
 }
 
-/// One page of the pool's armed row deadlines (`rtdb.cell.v1` `ArmedDeadlines`).
-pub async fn armed_deadlines(
-    backend: &BoundHeads, request: proto::ArmedDeadlinesRequest,
-) -> Result<UnaryAnswer<proto::ArmedDeadlinesReply>, Status> {
-    use proto::armed_deadlines_reply::Outcome;
-    let decoded = DecodedArmedDeadlines::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.armed_deadlines(decoded).await, |answer| {
-        let outcome = match answer {
-            Ok(page) => Outcome::Page(page),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ArmedDeadlines, reason, true)),
-        };
-        proto::ArmedDeadlinesReply { outcome: Some(outcome) }
-    }))
-}
 
-/// One page of the pool's fired, unclaimed row deadlines (`rtdb.cell.v1` `FiredDeadlines`).
-pub async fn fired_deadlines(
-    backend: &BoundHeads, request: proto::FiredDeadlinesRequest,
-) -> Result<UnaryAnswer<proto::FiredDeadlinesReply>, Status> {
-    use proto::fired_deadlines_reply::Outcome;
-    let decoded = DecodedFiredDeadlines::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.fired_deadlines(decoded).await, |answer| {
-        let outcome = match answer {
-            Ok(page) => Outcome::Page(page),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FiredDeadlines, reason, true)),
-        };
-        proto::FiredDeadlinesReply { outcome: Some(outcome) }
-    }))
-}
 
 pub(crate) fn pool_watch_reply(result: Outcome<proto::PoolWatchPage>) -> proto::PoolWatchReply {
     use proto::pool_watch_reply::Outcome;

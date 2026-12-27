@@ -12,7 +12,7 @@ mod observations;
 mod role;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod serving_step;
-use rtdb_attachment::access::AttachmentAccess;
+use rtdb_history::attachment::access::AttachmentAccess;
 pub use role::ServingRole;
 pub use family_member::{
     FamilyPointGrant, MemberHistory, MemberRead,
@@ -37,7 +37,7 @@ use crate::{AttachmentHealth, DatabaseHandle, MinCut, Source, delivery::cleared:
     InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase}, transaction::OrderedTransaction};
 use rtdb_adapter_feeds::{read::ReadAdmission, feeds::{ChangePage,
     ChangeSource, Changes, change_page}, read_capture::{CapturedHead, UnopenedHead}, read_files::DatabaseFiles, read_tokens::ReadTokens};
-use rtdb_attachment::read_bound::{ReplicaCut, ReplicaRead};
+use rtdb_history::attachment::read_bound::{ReplicaCut, ReplicaRead};
 use cut_step::{can_be_recorded, page_end_at_birth, tip_answers};
 use feed_wait::{FeedWait, Found, Window};
 

@@ -36,13 +36,13 @@ LINK = "verification/rtdb/link"
 # names whole crates, so a new file is in it from its first commit.
 # - columnar: a fold reads and builds the stored columns with it (`read_value`, `build_array`, `to_field`).
 # - log: it takes the frame off each record, and gives the fold the keeper times that stand in the frame (`unframe_frame_payload`).
-# - keys, index, geometry, text, text-epochs, row-deadlines, domain, index-witness: row ids, index keys, statistics and dues.
+# - keys, index, geometry, text, text-epochs, domain, index-witness: row ids, index keys, statistics and dues.
 # - codec-derive: it writes the stored form of the types that derive it.
 # Not in it: erase-ledger, lineage, reclaim-ledger, unit-store and layout. They keep what stands beside the log, under formats of
 # their own, and no record is folded by them.
 FOLD = tuple(f"rust/crates/{crate}/src" for crate in (
     "catalog", "codec-derive", "columnar", "cow-tree", "domain", "fold-core", "fold-persisted", "format", "geometry", "history", "index",
-    "index-witness", "keys", "log", "row-deadlines", "text", "text-epochs", "tx", "typed", "value"))
+    "index-witness", "keys", "log", "text", "text-epochs", "tx", "typed", "value"))
 ENCODER = "rust/crates/fold-persisted/src/sections/catalog/encoder.rs"
 ENCODER_NUMBER = re.compile(r"\bFOLD_ENCODER: u64 = (\d+);")
 FOLD_UNCHANGED = re.compile(r"(?m)^Fold: unchanged, \S.*\S")

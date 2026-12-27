@@ -3187,7 +3187,7 @@ mod tests {
             let root = |at: u64| Root { at, digest: [at as u8; 32] };
             // The first marker names roots 6 and 7. Root 2 is older than both, and no marker names it.
             let settle = async |position, number, roots: &[Root]| {
-                let review = [Step::Receipt, Step::Sources, Step::Deadlines, Step::Images, Step::Family].into_iter()
+                let review = [Step::Receipt, Step::Sources, Step::Images, Step::Family].into_iter()
                     .fold(Review::of(position, number), |review, step| review.passed(step, true).unwrap());
                 let family = vec![ReadRoots::of(issuer, roots.to_vec(), NoOlderUploads::of(false, &[], false).unwrap())];
                 assert!(raise(store.as_ref(), store.as_ref(), "test", issuer, review, family).await.unwrap().is_some());
@@ -3823,7 +3823,7 @@ mod tests {
             let register = MaskingMarkRegisters::new(marks.&registers);
             let settle = async |issuer| {
                 for (position, number) in [(30, 1), (35, 2)] {
-                    let review = [Step::Receipt, Step::Sources, Step::Deadlines, Step::Images, Step::Family].into_iter()
+                    let review = [Step::Receipt, Step::Sources, Step::Images, Step::Family].into_iter()
                         .fold(Review::of(position, number), |review, step| review.passed(step, true).unwrap());
                     let family = vec![ReadRoots::of(issuer, Vec::new(), NoOlderUploads::of(false, &[], false).unwrap())];
                     assert!(raise(store.as_ref(), store.as_ref(), "test", issuer, review, family).await.unwrap().is_some());

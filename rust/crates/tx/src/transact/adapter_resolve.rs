@@ -28,7 +28,7 @@ use rtdb_typed_engine::judge::{Resolution, SubmitJudge};
 use crate::adapter::SubmitFrame;
 use super::frame::GrantedTime;
 use rtdb_typed_model::submit::{
-    self as adapter, ChangeError, Evidence, ExpiredEvent, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError,
+    self as adapter, ChangeError, Evidence, ExpiredEvent, Head, IndexedGuardBasis, IndexedGuardError,
     IndexedGuardSelection, Refusal, RetainedReceipt, TableChanges, UniqueRead, UnitVersion, VersionAt,
 };
 use rtdb_typed_engine::submit::Predecessor;
@@ -115,7 +115,6 @@ pub(super) mod erasure;
 mod witness;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_line;
-mod deadlines;
 mod expiry;
 mod receipt_admission;
 pub(super) use receipt_admission::retry_adapter;
@@ -125,9 +124,7 @@ mod rows;
 mod whole_change;
 mod staged;
 
-pub(super) use deadlines::{cancelled_deadlines, emptied_rows};
 pub(super) use expiry::{expired_event, verify_expiry_transfers};
-use deadlines::{AskedRow, asked_row, deadline_ranges, erase_names_row, held_deadlines};
 use expiry::{expired_put, expiry_group, expiring_rows};
 use rows::{
     change_basis_time, changed_points, changed_rows, definition_at_or_before, entity_rows, erased_rows, family_members,

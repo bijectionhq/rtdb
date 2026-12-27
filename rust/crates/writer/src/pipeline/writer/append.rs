@@ -7,9 +7,6 @@ mod append_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_w33_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod append_w41_step;
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stamped;
@@ -99,12 +96,8 @@ pub(in crate::pipeline) struct Authority {
     pub(super) admission: crate::WriterAdmission,
     pub(super) leave: super::leave::LeaveAsks,
     pub(super) hold_gate: Option<Arc<FenceGate>>,
-    pub(super) row_deadline_store: Option<DeadlineStore>,
-    /// The interests below the next record. Read before the first group of a burst that can change a row.
-    pub(super) owner_interests: Option<row_deadlines::OwnerInterests>,
-    pub(super) restore: u64,
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    pub(super) due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
+    pub(super) due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
     pub(super) row_expiry: super::super::expiry::OwnerExpiry,
     pub(super) wall: Arc<dyn logkeeper_effects::WallClock>,
     pub(in crate::pipeline) writer_epoch: AppendAuthority,
@@ -299,7 +292,6 @@ impl Authority {
         let writer = view.database.seat.phase.writer().ok_or_else(no_writer)?;
         self.writer_epoch = writer_epoch;
         self.hold_gate = writer.hold_gate.clone();
-        self.restore = view.database.applied_head()?.meta.newest_incarnation();
         self.next = next(writer.acknowledged)?;
         self.stream = view.database.require_prefix()?.stream;
         self.budget = view.log_budget()?;
@@ -309,7 +301,6 @@ impl Authority {
     }
 
     /// Encodes the next group without claiming positions and checks its clock and byte budget.
-    /// Deadline transitions remain ordered alongside the sealed frames until the exact keeper group is sent.
     pub(in crate::pipeline) async fn prepare(
         &mut self,
         writes: Vec<Append>,
@@ -341,7 +332,6 @@ impl Authority {
         let mut captures = Vec::with_capacity(group_size);
         let mut special: Option<Box<Sealed>> = None;
         let mut application_batch = false;
-        let mut takes_rows = false;
         for (offset, mut write) in writes.into_iter().enumerate() {
             if !acknowledged::admits_entry(self.next, offset, write.at, self.writer_epoch.epoch, write.entry.epoch) {
                 return Err(AttemptError::Local(order_error(
@@ -354,10 +344,9 @@ impl Authority {
             let is_deferred = write.decision.as_ref().is_some_and(crate::speculation::HeadDecision::is_deferred);
             let decided = write.decision.is_some();
             let has_tx_batch = append_w33_step::carries_batch(decided, write.entry.sections.section(TxBatch::NAME).is_some());
-            let trust_only = append_w33_step::reads_trust(has_tx_batch, decided, write.skip_deadline_decode)
+            let trust_only = append_w33_step::reads_trust(has_tx_batch, decided, false)
                 && rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?;
             application_batch |= append_w33_step::is_application(has_tx_batch, trust_only);
-            takes_rows |= append_w41_step::takes_rows(write.masked.is_empty(), write.head_removals.is_empty());
             if let Some(reporter) = &self.due_reporter
                 && append_w33_step::arms_index(is_deferred, has_tx_batch, matches!(write.entry.record, Record::Beacon))
             {
@@ -388,21 +377,11 @@ impl Authority {
             }
         }
         let runtime = Arc::clone(&self.runtime);
-        let (sealed, interests) = logkeeper_effects::join2(
-            async {
+        let sealed =
                 match special {
                     Some(frame) => Ok(vec![*frame]),
                     None => Box::pin(encode_group(runtime.as_ref(), captures, expected)).await,
-                }
-            },
-            async {
-                if append_w41_step::opens_interests(application_batch, takes_rows, self.owner_interests.is_some()) {
-                    Box::pin(self.open_owner_interests()).await
-                } else {
-                    Ok(())
-                }
-            },
-        ).await;
+            };
         let sealed = sealed.map_err(AttemptError::Local)?;
         let tail = sealed_tail(self.next, group_size, &sealed).map_err(AttemptError::Local)?;
         let mut frames = Vec::with_capacity(group_size);
@@ -448,10 +427,6 @@ impl Authority {
         // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
         // reset locally instead of re-fencing.
         let budget = self.budget.admit(frames.iter().map(|frame| frame.charge), append).map_err(AttemptError::BeforeAppend)?;
-        interests.map_err(AttemptError::BeforeAppend)?;
-        let row_deadlines = row_deadlines::DeadlineBatch::from_writes(
-            &mut frames, self.row_deadline_store.as_ref(), self.restore, self.owner_interests.as_mut(),
-        ).map_err(AttemptError::BeforeAppend)?;
         if let Some(row) = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min() {
             Box::pin(self.invite_row_expiry(row)).await;
         }
@@ -464,7 +439,7 @@ impl Authority {
         self.erasures_past_limit.set(budget.erasures_past_limit);
         let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
         let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
-        Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, claim_ceiling: None, decided_wall_us, records: Arc::new(records), row_deadlines, cut, frames, tail, restore_opening })
+        Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, claim_ceiling: None, decided_wall_us, records: Arc::new(records), cut, frames, tail, restore_opening })
     }
 
     /// Refuses a group that begins a segment which continues a sealed one, unless its first record is one that may open it.
@@ -594,28 +569,6 @@ impl Authority {
         batch.claim_ceiling = batch.frames.iter().filter_map(|frame| frame.write.claim_end).min()
             .map(|end| super::decisions::claim_ceiling(end, seat.log.clock_bounds()));
         batch.witness_ceiling = seat.log.bounded_append(tighter_limit(batch.member_ceiling, batch.claim_ceiling));
-        if batch.row_deadlines.is_some() {
-            let Some(writer) = self.deadline_writer() else {
-                if let Some(ticket) = ticket { ticket.unsent(); }
-                return Sending::Refused(AttemptError::BeforeAppend(no_writer()), batch);
-            };
-            let landed = async move {
-                #[allow(clippy::expect_used, reason = "This branch is taken only for a batch with deadlines, and nothing of the batch is sent yet.")]
-                let deadlines = batch.row_deadlines.as_ref().expect("checked deadline group");
-                match writer.append(deadlines, &batch.records, kind, batch.witness_ceiling).await {
-                    Ok(packets) => {
-                        drop(ticket);
-                        batch.acknowledge(packets, &sending)
-                    }
-                    Err(row_deadlines::DeadlineAppendFailure::Unsent(error)) => {
-                        if let Some(ticket) = ticket { ticket.unsent(); }
-                        Err(AppendFailed::Definite { error, batch: Box::new(batch) })
-                    }
-                    Err(row_deadlines::DeadlineAppendFailure::Unknown(error)) => Err(AppendFailed::Unknown(error)),
-                }
-            };
-            return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });
-        }
         let pending = match self.db_log.send_shared_until(Arc::clone(&batch.records), kind, batch.witness_ceiling, self.leave.asked()).await {
             Ok(Claim::Sent(pending)) => pending,
             Ok(Claim::Busy) => {
@@ -719,7 +672,6 @@ pub(in crate::pipeline) struct Prepared {
     claim_ceiling: Option<i64>,
     pub(super) decided_wall_us: Option<i64>,
     pub(super) records: Arc<rtdb_log::segment_log::SealedRows>,
-    pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
     pub(super) cut: acknowledged::Cut,
     frames: Vec<Frame<Append>>,
     tail: [u8; 32],
@@ -764,8 +716,7 @@ pub(in crate::pipeline) enum Sending {
 
 /// A batch in flight: its outcome resolves after every batch sent before it (Logkeeper API-v1 §5.4).
 pub(in crate::pipeline) struct Sent {
-    /// Nothing may be sent behind it until it returns: the rest of it waits for a roll in place, or it settles a
-    /// row-deadline reservation on the head.
+    /// Later sends wait when the rest of the batch needs a roll in place.
     pub(super) holds: bool,
     pub(super) landed: std::pin::Pin<Box<dyn std::future::Future<Output = std::result::Result<Appended, AppendFailed>> + Send>>,
 }

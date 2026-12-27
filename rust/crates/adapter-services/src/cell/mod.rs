@@ -1,8 +1,7 @@
-//! The cell's adapter routes: heads, feeds and sealed reads, the pool lifecycle, and row dues.
+//! The cell's adapter routes: heads, feeds and sealed reads, the pool lifecycle.
 
 pub mod heads;
 pub mod lifecycle;
-pub mod row_due;
 
 #[cfg(test)]
 pub mod test_support;

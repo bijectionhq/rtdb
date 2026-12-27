@@ -11,16 +11,14 @@ pub struct Uuid([u8; 16]);
 pub mod timestamp;
 #[path = "../../../rust/crates/value/src/id/table.rs"]
 pub mod id;
-#[path = "../../../rust/crates/attachment/src/timer.rs"]
-mod timer;
-#[path = "../../../rust/crates/attachment/src/due/due_step.rs"]
+#[path = "../../../rust/crates/history/src/attachment/due/due_step.rs"]
 mod due_step;
-#[path = "../../../rust/crates/attachment/src/due/purpose.rs"]
+#[path = "../../../rust/crates/history/src/attachment/due/purpose.rs"]
 mod purpose;
 
-#[path = "../../../rust/crates/attachment/src/due/first_step.rs"]
+#[path = "../../../rust/crates/history/src/attachment/due/first_step.rs"]
 mod first_step;
-#[path = "../../../rust/crates/attachment/src/due/report_step.rs"]
+#[path = "../../../rust/crates/history/src/attachment/due/report_step.rs"]
 mod report_step;
 
 mod laws;

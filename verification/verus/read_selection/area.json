@@ -11,25 +11,25 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::read_selector::ReadSelector::with_floor": "rust/crates/attachment/src/read_selector.rs",
-    "proof::read_selector::ReadSelector::is_linearizable": "rust/crates/attachment/src/read_selector.rs",
-    "proof::read_selector::ReadSelector::exact_basis": "rust/crates/attachment/src/read_selector.rs",
-    "proof::read_selector::ReadSelector::required_basis": "rust/crates/attachment/src/read_selector.rs",
+    "proof::read_selector::ReadSelector::with_floor": "rust/crates/history/src/attachment/read_selector.rs",
+    "proof::read_selector::ReadSelector::is_linearizable": "rust/crates/history/src/attachment/read_selector.rs",
+    "proof::read_selector::ReadSelector::exact_basis": "rust/crates/history/src/attachment/read_selector.rs",
+    "proof::read_selector::ReadSelector::required_basis": "rust/crates/history/src/attachment/read_selector.rs",
     "proof::head_source::Source::is_seat": "rust/crates/database/src/head_source.rs",
     "proof::head_source::Source::follows": "rust/crates/database/src/head_source.rs",
     "proof::head_source::Source::followed": "rust/crates/database/src/head_source.rs",
     "proof::open_limit::placed_opens_for": "rust/crates/database/src/attached/open_limit.rs",
-    "proof::placement::AttachmentGeneration::continues": "rust/crates/attachment/src/placement.rs",
+    "proof::placement::AttachmentGeneration::continues": "rust/crates/history/src/attachment/placement.rs",
     "proof::quorum_proof::is_well_formed": "rust/crates/database/src/replica/quorum_proof.rs",
-    "proof::read_selector::ReadSelector::latest": "rust/crates/attachment/src/read_selector.rs",
-    "proof::read_selector::ReadSelector::linearizable": "rust/crates/attachment/src/read_selector.rs",
-    "proof::read_selector::ReadSelector::at_least": "rust/crates/attachment/src/read_selector.rs",
-    "proof::read_selector::ReadSelector::exact": "rust/crates/attachment/src/read_selector.rs",
-    "proof::read_selector::ReadSelector::as_of": "rust/crates/attachment/src/read_selector.rs",
-    "proof::bound::ReadConsistency::of": "rust/crates/attachment/src/read_bound.rs",
-    "proof::bound::ReplicaRead::from_read_index": "rust/crates/attachment/src/read_bound.rs",
-    "proof::bound::ReplicaRead::cut": "rust/crates/attachment/src/read_bound.rs",
-    "proof::bound::ReplicaRead::applied_through": "rust/crates/attachment/src/read_bound.rs",
+    "proof::read_selector::ReadSelector::latest": "rust/crates/history/src/attachment/read_selector.rs",
+    "proof::read_selector::ReadSelector::linearizable": "rust/crates/history/src/attachment/read_selector.rs",
+    "proof::read_selector::ReadSelector::at_least": "rust/crates/history/src/attachment/read_selector.rs",
+    "proof::read_selector::ReadSelector::exact": "rust/crates/history/src/attachment/read_selector.rs",
+    "proof::read_selector::ReadSelector::as_of": "rust/crates/history/src/attachment/read_selector.rs",
+    "proof::bound::ReadConsistency::of": "rust/crates/history/src/attachment/read_bound.rs",
+    "proof::bound::ReplicaRead::from_read_index": "rust/crates/history/src/attachment/read_bound.rs",
+    "proof::bound::ReplicaRead::cut": "rust/crates/history/src/attachment/read_bound.rs",
+    "proof::bound::ReplicaRead::applied_through": "rust/crates/history/src/attachment/read_bound.rs",
     "proof::erase_line::EraseLine::of_issuer": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
     "proof::erase_line::EraseLine::of_position": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
     "proof::laws::a_required_basis_covers_the_floor_and_the_cut": "verification/verus/read_selection/laws.rs",
@@ -43,14 +43,14 @@
       "defect": "the floor of a read is dropped",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "find": "Self { floor, point",
           "replace": "Self { floor: { let _ = floor; None }, point"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "function": "with_floor",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "a read of the head reads at the first instant",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "find": "        Self { floor: None, point: ReadPoint::Head",
           "replace": "        Self { floor: None, point: ReadPoint::AsOf(Timestamp(0))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "function": "latest",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "a read as of an instant reads the head",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "find": "        Self { floor: None, point: ReadPoint::AsOf(time)",
           "replace": "        Self { floor: None, point: { let _ = time; ReadPoint::Head }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "function": "as_of",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "a read that was certified may be answered at any position",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_bound.rs",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
           "find": "Self(ReplicaCut::Certified(basis))",
           "replace": "{ let _ = basis; Self(ReplicaCut::AtLeast(0)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_bound.rs",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
           "function": "from_read_index",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "a replica may answer below the cut of the read",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_bound.rs",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
           "find": "    pub fn cut(&self) -> ReplicaCut { self.0 }",
           "replace": "    pub fn cut(&self) -> ReplicaCut { ReplicaCut::AtLeast(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_bound.rs",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
           "function": "cut",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "A statement at an older exact cut asks for less than the floor of its reader.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "find": "Some(if exact.position() >= floor.position() { exact } else { floor })",
           "replace": "Some(exact)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "function": "required_basis",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "A session goes on under a writer that took the database over from the one it began under.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/placement.rs",
+          "file": "rust/crates/history/src/attachment/placement.rs",
           "find": "self.writer_epoch == earlier.writer_epoch && self.database.same(earlier.database)",
           "replace": "self.database.same(earlier.database)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/placement.rs",
+          "file": "rust/crates/history/src/attachment/placement.rs",
           "function": "continues",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "`is_linearizable` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "find": "matches!(self.point, ReadPoint::Linearizable)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "function": "is_linearizable",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "A linearizable read is answered at the head that the node holds, and no writer confirms it.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "find": "Self { floor: None, point: ReadPoint::Linearizable, cap: None }",
           "replace": "Self { floor: None, point: ReadPoint::Head, cap: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "function": "linearizable",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "A read at least at a cut takes any head.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "find": "Self { floor: Some(floor), point: ReadPoint::Head, cap: None }",
           "replace": "Self { floor: None, point: ReadPoint::Head, cap: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "function": "at_least",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "A read at one cut takes the head at or after it.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "find": "Self { floor: None, point: ReadPoint::Exact(basis), cap: None }",
           "replace": "Self { floor: Some(basis), point: ReadPoint::Head, cap: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "function": "exact",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "A read that is bound to a writer epoch is answered by a replica, which may lag that writer.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_bound.rs",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
           "find": "if writer_epoch.is_some() {",
           "replace": "if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_bound.rs",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "A replica answers an exact read before it has applied the position.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_bound.rs",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
           "find": "ReplicaCut::AtLeast(position) | ReplicaCut::Exact(position) => position,",
           "replace": "ReplicaCut::AtLeast(position) => position,\n            ReplicaCut::Exact(_) => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_bound.rs",
+          "file": "rust/crates/history/src/attachment/read_bound.rs",
           "function": "applied_through",
           "category": "postcondition not satisfied"
         }
@@ -383,14 +383,14 @@
       "defect": "`exact_basis` answers `None` where it must answer `Some(basis)` for `ReadPoint::Exact(basis)`.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "find": "ReadPoint::Exact(basis) => Some(basis),",
           "replace": "ReadPoint::Exact(basis) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/read_selector.rs",
+          "file": "rust/crates/history/src/attachment/read_selector.rs",
           "function": "exact_basis",
           "category": "postcondition not satisfied"
         }

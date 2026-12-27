@@ -4,10 +4,6 @@
   "about": "Public cryptographic signing domain separation strings exported by RTDB. Held to source by dev/lint-signing-domains.py.",
   "contexts": [
     {
-      "context": "rtdb.adapter.v1/row-due/v1",
-      "note": "SigningDomain::RowDue, in a COSE Sig_structure."
-    },
-    {
       "context": "rtdb.authz/operator-request/v1\\0",
       "note": "The canonical administrative request bound to an operator permit."
     },

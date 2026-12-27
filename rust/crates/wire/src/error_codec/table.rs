@@ -57,7 +57,6 @@ pub fn limit_number(limit: LimitKind) -> i32 {
         LimitKind::BatchSize => 7,
         LimitKind::KeySize => 8,
         LimitKind::RowCount => 9,
-        LimitKind::RowDeadlines => 11,
         LimitKind::PinRead => 12,
         LimitKind::PinDurable => 13,
         LimitKind::PinSystem => 14,
@@ -80,7 +79,6 @@ pub fn limit_of(number: i32) -> Option<LimitKind> {
         7 => Some(LimitKind::BatchSize),
         8 => Some(LimitKind::KeySize),
         9 => Some(LimitKind::RowCount),
-        11 => Some(LimitKind::RowDeadlines),
         12 => Some(LimitKind::PinRead),
         13 => Some(LimitKind::PinDurable),
         14 => Some(LimitKind::PinSystem),
@@ -95,7 +93,6 @@ pub fn limit_of(number: i32) -> Option<LimitKind> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures refused_limit_of(out) == Some(limit)))]
 pub fn refused_limit_number(limit: LimitKind) -> i32 {
     match limit {
-        LimitKind::RowDeadlines => 2,
         LimitKind::BatchSize => 8,
         LimitKind::MemoryBudget => 15,
         LimitKind::Configuration => 16,
@@ -118,7 +115,6 @@ pub fn refused_limit_number(limit: LimitKind) -> i32 {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns refused_limit_of(number)))]
 pub fn refused_limit_of(number: i32) -> Option<LimitKind> {
     match number {
-        2 => Some(LimitKind::RowDeadlines),
         8 => Some(LimitKind::BatchSize),
         15 => Some(LimitKind::MemoryBudget),
         16 => Some(LimitKind::Configuration),
@@ -482,7 +478,7 @@ pub fn row_of(number: i32) -> Row {
         21 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
         22 => Row::Plain(Kind::Conflict(ConflictKind::OptimisticConflict)),
         23 => Row::Plain(Kind::Conflict(ConflictKind::SerializationFailure)),
-        24 | 25 | 27 | 28 | 29 | 61 | 62 | 63 | 64 | 65 | 66 | 78 | 79 | 80 | 81 | 82 | 96 | 98 | 102 | 120 | 121 | 122 | 123 | 129 | 132 | 136 | 137 | 142 | 145 | 146 | 149 | 166 | 168 | 181 | 192 | 196 | 197 | 199 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
+        24 | 25 | 27 | 28 | 29 | 61 | 62 | 63 | 64 | 65 | 66 | 78 | 79 | 80 | 81 | 82 | 96 | 98 | 102 | 121 | 122 | 123 | 129 | 132 | 136 | 137 | 142 | 145 | 146 | 149 | 166 | 168 | 181 | 192 | 196 | 197 | 199 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
         26 => Row::Plain(Kind::Conflict(ConflictKind::ReadExpired)),
         30 => Row::Plain(Kind::Conflict(ConflictKind::CutUndone)),
         31 => Row::Plain(Kind::Busy(BusyKind::Busy)),

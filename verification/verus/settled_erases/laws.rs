@@ -1,4 +1,4 @@
-use crate::family::{Joined, NamedDeadlines, answered, deadline_passes, second_reading};
+use crate::family::{Joined, answered, second_reading};
 use crate::opening::{is_left, leaves_rows, left_through, still_serves};
 use crate::order::{Review, Settled, Step, is_next, raised};
 use crate::page::{KeylessPage, LeftRows, judged};
@@ -38,7 +38,7 @@ fn raising_never_passes_an_unsettled_erase(
     requires
         ledger(positions), honest(positions, done, settled),
         1 <= review.entry() <= positions.len(), positions[review.entry() - 1] == review.at(),
-        review.done() == 5 ==> done(review.at()),
+        review.done() == 4 ==> done(review.at()),
     ensures
         out is Some ==> honest(positions, done, out),
         out matches Some(next) ==> (settled matches Some(last) ==> last.through < next.through),
@@ -56,24 +56,23 @@ fn raising_never_passes_an_unsettled_erase(
     out
 }
 
-/// The five readings in their order finish a review. A failed one ends it.
-fn five_readings_in_their_order_finish_a_review(
-    position: u64, number: u64, receipts: bool, sources: bool, deadlines: bool, images: bool, family: bool,
+/// The four readings in their order finish a review. A failed one ends it.
+fn four_readings_in_their_order_finish_a_review(
+    position: u64, number: u64, receipts: bool, sources: bool, images: bool, family: bool,
 ) {
     let begun = Review::of(position, number);
     let Some(after) = begun.passed(Step::Receipt, receipts) else { assert(!receipts); return; };
     let Some(after) = after.passed(Step::Sources, sources) else { assert(!sources); return; };
-    let Some(after) = after.passed(Step::Deadlines, deadlines) else { assert(!deadlines); return; };
     let Some(after) = after.passed(Step::Images, images) else { assert(!images); return; };
     let Some(after) = after.passed(Step::Family, family) else { assert(!family); return; };
-    assert(after.done() == 5);
+    assert(after.done() == 4);
     let first = raised(None, after);
     assert(first is Some <==> number == 1 && position < u64::MAX);
 }
 
 /// The family is never read before the images: such a review is over.
 fn the_family_is_read_after_the_images(review: Review)
-    requires review.done() == 3,
+    requires review.done() == 2,
 {
     let early = review.passed(Step::Family, true);
     assert(early is None);
@@ -93,7 +92,6 @@ fn the_record_rises_once_each_fork_that_joined_was_read_or_ended(
     let review = Review::of(position, number).passed(Step::Receipt, true);
     let Some(review) = review else { return None; };
     let Some(review) = review.passed(Step::Sources, crate::family::all_answered(late)) else { return None; };
-    let Some(review) = review.passed(Step::Deadlines, true) else { return None; };
     let Some(review) = review.passed(Step::Images, true) else { return None; };
     let Some(review) = review.passed(Step::Family, second_reading(later, false)) else { return None; };
     raised(settled, review)
@@ -105,34 +103,6 @@ fn a_fork_that_was_not_asked_keeps_the_times_of_the_entry(review: Review, later:
 {
     let over = review.passed(Step::Family, second_reading(later, true));
     assert(over is None);
-}
-
-/// A database of the family that has no head yet. With its entry the times of the versions would go, so the entry waits. The
-/// record alone goes on.
-fn an_entry_waits_for_a_database_without_a_head(review: Review)
-    requires review.done() == 2,
-{
-    let leaves = deadline_passes(Some(NamedDeadlines::NotKnown), true);
-    assert(!leaves);
-    let stays = deadline_passes(Some(NamedDeadlines::NotKnown), false);
-    let next = review.passed(Step::Deadlines, stays);
-    assert(next is Some);
-}
-
-/// A named entry that can leave would also pass both family gates if it stayed.
-fn removal_requires_a_complete_deadline_read(late: &[Joined], said: Option<NamedDeadlines>) {
-    let retirement = deadline_passes(said, true) && second_reading(late, true);
-    let record = deadline_passes(said, false) && second_reading(late, false);
-    assert(retirement ==> record);
-    assert(retirement ==> late@.len() == 0 && (said is None || said == Some(NamedDeadlines::Free)));
-}
-
-/// A birth that failed never gets a head. Once its disposal is settled it holds no entry, so none waits for it for ever.
-fn a_member_that_never_gets_a_head_ends(review: Review, forgets_times: bool)
-    requires review.done() == 2,
-{
-    let next = review.passed(Step::Deadlines, deadline_passes(None, forgets_times));
-    assert(next is Some);
 }
 
 /// Some erase from entry `from` up to entry `to` hides all that a page may hold. `hides[i]` says it of entry `i`.

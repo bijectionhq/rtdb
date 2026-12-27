@@ -1,6 +1,6 @@
 //! How the frame, probe and row decisions compose.
 
-use crate::{checks_step, common_step, keyed_message_step, mark_codec_step, row_dues_step};
+use crate::{checks_step, common_step, keyed_message_step, mark_codec_step};
 use crate::held_account::held_account_step;
 use vstd::prelude::*;
 
@@ -33,11 +33,6 @@ proof fn only_readiness_drains(probe: checks_step::Probe)
 {
 }
 
-proof fn the_waiting_subset_cannot_raise_the_oldest_age(oldest: i64, waiting: i64)
-    requires waiting <= oldest,
-    ensures row_dues_step::age(true, oldest, waiting) <= row_dues_step::age(false, oldest, waiting),
-{
-}
 
 proof fn a_stored_scale_fits_the_column(precision: u8, declared: u8, stored: i32)
     requires common_step::shape(precision, declared, stored, 38),

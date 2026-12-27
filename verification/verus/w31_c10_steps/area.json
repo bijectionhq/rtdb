@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for armed row deadlines, replayed records and root ceilings.",
+  "summary": "Production decisions in w31 c10 steps for the listed callers.",
   "caller_sources": [
-    "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/trust/src/capability.rs"
   ],
@@ -13,7 +12,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::row_deadlines_w31_step::owes_arming": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w31_step.rs",
     "proof::replay_w31_step::fence_only_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
     "proof::replay_w31_step::is_stray": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
     "proof::replay_w31_step::stores_binding": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
@@ -22,23 +20,6 @@
     "proof::laws::an_accounted_effect_stays_accounted": "verification/verus/w31_c10_steps/laws.rs"
   },
   "controls": {
-    "w31_c10_row_deadlines_owes_arming": {
-      "defect": "Leaves a single due unarmed.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w31_step.rs",
-          "find": "    dues > 0\n",
-          "replace": "    dues > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w31_step.rs",
-          "function": "owes_arming",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w31_c10_replay_fence_only_fits": {
       "defect": "Lets a submission that only moves fences write a row.",
       "mutate": [

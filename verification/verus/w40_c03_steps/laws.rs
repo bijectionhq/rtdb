@@ -1,7 +1,7 @@
 //! Composition laws for the key homes, the site of an embedded database, interest checkpoints, restores in place, slot timers
 //! and decoded rows.
 
-use crate::{in_place_w40_step, interest_cuts_w40_step, key_home_w40_step, materialized_w40_step, row_deadlines_w40_step, series_w40_step, site_w40_step};
+use crate::{in_place_w40_step, key_home_w40_step, materialized_w40_step, series_w40_step, site_w40_step};
 use vstd::prelude::*;
 
 verus! {
@@ -58,13 +58,6 @@ proof fn a_published_creation_serves_its_own_kind(owner: site_w40_step::Profile,
 {
 }
 
-/// A checkpoint that is taken at one floor can be taken at every later one.
-proof fn a_later_floor_keeps_what_is_by_it(cut: Option<interest_cuts_w40_step::Cut>, version: u64, later: u64)
-    requires interest_cuts_w40_step::is_by(cut, version), version <= later,
-    ensures interest_cuts_w40_step::is_by(cut, later),
-{
-}
-
 /// A raised cut keeps every row that stood at the lower one.
 proof fn a_row_that_stands_goes_on_standing(foreign: bool, position: u64, cut: u64, later: u64)
     requires materialized_w40_step::stands(foreign, position, cut), cut <= later,
@@ -93,13 +86,5 @@ fn a_followed_head_is_another(asked: in_place_w40_step::Head, stands: Option<in_
     }
 }
 
-/// An append that arms a slot and takes it back leaves no timer behind and tells of no end.
-fn a_timer_taken_back_was_never_there() -> (out: bool)
-    ensures out,
-{
-    let armed = row_deadlines_w40_step::timer_turn(false, false, true, false);
-    let cancelled = row_deadlines_w40_step::timer_turn(false, true, false, armed.arms);
-    cancelled.drops && !cancelled.ends && !cancelled.arms
-}
 
 }

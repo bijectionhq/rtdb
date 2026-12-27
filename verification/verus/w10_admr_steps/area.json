@@ -69,7 +69,6 @@
     "proof::cell_step::seal_history_genesis_within": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::restore_chain_marker_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::pool_watch_follow_within": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
-    "proof::cell_step::fired_deadline_narrowed": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::due_table_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::confirm_scopes_nonempty": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
     "proof::cell_step::attach_route_name_valid": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
@@ -996,23 +995,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
           "function": "pool_watch_follow_within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_cell_fired_narrowed_requires_both": {
-      "defect": "fired_deadline_narrowed uses && instead of ||.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
-          "find": "pub fn fired_deadline_narrowed(purpose_nonempty: bool, prefix_nonempty: bool) -> bool {\n    purpose_nonempty || prefix_nonempty\n}",
-          "replace": "pub fn fired_deadline_narrowed(purpose_nonempty: bool, prefix_nonempty: bool) -> bool {\n    purpose_nonempty && prefix_nonempty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs",
-          "function": "fired_deadline_narrowed",
           "category": "postcondition not satisfied"
         }
       ]

@@ -89,8 +89,6 @@ const CELL_CALLS: &[(&str, CellCall)] = &[
     (cell_paths::SEALS_AFTER, CellCall::SealsAfter),
     (cell_paths::RESTORE_CHAIN, CellCall::RestoreChain),
     (cell_paths::FORK_FILTER_OPENING, CellCall::ForkFilterOpening),
-    (cell_paths::ARMED_DEADLINES, CellCall::ArmedDeadlines),
-    (cell_paths::FIRED_DEADLINES, CellCall::FiredDeadlines),
     (cell_paths::SERVING_SCOPE, CellCall::ServingScope),
     (cell_paths::WRITER_CONTINUATION, CellCall::WriterContinuation),
     (cell_paths::DATABASE_END, CellCall::DatabaseEnd),
@@ -227,25 +225,6 @@ impl CellService {
         self.response(run(&admitted, verbs::fork_filter_opening(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
-    /// One page of the pool's armed row deadlines.
-    async fn armed_deadlines(&self, request: Request<proto::ArmedDeadlinesRequest>) -> Result<Response<proto::ArmedDeadlinesReply>, Status> {
-        let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, CellCall::ArmedDeadlines)?;
-        let body = request.into_inner();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let backend = self.directory(&admitted, body.writer_epoch)?;
-        self.response(run(&admitted, verbs::armed_deadlines(&backend, body), RefusalEffect::NotApplied).await??)
-    }
-
-    /// One page of the pool's fired, unclaimed row deadlines.
-    async fn fired_deadlines(&self, request: Request<proto::FiredDeadlinesRequest>) -> Result<Response<proto::FiredDeadlinesReply>, Status> {
-        let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, CellCall::FiredDeadlines)?;
-        let body = request.into_inner();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let backend = self.directory(&admitted, body.writer_epoch)?;
-        self.response(run(&admitted, verbs::fired_deadlines(&backend, body), RefusalEffect::NotApplied).await??)
-    }
 
     /// One database's serving scope.
     async fn serving_scope(&self, request: Request<proto::ServingScopeRequest>) -> Result<Response<proto::ServingScopeReply>, Status> {
@@ -401,8 +380,6 @@ impl CellService {
             CellCall::SealsAfter => unary_route!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply, crate::protocol::decode::data::checked_codec()),
             CellCall::RestoreChain => unary_route!(service, request, restore_chain, proto::RestoreChainRequest, proto::RestoreChainReply, crate::protocol::decode::data::checked_codec()),
             CellCall::ForkFilterOpening => unary_route!(service, request, fork_filter_opening, proto::ForkFilterOpeningRequest, proto::ForkFilterOpeningReply, crate::protocol::decode::data::checked_codec()),
-            CellCall::ArmedDeadlines => unary_route!(service, request, armed_deadlines, proto::ArmedDeadlinesRequest, proto::ArmedDeadlinesReply, crate::protocol::decode::data::checked_codec()),
-            CellCall::FiredDeadlines => unary_route!(service, request, fired_deadlines, proto::FiredDeadlinesRequest, proto::FiredDeadlinesReply, crate::protocol::decode::data::checked_codec()),
             CellCall::ServingScope => unary_route!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply, crate::protocol::decode::data::checked_codec()),
             CellCall::WriterContinuation => unary_route!(service, request, writer_continuation, proto::WriterContinuationRequest, proto::WriterContinuationReply, crate::protocol::decode::data::checked_codec()),
             CellCall::ConfirmScopes => unary_route!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply, crate::protocol::decode::data::checked_codec()),
@@ -422,7 +399,7 @@ mod tests {
 
     const DIRECTORY: [&str; 10] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
-        cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE,
+        cell_paths::SERVING_SCOPE,
         cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
     ];
     const LIFECYCLE: [&str; 2] = [cell_paths::READ_SUSPENSION, cell_paths::LIST_FORKS];

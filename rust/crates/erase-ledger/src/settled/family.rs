@@ -77,51 +77,6 @@ pub fn second_reading(joined: &[Joined], forgets_times: bool) -> bool {
     if forgets_times { joined.len() == 0 } else { all_answered(joined) }
 }
 
-/// What a database of the family says of the rows that an entry names.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: settled_family
-pub enum NamedDeadlines {
-    /// It has no deadline of one of them.
-    Free,
-    /// It has one, or an append that nobody decided yet may add one.
-    Held,
-    /// It has no head yet, so nobody can say what it will be born with.
-    NotKnown,
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-// lean-link: settled_family = RTDB.Erase.SettledFamily.admits
-pub open spec fn deadline_passes_spec(said: Option<NamedDeadlines>, forgets_times: bool) -> bool {
-    match said {
-        None => true,
-        Some(answer) => answer is Free || (!forgets_times && answer is NotKnown),
-    }
-}
-}
-
-/// Whether a database lets an entry pass that names versions. `said` is none for one whose disposal is settled: it needs no
-/// answer, so a database that never got a head holds nothing once its failed birth ended. `forgets_times` says that the entry
-/// leaves with this review. Then nobody reads its times again, and "not known" waits. For the record alone it does not: the
-/// entry stays in the bucket, and whoever asks for a deadline reads it there.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == deadline_passes_spec(said, forgets_times),
-        said is None ==> out,
-        said is Some && out && forgets_times ==> said->0 is Free,
-        said is Some && said->0 is Held ==> !out,
-        !out ==> said is Some && (said->0 is Held || (forgets_times && said->0 is NotKnown)),
-))]
-pub fn deadline_passes(said: Option<NamedDeadlines>, forgets_times: bool) -> bool {
-    match said {
-        None | Some(NamedDeadlines::Free) => true,
-        Some(NamedDeadlines::Held) => false,
-        Some(NamedDeadlines::NotKnown) => !forgets_times,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,9 +90,5 @@ mod tests {
         assert!(!second_reading(&[unknown, born], false));
         assert!(!second_reading(&[born, unknown], false));
         assert!(second_reading(&[], true));
-        assert!(deadline_passes(Some(NamedDeadlines::NotKnown), false));
-        assert!(!deadline_passes(Some(NamedDeadlines::NotKnown), true));
-        assert!(!deadline_passes(Some(NamedDeadlines::Held), false));
-        assert!(deadline_passes(None, true));
     }
 }

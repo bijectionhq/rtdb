@@ -113,9 +113,8 @@ impl Footprint {
             }
             Mutation::AtomicAdd(delta) => self.row(delta.table.table_ref(), row_key(&delta.place, &delta.id)),
             Mutation::InstantSeries(edit) => self.row(edit.table.table_ref(), row_key(&edit.place, &edit.series_id)),
-            Mutation::RowDeadline(edit) => self.row(edit.address.key.table.clone(), edit.address.key.bytes.to_vec()),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-            | Mutation::DropTable { .. } | Mutation::RequireUnique(_) | Mutation::Erase(_) | Mutation::Interest(_)
+            | Mutation::DropTable { .. } | Mutation::RequireUnique(_) | Mutation::Erase(_)
             | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_)
             | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => self.wide_op(op),
         }

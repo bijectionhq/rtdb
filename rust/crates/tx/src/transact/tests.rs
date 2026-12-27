@@ -31,7 +31,7 @@ fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: test_key(key), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
         replayed: false, erasure: rtdb_history::erasure_time::legal_erase_by(Timestamp(30)),
-        adapter: None, reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
+        adapter: None, reservation_guard: None, admission: None, decision: None, 
     }
 }
 
@@ -78,7 +78,7 @@ fn applied_row(key: &[u8]) -> StoredReceipt {
     row.receipt.adapter = Some(Evidence::Applied {
         head: super::outcome::evidence_head(row.receipt.timed_cut()),
         batch_digest: [3; 32],
-        adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(),
+        adds: Vec::new(), 
         erasures: Vec::new(), fences: Vec::new(),
     });
     row
@@ -1853,45 +1853,6 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() -> Result<()> {
-    use rtdb_history::row_deadline::RowAddress;
-    use rtdb_fold_core::erasure::EraseMark;
-    let typed = TableRef::new("app", "orders");
-    let plain = TableRef::new("public", "orders");
-    let id = |key: &[u8]| EntityId::Binary(key.to_vec());
-    let now = Timestamp(100);
-    let cut = Cut { basis: Basis::new([1; 16], 7), system_time: now };
-    let open = Interval::new(now, Timestamp::MAX)?;
-    let effects = vec![
-        Effect::Delete { table: typed.clone(), id: id(b"sql"), valid: open, units: Default::default() },
-        Effect::DeletePlaced { table: typed.clone(), id: id(b"placed"), iid: rtdb_value::id::Iid::default(), valid: Interval::new(Timestamp(50), Timestamp::MAX)?, units: Default::default() },
-        Effect::Erase { table: typed.clone(), id: id(b"erased") },
-        Effect::EraseIid { table: typed.clone(), id: id(b"erased-placed"), iid: rtdb_value::id::Iid::default() },
-        Effect::EraseVersions { table: typed.clone(), id: id(b"visible"), iid: rtdb_value::id::Iid::default(), versions: Vec::<EraseMark>::new(), ends_visible: true, kept_counts: Default::default() },
-        Effect::EraseVersions { table: typed.clone(), id: id(b"history"), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: false, kept_counts: Default::default() },
-        Effect::Delete { table: typed.clone(), id: id(b"bounded"), valid: Interval::new(now, Timestamp(200))?, units: Default::default() },
-        Effect::Delete { table: typed.clone(), id: id(b"future"), valid: Interval::new(Timestamp(150), Timestamp::MAX)?, units: Default::default() },
-        Effect::Delete { table: plain.clone(), id: id(b"sql"), valid: open, units: Default::default() },
-    ];
-    let ended = [b"history".as_slice(), b"sql"].map(|key| rtdb_typed_model::submit::RowDeadlineAddress {
-        key: rtdb_typed_model::submit::Key { table: typed.clone(), bytes: key.to_vec().into() }, role: "expire".into(),
-    });
-    let removals = super::db_writer::row_removals(cut, &Metadata::default(), &effects, &ended);
-    let row = |key: &[u8]| RowAddress { table: typed.clone(), row_key: key.to_vec() };
-    assert_eq!(removals.slots, [(row(b"history"), "expire".to_owned())].into(), "a removed row's slots go with it");
-    assert_eq!(removals.rows, [row(b"sql"), row(b"placed"), row(b"erased"), row(b"erased-placed"), row(b"visible"), row(b"bounded")].into());
-    assert!(removals.tables.is_empty());
-
-    let mut metadata = Metadata::default();
-    metadata.define(typed.clone(), BranchTable { dropped: true, generation: 3, ..BranchTable::default() });
-    metadata.define(TableRef::new("app", "recreated"), BranchTable { generation: 7, ..BranchTable::default() });
-    metadata.define(TableRef::new("app", "evolved"), BranchTable { generation: 3, ..BranchTable::default() });
-    metadata.define(plain.clone(), BranchTable { dropped: true, generation: 7, ..BranchTable::default() });
-    let removals = super::db_writer::row_removals(cut, &metadata, &[], []);
-    assert_eq!(removals.tables, [typed, TableRef::new("app", "recreated")].into(), "a drop, and a drop the record redefines after");
-    Ok(())
-}
 
 /// SHARD-v2 R44: a kept event is authenticated against the sealed record that ends it and the applying head before anything
 /// settles: one naming another cut, owner, row, place, version, generation or database, or whose expiry evidence shows the row
@@ -2253,7 +2214,7 @@ impl RowHistories for WholeHistories<'_> {
     fn catalog_rows(&self, table: &TableRef) -> Result<Vec<&[rtdb_format::event::StoredEvent]>> { RowHistories::catalog_rows(self.0, table) }
 }
 
-/// `record` stages the same rows, index entries, deadlines and sections at `state` from the versions that stand as from every
+/// `record` stages the same rows, index entries and sections at `state` from the versions that stand as from every
 /// version. So a record that a build with the whole histories ordered replays to what that build derived.
 async fn assert_whole_histories_derive_the_same(
     state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &ResolvedTransact,
@@ -3126,12 +3087,12 @@ async fn evidence_that_was_not_read_names_its_kind_and_a_table_of_the_request_al
     let seats = BoundedSeats::new().await?;
     let named = rtdb_typed_model::model::TableName::new("app", "orders").unwrap();
     let request = BTreeSet::from([named.clone()]);
-    let answer = |table: &rtdb_typed_model::model::TableName| super::checked::evidence_not_read(seats.author.cut().basis, Piece::Deadlines, table, &request);
+    let answer = |table: &rtdb_typed_model::model::TableName| super::checked::evidence_not_read(seats.author.cut().basis, Piece::Rows, table, &request);
     let told = answer(&named);
     assert_eq!((told.code.clone(), told.table(), told.missing_evidence()),
-        (crate::errors::EVIDENCE_NOT_READ, Some("app.orders"), Some("row deadlines")));
+        (crate::errors::EVIDENCE_NOT_READ, Some("app.orders"), Some("rows")));
     let other = answer(&rtdb_typed_model::bound::bounds_table().table);
-    assert_eq!((other.table(), other.missing_evidence()), (None, Some("row deadlines")));
+    assert_eq!((other.table(), other.missing_evidence()), (None, Some("rows")));
     assert!(!other.message.unwrap().contains("sys."));
     Ok(())
 }
@@ -3499,7 +3460,6 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
                 adapter: Some(CLOCK_REFUSED),
                 reservation_guard: None,
                 admission: None, decision: None,
-                cancelled_deadlines: Vec::new(),
             },
             fingerprint,
             receipt_namespace: None,

@@ -811,15 +811,8 @@ impl Forks<'_> {
                 .census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let stored_census = self.database.persist_census_snapshot(writer_epoch, at_lsn, &census).await?;
             let sections = self.awake_sections(writer_epoch, at_lsn, &restore, time, &stored_census).await?;
-            self.arm_restored_index_stages(Version(restore.position), restore.cap).await?;
-            let rewind = match &self.database.options.row_deadline_store {
-                Some(objects) => {
-                    let (index, roots) = self.database.open_row_deadlines(objects).await?;
-                    Some(self.restored_deadlines(&index, roots, Version(restore.position), restore.cap, at_version, time).await?)
-                }
-                None => None,
-            };
-            let restore_opening = self.database.writes().append_restore(writer_epoch, sections, rewind).await?;
+            self.arm_restored_maintenance(Version(restore.position), restore.cap).await?;
+            let restore_opening = self.database.writes().append_restore(writer_epoch, sections).await?;
             self.claim_restore_census(at_version, &stored_census).await;
             self.settle_awake_restore(writer_epoch, at_lsn, restore_opening).await?;
             Ok(Restored { cap: point.cap, at: through.0, root })
@@ -833,10 +826,6 @@ impl Forks<'_> {
         if let Err(error) = self.database.finish_restore(writer_epoch, at_lsn, restore_opening).await {
             self.database.writes().recover_unsettled();
             return Err(error.with_prior_use_unknown());
-        }
-        if let Err(error) = self.report_restored_deadlines().await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
-                "The pool still holds timers of undone row deadlines; each finds its slot gone when it fires");
         }
         // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
         if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
@@ -1056,11 +1045,6 @@ impl Forks<'_> {
             scope.cell == log.db.cell.as_str(),
         ) {
             return Err(invalid_restore());
-        }
-        // The restored deadlines reach the pool and the head in one order only while the claim hides the head. A log
-        // without scoped heads has no claim, so a database whose deadlines fire in a pool never restores over one.
-        if log.scoped_heads().is_none() && self.database.options.due_reporter.is_some() {
-            return Err(log_anomaly(Refusal::InvalidBasis));
         }
         Ok(())
     }
@@ -1289,7 +1273,7 @@ impl Forks<'_> {
         let port = ShowPort {
             forks: &*self, ordinary_log, log, base, working, epoch, at, publication, root: &root, segment: &segment, end: &end,
             retry, recorded: &recorded, sealed_restore: &sealed_restore, standing, admission: Some(admission),
-            pack: None, deadlines: None, sealed: None, stored: None,
+            pack: None, sealed: None, stored: None,
         };
         let Ok((shown, port)) = drive(lent(show_run::begin(log.scoped_heads().is_some()), port), |(ask, mut port)| async move {
             let told = port.act(ask).await.unwrap_or_else(show_run::Told::Failed);
@@ -1636,143 +1620,30 @@ impl Forks<'_> {
         }.run(named).await
     }
 
-    /// Stages the slots a parked restore returns the row deadlines to, and arms what they owe before the head that names
-    /// them is public: the timers and the wake for the first automatic expiry. A crash after that head leaves nothing for a
-    /// later caller to arm. The restore's receipt is stored, so no
-    /// declared loss gives this restore up and none of these outlives it. The claim keeps every other reader from the head
-    /// meanwhile, so no review judges a timer armed here ([`rtdb_dues::HeadRead`]).
-    async fn stage_restored_row_deadlines(
-        &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
-    ) -> Result<Option<(rtdb_history::row_deadline::RowDeadlineRoots, rtdb_history::row_deadline::RowDeadlineRoots)>> {
-        let Some((index, pre_roots, rewind)) = self.deadlines_to_restore(log, base, position, cap, restore_at).await? else {
-            return Ok(None);
-        };
-        let restored_cut = rewind.cut;
-        let restored = super::writer::row_deadlines::DeadlineEdits::stage_parked_restore(&index, pre_roots, rewind).await?;
-        if let Some(reporter) = &self.database.options.due_reporter {
-            for timer in &restored.armed {
-                reporter.arm_row_deadline(self.database.options.database, timer).await?;
-            }
-            self.record_refired(reporter.as_ref(), &restored).await?;
-        }
-        self.arm_restored_expiry(index, pre_roots, restored.roots, restored_cut, restore_at).await
-    }
-
-    /// What [`Self::stage_restored_row_deadlines`] starts from, or `None` where the database has no deadline to restore: the
-    /// index, the roots that `base` names and what the restore returns them to.
-    async fn deadlines_to_restore<'s>(
-        &'s self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
-    ) -> Result<Option<(
-        rtdb_row_deadline_store::RowDeadlineIndex<'s>, rtdb_history::row_deadline::RowDeadlineRoots, rtdb_row_deadline_store::RestoredDeadlines,
-    )>> {
-        use rtdb_row_deadline_store::RowDeadlineIndex;
-        use rtdb_history::row_deadline::RowDeadlineRoots;
-        use rtdb_log::deadline::{RowDeadlineHead};
-
-        let Some(objects) = self.database.options.row_deadline_store.as_ref() else { return Ok(None); };
-        let RowDeadlineHead::Open(pre_roots) = log.read_row_deadline_head(base).await.map_err(log_anomaly)? else {
-            return Ok(None);
-        };
-        let witnessed_upper = rtdb_log::KeeperTime::new(log).witness().await?.upper();
-        let index = RowDeadlineIndex::new(objects, &self.database.options.memory, log.db.cell.as_str(), Db(log.database()));
-        let rewind = self.restored_deadlines(&index, pre_roots, Version(position), cap, Version(restore_at), witnessed_upper).await?;
-        let head = self.database.require_prefix()?.transactions.head();
-        if plan_step::restore_deadlines_empty(
-            pre_roots == RowDeadlineRoots::default(),
-            rewind.folded.rows.is_empty(),
-            super::expiry::has_expiry_indexes(head, rewind.cut),
-        ) {
-            return Ok(None);
-        }
-        Ok(Some((index, pre_roots, rewind)))
-    }
-
-    /// Records the fires that a parked restore brings back.
-    async fn record_refired(
-        &self, reporter: &dyn rtdb_dues::DueReporter, restored: &super::writer::row_deadlines::RestoredRoots,
-    ) -> Result<()> {
-        for fired in &restored.refired {
-            reporter.record_fired_row_deadline(self.database.options.database, fired).await?;
-        }
-        Ok(())
-    }
-
-    /// Seeds the automatic expiry of the restored cut over the roots `next`, and arms the first row expiry that the
-    /// result owes. Answers the step from `pre_roots`.
-    async fn arm_restored_expiry(
-        &self, index: rtdb_row_deadline_store::RowDeadlineIndex<'_>, pre_roots: rtdb_history::row_deadline::RowDeadlineRoots,
-        next: rtdb_history::row_deadline::RowDeadlineRoots, restored_cut: rtdb_value::coord::TimedCut, restore_at: u64,
-    ) -> Result<Option<(rtdb_history::row_deadline::RowDeadlineRoots, rtdb_history::row_deadline::RowDeadlineRoots)>> {
-        let head = self.database.require_prefix()?.transactions.head();
-        let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
-        if let Some(reporter) = &self.database.options.due_reporter {
-            if let Some(at_micros) = index.next_automatic_expiry(next).await? {
-                reporter.arm_row_expiry(self.database.options.database, at_micros).await?;
-            }
-        }
-        Ok(Some((pre_roots, next)))
-    }
-
     /// Arms the end of each index stage that a restore to `position` brings back. A stage that ended above the cap stands
     /// again, and its timer went when it fired. No writer answers a fire before the restore is over, so none ends here in vain.
-    async fn arm_restored_index_stages(&self, position: Version, cap: Timestamp) -> Result<()> {
+    async fn arm_restored_maintenance(&self, position: Version, cap: Timestamp) -> Result<()> {
         use rtdb_history::succession::{Succession, Timers, timers};
 
         let Timers {
             index_stages,
-            deadlines: _, first_expiry: _, // `stage_restored_row_deadlines` arms them, and an open writer its own
+            first_expiry,
             report: _, follow_up: _, // the database already has them
         } = timers(Succession::Restore);
         let options = &self.database.options;
-        let Some(reporter) = options.due_reporter.as_ref().filter(|_| index_stages) else { return Ok(()) };
+        let Some(reporter) = options.due_reporter.as_ref() else { return Ok(()) };
         let cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(options.database.into_bytes(), position.0), system_time: cap,
         };
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
+        if first_expiry && let Some(expiry) = self.database.expiry_page_at(&head, cut, i64::MAX, None).await?.first() {
+            reporter.arm_row_expiry(options.database, expiry.at_micros).await?;
+        }
+        if !index_stages { return Ok(()); }
         for expiry in rtdb_writer_index::index_stages::standing_index_stages(&head, &self.database.buffers, &options.memory, cut).await? {
             reporter.arm_index_stage_expiry(options.database, expiry).await?;
         }
         Ok(())
-    }
-
-    /// What a restore to `position` recorded at `marker` returns the row deadlines to. `roots` stand before the restore.
-    async fn restored_deadlines(
-        &self, index: &rtdb_row_deadline_store::RowDeadlineIndex<'_>, roots: rtdb_history::row_deadline::RowDeadlineRoots,
-        position: Version, cap: Timestamp, marker: Version, witnessed_upper: Timestamp,
-    ) -> Result<rtdb_row_deadline_store::RestoredDeadlines> {
-        let cut = rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position.0),
-            system_time: cap,
-        };
-        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
-        let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
-            &head, &self.database.buffers, &self.database.options.memory, cut,
-        ).await?;
-        let interests = self.database.standing_interests(&head, cut, index.interests_at(roots, position).await?).await?;
-        Ok(rtdb_row_deadline_store::RestoredDeadlines { folded, interests, cut, marker, witnessed_upper })
-    }
-
-    /// Brings the pool's timers in step with the slots a restore settled. The timers the restore arms were armed before its
-    /// record, so this only withdraws those it undid.
-    async fn report_restored_deadlines(&self) -> Result<()> {
-        use rtdb_row_deadlines::{armed_timers, pending_timers};
-        use rtdb_row_deadline_store::RowDeadlineIndex;
-        use rtdb_log::deadline::RowDeadlineHead;
-        use rtdb_dues::HeldDeadlines;
-
-        let options = &self.database.options;
-        let (Some(objects), Some(reporter)) = (&options.row_deadline_store, &options.due_reporter) else { return Ok(()) };
-        let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
-        reporter.reconcile_row_deadlines(options.database, Box::pin(async move {
-            let observed = log.head().await.map_err(log_anomaly)?;
-            let roots = match RowDeadlineHead::from_head(&observed) {
-                Ok(RowDeadlineHead::Open(roots)) => roots,
-                Ok(_) | Err(Refusal::Busy) => return Ok(None),
-                Err(error) => return Err(log_anomaly(error)),
-            };
-            let slots = RowDeadlineIndex::new(objects, &options.memory, log.db.cell.as_str(), Db(log.database())).all_slots(roots).await?;
-            Ok(Some(HeldDeadlines { armed: armed_timers(&slots), fired: pending_timers(&slots) }))
-        })).await
     }
 
     async fn open_restore_base(&mut self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_fold_persisted::durable_roots::RootRef>> {
@@ -1890,8 +1761,6 @@ struct ShowPort<'r, 'a> {
     admission: Option<ParkAdmission>,
     /// The pack that this writer stored and the archive does not name yet.
     pack: Option<rtdb_reclaim_ledger::seal_archive::Pack>,
-    /// The roots of row deadlines before the restore and after it.
-    deadlines: Option<(rtdb_history::row_deadline::RowDeadlineRoots, rtdb_history::row_deadline::RowDeadlineRoots)>,
     /// The private head on the restored root.
     sealed: Option<Versioned<Head>>,
     stored: Option<super::flush::StoredCut>,
@@ -1932,19 +1801,14 @@ impl ShowPort<'_, '_> {
                 let read = forks.database.fork_history().recorded_restore(retry).await?;
                 return Ok(Told::Same(read.as_ref() == Some(recorded)));
             }
-            Ask::Stages => forks.arm_restored_index_stages(Version(restore.position), restore.cap).await?,
-            Ask::Deadlines => {
-                self.deadlines = forks.stage_restored_row_deadlines(log, base, restore.position, restore.cap, restore.at).await?;
-                return Ok(Told::Staged(self.deadlines.is_some()));
-            }
+            Ask::Stages => forks.arm_restored_maintenance(Version(restore.position), restore.cap).await?,
             Ask::Park => {
-                let (restored_deadlines, standing) = (self.deadlines, self.standing.take());
+                let standing = self.standing.take();
                 let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
-                let step = restored_deadlines.map(|(from, next)| rtdb_log::deadline::RootsStep::new(from, next));
                 let fence = Checkpoint::decode(&end.bytes()).ok_or_else(invalid_restore)?;
                 let (park, stored) = root.store(forks.database.store.as_ref(), log, epoch, root.on(fence)?, end.end()).await?;
                 self.stored = Some(stored);
-                let sealed = log.seal_parked_rewind(working, park, cut, step, standing, end)
+                let sealed = log.seal_parked_rewind(working, park, cut, standing, end)
                     .await.map_err(write_anomaly)?;
                 self.sealed = Some(sealed);
             }
@@ -1952,13 +1816,6 @@ impl ShowPort<'_, '_> {
                 let sealed = self.sealed.as_ref().ok_or_else(invalid_restore)?;
                 let admission = self.admission.take().ok_or_else(invalid_restore)?;
                 forks.expose_restore(log, epoch, sealed, recorded, admission, self.stored.take()).await?;
-            }
-            // Without scoped heads no pool holds this database's deadlines, so nothing waits for these roots.
-            Ask::Roots => {
-                let (from, roots) = self.deadlines.ok_or_else(invalid_restore)?;
-                // They were staged from the roots of `base`. A head that names others by now refuses them.
-                let over = rtdb_log::deadline::HeadRoots::of(self.sealed.take().ok_or_else(invalid_restore)?).map_err(log_anomaly)?;
-                self.sealed = Some(ordinary_log.publish_head_roots(over.step(from, roots)).await.map_err(write_anomaly)?);
             }
         }
         Ok(Told::Done)
@@ -2672,33 +2529,11 @@ impl ForkHistory<'_> {
             Timestamp(port_step::time_or_least(floor.time_micros)), inherited, ()).await
     }
 
-    /// Refuses a restore to `position` at or below an erase whose entry the ledger of its database retired. The refusal names the
-    /// earliest version to which a restore still goes, once the masks of this head know of the retirement.
     async fn require_unretired_basis(&self, position: u64, floor: u64) -> Result<()> {
         let options = &self.database.options;
-        let Err(refused) = rtdb_erase_ledger::retirement::require_lineage_basis(
+        rtdb_erase_ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &options.domain, options.database, position,
-        ).await else { return Ok(()) };
-        Err(match self.require_named_erases(position, floor) {
-            Err(named) if named.code == refused.code => named,
-            _ => refused,
-        })
-    }
-
-    /// Refuses a restore to `position` that can undo an erase whose entry is retired. Nothing names the rows of such an erase
-    /// any more, so the restore could bring back a deadline or a change interest of a row that is gone. An erase of an ancestor
-    /// counts from the version at which this history took it over. It is judged on the masks that the restore follows, and
-    /// before the record: a restore whose record stands is finished and never refused.
-    pub(super) fn require_named_erases(&self, position: u64, floor: u64) -> Result<()> {
-        use rtdb_history::row_deadline::retired_erase::earliest_restore;
-
-        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
-        let Some(unnamed) = head.unnamed_erase_after(Version(position)) else { return Ok(()) };
-        let refused = rtdb_erase_ledger::retirement::erase_retired();
-        Err(match earliest_restore(unnamed.0, floor, self.restore_head()?.0) {
-            Some(floor) => refused.with_remedy(rtdb_value::error::Remedy::CutBeforeFloor { floor }),
-            None => refused,
-        })
+        ).await
     }
 
     fn unwoken_version(&self) -> Result<Option<Version>> {
@@ -3225,7 +3060,7 @@ impl AwakePort<'_, '_> {
             }
             Ask::Place => return self.place(),
             Ask::Erases => forks.database.erasure_work().refresh_ledgers_now().await?,
-            Ask::Name { position } => forks.database.fork_history().require_named_erases(position, self.floor)?,
+            Ask::Name { position } => forks.database.fork_history().require_unretired_basis(position, self.floor).await?,
         }
         Ok(Told::Done)
     }
@@ -3269,7 +3104,7 @@ impl HiddenPort<'_, '_> {
             // ancestor can still erase: its entry stands in its own ledger, and every read and every finisher of this
             // restore takes it from there. This database's own erase needs the head, which the mark hides.
             Ask::Erases => forks.database.erasure_work().refresh_ledgers_now().await?,
-            Ask::Name { position } => forks.database.fork_history().require_named_erases(position, self.floor)?,
+            Ask::Name { position } => forks.database.fork_history().require_unretired_basis(position, self.floor).await?,
         }
         Ok(Told::Done)
     }

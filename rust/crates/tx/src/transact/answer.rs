@@ -212,7 +212,6 @@ pub(super) struct Answer<'a> {
     pub(super) outcome: Decision<&'a [u8], Vec<usize>>,
     pub(super) erasure: Option<i64>,
     pub(super) adapter: Option<Adapter<&'a [u8]>>,
-    pub(super) cancelled_deadlines: Vec<&'a [u8]>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -221,7 +220,6 @@ pub(super) struct Fields {
     pub(super) outcome: Decision<Seq<u8>, Seq<usize>>,
     pub(super) erasure: Option<i64>,
     pub(super) adapter: Option<Adapter<Seq<u8>>>,
-    pub(super) cancelled_deadlines: Seq<Seq<u8>>,
 }
 
 impl Fields {
@@ -242,7 +240,6 @@ impl<'a> Answer<'a> {
         Fields {
             outcome: decision_fields(self.outcome), erasure: self.erasure,
             adapter: optional_adapter(self.adapter),
-            cancelled_deadlines: submessage::borrowed(self.cancelled_deadlines@),
         }
     }
 }
@@ -263,12 +260,12 @@ pub(super) open spec fn carried(value: Option<Adapter<Seq<u8>>>) -> Seq<u8> {
 
 pub(super) closed spec fn bytes(f: Fields) -> Seq<u8> {
     submessage::bytes(34, decision_bytes(f.outcome)) +
-        (erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines)))
+        (erased(f.erasure) + carried(f.adapter))
 }
 
 pub(super) proof fn parts(f: Fields)
     ensures bytes(f) == submessage::bytes(34, decision_bytes(f.outcome)) +
-        (erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines))),
+        (erased(f.erasure) + carried(f.adapter)),
 {}
 
 spec fn time(input: Seq<u8>) -> Option<(Option<i64>, Seq<u8>)> {
@@ -294,13 +291,6 @@ spec fn attachment(input: Seq<u8>) -> Option<(Option<Adapter<Seq<u8>>>, Seq<u8>)
     }
 }
 
-spec fn deadlines(input: Seq<u8>) -> Option<Seq<Seq<u8>>> {
-    match submessage::scan(74, input, Seq::empty()) {
-        Some((rows, end)) if end.len() == 0 => Some(rows),
-        _ => None,
-    }
-}
-
 spec fn first(input: Seq<u8>) -> Option<(Decision<Seq<u8>, Seq<usize>>, Seq<u8>)> {
     match submessage::parse(input, 34) {
         Some((branch, rest)) => match decision(branch) {
@@ -315,12 +305,7 @@ pub(super) closed spec fn parse(input: Seq<u8>) -> Option<Fields> {
     match first(input) {
         Some((outcome, next)) => match time(next) {
             Some((erasure, rest)) => match attachment(rest) {
-                Some((adapter, tail)) => match deadlines(tail) {
-                    Some(cancelled_deadlines) => Some(Fields {
-                        outcome, erasure, adapter, cancelled_deadlines,
-                    }),
-                    None => None,
-                },
+                Some((adapter, tail)) => if tail.len() == 0 { Some(Fields { outcome, erasure, adapter }) } else { None },
                 None => None,
             },
             None => None,
@@ -347,12 +332,12 @@ pub(super) proof fn no_replay_field(d: Decision<Seq<u8>, Seq<usize>>, suffix: Se
 pub(super) proof fn marker_cost(f: Fields, marker: u8)
     requires declared(f.outcome), bytes(f).len() <= u64::MAX,
     ensures ({
-        let suffix = erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines));
+        let suffix = erased(f.erasure) + carried(f.adapter);
         let extra = submessage::bytes(34, decision_bytes(f.outcome)) + (seq![40u8] + (seq![marker] + suffix));
         extra.len() == bytes(f).len() + 2 && parse(extra).is_none()
     }),
 {
-    let suffix = erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines));
+    let suffix = erased(f.erasure) + carried(f.adapter);
     no_replay_field(f.outcome, seq![marker] + suffix);
 }
 }
@@ -397,20 +382,7 @@ fn attached(input: &[u8]) -> Option<(Option<Adapter<&[u8]>>, &[u8])> {
     Some((Some(adapter(body)?), rest))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.is_none() == deadlines(input@).is_none(),
-    out matches Some(rows) ==> deadlines(input@) == Some(submessage::borrowed(rows@)) &&
-        input@ == submessage::rows(74, submessage::borrowed(rows@)),
-))]
-fn cancelled(input: &[u8]) -> Option<Vec<&[u8]>> {
-    let (rows, end) = submessage::unpack(input, 74)?;
-    if !end.is_empty() { return None; }
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(input@ =~= submessage::rows(74, submessage::borrowed(rows@))); }
-    Some(rows)
-}
-
-/// Consume the entire suffix. Unexpected fields cannot hide in the deadline list.
+/// Consume the entire suffix. Reject unexpected fields.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_none() == parse(input@).is_none(),
     out matches Some(a) ==> parse(input@) == Some(a.fields()) && input@ == bytes(a.fields()) &&
@@ -420,26 +392,14 @@ pub(super) fn split(input: &[u8]) -> Option<Answer<'_>> {
     let (outcome, next) = open_decision(input)?;
     let (erasure, rest) = erasure(next)?;
     let (adapter, tail) = attached(rest)?;
-    let cancelled_deadlines = cancelled(tail)?;
-    Some(Answer { outcome, erasure, adapter, cancelled_deadlines })
+    if !tail.is_empty() { return None; }
+    Some(Answer { outcome, erasure, adapter })
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-proof fn recover_deadlines(rows: Seq<Seq<u8>>)
-    requires forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i].len() <= u64::MAX,
-    ensures
-        deadlines(submessage::rows(74, rows)) == Some(rows),
-        submessage::rows(74, rows).len() == 0 || submessage::rows(74, rows)[0] == 74,
-{
-    let tail = submessage::rows(74, rows);
-    submessage::with_rows(74, rows, Seq::empty());
-    assert(tail + Seq::<u8>::empty() =~= tail);
-    assert(submessage::scan(74, tail, Seq::empty()) == Some((rows, Seq::<u8>::empty())));
-}
-
 proof fn recover_attachment(a: Option<Adapter<Seq<u8>>>, tail: Seq<u8>)
-    requires carried(a).len() <= u64::MAX, tail.len() == 0 || tail[0] == 74,
+    requires carried(a).len() <= u64::MAX, tail.len() == 0,
     ensures
         attachment(carried(a) + tail) == Some((a, tail)),
         (carried(a) + tail).len() == 0 || (carried(a) + tail)[0] != 48,
@@ -471,7 +431,7 @@ proof fn recover_erasure(e: Option<i64>, rest: Seq<u8>)
 }
 
 /// Recover every choice, failed guard and occurrence in order. The refusal
-/// details, adapter payloads and cancelled deadlines are byte strings
+/// details and adapter payloads are byte strings
 /// here. Their own interpreters can still reject them.
 pub(super) proof fn recover(f: Fields)
     requires
@@ -479,17 +439,11 @@ pub(super) proof fn recover(f: Fields)
         declared(f.outcome),
     ensures parse(bytes(f)) == Some(f),
 {
-    let rows = f.cancelled_deadlines;
-    let tail = submessage::rows(74, rows);
+    let tail = Seq::<u8>::empty();
     let rest = carried(f.adapter) + tail;
     let next = erased(f.erasure) + rest;
     submessage::appended(34, decision_bytes(f.outcome), next);
     recover_decision(f.outcome);
-    assert forall|i: int| 0 <= i < rows.len() implies #[trigger] rows[i].len() <= u64::MAX by {
-        submessage::next_row(74, rows, i);
-        submessage::prefix_bound(74, rows, i + 1);
-    }
-    recover_deadlines(rows);
     recover_attachment(f.adapter, tail);
     recover_erasure(f.erasure, rest);
 }

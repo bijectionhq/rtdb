@@ -74,15 +74,6 @@ pub(super) fn same_authority(authority: Authority) -> bool {
     }
 }
 
-/// A trim replaces slots from one precise annex and must not overwrite an append in flight.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (version == prepared && !pending),
-))]
-// lean-link: floor_raise = RTDB.Serve.RestorableFloor.trimReady
-pub(super) fn trim_ready(version: u64, prepared: u64, pending: bool) -> bool {
-    !pending && prepared == version
-}
-
 /// A competing raise can satisfy this request, including exactly at the requested floor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (target <= stored),
@@ -125,70 +116,3 @@ pub(super) fn judge(found: Found, target: u64, at: u64) -> Raise {
     }
 }
 
-/// Whether the group reserved at `reserved` keeps the floor below `at`. Its outcome is not decided, and only the log says it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match reserved {
-        Some(group) => group <= at,
-        None => false,
-    },
-))]
-// lean-link: floor_raise = RTDB.Serve.RestorableFloor.deadlineBlocks
-pub(super) fn held_by(reserved: Option<u64>, at: u64) -> bool {
-    match reserved {
-        Some(reserved) => reserved <= at,
-        None => false,
-    }
-}
-
-/// What one write of a serving head's annex does.
-#[derive(Clone, Copy)]
-pub(super) enum HotEdit {
-    /// The floor stands and there is nothing to trim.
-    Nothing,
-    /// A reserved group holds the floor.
-    Held,
-    /// The trim was prepared over another annex, or a group is reserved.
-    Moved,
-    Write { raises: bool },
-}
-
-/// Judges the one write of a serving head that raises the floor to `target`, at the log position `at`, and lands a prepared
-/// trim. `trim` says of that trim, if there is one, whether the annex is the one it was prepared over and has no reserved
-/// group.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures ({
-        let held = floor < target && reserved is Some && reserved->Some_0 <= at;
-        match out {
-            HotEdit::Nothing => target <= floor && trim is None,
-            HotEdit::Held => held,
-            HotEdit::Moved => !held && trim == Some(false),
-            HotEdit::Write { raises } => !held && trim != Some(false) && raises == (floor < target) && (raises || trim is Some),
-        }
-    }),
-))]
-pub(super) fn judge_hot(floor: u64, target: u64, reserved: Option<u64>, at: u64, trim: Option<bool>) -> HotEdit {
-    let raises = floor < target;
-    if raises && held_by(reserved, at) { return HotEdit::Held; }
-    match trim {
-        Some(false) => HotEdit::Moved,
-        Some(true) => HotEdit::Write { raises },
-        None => if raises { HotEdit::Write { raises } } else { HotEdit::Nothing },
-    }
-}
-
-/// Keep the cut and its archive position together even when only the deadline directory changes.
-/// The directory itself may be empty, so a staged removal differs from leaving it untouched.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out.0 == if raises { proposed.0 } else { current.0 },
-        out.1 == if raises { Some(proposed.1) } else { current.1 },
-        out.2 == match trim { Some(to) => to, None => slots },
-))]
-pub(super) fn hot_fields<F, A, S>(
-    raises: bool, current: (F, Option<A>), proposed: (F, A), slots: S, trim: Option<S>,
-) -> (F, Option<A>, S) {
-    let (candidate, at) = proposed;
-    let (floor, archive) = if raises { (candidate, Some(at)) } else { current };
-    let directory = match trim { Some(to) => to, None => slots };
-    (floor, archive, directory)
-}

@@ -1,0 +1,96 @@
+//! What a database owes while no writer may be running, as the `due/` timers the control plane arms
+//! (SPEC r4 §5.5). A timer never seals: on fire it sends a request into the pool, and the act re-reads what it depends on.
+//!
+//! A pin is inert once a keeper-witnessed lower bound passes its expiry, with nothing folded or written
+//! (`DbHead::live_pins`): a parked database's expired pin needs only a `Collect` then, whose
+//! collector fetches its own witness, to let its history go. Nothing wakes the database for it.
+
+#[cfg(test)]
+use rtdb_fold_persisted::obligations::{DeriveInput, Disposition, EndDisposition, derive};
+use rtdb_history::attachment::due::{DuePurpose, DueSet};
+
+use rtdb_store::register::Millis;
+use crate::maintenance::due_queue::DueKind;
+
+#[path = "due_commit_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_commit_step;
+use due_commit_step::Owed;
+
+/// One timer a database owes: `kind` at `at` (pacing milliseconds).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Due {
+    pub kind: DueKind,
+    pub at: Millis,
+}
+
+/// What `purpose` asks of the pool at the commit. The report arms the other purposes by themselves.
+fn owed(purpose: &DuePurpose) -> Owed {
+    match *purpose {
+        DuePurpose::Erase { due_at_micros } => Owed::Erase(due_at_micros),
+        DuePurpose::Collect { due_at_micros } => Owed::Collect(due_at_micros),
+        DuePurpose::PinExpiry { at_micros } => Owed::PinExpiry(at_micros),
+        DuePurpose::Dispose { at_micros } => Owed::Dispose(at_micros),
+        DuePurpose::RowExpiry { at_micros } => Owed::RowExpiry(at_micros),
+        DuePurpose::ReceiptReclamation { at_micros } => Owed::ReceiptReclamation(at_micros),
+        DuePurpose::FinishErase => Owed::FinishErase,
+        _ => Owed::Elsewhere,
+    }
+}
+
+/// The commit-time pool due items derived from a whole [`DueSet`], earliest first.
+pub fn due_commit(set: &DueSet) -> Vec<Due> {
+    let timers = set.entries.iter().filter_map(|purpose| due_commit_step::armed(owed(purpose)));
+    let mut items: Vec<Due> = timers.map(|(kind, at)| Due { kind, at }).collect();
+    items.sort_by_key(|due| (due.at, due.kind));
+    items.dedup();
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_expiry_sweep_paces_the_wake_at_or_after_the_writer_due_time() {
+        let set = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 10_001 }]);
+        assert_eq!(due_commit(&set), [Due { kind: DueKind::RowExpiry, at: 11 }]);
+        assert_eq!(DueKind::RowExpiry.as_str(), "row_expiry");
+    }
+
+    #[test]
+    fn receipt_reclamation_arms_maintenance_at_or_after_earliest_horizon() {
+        let set = DueSet::from_iter([DuePurpose::ReceiptReclamation { at_micros: 10_001 }]);
+        assert_eq!(due_commit(&set), [Due { kind: DueKind::Maintenance, at: 11 }]);
+    }
+
+    /// Unrun.
+    #[test]
+    fn an_unfinished_erase_is_due_immediately_until_the_database_ends() {
+        let input = DeriveInput { has_unfinished_erase: true, ..DeriveInput::default() };
+        for disposition in [Disposition::Serving, Disposition::Parked] {
+            assert_eq!(due_commit(&derive(&input, disposition)), [Due { kind: DueKind::FinishErase, at: 0 }]);
+            assert!(due_commit(&derive(&DeriveInput::default(), disposition)).is_empty(), "the last removal ends it");
+        }
+        assert!(derive(&input, Disposition::Ended(EndDisposition::Moved)).is_empty());
+    }
+
+    #[test]
+    fn an_open_erase_owes_its_job_now_and_nothing_else() {
+        let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: None }]);
+        assert_eq!(due_commit(&set), [Due { kind: DueKind::Erasure, at: 0 }]);
+        assert!(due_commit(&DueSet::empty()).is_empty(), "nothing owed arms nothing");
+    }
+
+    #[test]
+    fn collection_and_pin_expiry_arm_only_collection_timers() {
+        let set = DueSet::from_iter([
+            DuePurpose::Collect { due_at_micros: None },
+            DuePurpose::PinExpiry { at_micros: 100_000 },
+        ]);
+        assert_eq!(due_commit(&set), [
+            Due { kind: DueKind::Collect, at: 0 },
+            Due { kind: DueKind::Collect, at: 100 },
+        ]);
+    }
+}

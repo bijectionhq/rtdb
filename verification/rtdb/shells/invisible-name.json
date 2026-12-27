@@ -50,7 +50,7 @@
         "rust/crates/session/src/serving/held_query_delivery.rs"
       ],
       "require": {
-        "held egress waits only for its producing placement": "(?s)let token = &self\\.token;\\s*let deadline = self\\.monotonic\\.now\\(\\)\\.saturating_add\\(REOPEN_WAIT\\);\\s*loop \\{\\s*let replacement = self\\.catalog\\.database\\(&self\\.name\\)\\.map\\(\\|current\\| \\{\\s*let continues = current\\.attachment_generation\\(\\)\\.continues\\(token\\);\\s*\\(current, continues\\)\\s*\\}\\);\\s*if let Some\\(current\\) = step::replacement\\(replacement\\) \\{\\s*return Ok\\(current\\);\\s*\\}\\s*if !self\\.catalog\\.reopen_settled\\(&self\\.name, token, self\\.monotonic\\.as_ref\\(\\), deadline\\)\\.await \\{\\s*return Err\\(rtdb_attachment::errors::not_held\\(&self\\.name\\)\\);\\s*\\}"
+        "held egress waits only for its producing placement": "(?s)let token = &self\\.token;\\s*let deadline = self\\.monotonic\\.now\\(\\)\\.saturating_add\\(REOPEN_WAIT\\);\\s*loop \\{\\s*let replacement = self\\.catalog\\.database\\(&self\\.name\\)\\.map\\(\\|current\\| \\{\\s*let continues = current\\.attachment_generation\\(\\)\\.continues\\(token\\);\\s*\\(current, continues\\)\\s*\\}\\);\\s*if let Some\\(current\\) = step::replacement\\(replacement\\) \\{\\s*return Ok\\(current\\);\\s*\\}\\s*if !self\\.catalog\\.reopen_settled\\(&self\\.name, token, self\\.monotonic\\.as_ref\\(\\), deadline\\)\\.await \\{\\s*return Err\\(rtdb_history::attachment::errors::not_held\\(&self\\.name\\)\\);\\s*\\}"
       }
     }
   ]

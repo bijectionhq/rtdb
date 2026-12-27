@@ -182,14 +182,6 @@ pub fn prepare_index_coverage_valid(has_visibility: bool, uncovered_empty: bool)
     !has_visibility && uncovered_empty
 }
 
-/// Whether a decoded cancelled deadline's armed schedule has a non-nil event id and valid time.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (!event_id_nil && time_valid),
-))]
-pub fn cancelled_deadline_valid(event_id_nil: bool, time_valid: bool) -> bool {
-    !event_id_nil && time_valid
-}
 
 /// Whether staged index names in an evolving lineage are pairwise distinct.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

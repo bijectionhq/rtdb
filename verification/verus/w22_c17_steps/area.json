@@ -4,7 +4,6 @@
     "rust/crates/typed-model/src/generation_floor.rs",
     "rust/crates/adapter-api/src/evidence/purge.rs",
     "rust/crates/pg-codec/src/text/column.rs",
-    "rust/crates/attachment/src/timer.rs",
     "rust/crates/cell-custody/src/keeper_releases.rs",
     "rust/crates/gc/src/coverage.rs"
   ],
@@ -56,14 +55,6 @@
     "proof::column_step::null_child": "rust/crates/pg-codec/src/text/column_step.rs",
     "proof::column_step::child_nullable": "rust/crates/pg-codec/src/text/column_step.rs",
     "proof::column_step::needs_validity": "rust/crates/pg-codec/src/text/column_step.rs",
-    "proof::name_step::simple_width": "rust/crates/attachment/src/timer/name_step.rs",
-    "proof::name_step::decimal": "rust/crates/attachment/src/timer/name_step.rs",
-    "proof::name_step::lower_hex": "rust/crates/attachment/src/timer/name_step.rs",
-    "proof::name_step::nibble": "rust/crates/attachment/src/timer/name_step.rs",
-    "proof::name_step::join_digits": "rust/crates/attachment/src/timer/name_step.rs",
-    "proof::name_step::hex_byte": "rust/crates/attachment/src/timer/name_step.rs",
-    "proof::name_step::timer_byte": "rust/crates/attachment/src/timer/name_step.rs",
-    "proof::name_step::parse_name": "rust/crates/attachment/src/timer/name_step.rs",
     "proof::generation_floor_step::no_floors": "rust/crates/typed-model/src/generation_floor_step.rs",
     "proof::generation_floor_step::finite_cutoff": "rust/crates/typed-model/src/generation_floor_step.rs",
     "proof::generation_floor_step::fresh_protection": "rust/crates/typed-model/src/generation_floor_step.rs",
@@ -673,137 +664,73 @@
     "w22_c17_store_simple_width": {
       "defect": "Accepts the hyphenated width.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "find": "    len == 32",
-          "replace": "    len == 36"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "function": "simple_width",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c17_store_decimal": {
       "defect": "Refuses nine.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "find": "    48 <= c && c <= 57",
-          "replace": "    48 <= c && c < 57"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "function": "decimal",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c17_store_lower_hex": {
       "defect": "Treats g as hexadecimal.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "find": "    97 <= c && c <= 102",
-          "replace": "    97 <= c && c <= 103"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "function": "lower_hex",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c17_store_nibble": {
       "defect": "Reads a as nine.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "find": "{ Some(c - 87) }",
-          "replace": "{ Some(c - 88) }"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "function": "nibble",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c17_store_join_digits": {
       "defect": "Exchanges the high and low digits.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "find": "    high * 16 + low",
-          "replace": "    low * 16 + high"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "function": "join_digits",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c17_store_hex_byte": {
       "defect": "Decodes pairs in reverse order.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "find": "Some(join_digits(h, l))",
-          "replace": "Some(join_digits(l, h))"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "function": "hex_byte",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c17_store_timer_byte": {
       "defect": "Reads the high digit twice.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "find": "    hex_byte(name[2 * i], name[2 * i + 1])",
-          "replace": "    hex_byte(name[2 * i], name[2 * i])"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "function": "timer_byte",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c17_store_parse_name": {
       "defect": "Accepts malformed widths as the nil name.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "find": "if !simple_width(name.len()) { return None; }",
-          "replace": "if !simple_width(name.len()) { return Some([0u8; 16]); }"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/name_step.rs",
-          "function": "parse_name",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w22_c17_generation_floor_no_floors": {

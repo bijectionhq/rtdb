@@ -13,7 +13,7 @@ use std::time::Duration;
 use rtdb_database::held_read::HeldRead;
 use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_database::read_progress::InflightBasis;
-use rtdb_attachment::read_selector::ReadSelector;
+use rtdb_history::attachment::read_selector::ReadSelector;
 use rtdb_database::{AttachmentHealth, DatabaseHandle};
 use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
@@ -88,7 +88,7 @@ async fn titles(read: HeldRead, cell: &HostedCell) -> Vec<Value> {
 
 #[tokio::test]
 async fn a_new_hosted_attachment_refuses_even_root_until_explicitly_opened() {
-    use rtdb_attachment::access::AttachmentAccess;
+    use rtdb_history::attachment::access::AttachmentAccess;
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
@@ -202,7 +202,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut() {
 /// The replica folds each commit a moment after its writer acknowledged it, so neither door may take the head it shows.
 #[tokio::test]
 async fn a_linearizable_read_at_a_followed_database_holds_every_commit_acknowledged_before_it() {
-    use rtdb_attachment::read_bound::ReplicaRead;
+    use rtdb_history::attachment::read_bound::ReplicaRead;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -931,7 +931,7 @@ async fn a_read_as_of_a_time_is_never_served_short() {
     let settled = writer.query().admit(ReadSelector::as_of(past), clock.now(), &cancellation).await.unwrap();
     assert_eq!(settled.cut().basis, first.basis);
     let refused = writer.query().admit(ReadSelector::as_of(later), clock.now(), &cancellation).await.err().unwrap();
-    assert_eq!(refused.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+    assert_eq!(refused.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
 }
 
 fn single(key: u8, op: impl Into<Effects>) -> GuardedWrite {
@@ -1812,7 +1812,7 @@ async fn a_read_that_finds_a_file_of_the_newest_root_damaged_after_part_of_its_a
     assert_eq!(told.code.detail, Some(public::CORRUPT_OBJECT));
     // A node that lost the database cannot say whether the damage is one for every read.
     let unknown = rtdb_session::restart::loss_judged_by(told, &cursor.statement_read(), |_| async {
-        Err(Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, "Another node holds the database"))
+        Err(Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, "Another node holds the database"))
     }).await;
     assert_eq!(unknown.code.name, "rtdb.session/root-collected");
 }
@@ -4243,7 +4243,7 @@ async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
 /// that waits for its head takes its masks after the wait: an erase and its merge that land meanwhile are in both.
 #[tokio::test]
 async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitted_under_that_erase() {
-    use rtdb_attachment::read_bound::ReadConsistency;
+    use rtdb_history::attachment::read_bound::ReadConsistency;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed_model::{model::{IndexDef, IndexKind}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Mutation}};
 

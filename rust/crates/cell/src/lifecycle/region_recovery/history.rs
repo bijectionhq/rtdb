@@ -21,7 +21,7 @@ use rtdb_cell_records::records::ControlFamily;
 use rtdb_cell_registers::records::{ControlRecords, NamedRecord, Pool, PoolReference};
 use rtdb_history::lineage::LineagePolicy;
 use rtdb_identity::NodeIdentity;
-use rtdb_attachment::tenant_access::TenantAccess;
+use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_recovery_proof::{
     cell::DeclaredLossBirth, replaced::{CertifiedControl, DestroyedRegion, ReplacedRegions, SignedDestroyedRegion},
 };

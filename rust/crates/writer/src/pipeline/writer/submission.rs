@@ -218,8 +218,7 @@ impl GroupBudget {
 ///
 /// - The seat bounds the batches in flight (`LogConfig::pipeline_depth`): a send it refuses `Busy` claims nothing, and
 ///   the burst sends it again once the oldest batch in flight returned, or, with none in flight, once the seat is ready.
-/// - A group carrying row-deadline transitions can reserve a head once older appends have returned, and holds later
-///   sends through settlement. A group the seat sends the rest of only after a roll in place also holds later sends.
+/// - A group that must finish after a roll in place holds later sends.
 /// - When a batch fails, every later batch in flight fails behind it. If no member holds any of them, they are sent
 ///   again, once per burst, as prepared, from the first one's position, where the log rewound its claims; a batch
 ///   refused `Gap` meanwhile is sent after them. Otherwise each later batch's writes are withdrawn (definite) or unknown,
@@ -365,10 +364,6 @@ async fn drive(
                     }
                 }
             };
-            if intake_step::deadline_must_wait(batch.row_deadlines.is_some(), !flight.is_empty()) {
-                unclaimed.push_front((waiters, batch));
-                break;
-            }
             let through = batch.cut.through;
             let encoded_group_bytes = batch.charge();
             if tracing::event_enabled!(target: "rtdb::writer::commit", tracing::Level::DEBUG) {
@@ -2242,7 +2237,6 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
-        writer.options.row_deadline_store = None;
         cell.at(1_000);
         writer.apply_transaction(&put(200, 0, "seed")).await.unwrap();
         let authority = writer.authority().unwrap();
@@ -3147,7 +3141,6 @@ mod tests {
         struct SimBatch {
             lsns: Vec<u64>,
             has_ceiling: bool,
-            row_deadlines: bool,
         }
         #[derive(Debug)]
         struct SimPrep {
@@ -3274,7 +3267,6 @@ mod tests {
                             let batch = SimBatch {
                                 lsns,
                                 has_ceiling: rng.chance(3, 4),
-                                row_deadlines: rng.chance(1, 10),
                             };
                             if !flight.is_empty() {
                                 assert!(stage.start_preparing(|_auth| SimPrep { waiters, batch }));
@@ -3287,15 +3279,11 @@ mod tests {
                             (waiters, batch)
                         }
                     };
-                    if batch.row_deadlines && !flight.is_empty() {
-                        unclaimed.push_front((waiters, batch));
-                        break;
-                    }
                     // Simulate send outcome
                     let _ = stage.authority().expect("Ready holds authority");
                     match rng.pick(10) {
                         0..=6 => {
-                            let holds = batch.row_deadlines || rng.chance(1, 8);
+                            let holds = rng.chance(1, 8);
                             flight.push_back(SimFlight { waiters, batch, holds });
                         }
                         7 | 8 => {

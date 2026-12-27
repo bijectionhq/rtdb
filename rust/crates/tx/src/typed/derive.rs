@@ -23,9 +23,9 @@ use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, S
 use rtdb_fold_persisted::{head::HeadState, index::{SectionDerivation, derive::{derive_events, derive_file, version_of}}, live::StagedWrite, snapshot::Snapshot};
 use rtdb_fold_persisted::persisted::{Shown, ShownRead};
 use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
-use rtdb_row_deadlines::ExpiryDeadline;
+use rtdb_fold_persisted::expiry_entries::ExpiryDeadline;
 use rtdb_index::section::IndexDelta;
-use rtdb_history::row_deadline::RowAddress;
+use rtdb_fold_persisted::expiry_entries::RowAddress;
 use rtdb_index::read_token::TokenPayload;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::{Iid, TableRef}, time::EventOp, timestamp::Timestamp, key_id::KeyId, value::Value as Stored}, rtdb_domain::scope::{RowAccess, ScopeTagColumn}};

@@ -89,7 +89,7 @@ fn the_recorded_request_must_be_original_and_keep_its_admission() {
         outcome: rtdb_tx_contract::transaction_api::settlement::Outcome::Then,
         replayed: false,
         erasure: None, adapter: None, reservation_guard: None,
-        cancelled_deadlines: Vec::new(), admission: None, decision: None,
+        admission: None, decision: None,
     };
     let replayed = Receipt { replayed: true, ..original.clone() };
     let staged = Request {

@@ -20,7 +20,7 @@ use logkeeper_contract::{Lsn, SegmentRef};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_history::lineage::LineagePolicy;
 use rtdb_crypto::Signer;
-use rtdb_attachment::access::AttachmentAccess;
+use rtdb_history::attachment::access::AttachmentAccess;
 use rtdb_domain::names::CellName;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::{

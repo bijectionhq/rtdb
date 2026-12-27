@@ -6,7 +6,7 @@ use logkeeper_contract::Head;
 use rtdb_cell::PoolLogs;
 use rtdb_cell::lifecycle::{acts::SealOutcome, pool_heads::PoolHeads};
 use rtdb_cell_registers::records::{NameRecord, NamedRecord, TerminalSealEvidenceRecord};
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
@@ -28,7 +28,7 @@ impl PoolLogs for CellLogs {
 pub async fn register_database(registers: &DueStore, name: &str, db: Db) {
     let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
     registers.control_records().create_named(&cell, db, &NamedRecord {
-        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
+        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open),
         ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();

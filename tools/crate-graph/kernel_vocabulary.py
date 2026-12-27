@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 BASELINE = 'tools/crate-graph/kernel-vocabulary.baseline'
 CORE = (
     'catalog', 'cow-tree', 'database', 'fold-core', 'fold-persisted', 'format', 'history', 'index', 'lineage', 'log',
-    'resolve', 'row-deadlines', 'scalar', 'store', 'tx', 'typed-engine', 'typed-memory', 'typed-model', 'unit-store', 'value', 'writer',
+    'resolve', 'scalar', 'store', 'tx', 'typed-engine', 'typed-memory', 'typed-model', 'unit-store', 'value', 'writer',
 )
 TERMS = {
     'installation': re.compile('installation', re.IGNORECASE),

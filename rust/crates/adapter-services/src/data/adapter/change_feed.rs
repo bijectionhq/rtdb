@@ -485,7 +485,7 @@ mod tenant_admission_tests {
     use rtdb_auth::{AuthConfig, Authenticator, ChainBearer, TrustRootLookup};
     use rtdb_crypto::{ConnectionProof, signed::Signed};
     use rtdb_database::DatabaseHandle;
-    use rtdb_attachment::{read_bound::ReadConsistency, tenant_access::TenantAccess, access::AttachmentAccess};
+    use rtdb_history::attachment::{read_bound::ReadConsistency, tenant_access::TenantAccess, access::AttachmentAccess};
     use rtdb_trust::{
         capability::{Chain, Delegation, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
         trust_roots::TrustRootFreshness,

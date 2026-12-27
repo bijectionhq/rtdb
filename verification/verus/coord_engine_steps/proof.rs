@@ -12,10 +12,6 @@ pub mod membership_step;
 #[path = "../../../rust/crates/writer/src/pipeline/erasure/erasure_step.rs"]
 pub mod erasure_step;
 
-#[path = "../../../rust/crates/row-deadlines/src/deadline_step.rs"]
-pub mod deadline_step;
-#[path = "../../../rust/crates/attachment/src/timer/target_step.rs"]
-pub mod target_step;
 
 mod laws;
 

@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/history/src/history_pin.rs",
     "rust/crates/keys/src/bucket/file.rs",
-    "rust/crates/log/src/deadline.rs",
     "rust/crates/cell/src/peer/control_client.rs",
     "rust/crates/columnar/src/parts.rs",
     "rust/crates/sql/src/column_bindings.rs"
@@ -30,13 +29,6 @@
     "proof::file_step::adopts_other": "rust/crates/keys/src/bucket/file_step.rs",
     "proof::file_step::ends_walk": "rust/crates/keys/src/bucket/file_step.rs",
     "proof::file_step::is_left_over": "rust/crates/keys/src/bucket/file_step.rs",
-    "proof::append_step::is_stated": "rust/crates/log/src/deadline/append_step.rs",
-    "proof::append_step::names_group": "rust/crates/log/src/deadline/append_step.rs",
-    "proof::append_step::commits_alone": "rust/crates/log/src/deadline/append_step.rs",
-    "proof::append_step::within_segment": "rust/crates/log/src/deadline/append_step.rs",
-    "proof::append_step::reserving": "rust/crates/log/src/deadline/append_step.rs",
-    "proof::append_step::cancelling": "rust/crates/log/src/deadline/append_step.rs",
-    "proof::append_step::awaits_commit": "rust/crates/log/src/deadline/append_step.rs",
     "proof::control_client_step::is_registered": "rust/crates/cell/src/peer/control_client_step.rs",
     "proof::control_client_step::is_reported": "rust/crates/cell/src/peer/control_client_step.rs",
     "proof::control_client_step::is_drained": "rust/crates/cell/src/peer/control_client_step.rs",
@@ -305,120 +297,64 @@
     "w17_c01_append_is_stated": {
       "defect": "Takes a stated commitment for the empty one.",
       "mutate": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "find": "        if bytes[at] != 0 {\n            return true;",
-          "replace": "        if bytes[at] != 0 {\n            return false;"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "function": "is_stated",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w17_c01_append_names_group": {
       "defect": "Reserves an append that says nothing of its records.",
       "mutate": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "find": "    at > 0 && stated\n",
-          "replace": "    at > 0\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "function": "names_group",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w17_c01_append_commits_alone": {
       "defect": "Takes the commitment of the first record for that of its group.",
       "mutate": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "find": "    records == 1\n",
-          "replace": "    records >= 1\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "function": "commits_alone",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w17_c01_append_within_segment": {
       "defect": "Refuses the first position of a segment.",
       "mutate": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "find": "    base <= at\n",
-          "replace": "    base < at\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "function": "within_segment",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w17_c01_append_reserving": {
       "defect": "Takes the place of a reservation that is not settled.",
       "mutate": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "find": "        Some(false) => Reserving::Waits,\n",
-          "replace": "        Some(false) => Reserving::Takes,\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "function": "reserving",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w17_c01_append_cancelling": {
       "defect": "Takes back the reservation of another append.",
       "mutate": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "find": "        Some(false) => Cancelling::Other,\n",
-          "replace": "        Some(false) => Cancelling::Clears,\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "function": "cancelling",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w17_c01_append_awaits_commit": {
       "defect": "Waits for an append that nobody acknowledged.",
       "mutate": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "find": "    uncommitted && acknowledged\n",
-          "replace": "    uncommitted\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/log/src/deadline/append_step.rs",
-          "function": "awaits_commit",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w17_c01_control_is_registered": {

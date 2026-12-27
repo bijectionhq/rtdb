@@ -1,8 +1,7 @@
 //! Deterministic versioned JSON envelope for non-register transactional and KV values.
 //!
 //! Unlike [`crate::register::encode_envelope`], this codec embeds no per-write random identity.
-//! It MUST be used only for deterministic database values (such as folded-table and copy-on-write
-//! tree rows in `rtdb-row-deadlines`) where replay determinism and content-addressed page digests
+//! Use it for deterministic database values such as folded tables, where replay and page digests
 //! require identical bytes for identical inputs. Conditional object-store registers in
 //! `RegisterSpace` MUST use [`crate::register`] so every mutation carries a fresh
 //! [`crate::register::WriteId`].

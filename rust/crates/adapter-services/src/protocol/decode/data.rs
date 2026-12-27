@@ -11,13 +11,12 @@ use rtdb_adapter_api::carried::{self, FeedForm, SealedForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::told::{field::present, reach::{Reach, limit_of}};
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
-use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, MAX_FIRED_PAGE_SIZE, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_grpc::request_body::DecodeMemory;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed_model::changes::ChangeLimits;
 use rtdb_typed_engine::read::AnswerWitness;
-use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, id::TableRef};
+use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 use tonic::Status;
 
 use rtdb_adapter_server::codec::RequestCodec;
@@ -739,83 +738,6 @@ impl TryFrom<&proto::RetainedFootprintRequest> for DecodedFootprintRequest {
     }
 }
 
-#[derive(Debug)]
-pub struct PendingDueRange {
-    pub table: Option<TableRef>,
-    pub start: Bytes,
-    pub end: Option<Bytes>,
-}
-
-impl TryFrom<proto::KeyRange> for PendingDueRange {
-    type Error = Status;
-
-    fn try_from(range: proto::KeyRange) -> std::result::Result<Self, Status> {
-        let table = range.table.map(|wire| -> std::result::Result<_, Status> {
-            table(Some(&wire))?;
-            Ok(TableRef::new(wire.schema, wire.name))
-        }).transpose()?;
-        require(range.end.as_ref().is_none_or(|end| range.start < *end),
-            "adapter key range must have increasing endpoints")?;
-        Ok(Self { table, start: range.start, end: range.end })
-    }
-}
-
-#[derive(Debug)]
-pub struct DecodedPendingRowDues {
-    pub database: DatabaseId,
-    pub range: Option<PendingDueRange>,
-    pub continuation: Option<Bytes>,
-    /// The window of the placement coordinate the read is scoped to (SHARD-v2 R78); every coordinate when absent.
-    pub place_hash: Option<rtdb_domain::cell::KeyHashRange>,
-    /// The one owner the read is scoped to (SHARD-v2 R78); every owner when absent.
-    pub owner: Option<u32>,
-    /// The watermark of an earlier page to resume after at any cut (SHARD-v2 R78); never with a continuation.
-    pub watermark: Option<Bytes>,
-    pub limit: usize,
-}
-
-// Size the two protobuf envelopes with the longest input to the fired-key codec. Zero bytes
-// exercise its longest escaping. Both components of a typed table name fit MAX_NAME_BYTES.
-static PENDING_DUE_RESUME_BYTES: LazyLock<(usize, usize)> = LazyLock::new(|| {
-    let name = "\0".repeat(rtdb_typed_model::model::MAX_NAME_BYTES);
-    let row = RowAddress {
-        table: TableRef::new(&name, &name),
-        row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES],
-    };
-    let after = Bytes::from(FiredKey::new(&row, 0, uuid::Uuid::nil()).into_bytes());
-    let selection_digest = Bytes::from_static(&[0; 32]);
-    let cursor = proto::PendingRowDuesCursor {
-        selection_digest: selection_digest.clone(), fired_root: Bytes::from_static(&[0; 32]),
-        through: u64::MAX, writer_epoch: u64::MAX, terminal: true, after: after.clone(),
-    };
-    let watermark = proto::PendingRowDuesWatermark { selection_digest, through: u64::MAX, after };
-    let overhead = rtdb_adapter_feeds::read_tokens::PENDING_DUES_TOKEN_OVERHEAD + 1;
-    (cursor.encoded_len() + overhead, watermark.encoded_len() + overhead)
-});
-
-impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
-    type Error = Status;
-
-    fn try_from(request: proto::PendingRowDuesRequest) -> std::result::Result<Self, Status> {
-        let database = database(&request.database_id)?;
-        let range = request.range.map(PendingDueRange::try_from).transpose()?;
-        let limit = admit_page_limit(request.limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE,
-            "invalid pending row due page size")?;
-        let (cursor_bytes, watermark_bytes) = *PENDING_DUE_RESUME_BYTES;
-        require_token(request.continuation.as_ref(), cursor_bytes, "invalid pending row due continuation")?;
-        require_token(request.watermark.as_ref(), watermark_bytes, "invalid pending row due watermark")?;
-        require_pair(request.continuation.is_some(), Bound::Excludes, request.watermark.is_some(),
-            "a pending row due read resumes from a continuation or a watermark, not both")?;
-        let place_hash = request.place_hash.map(|window| {
-            let start = present("pending_row_dues.place_hash.start", window.start).map_err(field_refused)?;
-            rtdb_domain::cell::KeyHashRange::new(start, window.end).ok_or_else(|| invalid_request_status(
-                "pending row due place hash window must be increasing within the placement coordinate"))
-        }).transpose()?;
-        let owner = request.owner;
-        Ok(Self { database, range, continuation: request.continuation, place_hash, owner, watermark: request.watermark, limit })
-    }
-}
-
 /// The database of a footprint read. No database has the all-zero id, so it names a mistake of the caller and not a database
 /// that is not the caller's.
 fn measured(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
@@ -1227,58 +1149,7 @@ mod tests {
         assert_eq!(DecodedTotalsRequest::try_from(TotalsBatch(&totals)).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
-    #[test]
-    fn pending_dues_decode_the_table_and_half_open_range() {
-        let mut request = proto::PendingRowDuesRequest {
-            database_id: Bytes::from_static(&[8; 16]),
-            range: Some(proto::KeyRange {
-                table: Some(proto::Table { schema: "app".into(), name: "leases".into() }),
-                start: Bytes::from_static(b"a"),
-                end: Some(Bytes::from_static(b"c")),
-            }),
-            ..Default::default()
-        };
-        let decoded = DecodedPendingRowDues::try_from(request.clone()).unwrap();
-        assert_eq!(decoded.database, DatabaseId([8; 16]));
-        assert_eq!(decoded.limit, 64);
-        let range = decoded.range.unwrap();
-        assert_eq!(range.table, Some(TableRef::new("app", "leases")));
-        assert_eq!(range.start.as_ref(), b"a");
-        assert_eq!(range.end.as_deref(), Some(b"c".as_slice()));
-        assert!(decoded.place_hash.is_none() && decoded.owner.is_none() && decoded.watermark.is_none());
-        request.range.as_mut().unwrap().end = Some(Bytes::from_static(b"a"));
-        assert_eq!(DecodedPendingRowDues::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
-    }
 
-    /// SHARD-v2 R78 (written unrun): the owner, the placement-coordinate window and the watermark decode; a window that is
-    /// empty or leaves the coordinate, an empty or oversized watermark, and a watermark beside a continuation are refused.
-    #[test]
-    fn pending_dues_decode_the_owner_the_coordinate_window_and_the_watermark() {
-        let request = proto::PendingRowDuesRequest {
-            database_id: Bytes::from_static(&[8; 16]),
-            place_hash: Some(proto::PlaceHashRange { start: Some(4), end: 1 << 32 }),
-            owner: Some(3),
-            watermark: Some(Bytes::from_static(b"settled")),
-            ..Default::default()
-        };
-        let decoded = DecodedPendingRowDues::try_from(request.clone()).unwrap();
-        let window = decoded.place_hash.unwrap();
-        assert_eq!((window.start(), window.end()), (4, 1 << 32));
-        assert_eq!(decoded.owner, Some(3));
-        assert_eq!(decoded.watermark.as_deref(), Some(b"settled".as_slice()));
-        for refused in [
-            proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: Some(4), end: 4 }), ..request.clone() },
-            proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: Some(0), end: (1 << 32) + 1 }), ..request.clone() },
-            proto::PendingRowDuesRequest { watermark: Some(Bytes::new()), ..request.clone() },
-            proto::PendingRowDuesRequest { watermark: Some(Bytes::from(vec![1; PENDING_DUE_RESUME_BYTES.1 + 1])), ..request.clone() },
-            proto::PendingRowDuesRequest {
-                watermark: None, continuation: Some(Bytes::from(vec![1; PENDING_DUE_RESUME_BYTES.0 + 1])), ..request.clone()
-            },
-            proto::PendingRowDuesRequest { continuation: Some(Bytes::from_static(b"c")), ..request.clone() },
-        ] {
-            assert_eq!(DecodedPendingRowDues::try_from(refused).unwrap_err().code(), tonic::Code::InvalidArgument);
-        }
-    }
 
     #[test]
     fn an_archive_answers_an_exact_read_of_a_named_database_and_nothing_of_its_writer() {

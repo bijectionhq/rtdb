@@ -463,7 +463,7 @@ fn one_database(api: &Arc<LifecycleApi>, seed: u8, access: rtdb_trust::access::A
 #[tokio::test]
 async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience() {
     use rtdb_cell_registers::records::{DropCoverage, NamedRecord, RestoreBasis, RestoreStatement};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::access::Access;
 
@@ -538,7 +538,7 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedSuspend};
     use rtdb_cell_registers::records::NamedRecord;
     use rtdb_cell_registers::standing::{ResumeTarget, SuspensionParty};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
     use super::super::Verb;
@@ -630,7 +630,7 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
     use proto::{fork_listing::State, forks_page::More};
     use rtdb_cell::lifecycle::{desk::{ForkEntry, ForkState, ForksView}, fork_list_step::ForkGrowth};
     use rtdb_cell_registers::{records::NamedRecord, standing::{Service, SuspensionParty, TerminalDecision}};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
 
@@ -708,7 +708,7 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
 async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name() {
     use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedSuspend};
     use rtdb_cell_registers::records::{DropCoverage, NamedRecord};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
     use super::super::Verb;
@@ -963,7 +963,7 @@ async fn a_discard_says_that_its_fork_has_a_filter_and_never_which() {
 async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
     use crate::protocol::decode::cell::DecodedFork;
     use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkRetryKey, ForkSource, LossRecord, NamedRecord};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
 
@@ -1066,7 +1066,7 @@ async fn a_discard_of_an_ended_fork_says_how_it_ended_only_where_the_evidence_na
 async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reaches() {
     use crate::protocol::decode::cell::{DecodedAttach, DecodedFork};
     use rtdb_cell_registers::records::{ForkRetryKey, ForkSource, NamedRecord};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
 
@@ -1265,7 +1265,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
 async fn an_inherited_attach_needs_no_read() {
     use crate::protocol::decode::cell::DecodedAttach;
     use rtdb_cell_registers::records::{ForkRetryKey, ForkSource, NamedRecord};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
 
@@ -1311,7 +1311,7 @@ async fn an_inherited_attach_needs_no_read() {
 #[tokio::test]
 async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exporter() {
     use rtdb_cell_registers::records::NamedRecord;
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelectors};
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
     use super::super::Verb;
@@ -1358,7 +1358,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
 async fn a_caller_that_only_copies_hears_its_own_fork_and_discard_after_the_parent_is_disposed() {
     use crate::protocol::decode::cell::DecodedFork;
     use rtdb_cell_registers::records::{ForkRetryKey, NamedRecord};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelectors};
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
 
@@ -1593,7 +1593,7 @@ impl Lapsed {
 
     async fn under(granted: rtdb_trust::access::Access, coverage: Coverage) -> Self {
         use rtdb_cell_registers::records::NamedRecord;
-        use rtdb_attachment::tenant_access::TenantAccess;
+        use rtdb_history::attachment::tenant_access::TenantAccess;
         use rtdb_domain::tenant::TenantSelectors;
         use rtdb_trust::{access::Access, rights::{Right, RightSet}};
 

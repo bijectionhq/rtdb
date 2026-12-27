@@ -9,11 +9,11 @@ use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_attachment::tenant_access::TenantAccess;
-use rtdb_attachment::access::AttachmentAccess;
+use rtdb_history::attachment::tenant_access::TenantAccess;
+use rtdb_history::attachment::access::AttachmentAccess;
 use super::*;
 use rtdb_cell_membership::outcome::Outcome;
-use rtdb_dues::{Disposition, EndDisposition};
+use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
 use rtdb_history::fork_scope::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_registers::ended_name::{BoundHead, NameNext, name_next};
@@ -231,7 +231,7 @@ impl LifecycleActs {
             }
         }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
-        self.due_reporter.report(db.0, rtdb_attachment::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+        self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
     }
@@ -240,7 +240,7 @@ impl LifecycleActs {
     /// terms of the record that is written, and nothing else can give it terms.
     async fn create_act(
         &self, db: Db, act: create_run::Act, name: &str, named: &NamedRecord, admission: BirthAdmission, plan: &mut Option<BirthPlan>,
-    ) -> Result<create_run::Told<Option<rtdb_cell_due::due_queue::ArmedTimer>, Born, Anomaly>> {
+    ) -> Result<create_run::Told<Option<crate::maintenance::due_queue::ArmedTimer>, Born, Anomaly>> {
         use create_run::{Act, Told};
         Ok(match act {
             // A retry over a bound name arms it too. It writes the birth root again, and the database can be dropped and
@@ -394,7 +394,7 @@ impl LifecycleActs {
             Err(error) => return Err(error),
         }
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        self.due_reporter.report(db.0, rtdb_attachment::due::ReportPosition::sealed(view.version, view.position), &exact).await?;
+        self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(view.version, view.position), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(true)
     }
@@ -749,7 +749,7 @@ impl LifecycleActs {
             Ok((head.writer_epoch, birth_bytes))
         } else {
             let exact = self.heads.derive(child, self.standing_disposition(child)).await?;
-            self.due_reporter.report(child.0, rtdb_attachment::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+            self.due_reporter.report(child.0, rtdb_history::attachment::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
             self.heads.run_hygiene(child).await?;
             Ok((born.writer_epoch, born.birth_bytes))
         }

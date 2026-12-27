@@ -12,8 +12,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_cell::decide::Place;
-use rtdb_dues::{Disposition, DueReporter};
-use rtdb_attachment::due::{DueSet, ReportPosition};
+use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
+use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
     AbandonedUnborn, BirthPlan, Born, HeadAuthority, LifecycleActs, LossSuccessorStatus, PreparedFork, RestoreFrontier, SealOp,
     SealOutcome, VerifiedDiscardBirth, WriterSeat,
@@ -93,14 +93,6 @@ impl FakeHeads {
     }
 }
 
-impl rtdb_row_deadline_store::review::DeadlineReviews for FakeHeads {
-    fn clear_ended_row_deadlines<'a>(
-        &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadline_store::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-        Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-    }
-}
 
 impl DueReporter for FakeHeads {
     fn report<'a>(
@@ -115,9 +107,6 @@ impl DueReporter for FakeHeads {
         }
         Box::pin(async { Ok(()) })
     }
-    fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
 }
 
 #[async_trait]
@@ -443,9 +432,9 @@ impl HeadAuthority for FakeHeads {
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn terminal_cut_seal(&self, _: Db, _: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> Result<Option<rtdb_cell_registers::standing::KeptSeal>> { Ok(None) }
-    async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>> { Ok(None) }
+    async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell::maintenance::due_queue::ArmedTimer>> { Ok(None) }
     async fn birth_outlived(&self) -> rtdb_value::error::Anomaly { std::future::pending().await }
-    async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()> { Ok(()) }
+    async fn clear_unbound_birth(&self, _: &rtdb_cell::maintenance::due_queue::ArmedTimer) -> Result<()> { Ok(()) }
 }
 
 struct DirectDispatcher {
@@ -496,7 +485,7 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
 
 #[tokio::test]
 async fn a_named_fork_keeps_its_parents_tenant_access() {
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::names::CellName;
     use rtdb_domain::tenant::TenantMember;
 
@@ -528,7 +517,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     records.publish_unnamed_route(&Cell::new("c1"), &Pool::new("p1"), parent).await.unwrap();
     let child = Db(Uuid::from_u128(101));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell_registers::records::NamedRecord {
-        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::for_local(
+        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::for_local(
             rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
         ).unwrap()),
         ..rtdb_cell_registers::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
@@ -673,12 +662,12 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     records.publish_unnamed_route(&cell, &pool, parent).await.unwrap();
     let child = Db(Uuid::from_u128(111));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell_registers::records::NamedRecord {
-        birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::Open),
+        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open),
         ..rtdb_cell_registers::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let fork = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
-    let alice = rtdb_attachment::tenant_access::TenantAccess::for_local(
+    let alice = rtdb_history::attachment::tenant_access::TenantAccess::for_local(
         rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
     ).unwrap();
     let request = LifecycleRequest::PrepareFork {
@@ -769,7 +758,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
 #[tokio::test]
 async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
     use rtdb_cell_registers::errors::{FORK_AUDIENCE, FORK_STATEMENT};
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::{names::CellName, tenant::{AccountIncarnation, TenantSelectors}};
     use rtdb_history::lineage::{Audience, BirthStatement};
 
@@ -1043,7 +1032,7 @@ async fn only_the_original_fork_order_replays_a_live_birth_even_after_receipt_co
     assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_001, &filtered).await.unwrap_err().code, CLAIMED_ID_TAKEN);
     use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
     let birth = records.named(&cell, child).await.unwrap().unwrap().value;
-    let access = EndedAccess::of(child, &pool, &rtdb_attachment::access::AttachmentAccess::Closed);
+    let access = EndedAccess::of(child, &pool, &rtdb_history::attachment::access::AttachmentAccess::Closed);
     records.record_end(&cell, child, &EndedDatabase::of(child, &birth, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
     assert_eq!(desk.resolve_fork_expiry(&caller, &key, 1_001, &request).await.unwrap(), ForkResolution::NeverAttached);
     assert_eq!(dispatcher.dispatches.lock().len(), before);
@@ -1694,7 +1683,7 @@ struct RecordingPoolWork {
     ops: Mutex<Vec<String>>,
     collection_pending: Mutex<usize>,
     /// The erase follow-ups whose owner's witness is recorded.
-    settled: Mutex<BTreeSet<rtdb_attachment::due::AfterErase>>,
+    settled: Mutex<BTreeSet<rtdb_history::attachment::due::AfterErase>>,
     scope_left: Mutex<Option<rtdb_cell::peer::HoldCloseOutcome>>,
     /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
     staging_held: Mutex<bool>,
@@ -1710,9 +1699,9 @@ struct RecordingPoolWork {
 impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
     async fn serve_woken(&self, db: Db) { self.ops.lock().push(format!("serve:{db}")); }
 
-    async fn maintain(&self, db: Db, _work: &rtdb_cell_due::due_runner::MaintenanceWork) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
+    async fn maintain(&self, db: Db, _work: &rtdb_cell::maintenance::due_runner::MaintenanceWork) -> Result<rtdb_cell::maintenance::due_runner::FireOutcome> {
         self.ops.lock().push(format!("maintain:{db}"));
-        Ok(rtdb_cell_due::due_runner::FireOutcome::Done)
+        Ok(rtdb_cell::maintenance::due_runner::FireOutcome::Done)
     }
     async fn wake_suspended_for_erases(&self, db: Db) -> Result<()> {
         self.ops.lock().push(format!("suspended_erases:{db}"));
@@ -1759,33 +1748,33 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
     async fn import_window(&self, db: Db) -> Result<Option<rtdb_reclaim::ImportWindow>> {
         Ok(self.import_windows.lock().get(&db).copied())
     }
-    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
+    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<rtdb_cell::maintenance::due_runner::FireOutcome> {
         self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
         Ok(if *self.fork_staging_pending.lock() {
-            rtdb_cell_due::due_runner::FireOutcome::NotYet
+            rtdb_cell::maintenance::due_runner::FireOutcome::NotYet
         } else {
-            rtdb_cell_due::due_runner::FireOutcome::Done
+            rtdb_cell::maintenance::due_runner::FireOutcome::Done
         })
     }
-    async fn run_app_due(&self, db: Db, app: &rtdb_attachment::due::AppDue) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
+    async fn run_app_due(&self, db: Db, app: &rtdb_history::attachment::due::AppDue) -> Result<rtdb_cell::maintenance::due_runner::FireOutcome> {
         self.ops.lock().push(format!("app:{db}:{}", app.at_micros));
-        Ok(rtdb_cell_due::due_runner::FireOutcome::Done)
+        Ok(rtdb_cell::maintenance::due_runner::FireOutcome::Done)
     }
-    async fn after_erase_owed(&self, _issuer: Db, after: &rtdb_attachment::due::AfterErase) -> Result<bool> {
+    async fn after_erase_owed(&self, _issuer: Db, after: &rtdb_history::attachment::due::AfterErase) -> Result<bool> {
         Ok(!self.settled.lock().contains(after))
     }
-    async fn after_erase(&self, issuer: Db, after: &rtdb_attachment::due::AfterErase) -> Result<()> {
+    async fn after_erase(&self, issuer: Db, after: &rtdb_history::attachment::due::AfterErase) -> Result<()> {
         self.ops.lock().push(format!("after_erase:{issuer}:{}", after.position));
         self.settled.lock().insert(after.clone());
         Ok(())
     }
-    async fn hold_fence_close(&self, issuer: rtdb_attachment::due::HoldFenceClose) -> Result<rtdb_cell::peer::HoldCloseOutcome> {
+    async fn hold_fence_close(&self, issuer: rtdb_history::attachment::due::HoldFenceClose) -> Result<rtdb_cell::peer::HoldCloseOutcome> {
         self.ops.lock().push(format!("hold_fence_close:{}", Db(issuer.0)));
         Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::peer::HoldCloseOutcome::Nothing))
     }
-    async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
+    async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<rtdb_cell::maintenance::due_runner::FireOutcome> {
         self.ops.lock().push(format!("destroy_frames:{issuer}:{position}:{member}"));
-        Ok(rtdb_cell_due::due_runner::FireOutcome::Done)
+        Ok(rtdb_cell::maintenance::due_runner::FireOutcome::Done)
     }
     async fn hold_close_now(&self, _issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(rtdb_value::timestamp::Timestamp(0))
@@ -1796,7 +1785,7 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
 /// so no writer stays seated that nothing serves or parks.
 #[tokio::test]
 async fn a_wake_of_a_dropped_due_runs_to_its_end() {
-    use rtdb_attachment::due::{AfterErase, DuePurpose};
+    use rtdb_history::attachment::due::{AfterErase, DuePurpose};
 
     let db = Db(Uuid::from_u128(708));
     for (purpose, last) in [
@@ -1827,8 +1816,8 @@ async fn a_wake_of_a_dropped_due_runs_to_its_end() {
 
 #[tokio::test]
 async fn a_router_retirement_wakes_its_cold_issuer_once() {
-    use rtdb_attachment::due::{AfterErase, DuePurpose};
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::{AfterErase, DuePurpose};
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
 
     let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(706));
@@ -1851,10 +1840,10 @@ async fn a_router_retirement_wakes_its_cold_issuer_once() {
 /// The successor of a lost reader reads the same condemned files, so the rewrite passes to it, along a chain of losses too.
 #[tokio::test]
 async fn a_lost_reader_hands_its_rewrite_to_its_successor_and_a_dropped_one_to_nobody() {
-    use rtdb_attachment::due::{AfterErase, DuePurpose};
-    use rtdb_cell_due::{due_queue::DueMarker, due_runner::FireOutcome};
+    use rtdb_history::attachment::due::{AfterErase, DuePurpose};
+    use rtdb_cell::maintenance::{due_queue::DueMarker, due_runner::FireOutcome};
 
-    let registers = rtdb_cell_due::due_store::DueStore::in_memory();
+    let registers = rtdb_cell::maintenance::due_store::DueStore::in_memory();
     let (_records, heads, _acts, work, _executor, runner) = due_harness_on(registers.clone());
     let [issuer, reader, second, last] = [711, 712, 713, 714].map(|id| Db(Uuid::from_u128(id)));
     let owed = |reader: Db| {
@@ -1885,11 +1874,11 @@ async fn a_lost_reader_hands_its_rewrite_to_its_successor_and_a_dropped_one_to_n
 
 #[tokio::test]
 async fn hold_close_wakes_only_its_issuer_and_retries_unreachable_home() {
-    use rtdb_attachment::due::{DuePurpose, HoldFenceClose, ScopeJobDue};
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::{DuePurpose, HoldFenceClose, ScopeJobDue};
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
     use rtdb_cell::peer::HoldCloseOutcome;
 
-    let registers = rtdb_cell_due::due_store::DueStore::in_memory();
+    let registers = rtdb_cell::maintenance::due_store::DueStore::in_memory();
     let (_records, heads, _acts, work, _executor, runner) = due_harness_on(registers);
     let issuer = Db(Uuid::from_u128(720));
     let sibling = Db(Uuid::from_u128(721));
@@ -1913,8 +1902,8 @@ async fn hold_close_wakes_only_its_issuer_and_retries_unreachable_home() {
 /// counts as no failure.
 #[tokio::test]
 async fn an_erase_job_held_by_staging_fires_again_and_settles_once_staging_clears() {
-    use rtdb_attachment::due::DuePurpose;
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::DuePurpose;
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
 
     let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(708));
@@ -1939,8 +1928,8 @@ async fn an_erase_job_held_by_staging_fires_again_and_settles_once_staging_clear
 
 #[tokio::test]
 async fn collection_due_retries_held_retirements_without_waking_the_database() {
-    use rtdb_attachment::due::DuePurpose;
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::DuePurpose;
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
 
     let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(705));
@@ -1955,8 +1944,8 @@ async fn collection_due_retries_held_retirements_without_waking_the_database() {
 
 #[tokio::test]
 async fn a_reviewed_live_archive_keeps_its_exact_due_without_a_writer() {
-    use rtdb_attachment::due::{AfterErase, DuePurpose};
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::{AfterErase, DuePurpose};
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
 
     let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(705));
@@ -1981,7 +1970,7 @@ fn test_pool_log() -> rtdb_log::PoolLog {
 
 struct EveryShard;
 
-impl rtdb_cell_due::due_runner::ShardOwnership for EveryShard {
+impl rtdb_cell::maintenance::due_runner::ShardOwnership for EveryShard {
     fn owns(&self, _rank_key: &str, _now: rtdb_store::register::Millis) -> bool { true }
 }
 
@@ -1989,7 +1978,7 @@ struct NoControlProcess;
 
 #[async_trait::async_trait]
 impl rtdb_cell::node_dues::RegisterDisposal for NoControlProcess {
-    async fn dispose(&self, claimed: &rtdb_cell_due::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell_due::due_runner::Disposal> {
+    async fn dispose(&self, claimed: &rtdb_cell::maintenance::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell::maintenance::due_runner::Disposal> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No control process answers {} in this harness", claimed.key())))
     }
@@ -2001,17 +1990,17 @@ type DueHarness = (
     Arc<LifecycleActs>,
     Arc<RecordingPoolWork>,
     Arc<rtdb_cell::node_dues::NodeDueExecutor>,
-    Arc<rtdb_cell_due::due_runner::DueRunner>,
+    Arc<rtdb_cell::maintenance::due_runner::DueRunner>,
 );
 
-fn due_harness() -> DueHarness { due_harness_on(rtdb_cell_due::due_store::DueStore::in_memory()) }
+fn due_harness() -> DueHarness { due_harness_on(rtdb_cell::maintenance::due_store::DueStore::in_memory()) }
 
-fn due_harness_on(registers: rtdb_cell_due::due_store::DueStore) -> DueHarness {
+fn due_harness_on(registers: rtdb_cell::maintenance::due_store::DueStore) -> DueHarness {
     due_harness_recording(registers, Arc::default())
 }
 
 fn due_harness_recording(
-    registers: rtdb_cell_due::due_store::DueStore, incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
+    registers: rtdb_cell::maintenance::due_store::DueStore, incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
 ) -> DueHarness {
     let records = registers.control_records();
     let heads = Arc::new(FakeHeads::default());
@@ -2039,14 +2028,14 @@ fn due_harness_recording(
         disposal: Arc::new(NoControlProcess),
         incidents,
     }));
-    let runner = Arc::new(rtdb_cell_due::due_runner::DueRunner::new(rtdb_cell_due::due_runner::DueRunnerParts {
+    let runner = Arc::new(rtdb_cell::maintenance::due_runner::DueRunner::new(rtdb_cell::maintenance::due_runner::DueRunnerParts {
         budget: Default::default(),
         cell: Cell::new("c1"),
         pool: Pool::new("p1"),
         node: rtdb_store::register::NodeId::new("n1"),
         monotonic: rtdb_effects::system::monotonic(),
         wall: rtdb_effects::system::wall(),
-        config: rtdb_cell_due::due_runner::DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
+        config: rtdb_cell::maintenance::due_runner::DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
         registers,
         executor: executor.clone(),
         ownership: Arc::new(EveryShard),
@@ -2059,12 +2048,12 @@ fn due_harness_recording(
 /// yet fails the due, which then waits longer each time.
 #[tokio::test]
 async fn a_due_finishes_the_restore_that_hides_its_head() {
-    use rtdb_attachment::due::DuePurpose;
-    use rtdb_cell_due::due_runner::{DueExecutor, FireOutcome, HeadFireState};
+    use rtdb_history::attachment::due::DuePurpose;
+    use rtdb_cell::maintenance::due_runner::{DueExecutor, FireOutcome, HeadFireState};
 
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
     let (_records, heads, _acts, _work, executor, runner) =
-        due_harness_recording(rtdb_cell_due::due_store::DueStore::in_memory(), Arc::clone(&incidents));
+        due_harness_recording(rtdb_cell::maintenance::due_store::DueStore::in_memory(), Arc::clone(&incidents));
     let now = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     let [waited, left] = [609, 610].map(|id| Db(Uuid::from_u128(id)));
     for db in [waited, left] { heads.insert_live(db, 2, 10, 1); }
@@ -2098,7 +2087,7 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
 /// The caller that selected a Resume is gone, and nobody asks for the database. Its next due finishes the Resume.
 #[tokio::test]
 async fn a_due_finishes_the_resume_that_its_caller_left() {
-    use rtdb_cell_due::due_runner::{DueExecutor, HeadFireState};
+    use rtdb_cell::maintenance::due_runner::{DueExecutor, HeadFireState};
     use rtdb_cell_registers::standing::{ResumeOrder, ResumeSelection, Service, SuspensionCut, SuspensionParty};
 
     let (_records, heads, _acts, _work, executor, _runner) = due_harness();
@@ -2128,63 +2117,11 @@ async fn a_due_finishes_the_resume_that_its_caller_left() {
     assert!(matches!(standing, Standing::Live { service: Service::Serving { resumed: Some(_), .. }, .. }));
 }
 
-#[tokio::test]
-async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
-    use rtdb_attachment::due::DuePurpose;
-    use rtdb_cell_due::due_runner::{DueExecutor, FireOutcome, HeadFireState};
-    use rtdb_cell_registers::standing::{StandingEvent, SuspensionCut, SuspensionId};
-
-    let (_records, heads, _acts, _work, executor, runner) = due_harness();
-    let cold_db = Db(Uuid::from_u128(601));
-    let hot_db = Db(Uuid::from_u128(602));
-    let susp_db = Db(Uuid::from_u128(603));
-    let dropped_db = Db(Uuid::from_u128(605));
-    let moved_db = Db(Uuid::from_u128(606));
-    let split_db = Db(Uuid::from_u128(607));
-    let missing_db = Db(Uuid::from_u128(608));
-
-    heads.insert_live(cold_db, 2, 10, 1);
-    heads.insert_live(hot_db, 2, 10, 1);
-    heads.hot_dbs.lock().insert(hot_db);
-
-    let id = SuspensionId { database_id: susp_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
-    let cut = SuspensionCut { head_position: 10, cut_version: rtdb_value::coord::Version(10), head_version: 2, time_micros: None, frame_digest: None };
-    let suspended = Standing::default()
-        .step(StandingEvent::BeginSuspend { identity: id.clone(), cut })
-        .and_then(|s| s.step(StandingEvent::CompleteSuspend { identity: id, cut, fence_sealed: None }))
-        .unwrap();
-    heads.heads.lock().insert(susp_db, (2, 10, 1, suspended));
-
-    heads.heads.lock().insert(dropped_db, (3, 10, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
-    heads.moved_dbs.lock().insert(moved_db);
-    heads.heads.lock().insert(
-        split_db,
-        (3, 10, 1, Standing::Ended(TerminalDecision::Split { children: vec![(Uuid::from_u128(1), [1; 32])], end_position: 10, evidence_digest: [2; 32] })),
-    );
-
-    assert_eq!(executor.head_state(cold_db).await.unwrap(), HeadFireState::Cold);
-    assert_eq!(executor.head_state(hot_db).await.unwrap(), HeadFireState::Hot);
-    assert_eq!(executor.head_state(susp_db).await.unwrap(), HeadFireState::Suspended);
-    assert_eq!(executor.head_state(dropped_db).await.unwrap(), HeadFireState::EndDropped);
-    assert_eq!(executor.head_state(moved_db).await.unwrap(), HeadFireState::EndMoved);
-    assert_eq!(executor.head_state(split_db).await.unwrap(), HeadFireState::OtherEnd);
-    assert_eq!(executor.head_state(missing_db).await.unwrap(), HeadFireState::OtherEnd);
-
-    // Amendment 7: row deadlines defer while Suspended and supersede on EndMoved / EndDropped.
-    let row = rtdb_attachment::timer::EventTimer {
-        id: rtdb_attachment::timer::TimerId::of_test(9), target: rtdb_attachment::timer::DueTarget::Unsharded,
-        table: TableRef::new("public", "t"), role: "due".into(), at_micros: 100,
-    };
-    assert_eq!(runner.fire_purpose(susp_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Deferred);
-    assert_eq!(runner.fire_purpose(moved_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Superseded);
-    assert_eq!(runner.fire_purpose(dropped_db, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
-
-}
 
 #[tokio::test]
 async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound_cleanup() {
-    use rtdb_attachment::due::{AppDue, DuePurpose};
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::{AppDue, DuePurpose};
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
     use rtdb_cell_registers::records::{ForkSource, RouteClaim};
 
     let (records, heads, _acts, work, _executor, runner) = due_harness();
@@ -2249,8 +2186,8 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
 
 #[tokio::test]
 async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_never_spends_its_id() {
-    use rtdb_attachment::due::DuePurpose;
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::DuePurpose;
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
     use rtdb_cell_registers::records::{Provisioned, RetryId, RouteClaim};
 
     let (records, heads, _acts, _work, _executor, runner) = due_harness();
@@ -2313,8 +2250,8 @@ async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_nev
 /// The first order armed its timer in this pool and stopped before its record. The retry chose another pool.
 #[tokio::test]
 async fn the_unbound_timer_leaves_a_birth_that_another_pool_reserved_to_that_pool() {
-    use rtdb_attachment::due::DuePurpose;
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::DuePurpose;
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
     use rtdb_cell_registers::records::{Provisioned, RetryId};
 
     let (records, heads, _acts, _work, _executor, runner) = due_harness();
@@ -2339,8 +2276,8 @@ async fn the_unbound_timer_leaves_a_birth_that_another_pool_reserved_to_that_poo
 
 #[tokio::test]
 async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_accepted_loss_successors() {
-    use rtdb_attachment::due::DuePurpose;
-    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_history::attachment::due::DuePurpose;
+    use rtdb_cell::maintenance::due_runner::FireOutcome;
 
     let (records, heads, _acts, work, _executor, runner) = due_harness();
     let parent = Db(Uuid::from_u128(800));

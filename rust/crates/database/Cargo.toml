@@ -15,7 +15,6 @@ test-support = ["rtdb-adapter-feeds/test-support", "rtdb-effects/deterministic",
 verus = [
     "rtdb-adapter-feeds/verus",
     "logkeeper-effects/verus",
-    "rtdb-attachment/verus",
     "rtdb-budget/verus",
     "rtdb-domain/verus",
     "rtdb-erase-ledger/verus",
@@ -35,7 +34,6 @@ verus = [
 [dependencies]
 rtdb-adapter-feeds.workspace = true
 rtdb-buggify.workspace = true
-rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain = { workspace = true, features = ["arrow"] }
 rtdb-frame-evidence.workspace = true

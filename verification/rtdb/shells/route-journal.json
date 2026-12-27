@@ -580,14 +580,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/birth.rs"
-      ],
-      "require": {
-        "each birth is born with the mark that nobody was told of it": "Ok\\(log\\.create_with_deadlines\\(image\\.root,\\s+unpublished\\(&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await\\)\\s+\\}\\s+_\\s+=>\\s+\\{[\\s\\S]*?let\\s+registered\\s+=\\s+self\\.registered_fork_image\\(db,\\s+&image\\)\\.await\\?;[\\s\\S]*?Ok\\(log\\.create_with_deadlines\\(image\\.root,\\s+unpublished\\(&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await\\)[\\s\\S]*?if\\s+log\\.scoped_heads\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(row_deadlines\\.into\\(\\)\\);\\s+\\}\\s+let\\s+standing\\s+=\\s+rtdb_cell_registers::standing::Standing::at_birth\\(\\)\\.encode\\(\\)\\?;\\s+Ok\\(rtdb_log::scoped_head::BirthAnnex\\s+\\{\\s+row_deadlines,\\s+standing\\s+\\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {

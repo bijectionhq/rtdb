@@ -14,7 +14,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use super::{DatabaseHandle, head_choice::{InstantHead, instant_head, same_masks}};
 use rtdb_adapter_feeds::{read_capture::{self, UnopenedHead}, read_files::DatabaseFiles};
-use rtdb_attachment::read_selector::{ReadPoint, ReadSelector};
+use rtdb_history::attachment::read_selector::{ReadPoint, ReadSelector};
 
 /// A read the cell admitted: a cut of one head, or across shards (SHARD-v1 §4) each touched shard's cut at one
 /// version. Binding reads its catalog unloaded; a statement opens exactly the stored tables it scans.

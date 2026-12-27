@@ -382,7 +382,6 @@ pub fn initial_position_from_lookup(
 /// Pure classification of a committed head transition (Pass C §3.3, T28, T31, T32, Amendment 7).
 ///
 /// Carries no cause field, no database-deadline `Due` kind, and no `RootsRotated` event
-/// (pass M's grant-root follower delivers rotations). Keeps `RowDue` per Amendment 7.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedChangeKind {
     Hot { writer_epoch: u64 },
@@ -390,8 +389,6 @@ pub enum FeedChangeKind {
     Suspended,
     Resuming,
     Quarantined,
-    /// Kept per binding Amendment 7: row-deadline fired root advanced.
-    RowDue { fired_root: [u8; 32] },
     /// How the database ended. Only a drop says that the data goes. A split and a loss name the databases that carry it on.
     Ended(HeadEnd),
 }
@@ -443,7 +440,7 @@ fn materialize_change(change: feed_step::ClassifiedChange, head: &Head, standing
         feed_step::ClassifiedChange::Suspended => FeedChangeKind::Suspended,
         feed_step::ClassifiedChange::Resuming => FeedChangeKind::Resuming,
         feed_step::ClassifiedChange::Hot => FeedChangeKind::Hot { writer_epoch: head.recorded().0 },
-        feed_step::ClassifiedChange::Cold | feed_step::ClassifiedChange::RowDue => {
+        feed_step::ClassifiedChange::Cold => {
             FeedChangeKind::Cold { through: head.recorded().0 }
         }
     })
@@ -455,18 +452,9 @@ pub fn classify_head(
     head: &Head,
     annex: &HeadAnnex,
     standing: &FeedStanding,
-    previous_fired_root: Option<[u8; 32]>,
 ) -> Result<FeedChangeKind> {
-    let row_due = position_step::fires_rows(annex.row_deadlines.fired.is_some(), annex.row_deadlines.fired == previous_fired_root);
-    let change = feed_step::classify_head_step(head_shape(head), standing_tag(standing), row_due)
+    let change = feed_step::classify_head_step(head_shape(head), standing_tag(standing))
         .ok_or_else(|| classify_head_error(head))?;
-    if let feed_step::ClassifiedChange::RowDue = change {
-        if let Some(fired_root) = annex.row_deadlines.fired
-            && previous_fired_root != Some(fired_root)
-        {
-            return Ok(FeedChangeKind::RowDue { fired_root });
-        }
-    }
     materialize_change(change, head, standing)
 }
 
@@ -547,7 +535,6 @@ pub struct KeeperAdvance {
     /// changes after its End, so the source can keep what it read. A read that failed is an error here, and the page
     /// does not pass this advance. Where disposal removed the head, the source answers the range as a gap.
     pub standing: Result<FeedStanding>,
-    pub previous_fired_root: Option<[u8; 32]>,
     pub source_id: u64,
     pub source_seq: u64,
     pub seal: Option<(Arc<SegmentGenesis>, BatchSeal)>,
@@ -682,7 +669,7 @@ fn decode_advances(
         let birth = adv.birth.map_err(|e| {
             FeedPollError::MalformedFrame { detail: e.to_string() }
         })?;
-        let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root).map_err(|e| {
+        let kind = classify_head(&adv.head, &annex, &standing).map_err(|e| {
             FeedPollError::MalformedFrame { detail: e.to_string() }
         })?;
         out.push(FeedChange {
@@ -1482,7 +1469,6 @@ mod tests {
     use logkeeper_contract::{EMPTY_CHAIN, Lsn};
     use rtdb_domain::placement::PoolId;
     use parking_lot::Mutex;
-    use rtdb_history::row_deadline::RowDeadlineRoots;
 
     use super::*;
 
@@ -1546,7 +1532,6 @@ mod tests {
             head: sealed_at(head_version),
             annex_bytes: Bytes::new(),
             standing: Ok(FeedStanding::Serving),
-            previous_fired_root: None,
             source_id,
             source_seq,
             seal: None,
@@ -1993,22 +1978,6 @@ mod tests {
         assert!(next.pending_merges.is_empty());
     }
 
-    #[test]
-    fn classify_head_handles_standing_terminal_and_amendment_7_row_due() {
-        let cold = sealed_at(5);
-        let mut annex = HeadAnnex::default();
-        annex.row_deadlines = RowDeadlineRoots { slots: None, fired: Some([9; 32]) };
-        assert_eq!(
-            classify_head(&cold, &annex, &FeedStanding::Serving, None).unwrap(),
-            FeedChangeKind::RowDue { fired_root: [9; 32] }
-        );
-        assert_eq!(
-            classify_head(&cold, &annex, &FeedStanding::Serving, Some([9; 32])).unwrap(),
-            FeedChangeKind::Cold { through: 5 }
-        );
-        let ended = FeedStanding::Ended(HeadEnd::Dropped);
-        assert!(classify_head(&cold, &HeadAnnex::default(), &ended, None).is_err(), "a living database is never told as dropped");
-    }
 
     fn closed_at(cut: SealedCut, memo: Bytes) -> Head {
         Head::Ended { cut, cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo } }

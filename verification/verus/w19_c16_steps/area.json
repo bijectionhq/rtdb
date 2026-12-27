@@ -80,8 +80,7 @@
     "proof::movement_step::selected": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
     "proof::movement_step::successor": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
     "proof::movement_step::exact_version": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
-    "proof::movement_step::seal_evidence": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
-    "proof::movement_step::deadline_roots": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
+    "proof::movement_step::seal_evidence": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
   },
   "controls": {
     "window_projection_keeps_a_computed_key": {
@@ -1071,23 +1070,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
           "function": "seal_evidence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c16_movement_deadline_roots": {
-      "defect": "Refuses open deadline roots.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
-          "find": "pub(crate) fn deadline_roots<T>(open: Option<T>) -> Result<T, ()> {\n    match open { Some(roots) => Ok(roots), None => Err(()) }\n}",
-          "replace": "pub(crate) fn deadline_roots<T>(open: Option<T>) -> Result<T, ()> {\n    Err(())\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
-          "function": "deadline_roots",
           "category": "postcondition not satisfied"
         }
       ]

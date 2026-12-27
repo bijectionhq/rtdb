@@ -148,15 +148,10 @@ async fn adapter_server() -> Result<()> {
                 .any(|check| matches!(&check.operation, Operation::Fork { .. } | Operation::Seal))
         })
         .map(|(index, vector)| {
-            let mut due_wait = Duration::ZERO;
             let last = vector
                 .operation
                 .iter()
                 .filter_map(|check| match &check.operation {
-                    Operation::Dues { through, .. } | Operation::CancelDue { through, .. } => {
-                        due_wait += Adapter::ROW_DUE_WAIT;
-                        Some(through.0)
-                    }
                     Operation::AwaitCoverage { until, .. } | Operation::WaitUntil(until) => {
                         Some(until.0)
                     }
@@ -165,7 +160,7 @@ async fn adapter_server() -> Result<()> {
                 .max()
                 .unwrap_or(epoch.0);
             let until_last = Duration::from_micros(last.saturating_sub(epoch.0).max(0) as u64);
-            (index, until_last + due_wait)
+            (index, until_last)
         })
         .collect();
     let vector_count = u32::try_from(cases.len())?;

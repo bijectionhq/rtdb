@@ -1713,13 +1713,6 @@ class TransactionShellTests(ShellCase):
             "put_bytes(&mut hash, &total.projection);", ("let _ = &total.projection;",),
         )
 
-    def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
-        retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
-        self.check_rejected_replacements(
-            "row-deadline-head", "the seal clears active slots, freezes pending slots and removes the append reservation",
-            retire, (retire.replace("slots: None", "slots: roots.slots"), retire.replace("fired: roots.fired", "fired: None")),
-        )
-
     def test_lineage_attachment_mutants(self):
         for law, original, mutant in (
             ("LW the exact descendant witness precedes ordered closure and attachment",
@@ -2543,12 +2536,6 @@ class TransactionShellTests(ShellCase):
         self.check_forbidden_replacements(
             shell, "a record message that carries the receipt flag",
             "  optional bytes adapter_frame = 9;\n",
-            ("  optional bytes adapter_frame = 9;\n  optional bool receipt_elsewhere = 10;\n",))
-        self.check_forbidden_replacements(
-            shell, "a transaction filter can suppress the receipt or carried row deadlines",
-            "pub struct ResolvedTransact {",
-            ("pub struct ResolvedTransact { receipt_elsewhere: bool,",
-             "pub struct ResolvedTransact { foreign_deadlines: BTreeSet<RowAddress>,"))
 
     def test_replay_bounds_rooted_versions_and_derives_row_cells(self):
         shell = "adopted-replay"
@@ -3503,21 +3490,12 @@ class TransactionShellTests(ShellCase):
             ("a change to a definition needs a caller that may write every label",
              "return Err(Refusal::InvalidMutation { mutation }); }\n                judged.require_change(Written::EveryRow)?;\n",
              "return Err(Refusal::InvalidMutation { mutation }); }\n"),
-            ("an edit of a row deadline or a declared interest is judged on the row that the deadline ends",
-             "        judged.require_ended_writes(column, ended, || Ok(overlay.slices(&table, &key.bytes)?.into_owned()))?;\n",
-             ""),
-            ("an edit of a row deadline or a declared interest is judged on the row that the deadline ends",
-             ".chain(interests.iter().map(|(_, edit)| edit.deadline())) {",
-             ") {"),
             ("a removal is judged on the label of each version that it ends",
              "judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?;",
              ""),
             ("an ended version is judged unless its table has no label or every label is the caller's",
              "if column.is_none() || self.visibility.writes_every_label()",
              "if column.is_some() || self.visibility.writes_every_label()"),
-            ("an arm with no writes or results validates at the predecessor",
-             "&& writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()",
-             "&& writes.is_empty()"),
             ("an interval delete ends a deadline only if it covers the commit instant",
              "            Write::Delete { table, key, valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) =>\n                (table, Cow::Borrowed(key.as_slice()), Takes::Evidence, &[][..]),\n",
              ""),
@@ -3599,62 +3577,6 @@ class TransactionShellTests(ShellCase):
              "timeline.take(timeline_edit(header, put.is_some())).into_iter().peekable()", "timeline.take(timeline_edit(header, true)).into_iter().peekable()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_no_deadline_is_armed_on_an_absent_row(self):
-        shell = "row-lifetime"
-        for law, original, replacement in (
-            ("a deadline is armed and an interest is declared only on a row live at the commit in the batch's own overlay",
-             "if !present { return Err(Refusal::RowAbsent { mutation }); }", ""),
-            ("a deadline is armed and an interest is declared only on a row live at the commit in the batch's own overlay",
-             "Some(table) => overlay.row(&table, &key.bytes)?.is_some(),", "Some(table) => overlay.stored(&table, &key.bytes)?.is_some(),"),
-            ("a deadline is armed and an interest is declared only on a row live at the commit in the batch's own overlay",
-             "            None => false,\n        };\n        if !present", "            None => true,\n        };\n        if !present"),
-            ("the batch's overlay answers a row only live at the commit's time",
-             ("let stored = self.stored(table, key)?;\n"
-              "        self.view.live_row(self.label_column(table), stored)"), ("let stored = self.stored(table, key)?;\n"
-                                                                                    "        Ok(stored)")),
-            ("an absent row is refused on the wire as RowAbsent naming the edit",
-             "tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),",
-             "tx::Refusal::RowAbsent { .. } => Reason::InvalidRequest(Default::default()),"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_a_shard_settles_row_deadlines_atomically_with_the_append_that_removes_their_row(self):
-        shell = "row-settle"
-        for law, original, replacement in (
-            ("a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)",
-             "index.removed(roots, &self.removals)", "index.removed(roots, &Default::default())"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_a_deadline_settlement_opens_only_the_transaction_from_its_own_frame(self):
-        for law, original, replacement in (
-            ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
-             "    let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(carried)?;\n    Ok(Some(tx))",
-             "    let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(&[])?;\n    Ok(Some(tx))"),
-        ):
-            self.check_rejected_replacements("row-settle", law, original, (replacement,))
-
-    def test_a_fired_deadline_page_filters_before_it_merges_and_a_held_copy_follows_its_place(self):
-        shell = "shard-holder-reads"
-        gate = "if !admitted { continue; }"
-        for law, original, mutants in (
-            ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
-             gate, ("", "found.examined += 1;\n            " + gate, "if false && !admitted { continue; }")),
-            ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
-             "FiredBody::Unread(_) => admits.admits_database(entry.db).await?,", ("FiredBody::Unread(_) => true,",)),
-            ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
-             "after = Some(entry.at);", ("after = FiredDuePosition::from_name(entry.at.name().to_owned());", "")),
-            ("a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)",
-             "fired.row_page(&pool, selection, scan.as_deref(), want)", ("fired.row_page(&pool, selection, after.as_ref().map(FiredDuePosition::name), want)",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-        self.check_forbidden_replacements(
-            shell, "a fired-deadline page never filters by the caller's authority after it has verified an entry at its holder (SHARD-v2 R30)",
-            "                match judged {\n",
-            ("                match judged {\n"
-             "                    JudgedFired::Listed(due) if !admits.admits(&FiredDue { db: due.db, timer: due.timer() }).await? => {}\n",),
-        )
 
     def test_text_epochs_are_published_and_read_under_one_cap(self):
         shell = "shard-text-epochs"
@@ -3851,8 +3773,6 @@ class TransactionShellTests(ShellCase):
              "if rtdb_typed_model::model::typed_table(&table.schema, &table.table) {", ("if true {", "if false {")),
             ("a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)",
              "Ok(match locality_value(table, class, id, document)? {", ("Ok(match None::<EntityId> {",)),
-            ("staging applies every row deadline carried by the frame",
-             "for edit in row_deadlines {", ("for edit in row_deadlines { continue;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -4375,39 +4295,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
-    def test_a_terminal_head_cannot_keep_live_slots_or_discard_the_frozen_fired_index(self):
-        self.check_rejected_replacements(
-            "row-deadline-head",
-            "a closed or split head exposes the frozen fired index",
-            "Self::Frozen { through: Lsn(end), fired: roots.fired }",
-            ("Self::Open(roots)", "Self::Frozen { through: Lsn(end), fired: None }"),
-        )
-
-    def test_a_row_deadline_fire_cannot_remove_the_pending_slot_at_publication(self):
-        self.check_rejected_replacements(
-            "row-deadline-head",
-            "the fired slot is included in the prepared index roots",
-            "self.stage_rows(roots, BTreeMap::from([(row.clone(), slots)])).await?",
-            ("self.stage_rows(roots, BTreeMap::from([(row.clone(), Slots::default())])).await?",),
-        )
-        self.check_rejected_replacements(
-            "row-deadline-head",
-            "the row due notice shares the fired roots' head CAS",
-            "self.publish_head_roots(staged).await",
-            ("Ok(observed)",),
-        )
-        self.check_rejected_replacements(
-            "row-deadline-head", "an annex is sent at the version of the head that it was opened from",
-            "self.heads().set_annex(&self.db, head.version, annex.encode()?).await",
-            ("self.heads().set_annex(&self.db, self.head().await?.version, annex.encode()?).await",),
-        )
-        self.check_rejected_replacements(
-            "row-deadline-head",
-            "the pool feed derives row due changes from the committed fired root in the head annex",
-            "return Ok(FeedChangeKind::RowDue { fired_root });",
-            ("",),
-        )
-
     def test_a_retired_put_attachment_is_refused_before_any_write_loses_it(self):
         for law, original, mutants in (
             ("Put reserves the singular attachment and carries generations only in the repeated field",
@@ -4697,15 +4584,6 @@ class TransactionShellTests(ShellCase):
             "if !untyped_may_write(table) {", ("if false {",),
         )
 
-    def test_a_fork_inherits_slots_through_its_create_only_head_put(self):
-        law = "a birth installs its prospective slots with the digest of the exact child root in one create-only put (R73)"
-        self.check_rejected_replacements(
-            "row-deadline-head", law,
-            "Birth { annex, opaque_root_digest: root_digest(&root), feed_key }",
-            ("Birth { annex, opaque_root_digest: NO_ROOT, feed_key }",
-             "Birth { annex: Bytes::new(), opaque_root_digest: root_digest(&root), feed_key }"),
-        )
-
     def test_an_adapter_submission_commits_only_inside_its_window_on_its_assigned_time(self):
         judged = "a history window refuses an assigned time below not_before as Early and at or past before as Late"
         appended = "a submission's window is judged on its assigned time, and a time outside it is an appended refusal"
@@ -4725,36 +4603,6 @@ class TransactionShellTests(ShellCase):
              "let effects = Vec::new();"),
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))
-
-    def test_commit_relative_deadlines_depend_on_the_ordered_commit_time(self):
-        for law, original, mutants in (
-            ("a selected deadline edit receives its commit time only after the ordered time is assigned",
-             "let time = assign_time(previous)?;",
-             ("let time = observed;",)),
-            ("a relative row deadline and a row commit term use the same commit instant resolver",
-             "let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(time);",
-             ("let relative_instant = |plus_micros| plus_micros;",
-              "let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(Timestamp(0));")),
-            ("deadline materialization reads the ordered batch identity",
-             "row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)",
-             ("row_deadline_receipt(edit, mutation, identity.fingerprint, Timestamp(0), identity.position)",)),
-            ("a granted write supplies the grant's time to the same Submit judge",
-             "assignment.map(AssignedTime::time).map_err(Refusal::from)",
-             ("Ok(now)",)),
-        ):
-            self.check_rejected_replacements("adapter-window", law, original, mutants)
-
-    def test_mixed_deadline_minimum_uses_the_ordered_commit_and_records_the_winning_arm(self):
-        for law, original, mutants in (
-            ("a mixed deadline minimum resolves both terms at the assigned commit time and settles the smaller instant",
-             "at_micros.min(relative_instant(plus_micros))",
-             ("at_micros.max(relative_instant(plus_micros))", "at_micros.min(plus_micros)",
-              "at_micros.min(Instant::CommitTime { plus_micros }.at_commit(Timestamp(0)))")),
-            ("a mixed deadline receipt records its selected arm with absolute winning a tie",
-             "if armed.at_micros == at_micros {",
-             ("if armed.at_micros != at_micros {",)),
-        ):
-            self.check_rejected_replacements("adapter-window", law, original, mutants)
 
     def test_the_submission_judge_uses_the_ordered_grant_for_writes(self):
         self.check_rejected_replacements(

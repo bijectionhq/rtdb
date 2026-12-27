@@ -843,12 +843,6 @@ impl FinalRetirement {
         Ok(Self::new(database, ending, lease_deadline, retired))
     }
 
-    /// The database that nothing reads again, when a declared loss released its roots. `None` while the last write of its
-    /// fenced writer can still land. A dropped one waits for its [`DisposalSettled`].
-    pub fn unread_loss(&self, now: rtdb_log::Witnessed) -> Option<rtdb_log::deadline::UnreadHead> {
-        if self.ending != DisposalEnd::DeclaredLoss { return None; }
-        rtdb_log::deadline::UnreadHead::of_settled(self.database, self.lease_deadline, now)
-    }
 
     pub fn retired_keys(&self) -> Vec<ObjectKey> {
         self.retired.iter().map(|object| object.key().clone()).collect()
@@ -943,10 +937,6 @@ impl From<LogKeysRetired> for Completion {
 }
 
 impl DisposalSettled {
-    /// What this receipt proves of `database`, the one it was read for: nothing reads it again. `None` while its writer's last write can still land.
-    pub fn unread(&self, database: Uuid, now: rtdb_log::Witnessed) -> Option<rtdb_log::deadline::UnreadHead> {
-        rtdb_log::deadline::UnreadHead::of_settled(database, self.lease_deadline, now)
-    }
 }
 
 /// The checked terminal chain settled or a complete regional sweep accounted for unknown ancestry.

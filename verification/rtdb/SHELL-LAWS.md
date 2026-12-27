@@ -53,13 +53,11 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-root-observation-cell`](shells/authz-root-observation-cell.json) | 4 | 0 | - | `cell-registers`, `trust` |
 | [`authz-signed-pools`](shells/authz-signed-pools.json) | 10 | 0 | - | `adapter-services`, `trust` |
 | [`authz-write-admission-evidence`](shells/authz-write-admission-evidence.json) | 21 | 0 | - | `domain`, `wire` |
-| [`automatic-expiry`](shells/automatic-expiry.json) | 14 | 1 | - | `row-deadlines`, `writer` |
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |
 | [`aws-sdk-https`](shells/aws-sdk-https.json) | 0 | 2 | `cargo_aws_https` | `**/Cargo.toml` |
 | [`binding-cross-owner`](shells/binding-cross-owner.json) | 6 | 0 | - | `adapter-api`, `tx`, `typed-engine`, `typed-model` |
 | [`birth-audience`](shells/birth-audience.json) | 21 | 0 | - | `attachment`, `cell-registers`, `cell`, `domain`, `dr-recovery`, `history` |
 | [`birth-compose`](shells/birth-compose.json) | 1 | 0 | - | `fold-persisted` |
-| [`birth-deadlines`](shells/birth-deadlines.json) | 25 | 0 | - | `adapter-services`, `cell-due`, `cell`, `dr-recovery`, `history`, `log`, `row-deadlines`, `writer` |
 | [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 26 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
 | [`bound-attribution`](shells/bound-attribution.json) | 11 | 0 | - | `tx`, `typed-engine`, `typed-model` |
 | [`bound-judge`](shells/bound-judge.json) | 45 | 2 | - | `adapter-api`, `fold-persisted`, `tx`, `typed-engine`, `typed-memory`, `typed-model` |
@@ -100,13 +98,10 @@ Every section after this one records what became of an earlier law at the commit
 | [`database-runtime`](shells/database-runtime.json) | 13 | 8 | - | `adapter-feeds`, `cell`, `database`, `writer` |
 | [`dated-unit-frame`](shells/dated-unit-frame.json) | 5 | 0 | - | `tx` |
 | [`dated-work-admission`](shells/dated-work-admission.json) | 6 | 0 | - | `tx`, `typed-engine` |
-| [`deadline-copies`](shells/deadline-copies.json) | 63 | 2 | - | `cell-due`, `cell`, `erasure`, `fold-persisted`, `keys`, `log`, `reclaim-ledger`, `row-deadlines`, `tx`, `writer` |
 | [`decimal-spelling`](shells/decimal-spelling.json) | 8 | 0 | - | `tx`, `value` |
 | [`decision-lookup`](shells/decision-lookup.json) | 18 | 8 | - | `dues`, `fold-persisted`, `restore-plan`, `tx`, `writer`, every crate |
 | [`decisions-refuse`](shells/decisions-refuse.json) | 18 | 0 | - | `adapter-services`, `domain`, `query`, `resolve`, `session`, `tx`, `typed-engine`, `typed-model` |
-| [`declared-interests`](shells/declared-interests.json) | 20 | 0 | - | `fold-persisted`, `row-deadlines`, `tx`, `typed-model`, `writer` |
 | [`default-writer`](shells/default-writer.json) | 0 | 1 | - | `log` |
-| [`deletion-sites`](shells/deletion-sites.json) | 17 | 6 | - | `cell-due`, `cell`, `log`, `reclaim-ledger`, `row-deadlines`, `store`, `unit-store`, `writer`, every crate |
 | [`derived-read-footprint`](shells/derived-read-footprint.json) | 65 | 0 | - | `adapter-feeds`, `adapter-services`, `database`, `index-witness`, `index`, `token-issuer`, `tx`, `typed-engine`, `typed-memory`, `typed-model` |
 | [`diagnostic-forms`](shells/diagnostic-forms.json) | 15 | 0 | - | `value` |
 | [`directory-sections`](shells/directory-sections.json) | 8 | 0 | - | `format` |
@@ -114,7 +109,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`distance-rings`](shells/distance-rings.json) | 2 | 0 | - | `typed-engine`, `typed-model` |
 | [`domain-rendezvous`](shells/domain-rendezvous.json) | 4 | 0 | - | `domain` |
 | [`drop-deadline`](shells/drop-deadline.json) | 53 | 8 | - | `adapter-services`, `cell-due`, `cell-membership`, `cell-registers`, `cell`, `deploy-config`, `deploy`, `dues`, `erasure`, `file-rewrite`, `fold-persisted`, `gc`, `host`, `maintenance`, `restore-plan`, `tx`, `writer` |
-| [`due-coordinates`](shells/due-coordinates.json) | 3 | 0 | - | `adapter-services`, `cell` |
 | [`due-report`](shells/due-report.json) | 61 | 2 | - | `attachment`, `cell-due`, `cell`, `dues`, `erasure`, `reclaim-ledger`, `writer` |
 | [`durable-writes`](shells/durable-writes.json) | 14 | 13 | - | `catalog`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`edep-birth-stamp`](shells/edep-birth-stamp.json) | 3 | 0 | - | `fold-persisted`, `tx` |
@@ -146,7 +140,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`family-member-probe`](shells/family-member-probe.json) | 21 | 0 | - | `adapter-api`, `adapter-services`, `cell`, `grpc`, `wire` |
 | [`fence-actor`](shells/fence-actor.json) | 9 | 1 | - | `adapter-services`, `trust`, `tx`, `writer` |
 | [`ffi-tenant-fixtures`](shells/ffi-tenant-fixtures.json) | 1 | 1 | - | `ffi` |
-| [`fired-row-dues`](shells/fired-row-dues.json) | 43 | 0 | - | `adapter-services`, `cell-due`, `cell`, `row-deadlines`, `writer` |
 | [`fixed-table-profile`](shells/fixed-table-profile.json) | 11 | 0 | - | `bench/scripts`, `host` |
 | [`flight-upload-fixtures`](shells/flight-upload-fixtures.json) | 2 | 0 | - | `grpc-flight` |
 | [`floor-evidence`](shells/floor-evidence.json) | 9 | 0 | - | `cell`, `reclaim-ledger`, `writer` |
@@ -291,7 +284,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`page-values`](shells/page-values.json) | 20 | 0 | - | `erasure`, `file-rewrite`, `fold-persisted`, `format`, `ipc` |
 | [`partials-sum`](shells/partials-sum.json) | 2 | 7 | - | `cell-due`, `cell-membership`, `cell-registers`, `cell`, `database`, `dues`, `fold-persisted`, `restore-plan`, `tx`, `writer` |
 | [`peer-io-lifetime`](shells/peer-io-lifetime.json) | 19 | 0 | - | `adapter-services`, `net` |
-| [`pending-dues-scope`](shells/pending-dues-scope.json) | 26 | 0 | - | `adapter-services`, `cell`, `typed-engine` |
 | [`persisted-carrier-freeze`](shells/persisted-carrier-freeze.json) | 2 | 0 | - | `tx` |
 | [`pin-floor`](shells/pin-floor.json) | 29 | 3 | - | `fold-persisted`, `history`, `maintenance`, `typed-memory`, `writer` |
 | [`place-census`](shells/place-census.json) | 42 | 0 | - | `adapter-feeds`, `adapter-services`, `database`, `fold-persisted`, `index`, `tx`, `typed-engine`, `typed-memory`, `typed-model`, `writer` |
@@ -356,12 +348,9 @@ Every section after this one records what became of an earlier law at the commit
 | [`route-journal`](shells/route-journal.json) | 150 | 0 | - | `adapter-api`, `adapter-services`, `cell-membership`, `cell-records`, `cell-registers`, `cell` |
 | [`router-pass`](shells/router-pass.json) | 13 | 0 | - | `writer` |
 | [`row-addresses`](shells/row-addresses.json) | 29 | 5 | - | `adapter-feeds`, `adapter-services`, `fold-persisted`, `tx` |
-| [`row-deadline-head`](shells/row-deadline-head.json) | 13 | 0 | - | `cell`, `log`, `row-deadlines` |
-| [`row-deadline-move`](shells/row-deadline-move.json) | 9 | 0 | - | `cell-due`, `cell`, `log`, `row-deadlines` |
 | [`row-expiry`](shells/row-expiry.json) | 36 | 0 | - | `adapter-feeds`, `adapter-services`, `domain`, `query-scan`, `tx`, `typed-engine`, `typed-model` |
 | [`row-filter`](shells/row-filter.json) | 8 | 0 | - | `typed-engine`, `typed-model` |
 | [`row-lifetime`](shells/row-lifetime.json) | 4 | 0 | - | `adapter-api`, `typed-engine`, `typed-model` |
-| [`row-settle`](shells/row-settle.json) | 2 | 0 | - | `tx`, `writer` |
 | [`rows-only`](shells/rows-only.json) | 35 | 0 | - | `adapter-api`, `columnar`, `cow-tree`, `eval`, `fold-persisted`, `format`, `ipc`, `query-operators`, `query` |
 | [`s3e-typed-refusals`](shells/s3e-typed-refusals.json) | 21 | 0 | - | `attachment`, `cell-due`, `cell`, `fold-persisted`, `rust/proto`, `tx`, `wire`, `writer` |
 | [`scalar-list-reads`](shells/scalar-list-reads.json) | 12 | 0 | - | `value` |
@@ -389,7 +378,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`shard-clock`](shells/shard-clock.json) | 0 | 1 | - | `writer` |
 | [`shard-completeness`](shells/shard-completeness.json) | 2 | 0 | - | `writer` |
 | [`shard-disposal`](shells/shard-disposal.json) | 11 | 0 | - | `erasure`, `reclaim-ledger`, `writer` |
-| [`shard-due-route`](shells/shard-due-route.json) | 9 | 1 | - | `attachment`, `cell-due`, `cell-registers`, `cell`, `typed-engine`, `typed-model`, `writer` |
 | [`shard-expiry`](shells/shard-expiry.json) | 2 | 0 | - | `tx` |
 | [`shard-flush-erasure`](shells/shard-flush-erasure.json) | 13 | 0 | - | `reclaim`, `tx`, `writer` |
 | [`shard-holder-reads`](shells/shard-holder-reads.json) | 8 | 1 | - | `cell`, `domain`, `tx`, `typed-model`, `value` |
@@ -595,7 +583,6 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | The right and the seat that a call opens its writer with | `Call::bind` is private, and `Call::bind_writer` takes a `WriterVerb`, so no caller can name a right. Verus `writer_access` proves which right and seat each verb needs. A submit session and a read at the writer open through the same function, and only `reopens` answers a second ask. `suspension` still binds that the epoch of an EraseStatus request reaches `WriterVerb::EraseStatus`, and that `reopens` is given the real refusal and epoch. |
 | The lock call in `the read handoff still checks its custody delivery grant` (`scoped-delivery`) and in `a read publishes its delivery view only for a page that passed its checked read` (`suspension`) | Both laws are unchanged. Their text names the call that recovers a poisoned lock, because production no longer unwraps it. |
 
-| Prior law of `resumable-tokens`, `pending-dues-scope`, `owner-page-routing` and `authz-copy-publication` | What enforces it now |
 | --- | --- |
 | The comparison in each rule that bounds a continuation or a watermark, or that lets only one of two fields be present | Verus `field_shape` over `token` and `pair`. Each rule still binds which fields the decoder gives them, and with which limit. |
 
@@ -691,7 +678,6 @@ The former `retaining_places` filter was the only source of a missing receipt ro
 `receipt-handoff` now requires both resolution and replay to stage a receipt with its units. The writer takes a mandatory row and appends it before finalizing the buffer.
 The controls suppress the row in either caller or in the writer, omit the submitted frame or restore an obsolete filter.
 The receipt, fingerprint, namespace and anchor come from the same borrowed transaction. A control replaces its fingerprint during construction.
-`typed-place` checks application of every carried row deadline. The mutation skips an edit.
 `staged-publication` binds both native receipt paths to the verified intent check. The controls assume evidence at either boundary or substitute the receipt fingerprint for the retained intent.
 `receipt-extension` traces both writers through `Writer::receipt_len` and `Writer::write`. Controls drop the answer charge or adapter evidence, replace the outer prefix or bypass a generated leaf codec. Refusal controls alter the projected kind, default, prior-use flag, declared code and received label. The remaining bindings trace both calls to `try_map` and the head and cause checks after `paired`.
 
@@ -1024,16 +1010,9 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | SWB1 raise-only declaration | **REDESIGNED** for the E1 Control register. `founder-authority` binds a lowering to its typed retained refusal and an equal raise to the unchanged signed revision. The former R130 helper remains retired. |
 | Operator raise admission | `founder-authority` binds the stamped operator key and principal to the existing authorized raise. The control substitutes a server-generated key, which would assign a new outcome on retry. |
 
-## Governed live pending dues
 
 | Law | Binding and rejected mutation |
 | --- | --- |
-| R78 owner, row range and coordinate isolation | `pending-dues-scope` keeps owner-limited opens, owner-root binding for raw continuations, coordinate filtering for fired and suspended slots, and the authority-bound watermark. Its controls reject scanning other owners and ignoring coordinate or selection bindings. |
-| R12 holder identity and durable firing | `shard-slots-move` follows the holder check into the captured pending page. `fired-row-dues` retains its durable firing and handoff laws and checks the owner image and admitted scope used for disclosure. |
-| Raw deadline discovery and watch authority | `fired-row-dues` binds armed and fired pages, pool-watch polls and WatchSession pool feeds to the unrestricted scope check before cursor or feed I/O. It rejects bypasses and signed due delivery on the per-database subscription. |
-| Unrestricted deadline holders | `fired-row-dues` requires masked liveness at HOME and permits a shard custodian to supply its unrestricted due from the pending slot. Its controls reject bypassing HOME liveness, requiring a visibility declaration at HOME, and forcing the shard custodian through the HOME check. |
-| Authorized deadline frontier | `pending-dues-scope` rejects collecting fired or suspended dues before row visibility, using an address outside the disclosed page as the watermark, binding to a raw data position in place of its mask, and signing traversal rows. |
-| Opaque continuation and watermark | `history-evidence-requests` and `pending-dues-scope` require authenticated opening against the admitted selection, cell, pool and capture. The targeted mutations reject plaintext decode and plaintext emission. |
 | R83 maximal paging addresses | `resumable-tokens` includes the authenticated envelope and its discriminator in both ingress ceilings. Its mutations reject a short limit and omitted envelope overhead. |
 
 ## Publish receipt precedence
@@ -1100,9 +1079,6 @@ Retained R62, R73 and R79 admission, receipt identity, erasure-mask and pin chec
 | A row at Home comes from its own listing, and ordinary rows come only from the listing whose share selects them. | GONE BY DESIGN | S3E supplies one parent deadline root. The per-share selectors and mutants are deleted under PC-D35 §5.1. |
 | Several listings join a custody slot by the transfer rule, and each listing contributes only slots in its selector. | GONE BY DESIGN | S3E supplies one parent wakeup checkpoint. PC-D35 §5.1 checks that every projected slot is wakeup-only and its child address is empty. The old join and selector mutants are deleted. |
 | Exact restore checks an adoption against each former custody root, and retirement or settlement scans or covers sibling slots. | GONE BY DESIGN | PC-D35 §3 retires the multi-root adoption and sibling coverage mechanism. Rewind, bounded fired conversion, and exact pending-event consumption keep their existing controls. |
-| A child that continues its parent arms every deadline live at the cut, and a branch arms none. | MOVED | `birth-deadlines` binds the armings of the registered image, the parent's floor and masks, the child-specific event, the branch's floor and the restore that reads it. Controls drop the mask or a floor, read the parent at another cut, keep the parent's event, or swap a purpose. |
-| The resolved inherited version opens the parent's exact wakeup checkpoint and writes one child checkpoint. | MOVED | `fork-wakeup-version` binds the registered image and checkpoint selection. `birth-deadlines` binds the projection invariants, slot staging and child origin. Controls substitute the latest checkpoint, remove an invariant, or omit the origin or final checkpoint. |
-| Fork reopens the selected keyed layout, rekeys each surviving ordinary wake and maintains debt in the projected root. | MOVED | `keyed-changes`, `fired-row-dues` and `wakeup-debt` bind the child layout generation, absence of inherited parent receipts, child-specific armed event and shared debt fold. Controls retain an old layout, import a parent wake, hash without the child birth, retain a pending fire, or omit slot/debt staging. |
 
 ## B4 pre-lands for the S3 reader cutover
 
@@ -1212,8 +1188,6 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 
 | Law | Disposition | Binding |
 | --- | --- | --- |
-| A pending read opens only the owner's roots in scope and a snapshot checks home row visibility before sharing a pending slot. | MOVED | `pending-dues-scope` follows the owner filter into the captured-head deadline lookup. Mutants broaden the read or bypass its visibility check. |
-| A never-placed row or wakeup deadline is held at home and has no shard roots to open. | MOVED | `shard-due-route` and `pending-dues-scope` bind the captured and seated home answers before the placed calls. Mutants reverse the gates or change the home holder. |
 | A hold-close visit to a one-log writer leaves no work. | MOVED | `hold-close-due` binds the base `Nothing` before the placed closure. Mutants remove or invert the runtime guard, or rearm a base visit. The existing dispatch, waiting and byte checks remain bound. |
 | A restore waiting behind a standing hold re-arms its issuer's hold-close due. | ADDED | `hold-close-due` rejects dropping the arm from the Busy restore branch. The standing one-log regression checks that the re-arm survives the visit and the issuer's successor seat settles the hold. |
 | The checked move cut names every member and ended owner. | MOVED | `pool-due-move` binds the home-only base membership and the placed stream and ended-owner inventory. Mutants lose home, reverse placement selection, or omit the placed subjects. |
@@ -1384,7 +1358,6 @@ The shell checks are source bindings and do not establish codec or Rust refineme
   The controls restore the retired-only page rewind by removing the revision comparison.
   `scope-mail-deleted` retains D4's malformed-key refusal and rejects treating corruption as retired work.
   It rejects moving generation-bound payload admission after relocation in `cell/src/due_runner/firing.rs` and binds explicit row-target refusal before direct firing or fired-index cleanup.
-- `shard-due-route` binds Home's matching event, fired-index record, and checked head CAS in `cell/src/due_runner/row_deadlines.rs`.
   Split-only routing and the missing-slot fault retire with their controls.
 - D3 delta (rv-p5 finding 1). The retained time search skips versions in any undone restore interval.
   At cut 21 between restores 20 and 40, the signed owner time comes from frame 10 instead of frame 11.
@@ -1416,12 +1389,6 @@ No shared descriptor source changed in S3E.
 
 - `owner-archive-passive` · S3-R9 a single-log archive certifies through the base Home stream · `rust/crates/cell/src/head_access/owner_archive.rs`
 - `owner-archive-passive` · SHARD-v2 §9 a single-log page cursor reads the recorded Home time · `rust/crates/cell/src/head_access/owner_archive.rs`
-- `birth-deadlines` · a birth reads the parent's slots at the inherited cut and the armings of its own registered image · `rust/crates/cell/src/lifecycle/seats/fork.rs`
-- `pending-dues-scope` · a pending continuation binds the roots of the owners in its scope alone (R78) · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `pending-dues-scope` · a pending due shares its declared cell with deadline owner routing (M13) · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `pending-dues-scope` · a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78) · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `pending-dues-scope` · never-placed deadline reads open no shard roots · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `wakeup-debt` · hosted checks live custody and returns the same slot root and cut that supplied both states · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `cutover-before-open-replay` · The base first open checks tail schema admission before interpreting or folding the frame (S3-R9 R18) · `rust/crates/tx/src/replay.rs`
 
 ### MOVED base admission and evidence
@@ -1436,8 +1403,6 @@ No shared descriptor source changed in S3E.
 - `view-cache` · SQL statements use the admitted cut · `rust/crates/session/src/serving/multi.rs`
 - `funded-clock-range` · a session write resolves at a linearizable read with every table resident · `rust/crates/session/src/serving/multi.rs`
 - `staged-publication` · an exact Publish retry answers before opening released staging pages · `rust/crates/writer/src/pipeline/writer/publication.rs`
-- `due-coordinates` · pending dues retain the Home ordinal and the captured lineage · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `due-coordinates` · the shared due event encoder emits the owner and lineage · `rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs`
 - `cut-verifier` · A retired critical placed opening refuses before protobuf decoding · `rust/crates/adapter-api/src/evidence/retired_wire.rs`
 - `cutover-before-open-replay` · The base first open checks tail schema admission before interpreting or folding the frame (S3-R9 R18) · `rust/crates/tx/src/replay.rs`
 
@@ -1500,7 +1465,6 @@ No shared descriptor source changed in S3E.
 
 - `certified-read-index` · a certified replica read admits the live floor and family closure and must apply and select its exact cut · `rust/crates/database/src/serving.rs`
 - `cut-coordinate-ports` · receipt and restore project a version through the writer's stream map · `rust/crates/writer/src/pipeline/cut_evidence.rs`
-- `due-coordinates` · fired discovery returns the owner of the verified slot (R82) · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `edep-wire-cutover` · D5 admits only matching cut and dependency openings · retired with dependency openings
 - `erased-units` · local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12) moves to local member resolution uses ordered apply and marks the result (R56 K12) · `rust/crates/writer/src/pipeline/erasure.rs`
   The scoped derived-erase branch is GONE-WITH-MECHANISM.
@@ -1512,21 +1476,12 @@ No shared descriptor source changed in S3E.
 - The placed fork image arm and collection wrapper are GONE-WITH-MECHANISM.
   Terminal fork bounds and reconciliation before loss release stay bound.
 - `erased-units` · opening the minting cell reads only the captured catalog · `rust/crates/adapter-services/src/data/adapter.rs`
-- `fired-row-dues` · pending due disclosure uses the selected owner image and its captured reader scope · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `fired-row-dues` · unrestricted pending dues check the captured Home row without requiring a declaration · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `fork-filter-opening` · fork request reserves the retired filter fields and carries typed filter entries · `rust/proto/rtdb.cell.v1.proto`
 - `hold-fork-issuer-commits` · G2 a fork issues a hold as the founder does, at N = 1 (§2.10-H.19 G2) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `home-unit-prefix` · Place computes the advertised prefix before encoding the optional row cell (HP-4) · `rust/crates/adapter-services/src/data/service.rs`
 - `page-successors` · a failing pass retains previous unresolved erases and every unprocessed position · `rust/crates/erasure/src/passes/erasure.rs`
-- `pending-dues-scope` · a due fired by a suspended write's armed deadline obeys the same coordinate window (R78) · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `pending-dues-scope` · a due outside the scope's coordinate window is skipped before it is judged (R78) · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `pending-dues-scope` · a pending selection binds its owner, and a watermark with it (R78) · `rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs`
-- `pending-dues-scope` · a snapshot checks the visibility of each pending home slot before keeping it · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `pending-dues-scope` · pending dues authorize the captured row before collecting a page · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `pending-dues-scope` · suspended pending dues authorize the captured row before collecting a page · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `read-consistency` · a head read is captured only after the writer confirms it; a replica read only once its cut is applied · `rust/crates/database/src/serving.rs`
 - `read-consistency` · a speculative read admits its position and family closure and passes the generation to delivery · `rust/crates/database/src/serving.rs`
-- `shard-due-route` · the captured never-placed head resolves ordinary and wakeup deadlines to home · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `shard-routers` · a model is retired only once the erase purged its stored copy (SHARD-v2 ix-routers I3) · `rust/crates/writer/src/pipeline/writer.rs`
 - `tenure-fences` · the fence page captures one committed home head (R84 Section 3.1) · `rust/crates/database/src/serving.rs`
 
@@ -1543,11 +1498,10 @@ No shared descriptor source changed in S3E.
 - `home-unit-prefix` · Place publishes the prefix from the same authorized cell capture (HP-4) · `rust/crates/adapter-services/src/data/service.rs`
 - `inherited-restore` · a scoped head encodes birth and restore evidence slots · `rust/crates/log/src/scoped_head.rs`
 - `inherited-restore` · the scoped codec writes evidence in the same birth then restores order · `rust/crates/log/src/scoped_head.rs`
-- `lifecycle-receipts` · the due runner uses the named Cell code when its extension is missing · `rust/crates/cell-due/src/due_runner/firing.rs`
+- `lifecycle-receipts` · the due runner uses the named Cell code when its extension is missing · `rust/crates/cell/src/maintenance/due_runner/firing.rs`
 - `lost-roots` · a fresh lost head waits on the release marker · `rust/crates/erasure/src/passes/collection.rs`
 - `owner-mask-fence` · the pass publishes landed work before the separate settlement and audit (SHARD-v2 R53) · `rust/crates/erasure/src/passes/erasure.rs`
 - `pin-floor` · the history floor keeps the oldest live pin and the wakeup lane hold · `rust/crates/writer/src/pipeline/fork.rs`
-- `pool-due-move` · a move stages source timers and row deadlines before adopting · `rust/crates/cell/src/lifecycle/seats.rs`
 - `predicate-erasure` · the entry captures admission time scope and configured bound · `rust/crates/writer/src/pipeline/erasure.rs`
 - `r79-certified-fork` · the unplaced fork compares the batch with an LSN from the parent stream map · `rust/crates/cell/src/lifecycle/seats/fork.rs`
 - `r79-lineage-head` · a fork adopts the birth root together with its authenticated parent cut (R79 §6) · `rust/crates/cell/src/lifecycle/seats/fork.rs`
@@ -1561,7 +1515,6 @@ No shared descriptor source changed in S3E.
 - `restorable-floor` · the signed floor uses the aligned stream position for its version · `rust/crates/tx/src/replay.rs`
 - `restorable-floor` · the readback takes the head and annex from the requested database key · `rust/crates/log/src/scoped_head.rs`
 - `restore-receipt-coordinates` · the ordinary cold receipt requires successor epoch, exact source and signed marker · `rust/crates/adapter-services/src/verbs/lifecycle.rs`
-- `shard-due-route` · a held or registered Home owns its row deadline slots · `rust/crates/cell/src/node_dues.rs`
 - `shard-lifecycle-guard` · a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3) · `rust/crates/cell/src/lifecycle/seats.rs`
 - `shard-records` · replay refuses a shard record one stream never appends before its witness folds · `rust/crates/tx/src/replay.rs`
 - `sub-reader-common-to` · SR1 cap the read at through · `rust/crates/adapter-services/src/data/adapter.rs`
@@ -1692,9 +1645,6 @@ No shared descriptor source changed in S3E.
 - `change-feed` · positioned feed scans signed historical owners at its inclusive receipt with bounded work moves to the positioned feed scans signed Home addresses from its inclusive receipt with bounded work · `rust/crates/adapter-feeds/src/feeds/adapter_changes.rs`
 - `change-feed` · the writer orders cursor enrollment and first activation on its own task moves to the writer orders cursor enrollment on its own task · `rust/crates/writer/src/pipeline/writer/ports.rs`
 - `database-runtime` · a seated or certified fork image goes through the selected lifecycle moves to seated and cold ordinary forks use the checked lifecycle · `rust/crates/cell/src/lifecycle/seats/fork.rs`
-- `due-coordinates` · pending dues retain the source index owner and the captured home lineage (R82) moves to pending dues retain the Home ordinal and the captured lineage · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `due-coordinates` · the shared due event encoder emits the owner and lineage (R82) moves to the shared due event encoder emits the owner and lineage · `rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs`
-- `fired-row-dues` · unrestricted pending dues check masked liveness at HOME without a declaration moves to unrestricted pending dues check the captured Home row without requiring a declaration · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `fold-subfolds` · fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2) moves to fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
 - `funded-clock-range` · a session write resolves at a linearizable read with every table resident, across shards every part at one version moves to a session write resolves at a linearizable read with every table resident · `rust/crates/session/src/serving/multi.rs`
 - `funded-clock-range` · materialization looks an entity up in the base and every other part holding its table, keeping the first found moves to materialization looks an entity and its locality up in the same base capture · `rust/crates/resolve/src/resolver/writer_batch.rs`
@@ -1726,7 +1676,6 @@ No shared descriptor source changed in S3E.
 
 - `page-successors` · the final owed set retains audit failures, lagging regional copies and unsettled retired shards moves to the final owed set retains failed, unfinished, recovery, retirement and staging work · `rust/crates/erasure/src/passes/erasure.rs`
 - `pin-floor` · a database's pinned floor is the lowest of its own pins and home's moves to the history floor keeps the oldest live pin and the wakeup lane hold · `rust/crates/writer/src/pipeline/fork.rs`
-- `pool-due-move` · a move adopts only after staging every source database's dues moves to a move stages source timers and row deadlines before adopting · `rust/crates/cell/src/lifecycle/seats.rs`
 - `registered-retained-roots` · the declared-loss checkpoint passes the inventory guard before fork or D prime composition moves to declared loss checks the registered checkpoint and the tail before creating a successor · `rust/crates/writer/src/pipeline/fork.rs`
 - `reservation-order` · a Shared Home refuses a dedicated request before reading its book (P11) moves to A shared database refuses dedicated redemption before reading the book · `rust/crates/writer/src/pipeline/turns.rs`
 - `reservation-order` · a lapsed turn is recorded lapsed (SHARD-v2 R40) moves to Redemption records a lapsed turn before its grant · `rust/crates/writer/src/pipeline/turns.rs`
@@ -1748,7 +1697,6 @@ No shared descriptor source changed in S3E.
 
 - `kept-settlement` · a kept event names the shard owning its row's cell at the cut moves to a kept event names the owner authenticated for the ending record · `rust/crates/tx/src/transact/db_writer.rs`
 - `owner-catalog-maintenance` · a shard's root names its shard as the owner, home's names none (SHARD-v2 §2) moves to a retained job root names a non-Home owner and omits the Home ordinal · `rust/crates/maintenance/src/jobs.rs`
-- `shard-due-route` · a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4) moves to a retained due target keeps the Home default and the retired owner payload · `rust/crates/row-deadline-store/src/lib.rs`
 
 ### S3E GONE-WITH-MECHANISM additional placed laws
 
@@ -1777,9 +1725,7 @@ No shared descriptor source changed in S3E.
 - `sealed-changes` / placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 §2, R46, R60 P1 §4)
   Certification of placed cells, owner streams and roots is retired.
   The indexed feed still checks complete Home history.
-- `shard-due-route` / the seated one-log writer resolves every deadline to home before any placed read
   The preflight between local and placed resolution is retired.
-  A seated database owns its own row deadline slots.
 - `shard-routers` / a follow-up stays owed until its owner's witness is recorded, a shard another node runs included (SHARD-v2 ix-routers I3, R52)
   Remote shard-owner follow-up is retired.
   The Home retirement witness still settles the follow-up.
@@ -1791,7 +1737,6 @@ No shared descriptor source changed in S3E.
 - `place-census` / a placed database's held census is served over every owner, never refused unsupported (R81)
   The cross-owner census is retired.
   Hosted held census still reads the admitted local occupancy frontier.
-- `row-settle` / the relocated shard runtime can settle deadline edits through the writer port
   The placed runtime no longer calls that port.
   The remaining deadline checks bind settlement of the frame's removals and edits.
 
@@ -2006,7 +1951,6 @@ No shared descriptor source changed in S3E.
 
 | Shell and law | Classification | Live binding and control |
 | --- | --- | --- |
-| `pool-due-move`, `row-deadline-move`, `terminal-successor` · destination adopts the exact checked source head | STRENGTHENED | Require the destination log as the receiver of the adoption call. The control changes it to the source log, which previously matched the destination identifier as a suffix. |
 | `hold-issuer-handoff` · End drains issuer holds and declared loss remains exempt | MOVED CONTROL | Drop and End have distinct seal arms. The controls bypass the End drain and add a drain to DeclareLost. |
 
 ## Gate debt · suspension and Resume
@@ -2063,8 +2007,6 @@ No shared descriptor source changed in S3E.
 | `cross-fold` · batch masking follows the application's effects | MOVED | The typed application arm supplies the effects. An absent batch and a trust observation both leave the batch non-masking. |
 | `hold-gate-exempt-frames` · hold classification uses the application write effects | MOVED | The same decoded application arm supplies the write footprint. The original control exclusion and restore classification still apply. |
 | `ordered-principal-revocations` · trust-only replay uses the ordered position and inclusive root coverage | STRENGTHENED | The typed trust arm requires a Beacon and checks the authenticated cell where available before folding uncovered observations. |
-| `row-deadline-head` · deadline selection projects the resolved application | MOVED | The resolved application comes from the same owner batch read. The decision, append binding and registry observations retain their existing checks. |
-| `row-settle` · frame transaction projection preserves the meaning of its owned record | MOVED | Use the typed application arm at the same projection point. The other existing record projections retain their guards. |
 | `suspension` · scan distinguishes applications beyond erasure from permitted work | MOVED | The typed application still enters the existing effect and metadata predicate. The original control and Stage decisions retain their order. |
 
 ## PC-D25 exact family framing and named pins
@@ -2335,7 +2277,6 @@ The selftest controls follow `88f89b8483` (stage and project typed rows directly
 | --- | --- | --- |
 | `derived-read-footprint`: count contributors bind their places and immutable originating versions with both signs. | MOVED to the single canonical `entry.version.to_bytes()` digest input. | Mutants hash a default version or drop it. |
 | `derived-read-footprint`: membership nets signed coverage inside its fixed valid window. | MOVED to the signed summary's native width product. | The mutant nets the unsigned summary. |
-| `shard-due-route`: the runner fires against the database's own slots. | MOVED to `fire_due`'s memory-budget argument. | The mutant fires another database's due. |
 | `s3e-typed-refusals`: a top page refuses the retired anchor-table reference. | MOVED to `super::extension::retired_layout`. | The mutant decodes the reference without refusing. |
 
 ## Gate debt 2: log head writes
@@ -2344,7 +2285,6 @@ The selftest controls follow `9e723ac61e` (gate conditional head writes on the b
 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
-| `row-deadline-head` R73: a birth installs its prospective slots against the exact child root. | The fork request carries the exact image and prepared annex. | Mutants substitute an empty root or an empty annex. |
 | `restorable-floor`, `inherited-restore`, `terminal-successor`: annex-only and moved-head encodings keep the cut epoch, birth slot, cut and last seal. | MOVED to the fallible `encode_with_birth(…)?`. | Existing mutants re-pointed. |
 | `tenure-fences` R84 G3: marking a ledger stamp compares the observed head version. | MOVED to `open_annex(observed.head)`, whose annex names its head. | The mutant opens the annex of another head. |
 
@@ -2513,7 +2453,7 @@ New laws only; no prior law changes.
 
 ## Gate debt 3: cell crate split and register boundaries
 
-The selftest controls follow `4534a75bb7` (records, membership and due move into `rtdb-cell-records`, `rtdb-cell-membership` and `rtdb-cell-due`), `065c92ab38` (register and timer orchestration split), `e407df6769` (typed row seeks from event pages) and `f9cece9350` (conflicting progress writes propagate).
+The selftest controls follow `4534a75bb7` (records, membership and due move into `rtdb-cell-records`, `rtdb-cell-membership` and `rtdb-cell`), `065c92ab38` (register and timer orchestration split), `e407df6769` (typed row seeks from event pages) and `f9cece9350` (conflicting progress writes propagate).
 Every failure was a stale control; no law was loosened and none was a code regression.
 
 | Prior law | Disposition | Binding and mutation controls |
@@ -2521,12 +2461,9 @@ Every failure was a stale control; no law was loosened and none was a code regre
 | Cell refusal codes, record constants, `RestoredCut`, `DropOrigin`, `seal_history` and `pool_name::data_pool` named through `crate::` (`pool-due-move`, `route-journal`, `restore-receipt-coordinates`, `lifecycle-receipts`, `tenure-fences`, `drop-deadline`, `restore-scales`, `disposal-tombstone`, `inherited-restore`, `terminal-split`, `terminal-successor`, `s3e-typed-refusals`, `suspension`, `authz-receipt-birth`). | MOVED to `rtdb_cell_registers::`. | Existing mutants re-pointed. |
 | `crate::wall_millis` in due ranking, member admission, named-writer settlement, idle-owner opening and founder installation. | MOVED to `rtdb_cell_registers::timing::wall_millis`. | Existing mutants re-pointed. |
 | `terminal-principal-revocations`: one deadline covers both scans. | MOVED to `crate::timing::ACT_TIMEOUT` inside `rtdb-cell-records`. | Existing mutant re-pointed. |
-| `hold-close-due`, `fired-row-dues`, `s3e-typed-refusals`: pacing, the fired index page and the home-target refusal. | MOVED to `rtdb_cell_due::`; the forwarded hold-close outcome to `crate::peer::HoldCloseOutcome`. | Existing mutants re-pointed. |
 | `n1-idle-floor`: the shared listener writes the typed opening result. | MOVED to `rtdb_cell_membership::peer_protocol::write_frame`. | Existing mutant re-pointed. |
 | `route-journal`: the pool rendezvous winner fences the previous appender. | MOVED to `self.authority.owns(pool)` in `cell-registers/src/records/routes/appender.rs`. | The mutant skips the ownership check. |
 | `drop-deadline`: control checks the retained drop record before cleanup. | MOVED to the `self.0.control_records()` receiver. | Existing mutant re-pointed. |
-| `pending-dues-scope`, `authz-deny-by-default`: deadline reads and the node and follower cell heads take the registers. | MOVED to `registers.directory().shared()` and `DueStore::new(store.clone())`. | Existing mutants re-pointed. |
-| `shard-due-route`: the shard-home register and the owning resolver are gone. | STRENGTHENED. The forbid now also covers `cell-due/src/lib.rs` and `cell-due/src/due_store.rs`, where the due modules and the timer-notice accessor moved. | The planted `shard_homes` module and accessor land in the new files. |
 | `row-expiry`: an unchanged guard's expiring inputs are live at its basis. | MOVED to the event-page filter `.filter(\|event\| !event_after(event, basis))`. | The mutant filters by `live_at` instead. |
 | `placed-erase-receipt`: an erase-job progress fact is create only under its value digest and preserves a racing winner. | REBOUND by `f9cece9350`, which propagates `ConflictingObject` instead of swallowing it. An identical racing winner still succeeds, because the unit store compares the opened plaintext of an occupied unit; only divergent content at a digest-named key now refuses. | Mutants discard the write's result, restore the swallowing `match`, or write under another digest. |
 
@@ -2659,7 +2596,6 @@ No law was loosened, nothing went GONE BY DESIGN, and none was a code regression
 | `frame-facts` · a verified opening is built after seal authentication; the takeover CAS classifies both frames | REBOUND. | Binds `authenticate_frame(…, at, replication)` and both `verify_opening(…, replication)` calls. Mutants drop the authentication or pin the local policy. |
 | `seal-evidence` · Exact frame opening, writer receipts and Exact certificates | REBOUND. | Binds `matches_seal(…, replication)`. The certificate derives its replication from its genesis. The writer opens canonical receipt headers under the verified batch and its segment's policy. Both use the same signed position and version projection. |
 | `seal-evidence`, `reverse-birth` · the pack lands before the key is released; the birth batch is archived | REBOUND. | Binds `seal_pack::encode(…, log.verifier.replication())`. The mutant pins the local policy. |
-| `row-deadline-head` · settling a row append; the frozen row deadline root | REBOUND. | Binds `verifies_plain_commitment_with_replication(…, replication)` and `decided_row_deadline_roots(…, self.verifier.replication())`. The mutant pins the local policy. |
 | `restorable-floor` · terminal predecessors, root retirement, prior-root replacement | REBOUND. | Binds `well_formed_with_replication(self.verifier.replication())` and the `replication` passed to `collect_orphans`, `retire_root_objects` and `Archive::new`. The mutant pins the local policy. |
 | `lost-roots` · a fresh lost head waits on the release marker | REBOUND. | Binds the policy taken from the log, or Standard when there is none, passed to `collect_retired`. |
 | `reclaim-wiring` · coverage projects stored roots and sealed packs | REBOUND. | Binds `Archive::new(…, logkeeper_contract::Replication::Standard)`, since `certified_ranges` reads only the manifest. |
@@ -2776,7 +2712,6 @@ The composed loss successor of "Revision R critical successor genesis" had no pr
 
 * The append and group shells require the verified observation for the exact sending opening. Historical settlement does not mint a pending clock sample. Terminal disposal reads the policy with the retained lower. A stronger floor invalidates a weaker observation.
 * Window admission follows lookup of the typed identity. The canonical request binds its own window. Joined retries compare both digests. Anchored adapter lookup additionally requires an unexpired matching body and the recorded admission.
-* Row deadline settlement passes active key custody into the scoped read. A loss remains a refusal. Only the authenticated end and commitment select the next roots.
 * Staging disposal follows the exact attempt through transfer or durable cancellation. A foreign receipt, an absent member in Writing or a failed provider probe supplies no release evidence.
 
 These are source bindings. The gate and mutation suite still need independent execution.
@@ -2972,14 +2907,10 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | `fold-subfolds` / materialization retires only caps covered through its position | The contract of `Caps::clear` in the Verus area `settled_values`. |
 | `cell-aligned` / a Place range boundary is a whole 64-bit cell, and a Prefixes range is the cells its prefixes name | The contracts of `PlacedRange::bounds` and `PlacedRange::holds` in the Verus area `settled_values`. |
 
-## The in-memory row deadlines of the writer
 
-`MemoryDeadlines` was a second implementation of the row deadlines that only its own tests called. The writer stages every edit through `RowDeadlineIndex`.
 
 | Prior law | What enforces it now |
 | --- | --- |
-| `row-settle`: an in-memory ledger ends the slots a removal names, then applies the frame's own edits. | Retired. The law over `DeadlineEdits::stage` beside it stays. |
-| `row-settle`: Home deadline settlement uses the transaction from its own frame. | Retired. `DeadlineEdits::of_frame` had no caller but a test. The writer reads the staged transaction of the append. |
 | `shard-sweep`: a receiver's adoption of moved expiries only adds. | Retired. No owner hands its expiries to another one. |
 | `scan` / a captured database is masked by the erasures its admission admits | The law `a read keeps the masks that its head was admitted under` of `captured-erasure`, over the same function. |
 | `bound-judge`: recovery materializes only the live signed slices of the admitted cut. | Retired. `materialize_total_clearance` is deleted: no head keeps a clearance image. |
@@ -3143,33 +3074,24 @@ The other rules of these shells were only written again for the new names.
 | `fork-filter-opening` · the pool feed roundtrips the ordered split digests | CHANGED. Logkeeper's feed event no longer carries the split, so the rule reads how RTDB writes the children to the wire and reads them back. |
 | `terminal-successor` · the staged Park cut binds the database revision root position chain and annex; the private attachment verifies the same genesis, batch and cut before preparation | MOVED from `log/src/scoped_head/annex_records.rs`, which is gone, to `log/src/scoped_head/seal_preparations.rs`. |
 | `terminal-successor` · a contender cannot overwrite or borrow a different prepared Park cut | MOVED. Prepared cuts are in `log/src/scoped_head/seal_preparations.rs`. Kept evidence is in `log/src/scoped_head/kept_evidence.rs`, where a new rule holds the same promise. |
-| `row-deadline-head` · a birth installs its prospective slots against the exact child root before the create-only put (R73) | CHANGED. The head takes the digest of the root and not its bytes. |
 | `r60-birth` · a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4) | CHANGED. The log of a child begins at position 0, so its line starts there from the cut that its birth took. |
 
 ## 2026-12-27: declared change interests in place of reactions
 
 RTDB schedules no reaction any more.
-It keeps an interest that its owner declares on a row, and the commit that changes what the interest selects arms a row deadline of that row.
 So the rules over lanes, layouts, cursors, debts, conversions, retirements and the authority of a firing have no subject.
 Each of them is GONE BY DESIGN, and none was given up while its code stayed.
-The shell `declared-interests` is new.
 The earlier sections of this file still tell what those rules said and when they came.
 
 | Shell | Rules | Why nothing holds them now |
 | --- | --- | --- |
 | `adapter-evidence` | 6 | The three lookup calls are gone from the wire. |
-| `authz-firing-gate` | 70 | No firing is judged by the authority of the commits behind it. A due fires a row deadline alone, and its owner decides in a submit of its own under the authority of that submit. The shell is deleted. Its rules on signed addresses, on the places of an erase and on a restore below a retired erase are in `declared-interests`. |
 | `authz-ordered-admission` | 1 | No refusal carries a retirement. |
 | `authz-wakeup-authority` | 8 | RTDB keeps no authority of a recorded commit for a later decision. The shell is deleted. |
-| `birth-deadlines` | 2 | A branch takes no interest, and a continuing child arms each interest that it finds at its cut. |
-| `deadline-copies` | 5 | A due converts nothing, and a deadline holds no erase. |
-| `fired-row-dues` | 1 | A child arms an interest by the ordinary event of its own slot. |
 | `floor-raise` | 3 | An interest has no cursor, so it holds no history. |
 | `fold-subfolds` | 2 | The fold stores no retirement of a source. |
-| `fork-wakeup-version` | 2 | A child opens the interests at its cut with the slots of its birth. The shell is deleted and its two other rules are in `birth-deadlines`. |
 | `keyed-changes` | 75 | No lane, layout, cursor, conversion or repartition exists. The rules that are left hold the feed of one place and the hash range of its keys. |
 | `row-addresses` | 1 | No feed is divided between lanes, so no erase is told to another one. |
-| `row-deadline-head` | 15 | No enrollment has a cursor to advance. `declared-interests` holds what takes its place: the declaration, its owner, its quotas and the append that records its checkpoint. |
 | `wakeup-debt` | 15 | No debt is counted. The deadline table and its listings are the only account of what is armed and fired. The shell is deleted. |
 
 The rules by name:
@@ -3261,14 +3183,6 @@ The rules by name:
 - `authz-wakeup-authority` · the recorded actor, grant and withdrawal all reach the compiled wakeup decision
 - `authz-wakeup-authority` · wakeup advancement uses one authority stream and incarnation
 - `authz-wakeup-authority` · wakeup authority is bound to the exact authenticated event and birth
-- `birth-deadlines` · a fork emits only the wakeup purpose into an empty child slot
-- `birth-deadlines` · one child checkpoint seals the projected slots and birth origin together
-- `deadline-copies` · a fire moves the head before it ends an unnamed wakeup
-- `deadline-copies` · a restore decides its wakes by the enrollments that it returns to
-- `deadline-copies` · a wake holds an erase only by the digest of its place
-- `deadline-copies` · a wake whose newest change is at or before the erase holds it
-- `deadline-copies` · wakeup progress names its place by a keyed digest
-- `fired-row-dues` · an inherited interest wake starts armed with a child-specific event
 - `floor-raise` · a capped hold reads the matching checkpoint at zero floor and propagates missing evidence errors
 - `floor-raise` · the live hold comes from the current local log and its observed head
 - `floor-raise` · the parked hold checks both retained deadline roots on the observed lineage and version window
@@ -3337,7 +3251,6 @@ The rules by name:
 - `keyed-changes` · retired wakeup sources have a distinct typed refusal
 - `keyed-changes` · selected Submit lane commands carry their decided receipt index into the reserved append (R74)
 - `keyed-changes` · signed keyed observations settle at their current lane addresses (R74)
-- `keyed-changes` · standalone declared interests recheck their original index coverage on both sides of each page (R74)
 - `keyed-changes` · the append reserves the deadline roots produced by its lane edit (R74)
 - `keyed-changes` · the embedded decision replaces predecessor cursor and dues in one state (R74)
 - `keyed-changes` · the embedded predecessor gives the ordered judge the keys bound by its registry (R74)
@@ -3350,21 +3263,6 @@ The rules by name:
 - `keyed-changes` · the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)
 - `keyed-changes` · the writer checks prefix retention and owed firing bounds at its accepted predecessor
 - `row-addresses` · a lane page looks for the erases of its rows that another lane is told of
-- `row-deadline-head` · a matching commit coalesces into one wakeup slot at its custody address (R73)
-- `row-deadline-head` · a wakeup interest is considered once per changed table and member after grouping its rows (R73)
-- `row-deadline-head` · both decisions observe their own rows before consuming the exact wakeup firing (R73)
-- `row-deadline-head` · consuming the exact firing re-arms immediately if the cursor is behind (R73)
-- `row-deadline-head` · firing replaces the armed slot with the same event still pending
-- `row-deadline-head` · public wakeup edits lower into the selected Submit mutation (R73)
-- `row-deadline-head` · the cursor must name its own enrollment and consume its firing in the selected append (R73)
-- `row-deadline-head` · the embedded owner selects and applies through the shared wakeup decision (R73)
-- `row-deadline-head` · the owner frame stages one wakeup per custody key before the same append binds its roots (R73)
-- `row-deadline-head` · the owner matches the selected branch's row effects against its edited enrollment registry (R73)
-- `row-deadline-head` · the owner principal must match the charged wakeup enrollment (R73)
-- `row-deadline-head` · the unsharded owner projects its resolved transaction into the prepared deadline append (R73)
-- `row-deadline-head` · the wakeup advance uses the same enroller and slot guard in both decisions (R73)
-- `row-deadline-head` · the wakeup checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)
-- `row-deadline-head` · the embedded decision validates the wakeup before publishing its rows and receipt (R73)
 - `wakeup-debt` · a fork routes the resulting slots through the debt-maintaining fold
 - `wakeup-debt` · a restore routes the rewound slots through the debt-maintaining fold
 - `wakeup-debt` · conversion retires the superseded slot and stages its successor rows in one fold

@@ -18,7 +18,7 @@ pub(super) open spec fn is_plain(request: AskedParts) -> bool {
 }
 
 pub(super) open spec fn is_first(answer: AnswerParts) -> bool {
-    answer.applied && !answer.replayed && !answer.erases && !answer.adapter && !answer.reserved && !answer.cancels
+    answer.applied && !answer.replayed && !answer.erases && !answer.adapter && !answer.reserved
 }
 
 pub(super) open spec fn is_bare(record: RecordParts) -> bool {
@@ -56,7 +56,6 @@ pub(super) struct AnswerParts {
     pub(super) erases: bool,
     pub(super) adapter: bool,
     pub(super) reserved: bool,
-    pub(super) cancels: bool,
 }
 
 /// What a record carries beside its rows.
@@ -82,7 +81,7 @@ pub(super) fn asks_rows_only(request: AskedParts) -> bool {
 ))]
 pub(super) fn answers_rows_only(answer: AnswerParts) -> bool {
     answer.applied
-        && !(answer.replayed || answer.erases || answer.adapter || answer.reserved || answer.cancels)
+        && !(answer.replayed || answer.erases || answer.adapter || answer.reserved)
 }
 
 /// Whether a record holds its rows and nothing else.

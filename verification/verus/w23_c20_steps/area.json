@@ -2,7 +2,6 @@
   "summary": "Writer staging, deadline objects, order refusals, columnar work, compaction cohorts and merge schemas.",
   "caller_sources": [
     "rust/crates/resolve/src/resolver/writer_batch.rs",
-    "rust/crates/row-deadline-store/src/stored.rs",
     "rust/crates/cell/src/lifecycle/desk/refused.rs",
     "rust/crates/columnar/src/batch.rs",
     "rust/crates/columnar/src/lib.rs",
@@ -25,14 +24,6 @@
     "proof::writer_batch_step::attachments": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
     "proof::writer_batch_step::stage_after": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
     "proof::writer_batch_step::complete": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
-    "proof::stored_step::candidate": "rust/crates/row-deadline-store/src/stored_step.rs",
-    "proof::stored_step::remove_root": "rust/crates/row-deadline-store/src/stored_step.rs",
-    "proof::stored_step::root_answer": "rust/crates/row-deadline-store/src/stored_step.rs",
-    "proof::stored_step::canonical": "rust/crates/row-deadline-store/src/stored_step.rs",
-    "proof::stored_step::digest_shape": "rust/crates/row-deadline-store/src/stored_step.rs",
-    "proof::stored_step::hex_digit": "rust/crates/row-deadline-store/src/stored_step.rs",
-    "proof::stored_step::high_digit": "rust/crates/row-deadline-store/src/stored_step.rs",
-    "proof::stored_step::hex_pair": "rust/crates/row-deadline-store/src/stored_step.rs",
     "proof::refused_step::attempt_failed": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
     "proof::refused_step::key_clear": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
     "proof::refused_step::unrecorded": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
@@ -219,137 +210,73 @@
     "w23_c20_stored_candidate": {
       "defect": "Visits kept objects for deletion.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "find": "    if kept { None } else { Some(object) }\n",
-          "replace": "    Some(object)\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "function": "candidate",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w23_c20_stored_remove_root": {
       "defect": "Removes a root with no readable page.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "find": "    match page { Some(kept) => !kept, None => false }\n",
-          "replace": "    match page { Some(kept) => !kept, None => true }\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "function": "remove_root",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w23_c20_stored_root_answer": {
       "defect": "Suppresses the damaged root report.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "find": "    if remove_root(page) { Deletion::Remove }\n    else if page.is_none() { Deletion::Damaged(key) }\n    else { Deletion::Keep }\n",
-          "replace": "    if remove_root(page) { Deletion::Remove }\n    else { Deletion::Keep }\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "function": "root_answer",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w23_c20_stored_canonical": {
       "defect": "Accepts a noncanonical object name.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "find": "    if same_key { Some(value) } else { None }\n",
-          "replace": "    Some(value)\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "function": "canonical",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w23_c20_stored_digest_shape": {
       "defect": "Allows truncated ASCII digests.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "find": "    length == 64 && ascii\n",
-          "replace": "    length == 64 || ascii\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "function": "digest_shape",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w23_c20_stored_hex_digit": {
       "defect": "Rejects uppercase hexadecimal digits.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "find": "    if c >= 48 && c <= 57 { Some(c - 48) }\n    else if c >= 65 && c <= 70 { Some(c - 55) }\n    else if c >= 97 && c <= 102 { Some(c - 87) }\n    else { None }\n",
-          "replace": "    if c >= 48 && c <= 57 { Some(c - 48) }\n    else if c >= 97 && c <= 102 { Some(c - 87) }\n    else { None }\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "function": "hex_digit",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w23_c20_stored_high_digit": {
       "defect": "Loses the optional leading plus accepted by the radix parser.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "find": "    if c == 43 { Some(0) } else { hex_digit(c) }\n",
-          "replace": "    hex_digit(c)\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "function": "high_digit",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w23_c20_stored_hex_pair": {
       "defect": "Exchanges the two nibbles of a root byte.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "find": "    match (high_digit(high), hex_digit(low)) {\n        (Some(h), Some(l)) => Some(16 * h + l),\n        _ => None,\n    }\n",
-          "replace": "    match (high_digit(high), hex_digit(low)) {\n        (Some(h), Some(l)) => Some(16 * l + h),\n        _ => None,\n    }\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
-          "function": "hex_pair",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w23_c20_refused_attempt_failed": {

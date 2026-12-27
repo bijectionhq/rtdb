@@ -17,8 +17,6 @@ pub(super) enum CellCall {
     SealsAfter,
     RestoreChain,
     ForkFilterOpening,
-    ArmedDeadlines,
-    FiredDeadlines,
     ServingScope,
     WriterContinuation,
     DatabaseEnd,
@@ -64,7 +62,7 @@ verus! {
 pub(super) open spec fn audience(call: CellCall) -> OpenTo {
     match call {
         CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
-        | CellCall::ArmedDeadlines | CellCall::FiredDeadlines | CellCall::ServingScope
+ | CellCall::ServingScope
         | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,
         CellCall::ReadSuspension | CellCall::ListForks => OpenTo::Lifecycle,
     }
@@ -76,7 +74,7 @@ pub(super) open spec fn audience(call: CellCall) -> OpenTo {
 pub(super) fn open_to(call: CellCall) -> OpenTo {
     match call {
         CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
-        | CellCall::ArmedDeadlines | CellCall::FiredDeadlines | CellCall::ServingScope
+ | CellCall::ServingScope
         | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,
         CellCall::ReadSuspension | CellCall::ListForks => OpenTo::Lifecycle,
     }
@@ -91,7 +89,7 @@ pub(super) fn carriage(call: CellCall) -> Carriage {
     match call {
         CellCall::WatchSession => Carriage::Watch,
         CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
-        | CellCall::ArmedDeadlines | CellCall::FiredDeadlines | CellCall::ServingScope | CellCall::WriterContinuation
+ | CellCall::ServingScope | CellCall::WriterContinuation
         | CellCall::DatabaseEnd | CellCall::ConfirmScopes | CellCall::ReadSuspension | CellCall::ListForks => Carriage::Ordinary,
     }
 }

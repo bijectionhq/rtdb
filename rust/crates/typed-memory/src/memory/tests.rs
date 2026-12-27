@@ -12,8 +12,6 @@ use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
 mod decided_submits;
 mod erased_everywhere;
-mod interests;
-mod pending_due;
 mod relational_reads;
 mod snapshot_edits;
 mod spatial_filters;
@@ -132,19 +130,13 @@ mod managed_writers {
         let permit = live.write_permit(&db, writer).unwrap();
         directory.control_registered(permit, &mut db, |db| db.volatile_register(|_| Ok(())).unwrap().0).unwrap().unwrap();
         assert!(db.volatile_register(|_| Ok(())).is_err());
-        assert!(db.journal_firing().is_err());
-        assert!(db.fire_due_deadlines(Timestamp(2)).is_err());
-        let firing = directory.firing_permit(&db, live.write_permit(&db, writer).unwrap()).unwrap();
-        db.fire_registered(firing, Timestamp(2)).unwrap();
         let witness = db.storage_witness();
-        let parked = directory.firing_permit(&db, live.write_permit(&db, writer).unwrap()).unwrap();
         let prior = live.write_permit(&db, writer).unwrap();
         let current = db.family_cut();
         let other = family::transition::FamilyCut { database: [5; 16], ..current };
         assert!(live.suspend(&directory, &mut db, writer, other, 42).is_err());
         assert!(live.write_permit(&db, writer).is_ok());
         live.suspend(&directory, &mut db, writer, current, 42).unwrap();
-        assert!(db.fire_registered(parked, Timestamp(3)).is_err());
         assert_eq!(db.storage_witness(), witness);
         assert!(directory.control_registered(prior, &mut db, |_| panic!("retired control")).is_err());
         assert!(live.write_permit(&db, writer).is_err());
@@ -4573,6 +4565,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     assert!(right.iter().flat_map(|page| &page.rows).all(|((row, _), _)| row.id != [16]));
 }
 
+
 #[test]
 fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_resumes_only_its_ranking() {
     use rtdb_typed_model::{model::{F32, F64}, query::{JoinRight, Nearness}};
@@ -6620,205 +6613,9 @@ fn answer_guard_compares_complete_groups_with_or_without_a_section() {
     }
 }
 
-#[test]
-fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore() {
-    use bytes::Bytes;
-    use rtdb_history::row_deadline::{Edit, RowRange, restored_deadline_event_id};
-    use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
 
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    let table = table().table_ref();
-    let edit = |id, edit| Mutation::RowDeadline(RowDeadlineEdit {
-        address: RowDeadlineAddress {
-            key: Key { table: table.clone(), bytes: Bytes::from(rtdb_value::place::row_key(b"one", &[id])) },
-            role: "expire".into(),
-        },
-        edit,
-    });
-    let Evidence::Applied { row_deadlines, .. } = apply(&mut db, 2, vec![
-        put(2, "fox", b"unit/two"), edit(2, Edit::Set { at_micros: 4 }),
-        put(1, "fox", b"unit/one"), edit(1, Edit::Set { at_micros: 4 }),
-    ]) else { panic!("armed") };
-    let event = row_deadlines[1].armed.unwrap().event_id;
-    let birth = db.cut();
-    let rows = RowRange { table: Some(&table), start: &[], end: None };
-    db.fire_due_deadlines(Timestamp(3)).unwrap();
-    assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
 
-    let mut replay = db.fork_snapshot();
-    let clock = db.journal_clock(Timestamp(4)).unwrap().unwrap();
-    replay.install_clock(&clock).unwrap();
-    let firing = replay.journal_firing().unwrap().unwrap();
-    assert!(db.install_firing(&firing).is_err(), "different witnessed lower bound");
-    assert!(replay.install_firing(&firing[1..]).is_err());
-    replay.install_firing(&firing).unwrap();
-    assert!(replay.install_firing(&firing).is_err(), "mismatched slot predecessor");
-    db.fire_due_deadlines(Timestamp(4)).unwrap();
-    assert_eq!(replay.export_full_snapshot_bytes().unwrap(), db.export_full_snapshot_bytes().unwrap());
-    db.fire_due_deadlines(Timestamp(5)).unwrap();
-    // Firing updates the existing cut without a publication to refresh the family.
-    db.erasures.lock().unwrap().hold_versions(DatabaseId(db.id), &db.state, &[b"unit/one".to_vec()].into()).unwrap();
-    let first = &db.fired_deadlines(rows, None, 1).unwrap()[0];
-    assert_eq!(first.row.row_key, rtdb_value::place::row_key(b"one", &[1]));
-    assert_eq!(first.slot.armed.event_id, event);
-    assert_eq!(first.slot.fired_at_micros, 4);
-    let after = first.key();
-    let second = db.fired_deadlines(rows, Some(&after), 1).unwrap();
-    assert_eq!(second[0].row.row_key, rtdb_value::place::row_key(b"one", &[2]));
-    assert_eq!(db.cut(), birth);
 
-    apply(&mut db, 5, vec![edit(1, Edit::Cancel { event_id: event })]);
-    assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), second);
-    let marker = db.restore(birth.basis.position(), Timestamp(6)).unwrap();
-    assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
-    db.fire_due_deadlines(Timestamp(7)).unwrap();
-    let rekeyed = db.fired_deadlines(rows, None, 0).unwrap();
-    assert_eq!(rekeyed.len(), 2);
-    let replacement = restored_deadline_event_id(event, marker.basis.position(), birth.basis.position());
-    assert_ne!(replacement, event);
-    assert_eq!(rekeyed[0].slot.armed.event_id, replacement);
-    assert_eq!(rekeyed[0].slot.fired_at_micros, 7);
-
-    let stale_ack = Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(8),
-        guards: Vec::new(), within: None,
-        ops: vec![edit(1, Edit::Cancel { event_id: event })],
-    };
-    assert_eq!(db.submit(&stale_ack, [4; 32], &DecisionScope::unrestricted(), Timestamp(8)),
-        Err(Refusal::RowDeadline { mutation: 0 }));
-    assert_eq!(db.cut(), marker);
-    assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), rekeyed);
-}
-
-#[test]
-fn a_continuing_fork_owns_the_deadlines_live_at_the_cut_and_a_branch_owns_none() {
-    use bytes::Bytes;
-    use rtdb_history::row_deadline::{Edit, RowRange};
-    use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    let table_ref = table().table_ref();
-    let key = |id| rtdb_value::place::row_key(b"one", &[id]);
-    let edit = |id, edit| Mutation::RowDeadline(RowDeadlineEdit {
-        address: RowDeadlineAddress { key: Key { table: table_ref.clone(), bytes: Bytes::from(key(id)) }, role: "due".into() },
-        edit,
-    });
-    let [armed, fired, handled, cancelled, removed] = [1, 2, 3, 4, 5];
-    let Evidence::Applied { row_deadlines, .. } = apply(&mut db, 2, [armed, fired, handled, cancelled, removed].into_iter().flat_map(|id| {
-        let at_micros = if id == armed { 50 } else { 4 };
-        [put(id, "fox", b"unit/one"), edit(id, Edit::Set { at_micros })]
-    }).collect()) else { panic!("armed") };
-    let events = row_deadlines.iter().map(|change| change.armed.unwrap().event_id).collect::<Vec<_>>();
-    apply(&mut db, 3, vec![
-        edit(cancelled, Edit::Cancel { event_id: events[3] }),
-        Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![removed], units: Default::default() },
-    ]);
-    db.fire_due_deadlines(Timestamp(5)).unwrap();
-    apply(&mut db, 6, vec![edit(handled, Edit::Cancel { event_id: events[2] })]);
-    let cut = db.cut().basis.position();
-
-    let rows = RowRange { table: Some(&table_ref), start: &[], end: None };
-    let due = |db: &MemoryDatabase| db.fired_deadlines(rows, None, 0).unwrap().into_iter()
-        .map(|fired| (fired.row.row_key, fired.slot.armed.event_id)).collect::<Vec<_>>();
-    assert_eq!(due(&db), [(key(fired), events[1])]);
-
-    let mut child = db.fork([2; 16], cut, [8; 32], ForkShare::Continue).unwrap();
-    assert!(due(&child).is_empty());
-    child.fire_due_deadlines(Timestamp(7)).unwrap();
-    let first = due(&child);
-    assert_eq!(first.iter().map(|(row, _)| row.clone()).collect::<Vec<_>>(), [key(fired)]);
-    assert!(!events.contains(&first[0].1), "the child fires under an event of its own");
-    child.fire_due_deadlines(Timestamp(60)).unwrap();
-    assert_eq!(due(&child).into_iter().map(|(row, _)| row).collect::<BTreeSet<_>>(), BTreeSet::from([key(armed), key(fired)]));
-
-    let mut branch = db.fork([3; 16], cut, [7; 32], ForkShare::Branch(None)).unwrap();
-    apply(&mut branch, 61, vec![put(6, "own", b"unit/one"), edit(6, Edit::Set { at_micros: 62 })]);
-    let written = branch.cut().basis.position();
-    branch.restore(written, Timestamp(63)).unwrap();
-    branch.fire_due_deadlines(Timestamp(64)).unwrap();
-    assert_eq!(due(&branch).into_iter().map(|(row, _)| row).collect::<Vec<_>>(), [key(6)], "no restore of a branch brings back a deadline of its parent");
-}
-
-#[test]
-fn embedded_deadline_preview_clears_the_old_lifetime_before_arming_the_recreated_row() {
-    use bytes::Bytes;
-    use rtdb_history::row_deadline::{Edit, RowRange};
-    use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    let table_ref = table().table_ref();
-    let address = RowDeadlineAddress {
-        key: Key { table: table_ref.clone(), bytes: Bytes::from(rtdb_value::place::row_key(b"one", &[1])) },
-        role: "due".into(),
-    };
-    let edit = |edit| Mutation::RowDeadline(RowDeadlineEdit { address: address.clone(), edit });
-    let Evidence::Applied { row_deadlines, .. } = apply(&mut db, 2, vec![
-        put(1, "old", b"unit/old"), edit(Edit::Set { at_micros: 10 }),
-    ]) else { panic!("the original row was armed") };
-    let old = row_deadlines[0].armed.unwrap();
-
-    let Evidence::Applied { row_deadlines, cancelled, .. } = apply(&mut db, 3, vec![
-        Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() },
-        edit(Edit::SetAtCommit { plus_micros: 20 }),
-        put(1, "new", b"unit/new"),
-    ]) else { panic!("the recreated row was armed") };
-    let successor = row_deadlines[0].armed.unwrap();
-    assert_eq!(cancelled.len(), 1);
-    assert_eq!(cancelled[0].armed, old);
-    assert_eq!(successor.at_micros, db.cut().system_time.0 + 20);
-    assert_ne!(successor.event_id, old.event_id);
-
-    let rows = RowRange { table: Some(&table_ref), start: &[], end: None };
-    db.fire_due_deadlines(Timestamp(old.at_micros)).unwrap();
-    assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
-    db.fire_due_deadlines(Timestamp(successor.at_micros)).unwrap();
-    let fired = db.fired_deadlines(rows, None, 0).unwrap();
-    assert_eq!(fired.len(), 1);
-    assert_eq!(fired[0].slot.armed, successor);
-}
-
-/// A row comes to show an erased version by the clock alone. A put over it then hides that version, and names the deadline that
-/// had ended. The deadline that the same batch arms stands.
-#[test]
-fn a_put_over_a_slice_that_an_erase_took_ends_the_embedded_deadline() {
-    use rtdb_history::row_deadline::{Edit, RowRange};
-    use rtdb_typed_model::submit::{Instant, Key, RowDeadlineAddress, RowDeadlineEdit};
-
-    for put_at in [15u8, 25] {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let Mutation::Define(mut def) = definition() else { unreachable!() };
-        def.valid_mode = true.into();
-        let within = |unit: &[u8], from, to| {
-            let Mutation::Put { table, mut row } = put(1, "fox", unit) else { unreachable!() };
-            row.valid_from = Some(Instant::At(from));
-            row.valid_to = Some(Instant::At(to));
-            Mutation::Put { table, row }
-        };
-        let table_ref = table().table_ref();
-        let arm = |role: &str| Mutation::RowDeadline(RowDeadlineEdit {
-            address: RowDeadlineAddress {
-                key: Key { table: table_ref.clone(), bytes: rtdb_value::place::row_key(b"one", &[1]).into() }, role: role.into(),
-            },
-            edit: Edit::Set { at_micros: 60 },
-        });
-        apply(&mut db, 1, vec![Mutation::Define(def)]);
-        apply(&mut db, 2, vec![within(b"unit/kept", 0, 18), arm("old")]);
-        apply(&mut db, 3, vec![within(b"unit/subject", 20, 50)]);
-        apply(&mut db, 4, vec![erase_unit(b"unit/subject")]);
-        let Evidence::Applied { cancelled, .. } = apply(&mut db, put_at, vec![within(b"unit/kept", 0, 90), arm("new")])
-            else { panic!("the put applies") };
-        let shown = put_at > 20;
-        assert_eq!(cancelled.iter().map(|ended| ended.address.role.as_str()).collect::<Vec<_>>(), if shown { vec!["old"] } else { vec![] });
-        db.fire_due_deadlines(Timestamp(70)).unwrap();
-        let rows = RowRange { table: Some(&table_ref), start: &[], end: None };
-        let fired: BTreeSet<_> = db.fired_deadlines(rows, None, 0).unwrap().into_iter().map(|fired| fired.role).collect();
-        assert_eq!(fired, if shown { BTreeSet::from(["new".to_owned()]) } else { BTreeSet::from(["new".to_owned(), "old".to_owned()]) });
-    }
-}
 
 #[test]
 fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {

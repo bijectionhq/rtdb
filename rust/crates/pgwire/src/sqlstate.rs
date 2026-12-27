@@ -136,7 +136,7 @@ mod tests {
         for leaf in [public::INVALID_PREDICATE.code(), public::PIN_CONFLICT.code(), public::OUT_OF_WINDOW.code(), public::MEMBER_IPV4.code()] {
             assert_eq!(sqlstate(&leaf), sqlstate(&Kind::Incorrect(IncorrectKind::Invalid).code()));
         }
-        for limit in [LimitKind::MemoryBudget, LimitKind::RowDeadlines, LimitKind::SeriesBytes] {
+        for limit in [LimitKind::MemoryBudget, LimitKind::SeriesBytes] {
             assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(limit)).code()), SqlState("54000"));
         }
         for leaf in [Kind::NotFound(NotFoundKind::KeyExpired).code(), public::CUT_RETIRED.code(), Kind::NotFound(NotFoundKind::NotRetained).code(), public::CUT_UNSEALABLE.code(), public::INCOMPLETE_HISTORY.code()] {
@@ -157,7 +157,6 @@ mod tests {
             public::CLOCK_REFUSED.code(), public::SUCCESSOR_MOVED.code(), public::LOSS_REFUTED.code(), public::STANDING_STATE.code(),
             Kind::Conflict(ConflictKind::Erased { unit: b"u".to_vec() }).code(),
             public::EXPIRED.code(),
-            public::ROW_ABSENT.code(),
             public::POOL_NOT_EMPTY.code(),
             public::POOL_CLOSED.code(),
             public::SHARD_LATE.code(),

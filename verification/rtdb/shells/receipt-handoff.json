@@ -35,14 +35,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/**/*.rs"
-      ],
-      "forbid": {
-        "a transaction filter can suppress the receipt or carried row deadlines": "\\b(receipt_elsewhere|foreign_deadlines)\\b"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {

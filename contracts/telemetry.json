@@ -428,7 +428,6 @@
           "pin_expiry",
           "register_disposal",
           "restore",
-          "row_deadline",
           "row_expiry",
           "scope_job",
           "unbound"
@@ -440,52 +439,9 @@
         ]
       },
       "sources": [
-        "rust/crates/cell-due/src/due_queue.rs",
-        "rust/crates/cell-due/src/due_runner.rs",
+        "rust/crates/cell/src/maintenance/due_queue.rs",
+        "rust/crates/cell/src/maintenance/due_runner.rs",
         "rust/crates/host/src/meters/due_failures/due_failures_step.rs"
-      ]
-    },
-    {
-      "name": "rtdb_due_longest_step_seconds",
-      "kind": "gauge",
-      "emitted": "rtdb_due_longest_step_seconds",
-      "otlp_unit": "",
-      "labels": {
-        "kind": [
-          "after_erase",
-          "awake",
-          "collect",
-          "dispose",
-          "erasure",
-          "fork",
-          "fork_edge",
-          "fork_staging",
-          "held_copies",
-          "index_expiry",
-          "late_birth",
-          "maintenance",
-          "pin_expiry",
-          "register_disposal",
-          "restore",
-          "row_deadline",
-          "row_expiry",
-          "scope_job",
-          "unbound"
-        ]
-      },
-      "sources": [
-        "rust/crates/cell-due/src/due_queue.rs",
-        "rust/crates/host/src/meters/row_dues_step.rs"
-      ]
-    },
-    {
-      "name": "rtdb_due_shards_idle_seconds",
-      "kind": "gauge",
-      "emitted": "rtdb_due_shards_idle_seconds",
-      "otlp_unit": "",
-      "labels": {},
-      "sources": [
-        "rust/crates/host/src/meters/row_dues_step.rs"
       ]
     },
     {
@@ -1692,21 +1648,6 @@
       "sources": [
         "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs",
         "rust/crates/host/src/meters/root_sizes.rs"
-      ]
-    },
-    {
-      "name": "rtdb_row_due_late_oldest_age_seconds",
-      "kind": "gauge",
-      "emitted": "rtdb_row_due_late_oldest_age_seconds",
-      "otlp_unit": "",
-      "labels": {
-        "waits": [
-          "false",
-          "true"
-        ]
-      },
-      "sources": [
-        "rust/crates/host/src/meters/row_dues_step.rs"
       ]
     },
     {

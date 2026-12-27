@@ -171,7 +171,7 @@ fn fork_conflict() -> Anomaly {
 }
 
 fn not_parked(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
+    Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -2809,7 +2809,7 @@ mod tests {
                 let kept = private.keep_end(&segment, end, seal, fence.certificate().clone()).unwrap();
                 let root = rtdb_log::ParkedRoot::assumed(Bytes::from_static(b"restored"), at, end.chain(), at);
                 let cut = rtdb_log::scoped_head::RecordedCut::parked(None, [3; 32]);
-                private.seal_parked_rewind(head.version, root, cut, None, None, &kept).await.unwrap();
+                private.seal_parked_rewind(head.version, root, cut, None, &kept).await.unwrap();
             }
             use rtdb_cell_registers::records::{DropBasis, DropCoverage, DropStatement};
             let decided = |epoch, restore| {
@@ -2935,7 +2935,7 @@ mod tests {
             advance_head(&store, &log, rollable).await;
             assert!(!heads.ends_from_hot(db, rollable.0, &evidence, unmarked()).await.unwrap());
             let refused = heads.drop_selected(db, rollable.0, evidence.clone(), unmarked()).await.unwrap_err();
-            assert_eq!(refused.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+            assert_eq!(refused.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
 
             let last = HeadVersion(u64::MAX - 2);
             advance_head(&store, &log, last).await;
@@ -2987,7 +2987,7 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(21));
         let log = world.log(1).database(db.0);
         let annex = rtdb_log::scoped_head::BirthAnnex { standing: standing.encode().unwrap(), ..Default::default() };
-        let born = log.create_with_deadlines(Bytes::new(), annex).await.unwrap();
+        let born = log.create_with_standing(Bytes::new(), annex).await.unwrap();
         let Sealed::Hot { writer, .. } = log.seal_hot_at(born.version).await.unwrap() else { panic!() };
         (world, db, log, writer)
     }
@@ -3335,7 +3335,7 @@ mod tests {
                 },
                 pool: Pool::new("pool"), fence: cut, cut: SuspensionCut { head_version: version, ..cut },
                 verified_through: 0, successor_epoch: version + 2, fence_sealed: None, sealed: None,
-                due: rtdb_attachment::due::DueSet::empty(),
+                due: rtdb_history::attachment::due::DueSet::empty(),
             }),
         }).unwrap();
         log.begin_resume(&parked, resuming.encode().unwrap()).await.unwrap();

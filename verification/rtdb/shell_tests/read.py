@@ -1259,8 +1259,6 @@ class ReadShellTests(ShellCase):
             ("a departed family member discharges only after exact disposal and regional lease expiry",
              "self.clear_late_writes(*database, receipt, now).await?", ("Some(receipt.after_the_leases(*database))",)),
             ("a departed family member discharges only after exact disposal and regional lease expiry",
-             "self.clear_unread_deadlines(None, unread).await? == EndedCopies::Cleared", ("true",)),
-            ("a departed family member discharges only after exact disposal and regional lease expiry",
              "erasure_step::disposal_credit(*database, receipt.end, cleared)",
              ("erasure_step::disposal_credit(*database, 0, cleared)", "erasure_step::disposal_credit(*database, receipt.end, Some(true))")),
             ("a departed family member discharges only after exact disposal and regional lease expiry",

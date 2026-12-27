@@ -47,7 +47,6 @@ impl PoolWatch {
     ) -> Reply<PoolFeedSubscription> {
         let target_ranges = key_ranges(&selection.feed.intervals)?;
         let capability = self.admit(&node, &principal, selection.feed.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
-        row_deadlines::admit_deadline_disclosure(&capability)?;
         let feed = Arc::clone(
             node.access
                 .pool_feed(&self.pool)
@@ -545,13 +544,6 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         return false;
     };
     *position_memory = Some(pos_mem);
-    let (row_dues, closure) = match watch.row_dues(node, principal, &changes).await {
-        Ok(row_dues) => row_dues.split(),
-        Err(reason) => {
-            let _ = tx.send(Err(reason)).await;
-            return false;
-        }
-    };
     // The page is ready and stays here until the caller's account is known to hold.
     let renewed = tokio::select! {
         biased;
@@ -571,8 +563,6 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         changes: wire_changes,
         position: Some(position),
         pool_lifecycle: Vec::new(),
-        row_dues: row_dues.events,
-        clipped_row_due_databases: row_dues.clipped,
         not_covered,
         shard_horizons,
         from_feed_position: from,
@@ -603,5 +593,5 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         );
     }
     *pages += 1;
-    tx.send(Ok(closure.over(page))).await.is_ok()
+    tx.send(Ok(Cleared::unerasable(page, NoErasable::Directory))).await.is_ok()
 }

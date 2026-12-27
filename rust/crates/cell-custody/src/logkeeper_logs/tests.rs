@@ -456,29 +456,6 @@ async fn one_node_reads_foreign_segments_in_domain_and_refuses_foreign_birth() {
     assert_eq!(unused.create(Bytes::from_static(b"empty")).await, Err(WriteError::Definite(Refusal::NotInScope)));
 }
 
-#[tokio::test]
-async fn a_fork_child_is_born_with_its_deadline_roots_and_its_log_starts_at_position_one() {
-    use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot};
-
-    let (logs, _) = keeper_logs().await;
-    let child = logs.of(&Pool::new("pool")).await.unwrap().database(uuid::Uuid::from_u128(8));
-    let deadlines = rtdb_history::row_deadline::RowDeadlineRoots { slots: Some([73; 32]), fired: None };
-    let root = ColdRoot::Fork(ForkRoot {
-        parent: uuid::Uuid::from_u128(7), at: 5, frontier: rtdb_value::coord::Version(5), root: [7; 32], cut: ForkCut::Head,
-        depth: 1, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
-        birth_time: rtdb_value::timestamp::Timestamp(42), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
-        filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
-    }).encode().unwrap();
-    let born = child.create_with_deadlines(root.clone(), deadlines).await.unwrap();
-    assert_eq!(child.head().await.unwrap(), born, "the receipt of the birth includes the inherited deadline roots");
-    assert_eq!(child.read_row_deadline_head(&born).await.unwrap(), rtdb_log::deadline::RowDeadlineHead::Open(deadlines));
-    let (woken, _writer) = wake_as(&child, born.version).await;
-    let genesis = woken.value.segment().unwrap().genesis;
-    assert_eq!(genesis.base, Lsn(1), "the positions of the parent stay in its own log");
-    assert_eq!(genesis.predecessor, logkeeper_contract::Predecessor::Empty {
-        opaque_root_digest: logkeeper_contract::root_digest(&root),
-    });
-}
 
 #[tokio::test]
 async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
@@ -493,7 +470,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     let to = destination.of(&Pool::new("other")).await.unwrap().database(database);
     let feed_key = FeedKey::new(b"orders-by-region".to_vec()).unwrap();
     let born = from.create_with_feed_key(
-        Bytes::from_static(b"empty"), rtdb_history::row_deadline::RowDeadlineRoots::default(), feed_key.clone(),
+        Bytes::from_static(b"empty"), rtdb_log::scoped_head::BirthAnnex::default(), feed_key.clone(),
     ).await.unwrap();
     let id = uuid::Uuid::from_u128(8);
     let initial = from.observe_head().await.unwrap();

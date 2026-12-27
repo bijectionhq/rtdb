@@ -1,5 +1,4 @@
-//! Automatic expiry for the unsharded writer, and the arming clock a shard's sweep timer reads (SHARD-v2 R69: every owner
-//! nominates from its own ordered deadline index; no owner walks a head's expiry index to serve).
+//! The writer derives automatic expiry from the folded expiry tables.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod expiry_w35_step;
@@ -16,8 +15,6 @@ use rtdb_value::{error::Anomaly, id::TableRef};
 
 use super::WriterCore;
 
-impl WriterCore {
-}
 
 /// Delay before retrying a failed seek/append or checking a keeper clock behind the local wall clock.
 pub(super) const CLOCK_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
@@ -38,9 +35,6 @@ fn holds_rows(head: &HeadState, table: &TableRef) -> bool {
     )
 }
 
-pub(super) fn has_expiry_indexes(head: &HeadState, cut: rtdb_value::coord::TimedCut) -> bool {
-    head.meta.tables(cut.basis).any(|(table, _)| index::expiry_table(table).is_some())
-}
 
 pub fn sweep_error(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::EXPIRY_SWEEP, message)

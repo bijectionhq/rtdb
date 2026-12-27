@@ -46,10 +46,6 @@ pub(super) fn retry_limit(index: usize, limit: usize) -> Option<usize> {
     ensures (out is None) <==> (silent == 0),
         out matches Some(left) ==> if used <= capacity { used + left == capacity } else { left == 0 },
 ))]
-pub(super) fn due_limit(silent: usize, used: usize, capacity: usize) -> Option<usize> {
-    if silent == 0 { return None; }
-    Some(if used < capacity { capacity - used } else { 0 })
-}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !silent ==> out == budget,
@@ -193,12 +189,6 @@ pub(super) fn accepts_birth(same_database: bool, same_key: bool) -> bool {
     same_database && same_key
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (applied is Consumed && row_due),
-))]
-pub(super) fn notify_due(applied: Applied, row_due: bool) -> bool {
-    row_due && matches!(applied, Applied::Consumed)
-}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (count > 0 && count <= limit),
@@ -371,7 +361,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn disclosure_requires_membership_and_due_probes_require_delivery() {
+    fn disclosure_requires_membership() {
         assert!(needs_audience(None, false));
         assert!(needs_audience(Some(false), false));
         assert!(!needs_audience(Some(false), true));
@@ -379,10 +369,6 @@ mod tests {
         assert!(!accepts_birth(false, true));
         assert!(!accepts_birth(true, false));
         assert!(accepts_birth(true, true));
-        assert!(notify_due(Applied::Consumed, true));
-        assert!(!notify_due(Applied::Consumed, false));
-        assert!(!notify_due(Applied::PageFull, true));
-        assert!(!notify_due(Applied::AwaitingPredecessor, true));
     }
 
     #[test]

@@ -1,14 +1,13 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of writer (pipeline, pipeline/writer/row_deadlines, pipeline/seat, pipeline/writer/ports), tx (transact/adapter_resolve/predecessor, transact/entry), erasure (progress), and cell-due (due_runner).",
+  "summary": "Production decisions in w10 wte steps for the listed callers.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
-    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/writer/src/pipeline/writer/ports.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/tx/src/transact/entry.rs",
     "rust/crates/erasure/src/progress.rs",
-    "rust/crates/cell-due/src/due_runner.rs"
+    "rust/crates/cell/src/maintenance/due_runner.rs"
   ],
   "flags": [
     "--edition",
@@ -29,15 +28,6 @@
     "proof::pipeline_step::follower_needs_catch_up": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::prefix_status": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::saturating_duration_micros": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-    "proof::row_deadline_step::can_skip_deadline_decode": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::control_restore_consistent": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::control_edits_needed": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::automatic_expiry_is_empty": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::needs_automatic_expiry_coverage": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::trim_should_stop": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::rewind_applicable": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::reserve_missing_reporter": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::edits_require_deadline_store": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::seat_step::look_needs_catch_up": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::parked_drop_is_current": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
@@ -95,22 +85,20 @@
     "proof::progress_step::swept_has_punctures": "rust/crates/erasure/src/progress/progress_step.rs",
     "proof::progress_step::swap_intent_rejected": "rust/crates/erasure/src/progress/progress_step.rs",
     "proof::progress_step::disposal_end_conflicts": "rust/crates/erasure/src/progress/progress_step.rs",
-    "proof::runner_step::drop_retained_through": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::drop_expiry_millis": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::failure_counter_index": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::deadline_schedule_action": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::report_apply_verdict": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::clamp_min_one_u32": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::clamp_min_one_usize": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::clamp_millis": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::clamp_micros_i64": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::wall_clock_went_backwards": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::due_is_ready": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::due_issuer_matches": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::row_deadlines_ended_has_work": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-    "proof::runner_step::until_wall_should_sleep": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::drop_retained_through": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::drop_expiry_millis": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::failure_counter_index": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::deadline_schedule_action": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::report_apply_verdict": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_min_one_u32": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_min_one_usize": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_millis": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_micros_i64": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::wall_clock_went_backwards": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::due_is_ready": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::due_issuer_matches": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::until_wall_should_sleep": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
     "proof::laws::pipeline_authority_follower_and_saturating_sound": "verification/verus/w10_wte_steps/laws.rs",
-    "proof::laws::row_deadlines_skip_and_restore_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::seat_preload_and_parked_drop_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::ports_local_head_and_exposure_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::predecessor_through_and_unchanged_sound": "verification/verus/w10_wte_steps/laws.rs",
@@ -320,159 +308,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
           "function": "saturating_duration_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_can_skip_deadline_decode_ignores_interest_edits": {
-      "defect": "can_skip_deadline_decode skips decoding when interest edits are present.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "    skip_decode && !interest_edits && auto_empty && removals_empty && registry_empty\n}",
-          "replace": "    skip_decode && auto_empty && removals_empty && registry_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "can_skip_deadline_decode",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_control_restore_consistent_ignores_mismatch": {
-      "defect": "control_restore_consistent accepts mismatched restore section and rewind.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn control_restore_consistent(has_index: bool, restores: bool, has_rewind: bool) -> bool {\n    !has_index || restores == has_rewind\n}",
-          "replace": "pub fn control_restore_consistent(has_index: bool, restores: bool, has_rewind: bool) -> bool {\n    !has_index || restores || has_rewind\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "control_restore_consistent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_control_edits_needed_ignores_removals": {
-      "defect": "control_edits_needed ignores head removals.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn control_edits_needed(has_rewind: bool, head_removals_empty: bool) -> bool {\n    has_rewind || !head_removals_empty\n}",
-          "replace": "pub fn control_edits_needed(has_rewind: bool, head_removals_empty: bool) -> bool {\n    has_rewind\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "control_edits_needed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_automatic_expiry_is_empty_ignores_entries": {
-      "defect": "automatic_expiry_is_empty ignores automatic expiry entries.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn automatic_expiry_is_empty(removals_empty: bool, entries_empty: bool) -> bool {\n    removals_empty && entries_empty\n}",
-          "replace": "pub fn automatic_expiry_is_empty(removals_empty: bool, entries_empty: bool) -> bool {\n    removals_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "automatic_expiry_is_empty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_needs_automatic_expiry_coverage_ignores_existing_coverage": {
-      "defect": "needs_automatic_expiry_coverage re-initializes coverage when already present.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn needs_automatic_expiry_coverage(has_armed: bool, has_coverage: bool) -> bool {\n    has_armed && !has_coverage\n}",
-          "replace": "pub fn needs_automatic_expiry_coverage(has_armed: bool, has_coverage: bool) -> bool {\n    has_armed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "needs_automatic_expiry_coverage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_trim_should_stop_ignores_end": {
-      "defect": "trim_should_stop continues trimming on a terminal Head::End.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn trim_should_stop(floor: u64, is_end: bool) -> bool {\n    floor == 0 || is_end\n}",
-          "replace": "pub fn trim_should_stop(floor: u64, is_end: bool) -> bool {\n    floor == 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "trim_should_stop",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_rewind_applicable_ignores_folded_rows": {
-      "defect": "rewind_applicable skips staging when roots are default but folded rows exist.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn rewind_applicable(roots_default: bool, folded_rows_empty: bool) -> bool {\n    !roots_default || !folded_rows_empty\n}",
-          "replace": "pub fn rewind_applicable(roots_default: bool, folded_rows_empty: bool) -> bool {\n    !roots_default\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "rewind_applicable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_reserve_missing_reporter_ignores_timers": {
-      "defect": "reserve_missing_reporter reserves a reporter for a head that owes no timer.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "    !has_reporter && !timers_empty\n",
-          "replace": "    !has_reporter\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "reserve_missing_reporter",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_edits_require_deadline_store_ignores_interests": {
-      "defect": "edits_require_deadline_store ignores interest edits.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "    !edits_empty || !auto_entries_empty || has_interests\n",
-          "replace": "    !edits_empty || !auto_entries_empty\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "edits_require_deadline_store",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1433,14 +1268,14 @@
       "defect": "drop_retained_through returns 0 on i64 overflow instead of i64::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "    if unreadable_by_micros <= i64::MAX - retry_micros {\n        unreadable_by_micros + retry_micros\n    } else {\n        i64::MAX\n    }",
           "replace": "    if unreadable_by_micros <= i64::MAX - retry_micros {\n        unreadable_by_micros + retry_micros\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "drop_retained_through",
           "category": "postcondition not satisfied"
         }
@@ -1450,14 +1285,14 @@
       "defect": "drop_expiry_millis omits the +1 ceiling shift for non-negative timestamps.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "    if retained_through >= 0 {\n        ((retained_through as u64) / 1_000) as i64 + 1\n",
           "replace": "    if retained_through >= 0 {\n        ((retained_through as u64) / 1_000) as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "drop_expiry_millis",
           "category": "postcondition not satisfied"
         }
@@ -1467,14 +1302,14 @@
       "defect": "failure_counter_index ignores the bucket offset.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "pub fn failure_counter_index(kind_index: usize, num_buckets: usize, bucket: usize) -> usize {\n    kind_index * num_buckets + bucket\n}",
           "replace": "pub fn failure_counter_index(kind_index: usize, num_buckets: usize, bucket: usize) -> usize {\n    kind_index * num_buckets\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "failure_counter_index",
           "category": "postcondition not satisfied"
         }
@@ -1484,14 +1319,14 @@
       "defect": "deadline_schedule_action replaces an earlier current slot.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "        if current_le_at {\n            DeadlineScheduleAction::KeepCurrent\n",
           "replace": "        if current_le_at {\n            DeadlineScheduleAction::Replace\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "deadline_schedule_action",
           "category": "postcondition not satisfied"
         }
@@ -1501,14 +1336,14 @@
       "defect": "report_apply_verdict classifies an Ignored report as Contended.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "    if is_applied || is_ignored {\n        ReportApplyVerdict::Ok\n",
           "replace": "    if is_applied {\n        ReportApplyVerdict::Ok\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "report_apply_verdict",
           "category": "postcondition not satisfied"
         }
@@ -1518,14 +1353,14 @@
       "defect": "clamp_min_one_u32 returns 0 when given 0.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "pub fn clamp_min_one_u32(value: u32) -> u32 {\n    if value == 0 { 1 } else { value }\n}",
           "replace": "pub fn clamp_min_one_u32(value: u32) -> u32 {\n    value\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "clamp_min_one_u32",
           "category": "postcondition not satisfied"
         }
@@ -1535,14 +1370,14 @@
       "defect": "clamp_min_one_usize returns 0 when given 0.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "pub fn clamp_min_one_usize(value: usize) -> usize {\n    if value == 0 { 1 } else { value }\n}",
           "replace": "pub fn clamp_min_one_usize(value: usize) -> usize {\n    value\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "clamp_min_one_usize",
           "category": "postcondition not satisfied"
         }
@@ -1552,14 +1387,14 @@
       "defect": "clamp_millis returns 0 instead of i64::MAX on overflow.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "pub fn clamp_millis(ms: u128) -> i64 {\n    if ms <= i64::MAX as u128 { ms as i64 } else { i64::MAX }\n}",
           "replace": "pub fn clamp_millis(ms: u128) -> i64 {\n    if ms <= i64::MAX as u128 { ms as i64 } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "clamp_millis",
           "category": "postcondition not satisfied"
         }
@@ -1569,14 +1404,14 @@
       "defect": "clamp_micros_i64 returns 0 instead of i64::MAX on overflow.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "pub fn clamp_micros_i64(us: u128) -> i64 {\n    if us <= i64::MAX as u128 { us as i64 } else { i64::MAX }\n}",
           "replace": "pub fn clamp_micros_i64(us: u128) -> i64 {\n    if us <= i64::MAX as u128 { us as i64 } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "clamp_micros_i64",
           "category": "postcondition not satisfied"
         }
@@ -1586,14 +1421,14 @@
       "defect": "wall_clock_went_backwards flags an unchanged timestamp as backwards.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "pub fn wall_clock_went_backwards(woke: i64, now: i64) -> bool {\n    woke < now\n}",
           "replace": "pub fn wall_clock_went_backwards(woke: i64, now: i64) -> bool {\n    woke <= now\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "wall_clock_went_backwards",
           "category": "postcondition not satisfied"
         }
@@ -1603,14 +1438,14 @@
       "defect": "due_is_ready delays an invitation whose due_at equals now.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "pub fn due_is_ready(due_at: i64, now: i64) -> bool {\n    due_at <= now\n}",
           "replace": "pub fn due_is_ready(due_at: i64, now: i64) -> bool {\n    due_at < now\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "due_is_ready",
           "category": "postcondition not satisfied"
         }
@@ -1620,32 +1455,15 @@
       "defect": "due_issuer_matches accepts any issuer id.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "pub fn due_issuer_matches(expected: u128, actual: u128) -> bool {\n    expected == actual\n}",
           "replace": "pub fn due_issuer_matches(expected: u128, actual: u128) -> bool {\n    expected <= actual\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "due_issuer_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_runner_step_row_deadlines_ended_has_work_ignores_recorded": {
-      "defect": "row_deadlines_ended_has_work ignores recorded fired deadlines.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-          "find": "pub fn row_deadlines_ended_has_work(stored_empty: bool, recorded_empty: bool) -> bool {\n    !stored_empty || !recorded_empty\n}",
-          "replace": "pub fn row_deadlines_ended_has_work(stored_empty: bool, recorded_empty: bool) -> bool {\n    !stored_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
-          "function": "row_deadlines_ended_has_work",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1654,14 +1472,14 @@
       "defect": "until_wall_should_sleep sleeps when nap is 0.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "find": "pub fn until_wall_should_sleep(nap: i64) -> bool {\n    nap != 0\n}",
           "replace": "pub fn until_wall_should_sleep(nap: i64) -> bool {\n    nap >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
           "function": "until_wall_should_sleep",
           "category": "postcondition not satisfied"
         }

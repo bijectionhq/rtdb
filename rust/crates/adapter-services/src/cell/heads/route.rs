@@ -16,8 +16,8 @@ use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkFilterReader, ForkOpening, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell_registers::records::Pool;
 use rtdb_history::continuation::Continuation;
-use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedHeadsRequest, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
-use crate::protocol::decode::data::{TotalsQuery, DecodedPendingRowDues, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
+use crate::protocol::decode::cell::{DecodedFeedPosition, DecodedHeadsRequest, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
+use crate::protocol::decode::data::{TotalsQuery, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_value::timestamp::Timestamp;
@@ -53,15 +53,11 @@ mod owner_feed_step;
 mod page_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod told_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod lasting_step;
-mod unjudged;
 mod database_end;
 pub(crate) use database_end::SignedEnd;
 mod footprint;
 pub use footprint::FloorsSealer;
 mod route_feed;
-mod row_deadlines;
 mod seal_history;
 mod sealed_changes;
 mod owner_feed;
@@ -82,7 +78,6 @@ pub struct NodeHeads {
     footprint_inventory: Option<rtdb_cell::head_access::FootprintInventory>,
     incidents: Option<Arc<dyn rtdb_observe::IncidentSink>>,
     census_client_roots: BTreeSet<RootId>,
-    unjudged: unjudged::UnjudgedDatabases,
 
     frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
 }
@@ -114,7 +109,6 @@ impl NodeHeads {
             footprint_inventory: collaborators.footprint_inventory,
             incidents: collaborators.incidents,
             census_client_roots: collaborators.census_client_roots,
-            unjudged: unjudged::UnjudgedDatabases::default(),
             frame_facts,
         })
     }
@@ -433,17 +427,6 @@ impl BoundHeads {
         self.told(self.restore_chain_page(request).await)
     }
 
-    pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<Cleared<crate::protocol::PendingRowDuesResponse>> {
-        self.told(self.read_pending_row_dues(request).await)
-    }
-
-    pub async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<Cleared<proto::ArmedDeadlinesPage>> {
-        self.told(self.read_armed_deadlines(request).await)
-    }
-
-    pub async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<Cleared<proto::FiredDeadlinesPage>> {
-        self.told(self.read_fired_deadlines(request).await)
-    }
 
     pub async fn sealed_changes(
         &self, request: DecodedSealedChanges,

@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the frames and receipts of a local writer and for the duties of a committed state.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/local_receipt.rs",
-    "rust/crates/dues/src/lib.rs"
+    "rust/crates/fold-persisted/src/obligations.rs"
   ],
   "flags": [
     "--edition",
@@ -26,8 +26,8 @@
     "proof::local_receipt_step::head_stands": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
     "proof::local_receipt_step::entry_agrees": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
     "proof::local_receipt_step::attests_purge": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
-    "proof::due_w33_step::owed": "rust/crates/dues/src/derive_step.rs",
-    "proof::due_w33_step::sooner": "rust/crates/dues/src/derive_step.rs",
+    "proof::due_w33_step::owed": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
+    "proof::due_w33_step::sooner": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
     "proof::laws::a_sealed_cap_is_read_back": "verification/verus/w33_c04_steps/laws.rs",
     "proof::laws::a_commit_is_never_read_as_a_restore": "verification/verus/w33_c04_steps/laws.rs",
     "proof::laws::the_bytes_of_a_cap_name_one_cap": "verification/verus/w33_c04_steps/laws.rs",
@@ -279,14 +279,14 @@
       "defect": "Reports a duty that the state does not owe.",
       "mutate": [
         {
-          "file": "rust/crates/dues/src/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
           "find": "    if open { Some(due) } else { None }\n",
           "replace": "    Some(due)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/dues/src/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
           "function": "owed",
           "category": "postcondition not satisfied"
         }
@@ -296,14 +296,14 @@
       "defect": "Puts a duty off to the time that was found last.",
       "mutate": [
         {
-          "file": "rust/crates/dues/src/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
           "find": "        Some(at) => if at <= due { at } else { due },\n        None => due,\n",
           "replace": "        Some(_) => due,\n        None => due,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/dues/src/derive_step.rs",
+          "file": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
           "function": "sooner",
           "category": "postcondition not satisfied"
         }

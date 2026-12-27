@@ -54,23 +54,6 @@
         }
       ]
     },
-    "expiry_fired_deadline_forgotten": {
-      "defect": "The fire returns a deadline but forgets to retain it.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
-          "find": "Some(at) => Invited::At(at),",
-          "replace": "Some(at) => Invited::Never,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
-          "function": "after_fire",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "expiry_pending_arm_reissued": {
       "defect": "An unanswered arm loses its handoff to the seat.",
       "mutate": [

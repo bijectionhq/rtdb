@@ -6,7 +6,6 @@ import "rtdb.admission.v1.proto";
 
 import "data/erasure_and_retention.proto";
 import "data/evidence.proto";
-import "data/row_deadlines.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 

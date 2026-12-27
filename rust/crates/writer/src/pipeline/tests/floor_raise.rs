@@ -127,91 +127,7 @@ async fn withdrawing_during_retention_leaves_the_floor_and_logged_cut_for_the_su
     cell.reader(DATABASE).await.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap();
 }
 
-#[tokio::test]
-async fn a_displaced_policy_floor_cannot_overwrite_a_newer_interest_directory() {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use rtdb_log::{restorable_floor::DeadlineTrim};
-    use rtdb_row_deadline_store::RowDeadlineIndex;
-    use rtdb_store::register::Db;
 
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let receipts = four_rooted_writes(&cell, &mut writer).await;
-    let log = cell.logs.observer(DATABASE);
-    let objects = writer.options.row_deadline_store.as_ref().unwrap();
-    let index = RowDeadlineIndex::new(objects, &writer.options.memory, log.db.cell.as_str(), Db(DATABASE));
-    let [older, anchor, floor, newer] = std::array::from_fn(|i| receipts[i].basis.version());
-    let mut roots = RowDeadlineRoots::default();
-    for at in [older, anchor] {
-        roots = index.record_interest_cut(roots, at).await.unwrap();
-    }
-    log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
-    let stale = log.observe_head().await.unwrap();
-    let prior = RestorableFloor::from_head(&stale.head).unwrap();
-    let candidate = RestorableFloor { position: floor.0, time_micros: Some(receipts[2].system_time.0) };
-    let at = writer.state().floor_lsn(floor).unwrap();
-    let trim = DeadlineTrim { over: stale.head.version, to: index.trim_interest_cuts_below(roots, floor).await.unwrap().slots };
-    let latest = index.record_interest_cut(roots, newer).await.unwrap();
-    log.compare_row_deadline_roots(stale.head.clone(), latest).await.unwrap();
-    assert!(matches!(log.compare_hot_retention(stale, candidate, at, Some(&trim)).await,
-        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. }))));
-    let current = log.observe_head().await.unwrap();
-    assert_eq!(RestorableFloor::from_head(&current.head).unwrap(), prior);
-    assert_eq!(log.read_annex(&current.head).await.unwrap().row_deadlines, latest);
-    let trimmed = index.trim_interest_cuts_below(latest, floor).await.unwrap();
-    let trim = DeadlineTrim { over: current.head.version, to: trimmed.slots };
-    // A head that moved with the same roots ends the trim too: a sweep moves it so, and deletes what the trim staged.
-    log.compare_row_deadline_roots(current.into_head(), latest).await.unwrap();
-    assert!(matches!(log.compare_hot_retention(log.observe_head().await.unwrap(), candidate, at, Some(&trim)).await,
-        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. }))));
-    let current = log.observe_head().await.unwrap();
-    let trim = DeadlineTrim { over: current.head.version, to: trimmed.slots };
-    let committed = log.compare_hot_retention(current, candidate, at, Some(&trim)).await.unwrap();
-    assert_eq!(RestorableFloor::from_head(&committed).unwrap(), candidate);
-    assert_eq!(RestorableFloor::recorded_lsn(&committed).unwrap(), Some(at));
-    assert_eq!(log.read_annex(&committed).await.unwrap().row_deadlines, trimmed);
-    assert!(index.interest_cut(trimmed, older).await.unwrap().is_none());
-    assert_eq!(index.interest_cut(trimmed, newer).await.unwrap().unwrap().0, newer);
-}
-
-#[tokio::test]
-async fn floor_raise_prunes_interest_checkpoints_from_the_published_root() {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use rtdb_log::deadline::{RowDeadlineHead};
-    use rtdb_row_deadline_store::RowDeadlineIndex;
-    use rtdb_store::register::Db;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let receipts = four_rooted_writes(&cell, &mut writer).await;
-    let log = cell.logs.observer(DATABASE);
-    let objects = writer.options.row_deadline_store.clone().unwrap();
-    let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
-    let [older, anchor, floor, newer] = std::array::from_fn(|i| receipts[i].basis.version());
-    let mut roots = RowDeadlineRoots::default();
-    for at in [older, anchor, newer] {
-        roots = index.record_interest_cut(roots, at).await.unwrap();
-    }
-    let at_anchor = index.interest_cut(roots, floor).await.unwrap();
-    assert_eq!(at_anchor.unwrap().0, anchor);
-    let at_newer = index.interest_cut(roots, newer).await.unwrap();
-    log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
-
-    let raised = writer.raise_floor(floor.0).await.unwrap();
-    let in_force = Version(raised.floor.position);
-    assert!((anchor..=floor).contains(&in_force));
-    let head = log.head().await.unwrap();
-    let RowDeadlineHead::Open(trimmed) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head"); };
-    assert!(index.interest_cut(trimmed, older).await.unwrap().is_none());
-    assert_eq!(index.interest_cut(trimmed, in_force).await.unwrap(), at_anchor);
-    assert_eq!(index.interest_cut(trimmed, newer).await.unwrap(), at_newer);
-
-    writer.raise_floor(floor.0).await.unwrap();
-    assert_eq!(log.read_row_deadline_head(&log.head().await.unwrap()).await.unwrap(), RowDeadlineHead::Open(trimmed));
-}
 
 #[tokio::test]
 async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
@@ -557,8 +473,8 @@ async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
 
 #[tokio::test]
 async fn parking_preserves_the_due_for_an_unpruned_raise() {
-    use rtdb_dues::Disposition;
-    use rtdb_attachment::due::DueKey;
+    use rtdb_fold_persisted::obligations::Disposition;
+    use rtdb_history::attachment::due::DueKey;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -951,42 +867,6 @@ async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_f
     assert_eq!(successor.raise_floor(requested).await.unwrap().floor.position, in_force);
 }
 
-#[tokio::test]
-async fn a_floor_above_the_newest_registered_root_keeps_the_checkpoint_that_a_loss_would_read() {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use rtdb_row_deadline_store::RowDeadlineIndex;
-    use rtdb_store::register::Db;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let receipts = four_rooted_writes(&cell, &mut writer).await;
-    let rooted = receipts[3].basis.version();
-    cell.at(5_000_000);
-    let tail = writer.apply_transaction(&put(5, 5, "above every root")).await.unwrap();
-    assert_eq!(writer.loss_start().await.unwrap(), Some(rooted), "a commit without a root moves no start");
-
-    let log = cell.logs.observer(DATABASE);
-    let objects = writer.options.row_deadline_store.clone().unwrap();
-    let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
-    let (older, newer) = (receipts[0].basis.version(), tail.basis.version());
-    let mut roots = RowDeadlineRoots::default();
-    for at in [older, newer] {
-        roots = index.record_interest_cut(roots, at).await.unwrap();
-    }
-    log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
-    let floor = RestorableFloor { position: newer.0, time_micros: Some(tail.system_time.0) };
-    let at = writer.state().floor_lsn(newer).unwrap();
-    let raised = log.compare_hot_retention(log.observe_head().await.unwrap(), floor, at, None).await.unwrap();
-
-    let head = writer.trim_row_deadline_history(&log, raised).await.unwrap();
-    let kept = log.read_annex(&head).await.unwrap().row_deadlines;
-    assert_eq!(index.interest_cut(kept, rooted).await.unwrap().unwrap().0, older);
-    // Control: a trim at the floor alone leaves the successor of a loss no interest.
-    let past = index.trim_interest_cuts_below(kept, newer).await.unwrap();
-    assert!(index.interest_cut(past, rooted).await.unwrap().is_none());
-}
 
 /// Unrun.
 #[tokio::test]

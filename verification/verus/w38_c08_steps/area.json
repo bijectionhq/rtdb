@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/client/src/hedge.rs",
     "rust/crates/client/src/session.rs",
-    "rust/crates/row-deadline-store/src/lost_page.rs",
     "rust/crates/text-epochs/src/lib.rs"
   ],
   "flags": [
@@ -26,7 +25,6 @@
     "proof::hedge_step::hedge_won": "rust/crates/client/src/hedge_step.rs",
     "proof::hedge_step::credit": "rust/crates/client/src/hedge_step.rs",
     "proof::hedge_step::spend": "rust/crates/client/src/hedge_step.rs",
-    "proof::lost_page_step::is_lost": "rust/crates/row-deadline-store/src/lost_page/lost_page_step.rs",
     "proof::corpus_step::signed_length": "rust/crates/text-epochs/src/corpus_step.rs",
     "proof::corpus_step::is_change": "rust/crates/text-epochs/src/corpus_step.rs",
     "proof::laws::moves_may_arrive_in_any_order": "verification/verus/w38_c08_steps/laws.rs",
@@ -244,18 +242,10 @@
     "w38_c08_lost_page_is_lost": {
       "defect": "Calls a page lost when the head can not be read.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/lost_page/lost_page_step.rs",
-          "find": "None => false",
-          "replace": "None => true"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/lost_page/lost_page_step.rs",
-          "function": "is_lost",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w38_c08_corpus_signed_length": {

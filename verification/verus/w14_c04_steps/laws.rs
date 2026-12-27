@@ -1,6 +1,6 @@
 //! Laws over the steps of six callers: what two decisions of one path say together.
 
-use crate::{append_step, bounded_step, generator_step, hold_step, predicates_step, row_deadlines_step};
+use crate::{append_step, bounded_step, generator_step, hold_step, predicates_step};
 use vstd::prelude::*;
 
 verus! {

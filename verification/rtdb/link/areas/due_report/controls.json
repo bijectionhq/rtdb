@@ -1,28 +1,28 @@
 [
   {
     "name": "a_cover_outranks_its_seal",
-    "file": "rust/crates/attachment/src/due/report_step.rs",
+    "file": "rust/crates/history/src/attachment/due/report_step.rs",
     "find": "            Some(lsn) => lsn < other,\n            None => true,",
     "replace": "            Some(lsn) => lsn < other,\n            None => false,",
     "theorem": "link_applied"
   },
   {
     "name": "a_cover_replaces_the_report",
-    "file": "rust/crates/attachment/src/due/report_step.rs",
+    "file": "rust/crates/history/src/attachment/due/report_step.rs",
     "find": "    } else if sealed is None {\n        ReportStep::Join",
     "replace": "    } else if sealed is None {\n        ReportStep::Replace",
     "theorem": "link_applied"
   },
   {
     "name": "a_surviving_tenure_is_ignored",
-    "file": "rust/crates/attachment/src/due/report_step.rs",
+    "file": "rust/crates/history/src/attachment/due/report_step.rs",
     "find": "if held_sealed is None && sealed is Some { ReportStep::Join } else { ReportStep::Keep }",
     "replace": "ReportStep::Keep",
     "theorem": "link_applied"
   },
   {
     "name": "a_duty_due_now_waits",
-    "file": "rust/crates/attachment/src/due/first_step.rs",
+    "file": "rust/crates/history/src/attachment/due/first_step.rs",
     "find": "            None => false,\n            Some(other) => at <= other,",
     "replace": "            None => true,\n            Some(other) => at <= other,",
     "theorem": "link_first"
@@ -43,21 +43,21 @@
   },
   {
     "name": "ties_drop_the_stored_payload",
-    "file": "rust/crates/attachment/src/due/first_step.rs",
+    "file": "rust/crates/history/src/attachment/due/first_step.rs",
     "find": "Some(other) => at <= other,",
     "replace": "Some(other) => at < other,",
     "theorem": "link_no_later"
   },
   {
     "name": "a_changed_hedge_is_ignored",
-    "file": "rust/crates/attachment/src/due/report_step.rs",
+    "file": "rust/crates/history/src/attachment/due/report_step.rs",
     "find": "    !unchanged\n}",
     "replace": "    unchanged\n}",
     "theorem": "link_write_join"
   },
   {
     "name": "a_retained_key_is_lost",
-    "file": "rust/crates/attachment/src/due/report_step.rs",
+    "file": "rust/crates/history/src/attachment/due/report_step.rs",
     "find": "    !retained\n}",
     "replace": "    retained\n}",
     "theorem": "link_loses_key"

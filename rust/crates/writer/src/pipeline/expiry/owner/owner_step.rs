@@ -27,19 +27,6 @@ pub(super) open spec fn next_key(key: Seq<u8>) -> Seq<u8> { key.push(0u8) }
 
 }
 
-/// What an open does with the deadline index that it finds.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Opening {
-    /// It covers this incarnation, so its first entry is the next expiry.
-    Reads,
-    /// It covers nothing, and no table of the head has an expiry.
-    Nothing,
-    /// The folded entries are written to it first.
-    Seeds,
-}
-
 /// Whether `deadline` comes before everything that the timer knows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (next is None || deadline < next->0)))]
 pub(super) fn comes_first(next: Option<i64>, deadline: i64) -> bool {
@@ -74,28 +61,6 @@ pub(super) fn has_come(at: i64, now: i64) -> bool {
     at <= now
 }
 
-/// What an open does with an index that covers `covered` in the incarnation `restore` of the head.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Reads <==> covered == Some(restore),
-        out is Nothing <==> covered is None && !expires,
-        out is Seeds <==> covered != Some(restore) && (covered is Some || expires),
-))]
-pub(super) fn opening(covered: Option<u64>, restore: u64, expires: bool) -> Opening {
-    match covered {
-        Some(known) => if known == restore { Opening::Reads } else { Opening::Seeds },
-        None => if expires { Opening::Seeds } else { Opening::Nothing },
-    }
-}
-
-/// Whether an entry is left out because no shown version has its end. `takes_up` is none for a row without a shown version.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> takes_up != Some(true)))]
-pub(super) fn has_ended(takes_up: Option<bool>) -> bool {
-    match takes_up {
-        Some(taken) => !taken,
-        None => true,
-    }
-}
 
 /// Where a walk goes on after `last`. No key lies between the two, so the walk passes over none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == next_key(last@)))]
@@ -124,15 +89,6 @@ pub(super) fn waits_for_keepers(next: Option<i64>, through: i64, now: i64) -> bo
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!too_large && !over_memory)))]
 pub(super) fn is_refused_again(too_large: bool, over_memory: bool) -> bool {
     too_large || over_memory
-}
-
-/// Whether the head still names the segment of the seat. `same` is none for a head without a segment.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same == Some(true)))]
-pub(super) fn keeps_seat(same: Option<bool>) -> bool {
-    match same {
-        Some(same) => same,
-        None => false,
-    }
 }
 
 #[test]

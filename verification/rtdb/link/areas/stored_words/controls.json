@@ -47,26 +47,5 @@
     "find": "index == Some(ordinal)",
     "replace": "index == Some(position)",
     "theorem": "link_version_fields"
-  },
-  {
-    "name": "swap_minimum_terms",
-    "file": "rust/crates/tx/src/family/stored_deadlines.rs",
-    "find": "absolute == Some(at) && relative == Some(offset)",
-    "replace": "absolute == Some(offset) && relative == Some(at)",
-    "theorem": "link_minimum_terms"
-  },
-  {
-    "name": "accept_missing_deadline_ordinal",
-    "file": "rust/crates/tx/src/family/stored_deadlines.rs",
-    "find": "recorded == Some(ordinal)",
-    "replace": "recorded == None || recorded == Some(ordinal)",
-    "theorem": "link_deadline_ordinal"
-  },
-  {
-    "name": "allow_unarmed_selection",
-    "file": "rust/crates/tx/src/family/stored_deadlines.rs",
-    "find": "!selected || armed",
-    "replace": "selected || armed",
-    "theorem": "link_selected_schedule"
   }
 ]

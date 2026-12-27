@@ -203,22 +203,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/birth.rs"
-      ],
-      "require": {
-        "cell lifecycle births and loss successors adopt the registered image": "let\\s*registered\\s*=\\s*self\\.registered_fork_image\\(db,\\s*&image\\)\\.await\\?;\\s*let\\s*folded\\s*=\\s*self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s*self\\.arm_filtered_birth_erasures\\(&registered,\\s*&folded\\)\\.await\\?;[\\s\\S]*?let\\s*deadlines\\s*=\\s*self\\.birth_deadline_roots\\(&registered,\\s*&folded,\\s*succession\\)\\.await\\?;\\s*Ok\\(log\\.create_with_deadlines\\(image\\.root,\\s*unpublished\\(&log,\\s*deadlines\\)\\?\\)\\.ours\\(\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "require": {
-        "normal and retried cell fork adoption use the registered birth image": "(?s)let registered = self\\.registered_fork_image\\(child, &image\\)\\.await\\?;.*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;.*?self\\.birth_deadline_roots\\(&registered, &folded, Succession::from\\(fork\\.purpose\\)\\)\\.await\\?;.*?let occupied = match log\\.create_with_feed_key\\(image\\.root, super::birth::unpublished\\(&log, roots\\)\\?, feed_key\\)\\.ours\\(\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {

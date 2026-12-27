@@ -48,23 +48,15 @@
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/restore-plan/src/**/*.rs",
-        "rust/crates/dues/src/**/*.rs",
+        "rust/crates/fold-persisted/src/obligations/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
-        "rust/crates/cell-due/src/**/*.rs"
+        "rust/crates/cell/src/maintenance/**/*.rs"
       ],
       "forbid": {
         "no placer locates a typed place by its bytes alone: every locator names the table (SHARD-v2 typed place_by)": "fn\\(&\\[u8\\]\\)\\s*->\\s*Place|\\bfn\\s+home_place\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/db_writer.rs"
-      ],
-      "require": {
-        "staging applies every row deadline carried by the frame": "for edit in row_deadlines \\{\\s*let key = &edit\\.address\\.key;\\s*let row = folded_row\\(lineage_keys, &buffer\\.placement\\(&key\\.table\\), &key\\.table, &key\\.bytes\\)\\?;\\s*match edit\\.armed \\{\\s*Some\\(armed\\) => buffer\\.put_byte_key\\(table\\.clone\\(\\), row_deadline_armed_cells\\(&row, &edit\\.address\\.role, armed\\)\\?, valid\\)\\?,\\s*None => buffer\\.delete\\(table\\.clone\\(\\), &row_deadline_slot_id\\(&row, &edit\\.address\\.role\\), valid\\)\\?,"
       }
     },
     {

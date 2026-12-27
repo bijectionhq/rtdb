@@ -7,7 +7,6 @@
     "rust/crates/geometry/src/topology/relation.rs",
     "rust/crates/geometry/src/planar.rs",
     "rust/crates/blob/src/memory.rs",
-    "rust/crates/cell-due/src/fired_dues.rs",
     "rust/crates/recovery-proof/src/bucket.rs",
     "rust/crates/recovery-proof/src/certificate.rs",
     "rust/crates/recovery-proof/src/issuer_chain.rs",
@@ -115,18 +114,6 @@
     "proof::memory_step::listing_use_after_bound": "rust/crates/blob/src/memory_step.rs",
     "proof::memory_step::listing_exact_admitted": "rust/crates/blob/src/memory_step.rs",
     "proof::memory_step::hold_version_matches": "rust/crates/blob/src/memory_step.rs",
-    "proof::fired_dues_step::table_head_len": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::row_page_effective_limit": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::of_database_page_limit": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::of_database_more_needed": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::selection_admits_entry": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::family_hex_prefix_valid": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::entry_component_valid": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::database_position_is_past": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::listed_has_writes": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::family_projection_needed": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::move_entry_needs_forget": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::fired_dues_step::canonical_db_name_valid": "rust/crates/cell-due/src/fired_dues_step.rs",
     "proof::recovery_step::bucket_fields_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::closure_advances_position": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::object_plaintext_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
@@ -1669,205 +1656,109 @@
     "w12_fired_dues_step_table_head_len_no_clamp": {
       "defect": "table_head_len fails to clamp to max_head.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "    if name_len > max_head {\n        max_head\n    } else {\n        name_len\n    }",
-          "replace": "    name_len"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "table_head_len",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_row_page_effective_limit_no_clamp": {
       "defect": "row_page_effective_limit ignores max_page cap.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "    if limit < max_page {\n        limit\n    } else {\n        max_page\n    }",
-          "replace": "    limit"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "row_page_effective_limit",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_of_database_page_limit_ignores_max_page": {
       "defect": "of_database_page_limit returns remaining without capping at max_page.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "        if remaining < max_page {\n            remaining\n        } else {\n            max_page\n        }",
-          "replace": "        remaining"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "of_database_page_limit",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_of_database_more_needed_allows_equal": {
       "defect": "of_database_more_needed continues when collected == limit.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "pub fn of_database_more_needed(collected: usize, limit: usize) -> bool {\n    collected < limit\n}",
-          "replace": "pub fn of_database_more_needed(collected: usize, limit: usize) -> bool {\n    collected <= limit\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "of_database_more_needed",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_selection_admits_entry_ignores_purpose": {
       "defect": "selection_admits_entry ignores purpose_matches.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "    included && purpose_matches\n",
-          "replace": "    included\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "selection_admits_entry",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_family_hex_prefix_valid_allows_odd": {
       "defect": "family_hex_prefix_valid accepts odd-length hex prefixes.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "pub fn family_hex_prefix_valid(table_len: usize, all_hex: bool) -> bool {\n    table_len > 0 && table_len % 2 == 0 && all_hex\n}",
-          "replace": "pub fn family_hex_prefix_valid(table_len: usize, all_hex: bool) -> bool {\n    table_len > 0 && all_hex\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "family_hex_prefix_valid",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_entry_component_valid_ignores_component": {
       "defect": "entry_component_valid ignores check_component.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "pub fn entry_component_valid(parse_ok: bool, component_ok: bool) -> bool {\n    parse_ok && component_ok\n}",
-          "replace": "pub fn entry_component_valid(parse_ok: bool, component_ok: bool) -> bool {\n    parse_ok\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "entry_component_valid",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_database_position_is_past_inverts": {
       "defect": "database_position_is_past swaps Past and Within.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "pub fn database_position_is_past(has_dot: bool) -> bool {\n    !has_dot\n}",
-          "replace": "pub fn database_position_is_past(has_dot: bool) -> bool {\n    has_dot\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "database_position_is_past",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_listed_has_writes_always_true": {
       "defect": "listed_has_writes reports empty write list as stored.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "pub fn listed_has_writes(writes_len: usize) -> bool {\n    writes_len > 0\n}",
-          "replace": "pub fn listed_has_writes(writes_len: usize) -> bool {\n    true\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "listed_has_writes",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_family_projection_needed_inverts": {
       "defect": "family_projection_needed skips typed tables.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "pub fn family_projection_needed(is_typed: bool) -> bool {\n    is_typed\n}",
-          "replace": "pub fn family_projection_needed(is_typed: bool) -> bool {\n    !is_typed\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "family_projection_needed",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_move_entry_needs_forget_inverts": {
       "defect": "move_entry_needs_forget forgets pending entries.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "pub fn move_entry_needs_forget(in_pending: bool) -> bool {\n    !in_pending\n}",
-          "replace": "pub fn move_entry_needs_forget(in_pending: bool) -> bool {\n    in_pending\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "move_entry_needs_forget",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_fired_dues_step_canonical_db_name_valid_ignores_canonical": {
       "defect": "canonical_db_name_valid admits non-canonical DB names.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "find": "pub fn canonical_db_name_valid(parsed_ok: bool, canonical_matches: bool) -> bool {\n    parsed_ok && canonical_matches\n}",
-          "replace": "pub fn canonical_db_name_valid(parsed_ok: bool, canonical_matches: bool) -> bool {\n    parsed_ok\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/fired_dues_step.rs",
-          "function": "canonical_db_name_valid",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w12_recovery_step_bucket_fields_valid_allows_end": {

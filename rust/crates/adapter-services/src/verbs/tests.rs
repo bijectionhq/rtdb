@@ -329,9 +329,7 @@ impl SealedSubmits {
             frame,
             adds: vec![],
 
-            row_deadlines: vec![],
             erasures: vec![],
-            cancelled_deadlines: vec![],
             write_admission: None,
             replayed: false,
             commit: None,
@@ -386,9 +384,7 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
         decision: Some(crate::protocol::seal_evidence::tests::opening()),
         adds: vec![],
 
-        row_deadlines: vec![],
         erasures: vec![],
-        cancelled_deadlines: vec![],
         write_admission: None,
         replayed: false,
         commit: None,
@@ -815,9 +811,7 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         decision: Some(crate::protocol::seal_evidence::tests::opening()),
         adds: vec![],
 
-        row_deadlines: vec![],
         erasures: vec![],
-        cancelled_deadlines: vec![],
         write_admission: None,
         replayed: false,
         commit: None,
@@ -2488,7 +2482,6 @@ fn heads_validation_refuses_the_reserved_retired_head_tag() {
 fn append_envelope_capability_returns_the_admission_contract() {
     let reply = verbs::capabilities();
     assert_eq!(reply.append_envelope, Some(APPEND_ENVELOPE));
-    assert_eq!(reply.max_row_deadlines, rtdb_history::row_deadline::MAX_ROW_DEADLINES as u32);
 }
 
 #[test]
@@ -3382,30 +3375,6 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
     assert!(!asks(Vec::new()), "no mutation");
 }
 
-#[test]
-fn an_armed_deadline_page_names_its_pool_table_and_an_ordered_window_and_at_most_128_deadlines() {
-    let request = proto::ArmedDeadlinesRequest {
-        pool: "pool".into(), not_before_micros: Some(0), through_micros: Some(1_000),
-        table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
-        row_key_prefix: Bytes::from_static(b"timer/"), purpose: "owner".into(), limit: 128,
-        ..Default::default()
-    };
-    assert!(DecodedArmedDeadlines::try_from(request.clone()).is_ok());
-    assert!(DecodedArmedDeadlines::try_from(proto::ArmedDeadlinesRequest { purpose: String::new(), ..request.clone() }).is_ok(),
-        "an empty purpose selects every purpose");
-    for invalid in [
-        proto::ArmedDeadlinesRequest { pool: String::new(), ..request.clone() },
-        proto::ArmedDeadlinesRequest { table: None, ..request.clone() },
-        proto::ArmedDeadlinesRequest { not_before_micros: Some(2_000), ..request.clone() },
-        proto::ArmedDeadlinesRequest { not_before_micros: None, ..request.clone() },
-        proto::ArmedDeadlinesRequest { through_micros: None, ..request.clone() },
-        proto::ArmedDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
-        proto::ArmedDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
-    ] {
-        assert_eq!(DecodedArmedDeadlines::try_from(invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
-    }
-    assert!(DecodedArmedDeadlines::try_from(proto::ArmedDeadlinesRequest { limit: 129, ..request }).is_err());
-}
 
 #[tokio::test]
 async fn a_raise_of_a_retired_ancestor_incarnations_floor_reaches_the_descendants_feed_once_under_each_interests_own_authority() {
@@ -3517,41 +3486,6 @@ fn floors_rise_when_the_database_or_a_listed_incarnation_rises_and_never_when_a_
     assert!(verbs::floors_rose(&restored_floors(4, 4, 3), &base), "the retired ancestor alone");
 }
 
-#[test]
-fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_dues() {
-    let request = proto::FiredDeadlinesRequest {
-        pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
-        purpose: "owner".into(), row_key_prefix: Bytes::from_static(b"range/"), limit: 128,
-        ..Default::default()
-    };
-    let one_each = proto::FiredDeadlinesRequest { pool: "pool".into(), one_per_database: true, ..Default::default() };
-    assert!(DecodedFiredDeadlines::try_from(request.clone()).is_ok());
-    assert!(DecodedFiredDeadlines::try_from(one_each.clone()).is_ok(), "one due per database needs no table and no purpose");
-    assert!(DecodedFiredDeadlines::try_from(proto::FiredDeadlinesRequest { row_key_prefix: Bytes::new(), ..request.clone() }).is_ok(),
-        "an empty prefix selects every row key of the table");
-    for invalid in [
-        proto::FiredDeadlinesRequest { pool: String::new(), ..request.clone() },
-        proto::FiredDeadlinesRequest { table: None, ..request.clone() },
-        proto::FiredDeadlinesRequest { table_prefix: request.table.clone(), ..request.clone() },
-        proto::FiredDeadlinesRequest {
-            table: None, table_prefix: Some(proto::Table { schema: "app".into(), name: String::new() }), ..request.clone()
-        },
-        proto::FiredDeadlinesRequest { purpose: String::new(), ..request.clone() },
-        proto::FiredDeadlinesRequest { purpose: "a/b".into(), ..request.clone() },
-        proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
-        proto::FiredDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
-        proto::FiredDeadlinesRequest { one_per_database: true, ..request.clone() },
-        proto::FiredDeadlinesRequest { one_per_database: true, purpose: "owner".into(), ..one_each.clone() },
-        proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from_static(b"range/"), ..one_each.clone() },
-        proto::FiredDeadlinesRequest { limit: 129, ..one_each.clone() },
-    ] {
-        assert_eq!(DecodedFiredDeadlines::try_from(invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
-    }
-    assert!(DecodedFiredDeadlines::try_from(proto::FiredDeadlinesRequest {
-        table: None, table_prefix: request.table.clone(), ..request.clone()
-    }).is_ok());
-    assert!(DecodedFiredDeadlines::try_from(proto::FiredDeadlinesRequest { limit: 129, ..request }).is_err());
-}
 
 fn raised(requested: u64, raised_to: u64, clamp: Option<proto::FloorClamp>) -> proto::RaisedFloor {
     proto::RaisedFloor {

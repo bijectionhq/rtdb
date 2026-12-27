@@ -88,12 +88,11 @@ pub(super) fn lies_between<K, F: Fn(&K, &K) -> bool>(after: Option<&K>, keys: &[
     true
 }
 
-/// Whether a kept receipt tells its reader nothing but where it was applied: the request is erases and nothing else, and no
-/// deadline that it cancelled names a row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (guards == 0 && cancelled == 0 && only_erases)))]
+/// Whether a kept receipt tells its reader nothing but where it was applied: the request is erases and nothing else.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (guards == 0 && only_erases)))]
 // lean-link: submit_order = RTDB.Transaction.Submission.cutOnly
-pub(super) fn tells_only_its_cut(guards: usize, cancelled: usize, only_erases: bool) -> bool {
-    guards == 0 && cancelled == 0 && only_erases
+pub(super) fn tells_only_its_cut(guards: usize, only_erases: bool) -> bool {
+    guards == 0 && only_erases
 }
 
 #[cfg(test)]
@@ -120,10 +119,9 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_deadline_discloses_a_row_even_on_an_erase_only_arm() {
-        assert!(tells_only_its_cut(0, 0, true));
-        assert!(!tells_only_its_cut(0, 1, true));
-        assert!(!tells_only_its_cut(1, 0, true));
-        assert!(!tells_only_its_cut(0, 0, false));
+    fn only_unguarded_erases_disclose_just_the_cut() {
+        assert!(tells_only_its_cut(0, true));
+        assert!(!tells_only_its_cut(1, true));
+        assert!(!tells_only_its_cut(0, false));
     }
 }

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, CachePeer, JobClient, MemberContext, MemberRoute}};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
@@ -410,7 +410,7 @@ struct NodeSettings {
     effects: rtdb_effects::Effects,
     identity: NodeIdentity,
     /// The registers (`route/`, `name/`, `member/`, `due/`), opened from the deployment.
-    registers: rtdb_cell_due::due_store::DueStore,
+    registers: rtdb_cell::maintenance::due_store::DueStore,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     logs: rtdb_cell::lifecycle::LifecycleLogs,
     /// The process's Logkeeper client, whose counts the node exports.
@@ -522,9 +522,9 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
     /// never comes here: the data service sends it to the writer ([`rtdb_adapter_services::data::adapter::AdapterIngress::writer`]).
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
-        read: rtdb_attachment::read_bound::ReplicaRead,
+        read: rtdb_history::attachment::read_bound::ReplicaRead,
     ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
-        if matches!(read.cut(), rtdb_attachment::read_bound::ReplicaCut::Certified(_)) {
+        if matches!(read.cut(), rtdb_history::attachment::read_bound::ReplicaCut::Certified(_)) {
             return Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "Only a read follower serves a certified read"));
         }
         let agent = self.agent()?;
@@ -557,7 +557,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
             .with_capability_scope(self.pool.clone(), feed_key);
         Ok(Some(rtdb_adapter_services::data::adapter::SuspendedReader {
             attachment: Arc::new(attachment),
-            read: rtdb_attachment::read_bound::ReplicaRead::from_read_index(head.cut().basis),
+            read: rtdb_history::attachment::read_bound::ReplicaRead::from_read_index(head.cut().basis),
             hold: Box::new(qos_lease),
         }))
     }
@@ -676,8 +676,8 @@ impl rtdb_adapter_services::data::adapter::ReadIndexRouting for PoolAdapter {
 #[cfg(feature = "servers")]
 pub(crate) async fn followed_attachment(
     reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId,
-    read: &rtdb_attachment::read_bound::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
-    access: rtdb_attachment::access::AttachmentAccess,
+    read: &rtdb_history::attachment::read_bound::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
+    access: rtdb_history::attachment::access::AttachmentAccess,
 ) -> Result<Arc<rtdb_database::serving::HostedDatabase>> {
     let feed_key = reads.feed_key(db_id).await?;
     Ok(Arc::new(
@@ -769,7 +769,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     } = sections;
     let configuration = configuration.with_cloudwatch(cloudwatch);
     let registers = DueStore::on(
-        rtdb_cell_registers::registers::Registers::new(store.clone()), effects.entropy().clone(), Some(domain.storage.database_secrets(&effects)),
+        rtdb_cell_registers::registers::Registers::new(store.clone()), effects.entropy().clone(),
     );
     let cell = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
@@ -1200,7 +1200,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(not(feature = "servers"))]
     let read_placement = None;
     let agent = Agent::new(AgentParts {
-        due_budget: rtdb_cell_due::due_runner::DueBudget::default(),
+        due_budget: rtdb_cell::maintenance::due_runner::DueBudget::default(),
         network: settings.network.clone(),
         job_client: network_caps::bind(JobClient, &settings.network, &MemberContext {
             identity: settings.identity.clone(), wall: Arc::clone(effects.wall()),
@@ -1422,7 +1422,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     driver.hold((
         demand_registration,
         crate::meters::register_due_failures(server.metric_registry(), Arc::clone(agent.due_runner()))?,
-        crate::meters::register_row_dues(server.metric_registry(), Arc::clone(agent.due_runner()))?,
         crate::meters::register_awaited_births(server.metric_registry(), Arc::clone(agent.awaited_births()))?,
         crate::meters::register_pending_retirements(server.metric_registry(), Arc::clone(agent.pending_retirements()))?,
         crate::meters::register_untaken_jobs(server.metric_registry(), Arc::clone(agent.untaken_jobs()))?,
@@ -1592,7 +1591,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for StatelessAnalytica
 
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
-        _: rtdb_attachment::read_bound::ReplicaRead,
+        _: rtdb_history::attachment::read_bound::ReplicaRead,
     ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         let starting = || Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting");
         let reads = self.reads.get().ok_or_else(starting)?;

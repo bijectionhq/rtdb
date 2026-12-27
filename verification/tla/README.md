@@ -34,7 +34,6 @@ It checks what no part promises alone: `Turns` says what the writer hears next, 
 A burst takes its events there in any order, so its promises do not rest on the order of the `select!` in `burst`.
 That a handover is heard rests on two things instead: `Turns::rank` puts a control before a submission, and `Intake` bounds what one burst takes in.
 The controls `queue-first` and `endless-burst` each drop one of them.
-What it leaves out is a preparation beside a batch in flight, a rewind after `WallAhead`, a reserved row deadline, a failed roll and the flush cut.
 
 ## Adding an actor
 

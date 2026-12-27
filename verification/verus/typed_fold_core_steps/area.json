@@ -78,7 +78,6 @@
     "proof::decision_step::overlay_searchable_refuses": "rust/crates/typed-model/src/judge/decision_step.rs",
     "proof::decision_step::guard_table_admitted": "rust/crates/typed-model/src/judge/decision_step.rs",
     "proof::decision_step::int64_column_verdict": "rust/crates/typed-model/src/judge/decision_step.rs",
-    "proof::decision_step::row_deadline_edit_valid": "rust/crates/typed-model/src/judge/decision_step.rs",
     "proof::decision_step::unique_tuple_admitted": "rust/crates/typed-model/src/judge/decision_step.rs",
     "proof::decision_step::own_table_of_name": "rust/crates/typed-model/src/judge/decision_step.rs",
     "proof::decision_step::overlay_replace_reads_prior": "rust/crates/typed-model/src/judge/decision_step.rs",
@@ -1251,23 +1250,6 @@
         {
           "file": "rust/crates/typed-model/src/judge/decision_step.rs",
           "function": "int64_column_verdict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "row_deadline_edit_valid_ignores_role": {
-      "defect": "Admits an invalid row deadline role.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
-          "find": "    role_valid && key_len <= max_key_len\n}",
-          "replace": "    key_len <= max_key_len\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
-          "function": "row_deadline_edit_valid",
           "category": "postcondition not satisfied"
         }
       ]

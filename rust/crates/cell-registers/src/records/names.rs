@@ -1056,7 +1056,7 @@ impl ControlRecords {
             (DepartureStep::Gone, _) => Ok(Departure::Gone),
             (DepartureStep::Moved, Some(route)) => Ok(Departure::Moved(route.clone())),
             (DepartureStep::NotHeld, _) => Err(Anomaly::from_code(
-                rtdb_attachment::errors::DATABASE_NOT_HELD, format!("Pool {here} does not hold {db}"),
+                rtdb_history::attachment::errors::DATABASE_NOT_HELD, format!("Pool {here} does not hold {db}"),
             )),
             (DepartureStep::InFlight | DepartureStep::Moved, _) => Err(Anomaly::from_code(
                 crate::errors::MOVE_IN_FLIGHT, format!("{db} is moving out of {here}; retry"),

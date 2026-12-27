@@ -787,7 +787,7 @@ async fn no_spelling_of_a_reserved_table_is_written_by_a_statement_or_a_copy() {
     assert_eq!(tags(&client.query("INSERT INTO docs (_id, n) VALUES (1, 10)").await), b"CZ");
 
     let names = [
-        "rtdb.receipts", "RTDB.Receipts", "\"rtdb\".\"receipts\"", "\"rtdb\".RECEIPTS", "rtdb.batches", "rtdb.row_deadlines",
+        "rtdb.receipts", "RTDB.Receipts", "\"rtdb\".\"receipts\"", "\"rtdb\".RECEIPTS", "rtdb.batches",
         "store.group_counts", "xt.txs", "rtdb._tables", "rtdb.bounds", "app.docs", "\"app\".\"docs$changes\"",
     ];
     for name in names {

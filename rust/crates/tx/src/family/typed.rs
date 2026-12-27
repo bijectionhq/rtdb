@@ -15,19 +15,16 @@ use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict, UnionSele
 use rtdb_tx_contract::proto;
 use super::{array, each_once, invalid, known, listed, kept_fields::{self, BindingFlags, DeltaFields, Ends, PutTimes, SelectorRow, TotalForm, ValidEnds}, required, unboxed};
 use super::column_types::{column_type, column_type_said};
-pub(crate) use super::stored_deadlines::{cancelled_deadline, row_deadline, row_deadline_cancelled};
-use super::stored_deadlines::{address_said, cancelled_schedule_said, row_deadline_address, row_deadline_cancelled_said, row_deadline_edit, row_deadline_edit_said, row_deadline_said};
 pub(crate) use super::stored_values::value;
 use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::window as history_window;
 use rtdb_tx_contract::proto::{typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
-use rtdb_typed_model::submit::interest::{ChangeInterest, InterestEdit};
 use rtdb_typed_model::submit::{ExpiredEvent, UniqueCondition};
 use rtdb_typed_model::submit::{
     AddResult, Blinding, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Instant, Lineage,
-    Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
+    Mutation, PutRow, Submit, Term, VersionAt, Write,
 };
 use rtdb_typed_model::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
@@ -693,7 +690,6 @@ fn binding_refs_of(bindings: Vec<proto::mutation::BindingRef>) -> Result<Vec<rtd
     }).collect()
 }
 
-fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit> { row_deadline_edit_said(edit).map_err(invalid) }
 
 pub(super) fn stage_lease(owner: &[u8], expires_at_micros: i64) -> proto::TypedStageLease {
     proto::TypedStageLease { owner: Some(owner.to_vec()), expires_at_micros: Some(expires_at_micros) }
@@ -706,40 +702,6 @@ pub(super) fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<St
         return Err(invalid("A stage owner exceeds the lease owner limit"));
     }
     Ok(StageLease { owner, expires_at_micros: required(lease.expires_at_micros, "a stage lease's expiry")? })
-}
-
-fn interest(edit: &InterestEdit) -> proto::InterestEdit {
-    use proto::interest_edit::{Declare, Edit, Places, declare::Members};
-
-    proto::InterestEdit { edit: Some(match edit {
-        InterestEdit::Declare(interest) => Edit::Declare(Declare {
-            deadline: Some(row_deadline_address(&interest.deadline)), table: Some(table(&interest.table)),
-            members: Some(match reach(interest.places.as_ref()) {
-                Reach::Everything => Members::EveryPlace(proto::Empty {}),
-                Reach::To(Selector::Places(places)) => Members::Places(Places { place: set(places) }),
-                Reach::To(Selector::Family(family)) => Members::Family(family.clone()),
-            }),
-        }),
-        InterestEdit::Withdraw { deadline } => Edit::Withdraw(row_deadline_address(deadline)),
-    }) }
-}
-
-fn interest_of(wire: proto::InterestEdit) -> Result<InterestEdit> {
-    use proto::interest_edit::{Edit, declare::Members};
-
-    let edit = match required(wire.edit, "an interest edit")? {
-        Edit::Declare(declare) => InterestEdit::Declare(ChangeInterest {
-            deadline: address_said(declare.deadline).map_err(invalid)?, table: table_name_of(declare.table)?,
-            places: match required(declare.members, "the places of a change interest")? {
-                Members::EveryPlace(_) => None,
-                Members::Places(places) => Some(Selector::Places(set_of(places.place, "the places of a change interest")?)),
-                Members::Family(family) => Some(Selector::Family(family)),
-            },
-        }),
-        Edit::Withdraw(deadline) => InterestEdit::Withdraw { deadline: address_said(Some(deadline)).map_err(invalid)? },
-    };
-    edit.check()?;
-    Ok(edit)
 }
 
 fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
@@ -808,8 +770,6 @@ fn encode_control_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind>
         Mutation::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal { key: Some(key.clone()), value_digest: Some(value_digest.to_vec()) }),
         Mutation::Fence(operation) => Kind::Fence(rtdb_fold_persisted::history::encode_fence_operation(operation)),
         Mutation::Erase(erase) => Kind::Erase(encode_erase_units(erase)),
-        Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
-        Mutation::Interest(edit) => Kind::Interest(interest(edit)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
         _ => return None,
     })
@@ -918,8 +878,6 @@ fn decode_control_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
         },
         Kind::Fence(operation) => Mutation::Fence(rtdb_fold_persisted::history::decode_fence_operation(operation)?),
         Kind::Erase(erase) => decode_erase_mutation(erase)?,
-        Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
-        Kind::Interest(edit) => Mutation::Interest(interest_of(edit)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
         other => decode_maintenance_mutation(other)?,
     })
@@ -1044,19 +1002,6 @@ pub(crate) fn add_result_of(add: proto::AddResult) -> Result<AddResult> {
     })
 }
 
-pub(crate) fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDeadlineEdited> { row_deadline_said(edited).map_err(invalid) }
-
-pub(crate) fn row_deadline_cancelled_of(cancelled: proto::RowDeadlineCancelled) -> Result<RowDeadlineCancelled> {
-    row_deadline_cancelled_said(cancelled).map_err(invalid)
-}
-
-pub(crate) fn cancelled_deadline_of(cancelled: proto::CancelledDeadline) -> Result<rtdb_typed_model::submit::CancelledDeadline> {
-    let armed = cancelled_schedule_said(cancelled.armed).map_err(invalid)?;
-    if !typed_step::cancelled_deadline_valid(armed.event_id.is_nil(), rtdb_history::row_deadline::valid_time(armed.at_micros)) {
-        return Err(invalid("A cancelled deadline's schedule is invalid"));
-    }
-    Ok(rtdb_typed_model::submit::CancelledDeadline { address: address_said(cancelled.address).map_err(invalid)?, armed })
-}
 
 /// The columns of a row, each under its own name.
 fn columns_of(columns: Vec<proto::typed_value::Field>) -> Result<BTreeMap<String, Value>> { columns_said(columns).map_err(invalid) }
@@ -1351,7 +1296,7 @@ mod tests {
     use prost::Message;
     use rtdb_index::total::Overflow;
     use bytes::Bytes;
-    use rtdb_typed_model::{filter::KeysetSide, model::{F32, FieldType}, submit::{Key, RowDeadlineAddress}};
+    use rtdb_typed_model::{filter::KeysetSide, model::{F32, FieldType}};
 
     use super::*;
 
@@ -1523,10 +1468,6 @@ mod tests {
                 Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
                 Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], requested_at: None }),
-                Mutation::RowDeadline(RowDeadlineEdit {
-                    address: RowDeadlineAddress { key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") }, role: "due".into() },
-                    edit: rtdb_history::row_deadline::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },
-                }),
             ],
             within: HistoryWindow::between(Timestamp(1), Timestamp(2)),
         }
@@ -1590,94 +1531,9 @@ mod tests {
         assert_eq!(submit(&received).encode_to_vec(), bytes);
     }
 
-    #[test]
-    fn commit_relative_deadlines_round_trip_in_the_canonical_request() {
-        use rtdb_history::row_deadline::Edit;
 
-        let mut sent = submit_value();
-        let address = RowDeadlineAddress {
-            key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") },
-            role: "due".into(),
-        };
-        for edit in [
-            Edit::SetAtCommit { plus_micros: 0 },
-            Edit::MoveAtCommit { event_id: uuid::Uuid::from_u128(1), plus_micros: -17 },
-            Edit::SetMinimum { at_micros: 0, plus_micros: -17 },
-        ] {
-            sent.ops.push(Mutation::RowDeadline(RowDeadlineEdit { address: address.clone(), edit }));
-        }
-        let bytes = submit(&sent).encode_to_vec();
-        let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
-        assert_eq!(received, sent);
-        assert_eq!(submit(&received).encode_to_vec(), bytes);
-    }
 
-    #[test]
-    fn mixed_deadline_minimum_receipt_requires_an_armed_slot_and_a_known_arm() {
-        use proto::row_deadline_edited::MinimumArm;
-        use rtdb_history::row_deadline::Armed;
-        use rtdb_typed_model::submit::DeadlineMinimumArm;
 
-        let receipt = RowDeadlineEdited {
-            mutation_ordinal: 0,
-            address: RowDeadlineAddress {
-                key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") },
-                role: "due".into(),
-            },
-            armed: Some(Armed { event_id: uuid::Uuid::from_u128(1), at_micros: 17 }),
-            minimum_arm: Some(DeadlineMinimumArm::Absolute),
-        };
-        let wire = row_deadline(&receipt);
-        assert_eq!(row_deadline_of(wire.clone()).unwrap(), receipt);
-        assert_eq!(row_deadline_of(proto::RowDeadlineEdited {
-            minimum_arm: None, ..wire.clone()
-        }).unwrap().minimum_arm, None);
-        assert!(row_deadline_of(proto::RowDeadlineEdited { armed: None, ..wire.clone() }).is_err());
-        assert!(row_deadline_of(proto::RowDeadlineEdited {
-            minimum_arm: Some(MinimumArm::Unspecified as i32), ..wire.clone()
-        }).is_err());
-        assert!(row_deadline_of(proto::RowDeadlineEdited { minimum_arm: Some(i32::MAX), ..wire }).is_err());
-    }
-
-    #[test]
-    fn interest_edits_round_trip_in_the_canonical_request() {
-        let deadline = RowDeadlineAddress {
-            key: Key { table: notes().table_ref(), bytes: rtdb_value::place::row_key(b"p", b"a").into() }, role: "changed".into(),
-        };
-        let declared = |places| InterestEdit::Declare(ChangeInterest {
-            deadline: deadline.clone(), table: TableName::new("app", "jobs").unwrap(), places,
-        });
-        for edit in [
-            declared(None), declared(Some(Selector::Family(b"orders".to_vec()))),
-            declared(Some(Selector::Places([b"one".to_vec(), b"two".to_vec()].into()))),
-            InterestEdit::Withdraw { deadline: deadline.clone() },
-        ] {
-            let input = Mutation::Interest(edit);
-            let bytes = mutation(&input).encode_to_vec();
-            assert_eq!(mutation_of(proto::Mutation::decode(bytes.as_slice()).unwrap()).unwrap(), input);
-        }
-    }
-
-    #[test]
-    fn a_stored_interest_says_which_places_it_selects_and_which_deadline_it_arms() {
-        use proto::interest_edit::Edit;
-
-        let deadline = RowDeadlineAddress {
-            key: Key { table: notes().table_ref(), bytes: rtdb_value::place::row_key(b"p", b"a").into() }, role: "changed".into(),
-        };
-        let everywhere = InterestEdit::Declare(ChangeInterest {
-            deadline: deadline.clone(), table: TableName::new("app", "jobs").unwrap(), places: None,
-        });
-        let refused = |sent: &InterestEdit, spoil: fn(&mut Edit)| {
-            let mut stored = interest(sent);
-            spoil(stored.edit.as_mut().unwrap());
-            assert_eq!(interest_of(stored).unwrap_err().code, invalid("").code);
-        };
-        refused(&everywhere, |edit| { let Edit::Declare(declare) = edit else { panic!("a declaration") }; declare.members = None; });
-        refused(&everywhere, |edit| { let Edit::Declare(declare) = edit else { panic!("a declaration") }; declare.deadline = None; });
-        refused(&InterestEdit::Withdraw { deadline }, |edit| { let Edit::Withdraw(deadline) = edit else { panic!("a withdrawal") }; deadline.role = None; });
-        assert_eq!(interest_of(proto::InterestEdit { edit: None }).unwrap_err().code, invalid("").code);
-    }
 
     #[test]
     fn a_stored_delete_says_how_far_they_reach() {

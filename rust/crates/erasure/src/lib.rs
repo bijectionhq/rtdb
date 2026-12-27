@@ -28,7 +28,7 @@ pub use passes::owed_erase::{NoPublisher, OwedErases};
 pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{Drive, FrameStanding, FramesHeld, Standing}, frame_review_due, holders::RootHolder, images::{ImageStanding, ImagesHeld}, rewrite_due};
 pub use pending_retirements::{PendingRetirements, PendingRetirementsReading};
 pub use settlement::ProgressCoverage;
-pub use storage::{DeadlineCopies, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
+pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 
 #[cfg(feature = "test-support")]
 #[doc(hidden)]

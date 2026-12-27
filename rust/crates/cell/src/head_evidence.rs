@@ -5,7 +5,7 @@ use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_log::{DatabaseLog, PoolLog, ended::{HeadEnd, head_end}, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell_registers::registers::Registers;
-use rtdb_attachment::access::AttachmentAccess;
+use rtdb_history::attachment::access::AttachmentAccess;
 use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
 use rtdb_cell_registers::records::NameRecord;
 use {

@@ -15,35 +15,6 @@ pub(super) fn allows_append_witness(force_stamped: bool, batchable: bool, open_t
     !force_stamped && batchable && open_time && !needs_round
 }
 
-/// What a planned append carries for deciding whether deadline decode may be skipped.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct PlainPutFacts {
-    pub(super) no_expiries: bool,
-    pub(super) no_head_removals: bool,
-    pub(super) no_interest_edits: bool,
-    pub(super) has_decision: bool,
-    pub(super) plain_sql: bool,
-    pub(super) plain_adapter: bool,
-}
-
-/// Whether a staged append is a plain put with no deadline, removal, interest or erasure side effects.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (facts.no_expiries
-        && facts.no_head_removals
-        && facts.no_interest_edits
-        && facts.has_decision
-        && (facts.plain_sql || facts.plain_adapter)),
-))]
-pub(super) fn skips_deadline_decode(facts: PlainPutFacts) -> bool {
-    facts.no_expiries
-        && facts.no_head_removals
-        && facts.no_interest_edits
-        && facts.has_decision
-        && (facts.plain_sql || facts.plain_adapter)
-}
-
 /// How a queued submission relates to an unsettled prefix during maintenance admission.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

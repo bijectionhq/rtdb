@@ -4,8 +4,6 @@
 mod history_pin_rule_step;
 #[path = "../../../rust/crates/keys/src/bucket/file_step.rs"]
 mod file_step;
-#[path = "../../../rust/crates/log/src/deadline/append_step.rs"]
-mod append_step;
 #[path = "../../../rust/crates/cell/src/peer/control_client_step.rs"]
 mod control_client_step;
 #[path = "../../../rust/crates/columnar/src/parts_step.rs"]

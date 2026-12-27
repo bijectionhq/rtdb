@@ -16,7 +16,7 @@ use rtdb_typed_model::{
     instant,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
-    submit::{EraseUnits, AtomicAdd, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term},
+    submit::{EraseUnits, AtomicAdd, Key, Mutation, PutRow, Term},
 };
 use {rtdb_value::{coord::{DatabaseId, HOME_OWNER}, place::row_key, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::scope::ScopeTagColumn};
 
@@ -46,13 +46,12 @@ pub enum Feature {
     Folds,
     KeepsErased,
     Placed,
-    Deadline,
     Text,
 }
 
 impl Feature {
-    pub const ALL: [Self; 9] = [
-        Self::Lifetime, Self::Bound, Self::Period, Self::Units, Self::Folds, Self::KeepsErased, Self::Placed, Self::Deadline, Self::Text,
+    pub const ALL: [Self; 8] = [
+        Self::Lifetime, Self::Bound, Self::Period, Self::Units, Self::Folds, Self::KeepsErased, Self::Placed, Self::Text,
     ];
 }
 
@@ -79,7 +78,6 @@ pub enum Batch {
     StageBound,
     /// The stage of a second text index over rows that nothing has counted for it.
     StageText,
-    Arm,
     /// A put that binds a new unit to the subject.
     Bind,
     /// The same by a counter that the add creates.
@@ -103,9 +101,9 @@ pub enum Batch {
 }
 
 impl Batch {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 24] = [
         Self::Put, Self::PutTwice, Self::Delete, Self::DeleteThenPut, Self::Retract, Self::AtomicAdd, Self::Erase,
-        Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::StageText, Self::Arm, Self::Bind,
+        Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::StageText, Self::Bind,
         Self::Rebind, Self::Unbind, Self::Attach, Self::Adopt,
         Self::Global, Self::Samples, Self::EraseSamples, Self::CloseGeneration, Self::Fence, Self::Count,
     ];
@@ -269,7 +267,6 @@ impl Batches {
     /// later put no statistics count their place.
     pub fn refill(&mut self) -> Vec<Mutation> {
         let mut ops = vec![self.put(1, 1, 1, true), self.put(2, 5, 5, true)];
-        if self.has(Feature::Deadline) { ops.extend([1, 2].map(|id| self.arm(id))); }
         ops
     }
 
@@ -300,14 +297,6 @@ impl Batches {
 
     fn binding(intent: BindingIntent) -> BindingRef { BindingRef { place: SUBJECTS.to_vec(), subject: SUBJECT, intent } }
 
-    fn arm(&self, id: u8) -> Mutation {
-        Mutation::RowDeadline(RowDeadlineEdit {
-            address: RowDeadlineAddress {
-                key: Key { table: Self::table().table_ref(), bytes: row_key(PLACE, &[id]).into() }, role: "expiry".into(),
-            },
-            edit: rtdb_history::row_deadline::Edit::Set { at_micros: self.now + 200_000 * self.quarter },
-        })
-    }
 
     fn erase(unit: Vec<u8>) -> Mutation {
         Mutation::Erase(EraseUnits { units: [unit].into(), permit: [7; 32], requested_at: None })
@@ -328,7 +317,7 @@ impl Batches {
             Batch::Unbind => !matches!(self.subject, Subject::Vacant),
             Batch::Adopt => matches!(self.subject, Subject::Attached(_)),
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::AtomicAdd | Batch::Erase
-            | Batch::EraseThenPut | Batch::Drop | Batch::DropThenDefine | Batch::Arm
+            | Batch::EraseThenPut | Batch::Drop | Batch::DropThenDefine
             | Batch::Global | Batch::Samples | Batch::EraseSamples | Batch::CloseGeneration | Batch::Fence
             | Batch::Count => true,
         }
@@ -368,7 +357,6 @@ impl Batches {
                 def: self.with_staged_text(),
                 lease: rtdb_index::lifecycle::StageLease { owner: b"pairs/text".to_vec(), expires_at_micros: self.now + 40 * self.quarter },
             }],
-            Batch::Arm => vec![self.arm(2)],
             Batch::Bind => { let unit = self.offered(); self.put_bound(BindingIntent::Propose(unit)) }
             Batch::Rebind => { let unit = bound(); self.put_bound(BindingIntent::Existing(unit)) }
             Batch::Unbind => vec![Self::erase(bound().bytes())],
@@ -418,7 +406,7 @@ impl Batches {
             Batch::Count => self.counted += COUNTED,
             Batch::CloseGeneration => self.generations += 1,
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Retract | Batch::AtomicAdd
-            | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::StageText | Batch::Arm | Batch::Rebind
+            | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::StageText | Batch::Rebind
             | Batch::Global | Batch::Samples => {}
         }
     }

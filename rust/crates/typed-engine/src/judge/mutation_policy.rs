@@ -13,9 +13,9 @@ pub(super) fn system_definition(exact: bool, by_place: bool, staged_or_partial: 
     exact && by_place && !staged_or_partial
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> writes > 0 || adds > 0 || deadlines > 0 || cancelled > 0 || erasures > 0))]
-pub(super) fn may_validate_without_append(writes: usize, adds: usize, deadlines: usize, cancelled: usize, erasures: usize) -> bool {
-    writes == 0 && adds == 0 && deadlines == 0 && cancelled == 0 && erasures == 0
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> writes > 0 || adds > 0 || erasures > 0))]
+pub(super) fn may_validate_without_append(writes: usize, adds: usize, erasures: usize) -> bool {
+    writes == 0 && adds == 0 && erasures == 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> series && !unnamed))]
@@ -44,8 +44,8 @@ mod tests {
 
     #[test]
     fn validation_cannot_discard_a_cancellation() {
-        assert!(may_validate_without_append(0, 0, 0, 0, 0));
-        assert!(!may_validate_without_append(0, 0, 0, 1, 0));
+        assert!(may_validate_without_append(0, 0, 0));
+        assert!(!may_validate_without_append(0, 0, 1));
     }
 
     #[test]

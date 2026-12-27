@@ -12,7 +12,7 @@ use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{TotalsQuery, De
 use crate::protocol::seal_evidence::seal_evidence;
 use rtdb_auth::{AuthConfig, Authenticator, LabelCoverage};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_store::register::{Cell, Pool};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::coord::DatabaseId;
@@ -214,102 +214,6 @@ async fn the_right_to_footprints_is_judged_before_what_a_footprint_read_asks() {
     }
 }
 
-#[tokio::test]
-async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
-    use crate::verbs;
-    use proto::{armed_deadlines_reply, fired_deadlines_reply, pool_watch_reply};
-    use rtdb_cell_due::due_queue::DueMarker;
-    use rtdb_history::row_deadline::{Edit, RowAddress, Slots};
-    use rtdb_row_deadlines::RowDeadlineTimer;
-    use rtdb_row_deadline_store::RowDeadlineIndex;
-    use rtdb_attachment::timer::DueTarget;
-    use rtdb_trust::capability::Coverage;
-    use rtdb_domain::scope::ScopeGrant;
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
-    let fixture = Fixture::with_sealed_changes(DueStore::new(store.clone()), storage.storage().clone());
-    let db = fixture.create("orders", 60).await;
-    rtdb_lineage::birth_records::write_birth(storage.storage().store(), db.0, db.0).await.unwrap();
-    let timer = RowDeadlineTimer {
-        target: DueTarget::Unsharded,
-        table: rtdb_value::id::TableRef::new("app", "leases"),
-        row_key: b"governed-lease".to_vec(),
-        role: "owner".into(),
-        at_micros: 1_000_000,
-        event_id: Uuid::from_u128(62),
-    };
-    let named = fixture.registers.deadlines().timer_names("cell", db).await.unwrap().timer(&timer);
-    let marker = DueMarker::of_row_deadline(Pool::new("pool"), db, &named);
-    let payload = serde_json::to_string(&named).unwrap();
-    let due = [rtdb_cell_due::database_dues::DatabaseDue::named(marker.clone(), "n", payload)];
-    fixture.registers.arm_database_dues(&Cell::new("cell"), db, Some(&Pool::new("pool")), &due).await.unwrap();
-    let mut slots = Slots::default();
-    slots.edit(&timer.role, Edit::Set { at_micros: timer.at_micros }, || timer.event_id).unwrap();
-    let memory = MemoryBudget::new(1 << 20);
-    let pool = Pool::new("pool");
-    let roots = RowDeadlineIndex::new(fixture.registers.deadlines(), &memory, "cell", db).stage_rows(
-        Default::default(),
-        BTreeMap::from([(RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() }, slots)]),
-    ).await.unwrap();
-    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
-    log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
-    let issue = route_feed_chains(&fixture, store).await;
-    let public = issue(Coverage::Cell, RightSet::only(Right::Read));
-    let labelled = |labels| issue(Coverage::Database {
-        id: *db.0.as_bytes(),
-        birth_key: rtdb_log::feed_key::at_birth(&[], db.0),
-        labels: LabelCoverage::Only(labels),
-    }, RightSet::only(Right::Read).with(Right::ReadProtected));
-    let refusal = proto::Refusal::new(
-        Reason::Unsupported(proto::refusal::Unsupported { feature: "row-visibility".into() }),
-        crate::protocol::RefusalEffect::NotApplied,
-    );
-    let table = proto::Table { schema: "app".into(), name: "leases".into() };
-    let armed = proto::ArmedDeadlinesRequest {
-        pool: "pool".into(), table: Some(table.clone()), not_before_micros: Some(0), through_micros: Some(2_000_000), limit: 1, ..Default::default()
-    };
-    let unrestricted = issue(Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected));
-    let opened = Arc::clone(&fixture.heads).bind(unrestricted, None);
-    let page = opened.armed_deadlines(armed.clone().try_into().unwrap()).await.unwrap();
-    let page = page.split().0;
-    let [deadline] = page.deadlines.as_slice() else { panic!("expected the armed deadline") };
-    assert_eq!(deadline.address.as_ref().unwrap().row_key.as_ref(), timer.row_key.as_slice());
-    assert!(matches!(page.remainder, Some(proto::armed_deadlines_page::Remainder::Continuation(_))));
-    for principal in [
-        Arc::clone(&public),
-        labelled(ScopeGrant::default()),
-        labelled(ScopeGrant { read: [b"a".to_vec()].into(), write: Default::default() }),
-    ] {
-        let bound = Arc::clone(&fixture.heads).bind(principal, None);
-        for continuation in [None, Some(Bytes::from_static(b"invalid cursor"))] {
-            let armed_reply = verbs::armed_deadlines(&bound, proto::ArmedDeadlinesRequest {
-                continuation: continuation.clone(), ..armed.clone()
-            }).await.unwrap();
-            assert_eq!(armed_reply.reply().outcome, Some(armed_deadlines_reply::Outcome::Refusal(refusal.clone())));
-            let fired = verbs::fired_deadlines(&bound, proto::FiredDeadlinesRequest {
-                pool: "pool".into(), table: Some(table.clone()), purpose: "owner".into(), continuation, ..Default::default()
-            }).await.unwrap();
-            assert_eq!(fired.reply().outcome, Some(fired_deadlines_reply::Outcome::Refusal(refusal.clone())));
-        }
-    }
-
-    let bound = Arc::new(Arc::clone(&fixture.heads).bind(public, None));
-    let mut request = proto::PoolWatchRequest {
-        pool: "pool".into(),
-        intervals: vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }],
-        ..Default::default()
-    };
-    let watch = verbs::pool_watch(&bound, request.clone()).await.unwrap();
-    assert_eq!(watch.reply().outcome, Some(pool_watch_reply::Outcome::Refusal(refusal.clone())));
-    request.position = Some(proto::PoolWatchPosition {
-        cell: "cell".into(), pool: "pool".into(), intervals: request.intervals.clone(), ..Default::default()
-    });
-    let selection = request.try_into().unwrap();
-    let result = bound.subscribe_feed(selection, MemoryBudget::new(32 << 20)).await;
-    assert_eq!(result.err(), refusal.reason);
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
-}
 
 #[tokio::test]
 async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader() {

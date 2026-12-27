@@ -80,12 +80,12 @@ pub(super) fn decode(value: u8) -> Option<ControlKind> {
     }
 }
 
-/// Only the end of a drop shows an order, and an ended head has no open slots.
+/// Only the end of a drop shows an order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (ordered ==> kind == ControlKind::Terminal && !slots),
+    ensures out == (ordered ==> kind == ControlKind::Terminal),
 ))]
-pub(super) fn valid_order(kind: ControlKind, ordered: bool, slots: bool) -> bool {
-    !ordered || (matches!(kind, ControlKind::Terminal) && !slots)
+pub(super) fn valid_order(kind: ControlKind, ordered: bool) -> bool {
+    !ordered || (matches!(kind, ControlKind::Terminal))
 }
 
 /// The genesis position cannot carry either coordinate of a restore point.

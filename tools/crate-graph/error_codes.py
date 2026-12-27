@@ -35,7 +35,7 @@ VOCABULARY = {
         'the refusals of the memory budget that a page is charged to'),
     'rtdb-catalog': (('rtdb-fold-persisted',),
         'the rows, manifests and placement of the catalog that the persisted fold installs'),
-    'rtdb-cell-registers': (('rtdb-cell', 'rtdb-cell-due', 'rtdb-cell-membership'),
+    'rtdb-cell-registers': (('rtdb-cell', 'rtdb-cell-membership'),
         'the refusals defined by the pool register protocols'),
     'rtdb-columnar': (('rtdb-format', 'rtdb-ipc'),
         'the shape of a batch that the storage formats encode'),

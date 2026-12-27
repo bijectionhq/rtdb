@@ -5,7 +5,6 @@ use std::sync::Arc;
 use imbl::{OrdMap, OrdSet};
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_format::event::StoredEvent;
-use rtdb_history::row_deadline::removal::ShownRow;
 use rtdb_value::{error::Result, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -217,12 +216,6 @@ impl CensusFold {
         Ok(())
     }
 
-    /// Whether the masks end the row's deadlines: they take the version that this head shows of it ([`ShownRow::keeps_deadlines`]).
-    pub(crate) fn removes_visible_row(&self, id: RowId, masks: &rtdb_fold_core::erasure::ErasedIids) -> bool {
-        let taken = self.rows.get(&id).and_then(|row| row.contribution())
-            .map(|version| masks.erases(id.1, version.system_from, version.version, version.ordinal));
-        !ShownRow::of_version(taken).keeps_deadlines()
-    }
 
     /// The version row `iid` of the table `table` contributes now: its system time and event ordinal. No content.
     pub fn visible_version(&self, table: Iid, iid: Iid) -> Option<(Timestamp, u64, u64)> {

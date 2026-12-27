@@ -26,7 +26,7 @@ use rtdb_adapter_api::{DataClient, data::v1 as data, typed};
 use rtdb_adapter_services::data::service::DataRoutes;
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 use rtdb_cell::seat::Seat;
-use rtdb_attachment::{placement::AttachmentGeneration, tenant_access::TenantAccess, access::AttachmentAccess};
+use rtdb_history::attachment::{placement::AttachmentGeneration, tenant_access::TenantAccess, access::AttachmentAccess};
 use rtdb_database::serving::HostedDatabase;
 use rtdb_native_api::grpc::NativeClient;
 use rtdb_plan::SystemCatalog;
@@ -350,7 +350,7 @@ impl World {
         use rtdb_adapter_services::cell::heads::route::NodeHeads;
         use rtdb_adapter_services::verbs;
         use rtdb_cell::head_access::HeadAccess;
-        use rtdb_cell_due::due_store::DueStore;
+        use rtdb_cell::maintenance::due_store::DueStore;
         use rtdb_store::register::{Cell, Db, Pool};
         use rtdb_value::timestamp::Timestamp;
 

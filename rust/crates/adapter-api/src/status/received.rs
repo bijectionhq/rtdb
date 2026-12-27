@@ -313,7 +313,6 @@ fn row_leaf(reason: &Reason) -> Option<Code> {
         Reason::UnitErasedSinceDecision(_) => public::UNIT_ERASED_SINCE_DECISION.code(),
         Reason::EraseRetired(_) => Kind::Conflict(ConflictKind::EraseRetired).code(),
         Reason::Expired(_) => public::EXPIRED.code(),
-        Reason::RowAbsent(_) => public::ROW_ABSENT.code(),
         Reason::GenerationEnded(_) => public::GENERATION_ENDED.code(),
         Reason::GenerationBelowFloor(_) => public::GENERATION_BELOW_FLOOR.code(),
         _ => return None,

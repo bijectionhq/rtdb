@@ -92,14 +92,12 @@
     "proof::writer_step::stage_single_pass": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::count_read_kind": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::address_authoring_enabled": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
-    "proof::writer_step::row_deadlines_table_needed": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::advance_mode": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::author_text_erases_planned": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::text_writes_restage_needed": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::expiry_fold_group_valid": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::census_table_applies": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::writer_step::erased_after_metadata_hit": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
-    "proof::writer_step::removes_typed_row_deadlines": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
     "proof::laws::cut_basis_pairing_is_exclusive": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::format_probe_rejects_short_files": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::erase_marker_is_never_held": "verification/verus/fold_tx_engine_steps/laws.rs",
@@ -1435,23 +1433,6 @@
         }
       ]
     },
-    "row_deadlines_table_needed_ignores_removals": {
-      "defect": "Existing deadlines table skips staging removals when there are no new edits.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
-          "find": "{\n    has_edits || (table_exists && has_removals)\n}",
-          "replace": "{\n    let _ = (table_exists, has_removals); has_edits\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
-          "function": "row_deadlines_table_needed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "advance_mode_ignores_sweep": {
       "defect": "Expiry sweep advances head as normal transaction.",
       "mutate": [
@@ -1550,23 +1531,6 @@
         {
           "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
           "function": "erased_after_metadata_hit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "removes_typed_row_deadlines_removes_untyped": {
-      "defect": "Untyped table removal inserts row deadline removals.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
-          "find": "{\n    is_typed_table && is_binary_key && removes_row\n}",
-          "replace": "{\n    let _ = is_typed_table; is_binary_key && removes_row\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
-          "function": "removes_typed_row_deadlines",
           "category": "postcondition not satisfied"
         }
       ]

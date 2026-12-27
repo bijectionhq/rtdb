@@ -1,7 +1,6 @@
 {
   "summary": "Whoever goes on from a cut, as a fork, as the successor of a loss, as the replacement of a lost region or after a restore, answers for each thing that the database owed there: he takes it over with the timer that pays it, names it as lost to whoever asks, or gives a reason. Premises: a caller arms every timer that Timers names, and Owed lists every debt.",
   "caller_sources": [
-    "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
     "rust/crates/writer/src/pipeline/restore.rs"
   ],

@@ -3,7 +3,7 @@ use rtdb_value::error::public;
 use rtdb_typed_model::{
     fence::FenceState,
     submit::{
-        AddResult, Evidence, Head, HistoryWindow, Refusal, RowDeadlineCancelled, RowDeadlineEdited, Submit,
+        AddResult, Evidence, Head, HistoryWindow, Refusal, Submit,
         WindowSide,
     },
 };
@@ -26,8 +26,6 @@ pub struct Applied {
     pub head: Head,
     pub batch_digest: Digest,
     pub adds: Vec<AddResult>,
-    pub row_deadlines: Vec<RowDeadlineEdited>,
-    pub cancelled: Vec<RowDeadlineCancelled>,
     pub erasures: Vec<[u8; 16]>,
     pub fences: Vec<FenceState>,
     /// The batch erases and stands, but answers that were captured before it may still be on their way after the deadline.
@@ -94,9 +92,9 @@ impl Decision {
     pub fn of(outcome: Result<Evidence, Refusal>) -> Result<Self, SubmitError> {
         Ok(match outcome {
             Ok(Evidence::Applied {
-                head, batch_digest, adds, row_deadlines, cancelled, erasures, fences,
+                head, batch_digest, adds, erasures, fences,
             }) => Self::Applied(Applied {
-                head, batch_digest, adds, row_deadlines, cancelled, erasures, fences, late: false,
+                head, batch_digest, adds, erasures, fences, late: false,
                 receipt: None,
             }),
             Ok(Evidence::Validated { head, .. }) => Self::Validated { head },
@@ -187,13 +185,13 @@ fn passing(cause: &Refusal) -> Option<SubmitError> {
         | Refusal::OutsideWindow(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. }
         | Refusal::LeadsTooFar | Refusal::ClockExhausted | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. }
         | Refusal::AssertFailed { .. } | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. }
-        | Refusal::RowDeadline { .. } | Refusal::Expired { .. } | Refusal::RowAbsent { .. } | Refusal::UnknownTable { .. }
+        | Refusal::Expired { .. } | Refusal::UnknownTable { .. }
         | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. } | Refusal::InvalidMutation { .. }
         | Refusal::IncompatibleDefinition { .. } | Refusal::KeyConflict | Refusal::Erased { .. } | Refusal::BindingClosed { .. }
         | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. } | Refusal::GenerationBelowFloor { .. }
         | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::InvalidPredicate { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
-        | Refusal::Unsupported { .. } | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::Interest(_)
+        | Refusal::Unsupported { .. } | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter
         | Refusal::Fence(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort => None,
     }
 }

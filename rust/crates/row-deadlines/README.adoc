@@ -1,3 +1,0 @@
-= rtdb-row-deadlines
-
-Owns folded row-deadline slots, automatic expiry timers and declared change interests.

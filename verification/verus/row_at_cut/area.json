@@ -1,5 +1,5 @@
 {
-  "summary": "Which stored versions a rebuild at a cut takes: each selected one that stood at the cut, once, from the live index where that holds it too. A version whose transaction position is below zero refuses the rebuild. The census, the row deadlines and the rows of a fork ask the same step.",
+  "summary": "Production decisions in row at cut for the listed callers.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set/scan.rs"
   ],

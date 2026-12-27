@@ -9,7 +9,7 @@
 
 use rtdb_erase_ledger::settled::{self, NoOlderUploads, ReadRoots};
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
-use rtdb_log::{DatabaseLog, Witnessed, deadline::{CopyBasis, EndedCopies}};
+use rtdb_log::{DatabaseLog, Witnessed};
 use sha2::{Digest, Sha256};
 use rtdb_catalog::page_names::{database_id, page_directory, root_ref};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache}, durable_roots::{self, staged_selection::StagedSelection}, history::DbHead};
@@ -53,9 +53,8 @@ pub enum ImagesHeld {
     Unregistered,
     /// The member's disposal finished and a lease on one of its keys is not yet past by keeper time.
     KeyLease,
-    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline, or an
-    /// index of expiries names a row at an end that the erase left no version of.
-    Deadlines,
+    /// An index of expiries names a row at an end that the erase left no version of.
+    ExpiryIndex,
     /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
     /// is the newest root, which the member replaces by publishing one past the turn's lapse.
     Turns { current: bool },
@@ -185,7 +184,7 @@ struct ImageReview<'a> {
 }
 
 /// The history that a member still answers from, the places that the erase reached in it and the entries that name them.
-type AnsweredHistory = (rtdb_log::deadline::KeptHistory, ErasedPlaces);
+type AnsweredHistory = ErasedPlaces;
 
 type ClaimsByObject = BTreeMap<ObjectKey, Vec<Claim>>;
 
@@ -439,58 +438,23 @@ impl Collector {
         }
     }
 
-    /// Every kept root reflects the erase, so what the committed deadlines left behind can go. The erase took its rows out of
-    /// the expiry indexes, and this review asks both all the same. The record of the review waits for all of it.
     async fn settle_images(&self, review: ImageReview<'_>, images: &KeptImages) -> Result<ImageStanding> {
         let ImageReview { asked: Asked { member, issuer, position, .. }, entry, .. } = review;
         let disposed = CollectionRecords::new(self.storage.store().as_ref()).disposal_settled(member).await?;
         let kept = match images_w34_step::history_left(images.oldest, disposed.is_some()) {
-            Some(oldest) => {
+            Some(_) => {
                 let entries = self.naming_entries(member, issuer, position, entry).await?;
                 let places = self.erased_places(member, entries.as_deref()).await?;
-                Some((rtdb_log::deadline::KeptHistory { oldest, erased: Version(images.reflected_at) }, places))
+                Some(places)
             }
             None => None,
         };
-        let copies = self.clear_deadline_copies(review, kept.as_ref(), disposed).await?;
-        self.judge_copies(review, images, kept, copies).await
-    }
-
-    /// Clears the copies that the ended deadlines of the member made, as far as its records let them go.
-    async fn clear_deadline_copies(
-        &self, review: ImageReview<'_>, kept: Option<&AnsweredHistory>, disposed: Option<DisposalSettled>,
-    ) -> Result<EndedCopies> {
-        let ImageReview { asked: Asked { member, now, .. }, log, .. } = review;
-        let records = CollectionRecords::new(self.storage.store().as_ref());
-        // A database that keeps no root and has no record of its end is still being disposed of, which clears its copies.
-        let basis = match (kept, disposed) {
-            (Some((kept, places)), _) => Some(CopyBasis::Kept(*kept, places)),
-            (None, Some(receipt)) => receipt.unread(member, now).map(CopyBasis::Unread),
-            (None, None) => records.final_retirement(member).await?.and_then(|record| record.unread_loss(now)).map(CopyBasis::Unread),
-        };
-        Ok(match basis {
-            Some(CopyBasis::Unread(unread)) => self.clear_unread_deadlines(log, unread).await?,
-            Some(basis) => self.storage.clear_ended_deadlines(self.time.cell().as_str(), member, log, basis).await?,
-            None if self.storage.keeps_deadline_copies() => EndedCopies::Stored,
-            None => EndedCopies::Cleared,
-        })
-    }
-
-    /// Goes on only once no copy is left and no expiry index names a row that the erase ended.
-    async fn judge_copies(
-        &self, review: ImageReview<'_>, images: &KeptImages, kept: Option<AnsweredHistory>, copies: EndedCopies,
-    ) -> Result<ImageStanding> {
         let ImageReview { asked: Asked { member, now, .. }, due, .. } = review;
-        let live = match copies {
-            EndedCopies::Cleared => BTreeSet::new(),
-            EndedCopies::Named { ends } => ends,
-            EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, due, now)),
-        };
         let names_ended_row = match &kept {
-            Some((_, places)) => self.names_ended_row(member, places, &live).await?,
-            None => !live.is_empty(),
+            Some(places) => self.names_ended_row(member, places).await?,
+            None => false,
         };
-        if names_ended_row { return Ok(Standing::owed(ImagesHeld::Deadlines, due, now)); }
+        if names_ended_row { return Ok(Standing::owed(ImagesHeld::ExpiryIndex, due, now)); }
         self.judge_kept(review, images, kept).await
     }
 

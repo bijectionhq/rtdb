@@ -79,7 +79,6 @@ use super::fences::{EnrollmentObservation, FenceEnrollmentPoll};
 #[cfg(test)]
 use submission::{JoinedRetries, Staged, stage_batch};
 pub mod admission_roots;
-pub mod row_deadlines;
 
 use rtdb_tx_contract::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_log::no_writer;
@@ -94,7 +93,6 @@ use logkeeper_contract::{Lsn, Predecessor, SegmentId};
 use logkeeper_effects::Tick;
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
 use rtdb_log::SegmentLogError;
-use rtdb_row_deadline_store::DeadlineStore;
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_token_issuer::{VerifiedClaims, verify_claims_in};
@@ -580,8 +578,7 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.has_generation_lease() && !self.request.uses_erasure() && !self.request.validates_only() && self.request.ticket().is_none()
-            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.edits_interests()
-                || submit.has_issued_fence_writes())
+            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes())
     }
 }
 
@@ -2949,9 +2946,7 @@ impl CutTask {
                     database.settled_flush(epoch)?.begin_cut(epoch, super::flush::Trigger::Policy).await?
                         .map(|upload| AbortOnDropHandle::new(rtdb_effects::task::spawn(upload.upload())))
                 } else { None };
-                let sweep = database.deadline_page_beat();
                 rtdb_effects::task::spawn(async move {
-                    if let Some(sweep) = sweep { sweep.run().await; }
                     Ok(CutReady::Segments(Box::new(scan.prepare().await?), successor))
                 })
             }
@@ -3435,36 +3430,7 @@ fn puts_only_rows(request: &GuardedWrite) -> bool {
         && request.then.rows.iter().chain(request.otherwise.rows.iter()).all(|row| matches!(row, RowEffect::Put { .. }))
 }
 
-/// Whether the adapter submission that `write` applied touched no deadline and removed nothing.
-fn applied_plainly(write: &Append) -> bool {
-    write.transaction().is_some_and(|tx| {
-        tx.row_removals().is_empty()
-            && matches!(
-                tx.receipt().adapter.as_ref(),
-                Some(rtdb_typed_model::submit::Evidence::Applied { row_deadlines, cancelled, erasures, .. })
-                    if desk_step::applied_plainly(row_deadlines.len(), cancelled.len(), erasures.len())
-            )
-    })
-}
-
 impl Planned {
-    fn mark_plain_put_without_deadlines(mut self, request: &GuardedWrite) -> Self {
-        if let Self::Append(write) = &mut self {
-            let facts = plan_step::PlainPutFacts {
-                no_expiries: write.automatic_expiries.is_empty(),
-                no_head_removals: write.head_removals.is_empty(),
-                no_interest_edits: !write.interest_edits,
-                has_decision: write.decision.is_some(),
-                plain_sql: puts_only_rows(request),
-                plain_adapter: applied_plainly(write),
-            };
-            if plan_step::skips_deadline_decode(facts) {
-                write.skip_deadline_decode = true;
-            }
-        }
-        self
-    }
-
     fn with_ceiling(mut self, ceiling: Option<i64>, decided_wall_us: Option<i64>) -> Self {
         if let Self::Append(write) = &mut self {
             write.witness_ceiling = ceiling;
@@ -3805,9 +3771,6 @@ impl WriteView<'_> {
         let mut pipeline = SpeculativeHead::new(
             durable, erasures, self.burst_capacity().saturating_mul(depth), self.database.store.keys().entropy().as_ref(),
         )?;
-        if let (Some(seat), Some(objects)) = (self.database.db_log.seat(), &self.database.options.row_deadline_store) {
-            pipeline = pipeline.with_deadline_index(seat.log.clone(), objects.clone());
-        }
         Ok(pipeline)
     }
 
@@ -3823,9 +3786,6 @@ impl WriteView<'_> {
             admission: self.database.admission(),
             leave: self.database.write_state.leave.clone(),
             hold_gate: writer.hold_gate.clone(),
-            row_deadline_store: self.database.options.row_deadline_store.clone(),
-            owner_interests: None,
-            restore: self.database.applied_head()?.meta.newest_incarnation(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),
             row_expiry: self.database.row_expiry.clone(),
@@ -4152,13 +4112,10 @@ impl Writes<'_> {
 
     pub(super) async fn append_lineage_mask(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
-        removals: rtdb_row_deadlines::RowRemovals, masked: row_deadlines::MaskedPlaces,
     ) -> Result<()> {
         let sections = RecordSections::plain(sections)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         write.carry(sections);
-        write.head_removals = removals;
-        write.masked = masked;
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
@@ -4199,13 +4156,11 @@ impl Writes<'_> {
 
     pub(super) async fn append_restore(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
-        rewind: Option<rtdb_row_deadline_store::RestoredDeadlines>,
     ) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let sections = RecordSections::plain(sections)?;
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.carry(sections);
-            write.rewind = rewind.map(Arc::new);
             self.land(writer_epoch, vec![write]).await.map(|(_, restore_opening)| restore_opening)
         }).await
     }
@@ -4468,16 +4423,8 @@ impl Append {
             witness_ceiling: None,
             decided_wall_us: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
-            skip_deadline_decode: false,
             decision: None,
             _admission: None,
-            head_removals: Default::default(),
-            rewind: None,
-            automatic_expiries: BTreeMap::new(),
-            interest_edits: false,
-            erased_series: Default::default(),
-            emptied_rows: Default::default(),
-            masked: Default::default(),
             armed_expiry_micros: None,
             entry: Entry {
                 epoch,
@@ -4507,17 +4454,14 @@ fn stage_ordered(
     let version = Version(candidate.cut().basis.position());
     let next = writer.after_grant(stream, grant, version)?;
     let at = writer.next;
-    let automatic_expiries = candidate.write().automatic_expiries().clone();
-    let erased_series = candidate.write().erased_series().clone();
-    let emptied_rows = candidate.write().emptied_rows().clone();
+            let armed_expiry_micros = candidate.write().automatic_expiries().iter()
+                .filter_map(|(entry, armed)| armed.then_some(entry.at_micros)).min();
     let decision = writer.pipeline.stage_decided(candidate)?;
     writer.take_grant(grant, next);
     Ok(Planned::Append(Append {
         family_mask_read,
-        erased_series,
-        emptied_rows,
         decision: Some(decision),
-        automatic_expiries,
+                armed_expiry_micros,
         ..Append::undecided(version, at, writer_epoch.epoch, Record::Beacon)
     }))
 }

@@ -5,7 +5,6 @@ namespace RTDB.Serve.HostedCase
 inductive Case where
   | ReadRequestBytes
   | ByteBudgetedSelectors
-  | DueScope
   | ErasedAddress
   | RefusalQueryWork
   | RefusalSubmitWork
@@ -20,8 +19,6 @@ inductive Case where
 inductive Feature where
   | ReadRequestBytes
   | ByteBudgetedSelectors
-  | PendingDuesScope
-  | RowDueOwnerLineage
   | ChangeErasedAddress
   | RefusalQueryWork
   | QueryWorkPlan
@@ -41,7 +38,6 @@ def requiresFamily : Case → Bool
 def features : Case → List Feature
   | .ReadRequestBytes => [.ReadRequestBytes]
   | .ByteBudgetedSelectors => [.ByteBudgetedSelectors]
-  | .DueScope => [.PendingDuesScope, .RowDueOwnerLineage]
   | .ErasedAddress => [.ChangeErasedAddress]
   | .RefusalQueryWork => [.RefusalQueryWork, .QueryWorkPlan]
   | .RefusalSubmitWork => [.RefusalSubmitWork]
@@ -56,8 +52,6 @@ def features : Case → List Feature
 def owner : Feature → Case
   | .ReadRequestBytes => .ReadRequestBytes
   | .ByteBudgetedSelectors => .ByteBudgetedSelectors
-  | .PendingDuesScope => .DueScope
-  | .RowDueOwnerLineage => .DueScope
   | .ChangeErasedAddress => .ErasedAddress
   | .RefusalQueryWork => .RefusalQueryWork
   | .QueryWorkPlan => .RefusalQueryWork

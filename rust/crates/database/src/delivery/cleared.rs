@@ -53,15 +53,6 @@ pub enum NoErasable {
     TableTotals,
 }
 
-/// A check made outside the view a value was read from, after the value was computed. Each case names the whole check,
-/// and only the code that makes it states it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Judged {
-    /// Every listed row stands at its database's current head: its deadline slot is there, which an erase of that database
-    /// cancels in its own commit, and where the database inherits erases, the row itself under the family mask in force.
-    StandingRows,
-}
-
 /// A value whose closure check has passed, or a value no erase can reach.
 ///
 /// A closure check reads this cell's ledgers, and a cell that another region replaced learns of no later erase. So every
@@ -80,11 +71,6 @@ impl<T: std::fmt::Debug> std::fmt::Debug for Cleared<T> {
 impl<T> Cleared<T> {
     /// A reply no erase can reach, for the reason `_why` states.
     pub fn unerasable(value: T, _why: NoErasable) -> Self {
-        Self { value }
-    }
-
-    /// A value the check `_by` names has just passed, in the cell `_region` was asked of after that check.
-    pub fn judged(value: T, _by: Judged, _region: RegionServed) -> Self {
         Self { value }
     }
 

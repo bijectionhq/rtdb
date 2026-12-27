@@ -18,7 +18,6 @@
 //!   a computed form", says what an erase does with each.
 //! - A keyed digest, and a plain digest over more than the marker, except the address of a unit, which it knows.
 //! - A record in the files of a keeper, which is sealed. The log is read as far as its feed serves it.
-//! - The copies of row deadlines outside the database, which the cell crate clears, and the lease space of a real provider.
 //! - The memory of a process, its caches, spilled files, metrics and messages.
 //! - An answer that the server holds for a client: no session runs here. The host test
 //!   `a_held_answer_names_its_units_and_places_under_a_key_alone` looks at one.

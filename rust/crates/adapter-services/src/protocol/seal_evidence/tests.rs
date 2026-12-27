@@ -391,15 +391,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
         head: tx::Head { cut: LogCut { log: LogId::of(database), through: cut.version() }, time: Some(Timestamp(2)) },
         batch_digest: [9; 32],
         adds: vec![tx::AddResult { mutation_ordinal: 0, effective_delta: 5 }],
-        row_deadlines: vec![tx::RowDeadlineEdited {
-            mutation_ordinal: 1,
-            address: tx::RowDeadlineAddress {
-                key: tx::Key { table: rtdb_value::id::TableRef::new("app", "jobs"), bytes: Bytes::from_static(b"job") }, role: "wake".into(),
-            },
-            armed: Some(rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(1) }),
-            minimum_arm: Some(tx::DeadlineMinimumArm::Absolute),
-        }],
-        cancelled: vec![], erasures: vec![[6; 16]], fences: vec![],
+        erasures: vec![[6; 16]], fences: vec![],
     };
     let signed = decision::commitment(
         &binding, &tx::receipt_key(&principal, &retry), &decision::Outcome::Applied { evidence: &evidence, admission: None },
@@ -471,7 +463,6 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     let edits: [(&str, fn(&mut proto::Applied)); 8] = [
         ("digest", |applied| applied.batch_digest = Bytes::from_static(&[8; 32])),
         ("add", |applied| applied.adds[0].effective_delta = 6),
-        ("deadline", |applied| applied.row_deadlines.clear()),
         ("erasure", |applied| applied.erasures.clear()),
         ("admission", |applied| applied.write_admission = Some(Default::default())),
         ("time", |applied| applied.cut.as_mut().unwrap().time_micros = Some(3)),

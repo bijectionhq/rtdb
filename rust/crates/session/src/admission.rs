@@ -2,7 +2,7 @@ use rtdb_adapter_feeds::feeds::{ChangePage, Changes};
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_attachment::read_selector::ReadSelector;
+use rtdb_history::attachment::read_selector::ReadSelector;
 use logkeeper_effects::WallTime;
 use rtdb_tx_contract::transaction_api::{NativeReceipt, request};
 use rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp};
@@ -14,7 +14,7 @@ use rtdb_trust::{
     capability::LabelCoverage,
     rights::{Right, RightSet, WritePath, WriteUse},
 };
-use rtdb_attachment::access::AttachmentAccess;
+use rtdb_history::attachment::access::AttachmentAccess;
 use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 use rtdb_domain::{names::{CellName, PoolName}};
 use crate::{
@@ -474,7 +474,7 @@ fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
     let receipt = || NativeReceipt {
         key: key.clone(), basis: Basis::new([2; 16], 9), system_time: Timestamp(10),
         outcome: NativeOutcome::Refused(detached.clone()), replayed: true,
-        unreadable_by: None, cancelled_deadlines: Vec::new(), admission: None,
+        unreadable_by: None, admission: None,
     };
     let refusal = confirm_transact_reply(receipt(), || Err(detached.clone())).err().unwrap().into_anomaly();
     assert_eq!(refusal.kind, detached.kind);

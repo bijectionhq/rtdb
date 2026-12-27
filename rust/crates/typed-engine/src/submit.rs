@@ -8,7 +8,7 @@ pub mod global_changes;
 use rtdb_typed_model::{
     filter::Predicate, model::{Defined, Row, TableName},
     submit::{
-        ChangeError, GlobalRef, Head, HeldDeadline, IndexedGuardError, IndexedGuardSelection, Key,
+        ChangeError, GlobalRef, Head, IndexedGuardError, IndexedGuardSelection, Key,
         Recorded, Refusal, RetainedReceipt, RowEnds, SubmitWorkReport, TableChanges, UniqueRead, UnitVersion, VersionAt,
         WitnessError,
     },
@@ -104,13 +104,6 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn has_open_ancestor(&self) -> bool;
     /// Section coverage for a projection of the table's generation at the decision cut.
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal>;
-    /// The row deadlines armed at the head (fired or not) on the row at storage key `key` of `table`, or with no key on
-    /// every row of `table`, read for each row and table a branch may remove: the deadlines a removal cancels.
-    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal>;
-    /// Those of [`Self::row_deadlines`] on the row at `key` that ended before this batch by the clock alone, because the row
-    /// showed an erased version since they were armed ([`rtdb_history::row_deadline::ended_slot::has_ended`]). An erase of
-    /// `erased` that leaves the row without a version that stands ends them all: nothing would name its key afterwards.
-    fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> Result<Vec<HeldDeadline>, Refusal>;
 }
 
 #[cfg(test)]

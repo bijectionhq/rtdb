@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/attachment/src/due/purpose.rs"
+        "rust/crates/history/src/attachment/due/purpose.rs"
       ],
       "require": {
         "router retirement is one due per issuer and erase": "Self::AfterErase\\(after\\)\\s+=>\\s+DueKey::AfterErase\\(match\\s+&after\\.purpose\\s+\\{[\\s\\S]*?AfterErasePurpose::RouterRetirement\\s+=>\\s+AfterErase::router_retirement\\(after\\.database, after\\.position\\),"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_queue.rs"
+        "rust/crates/cell/src/maintenance/due_queue.rs"
       ],
       "require": {
         "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "if\\s*let\\s*Some\\(entry\\)\\s*=\\s*index\\.get\\(item\\)\\s*\\{\\s*return\\s*Some\\(\\(item\\.to_owned\\(\\),\\s*marker\\.clone\\(\\),\\s*entry\\.clone\\(\\)\\)\\);\\s*\\}\\s*let\\s*untokened\\s*=\\s*marker\\.id\\s*==\\s*marker\\.subject\\(\\);\\s*index\\.iter\\(\\)\\s*\\.filter_map\\(\\|\\(key,\\s*entry\\)\\|\\s*Some\\(\\(key,\\s*entry,\\s*DueMarker::from_index\\(&marker\\.pool,\\s*marker\\.subject\\(\\),\\s*key\\)\\?\\)\\)\\)\\s*\\.find\\(\\|\\(_,\\s*entry,\\s*armed\\)\\|\\s*\\{\\s*let\\s+named\\s+=\\s+matches!\\(marker\\.kind,\\s+DueKind::ForkStaging\\s+\\|\\s+DueKind::ForkEdge\\s+\\|\\s+DueKind::LateBirth\\s+\\|\\s+DueKind::AfterErase\\s+\\|\\s+DueKind::ScopeJob\\s+\\|\\s+DueKind::Maintenance\\s+\\|\\s+DueKind::IndexExpiry\\s+\\|\\s+DueKind::RowExpiry\\);\\s+armed\\.kind\\s+==\\s+marker\\.kind\\s+\\&\\&\\s+answers\\(\\s+named\\s+\\&\\&\\s+armed\\.id\\s+==\\s+marker\\.id,\\s+untokened,\\s+entry\\.body\\.deadline\\s+==\\s+body\\.deadline,\\s+signals_owed_work\\(marker\\.at,\\s+body\\.waits\\.is_some\\(\\),\\s+marker\\.kind\\.pays_all_owed\\(\\)\\),\\s+armed\\.id\\s+!=\\s+armed\\.subject\\(\\),\\s+\\)\\s*\\}\\)\\s*\\.map\\(\\|\\(key, entry, armed\\)\\| \\(key\\.clone\\(\\), armed, entry\\.clone\\(\\)\\)\\)\\s*\\}",
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_runner/firing.rs"
+        "rust/crates/cell/src/maintenance/due_runner/firing.rs"
       ],
       "require": {
         "a fired follow-up runs only the payload its marker names (SHARD-v2 R52, R53)": "if !marker\\.names_after_erase\\(db, &after\\) \\{\\s*return Err\\(malformed\\(marker, \"matching erase follow-up payload\"\\)\\);"

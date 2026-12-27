@@ -20,8 +20,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}};
 use rtdb_lineage::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_history::{fork_scope::ForkScopeFilter, lineage::BirthTerms, row_deadline::armings::WrittenArmings};
-use rtdb_row_deadline_store::InheritedDeadlines;
+use rtdb_history::{fork_scope::ForkScopeFilter, lineage::BirthTerms};
 use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
 use logkeeper_contract::{Checkpoint, root_digest};
 use rtdb_log::RootBasis;
@@ -164,36 +163,8 @@ impl WriterCore {
         Ok(Arc::clone(&self.opened_fork_birth(birth).await?.transactions.head().meta))
     }
 
-    /// The deadlines that a child continuing its parent owns at birth, under every erase the lineage chain has acknowledged: the
-    /// armings live in the registered image, and `inherited` with only the interests whose rows are still there.
-    pub async fn folded_birth_deadlines(
-        &self, birth: &RegisteredForkBirth, inherited: InheritedDeadlines,
-    ) -> Result<(InheritedDeadlines, WrittenArmings)> {
-        self.live_deadlines(&self.opened_fork_birth(birth).await?, inherited).await
-    }
 
-    /// [`Self::folded_birth_deadlines`] for a child born on an `Imported` root, whose files already leave out every erase
-    /// that the root owes.
-    pub async fn imported_birth_deadlines(
-        &self, imported: &rtdb_fold_persisted::durable_roots::ImportedRoot, inherited: InheritedDeadlines,
-    ) -> Result<(InheritedDeadlines, WrittenArmings)> {
-        self.live_deadlines(&rtdb_tx::replay::Committed::from_cold(
-            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, &ColdRoot::Imported(imported.clone()).opened_birth()?,
-        ).await?, inherited).await
-    }
 
-    async fn live_deadlines(
-        &self, opened: &rtdb_tx::replay::Committed, inherited: InheritedDeadlines,
-    ) -> Result<(InheritedDeadlines, WrittenArmings)> {
-        let head = opened.transactions.head();
-        self.erasure_reader.refresh(self.chain_of(head.meta.descent()), rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
-        let masked = self.erasure().masked(head)?;
-        let armings = rtdb_fold_persisted::persisted::folded_row_deadlines(
-            &masked, &self.buffers, &self.options.memory, head.cut(),
-        ).await?;
-        let standing = self.standing_interests(&masked, head.cut(), inherited.interests()?).await?;
-        Ok((inherited.with_interests(&standing), armings))
-    }
 }
 
 pub struct ForkHistory<'a> {

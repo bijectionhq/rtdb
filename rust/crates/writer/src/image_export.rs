@@ -41,7 +41,6 @@ use cut_step::{Verdict, certify, contribution};
 mod cut_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod export_step;
-use export_step::Deadlines;
 
 /// The most committed batches one suffix object holds.
 pub const SUFFIX_RECORDS: usize = 1024;
@@ -79,8 +78,6 @@ pub fn answered_erases(image: &CertifiedImage) -> Result<Vec<CarriedErase>> {
 pub struct ExportedHistory {
     pub base: ExportedBase,
     pub suffix: Vec<ImageSuffix>,
-    /// The source's deadline slots at exactly the cut, encoded for [`rtdb_dr_recovery::family_head::recovery::image::ImageBase`].
-    pub deadlines: Zeroizing<Vec<u8>>,
     /// The erases that the source committed or resolved at or below the cut and that have no receipt yet, as [`rtdb_erase_ledger::carried`] encodes them.
     pub open_erases: Zeroizing<Vec<u8>>,
     /// The version of the newest erase of whole rows among them ([`rtdb_recovery_proof::CertificateBody::open_erase`]).
@@ -145,9 +142,8 @@ impl DatabaseOpener {
         }
 
         let base = self.export_base(database, &root, published, roots).await?;
-        let deadlines = self.export_deadlines(&log, &head, version).await?;
         let (open_erases, open_erase) = self.export_open_erases(database, version).await?;
-        let history = ExportedHistory { base, suffix: split(database, records), deadlines, open_erases, open_erase, held_rows: HeldRows::NotKnown };
+        let history = ExportedHistory { base, suffix: split(database, records), open_erases, open_erase, held_rows: HeldRows::NotKnown };
         let (position, time) = history.through();
         match certify(position, time.0, cut_epoch.map(|epoch| epoch.0), at.position.0, at.recorded_time.0, at.writer_epoch.0) {
             Verdict::Exact => Ok(history),
@@ -168,9 +164,8 @@ impl DatabaseOpener {
         let roots = BTreeSet::from([(publish.through, publish.root)]);
         let base = self.export_base(database, root, Published::default(), roots).await?;
         let head = log.head().await.map_err(rtdb_log::log_error)?;
-        let deadlines = self.export_deadlines(log, &head, publish.frontier).await?;
         let (open_erases, open_erase) = self.export_open_erases(database, publish.frontier).await?;
-        Ok(ExportedHistory { base, suffix: Vec::new(), deadlines, open_erases, open_erase, held_rows: HeldRows::NotKnown })
+        Ok(ExportedHistory { base, suffix: Vec::new(), open_erases, open_erase, held_rows: HeldRows::NotKnown })
     }
 
     /// The database's open erases through `at`. No list is longer than the memory that the database's own ledger may take, and
@@ -194,30 +189,6 @@ impl DatabaseOpener {
         export_step::receipt_status(receipt)
     }
 
-    /// What `log`'s slots at the observed `head` hold for a replacement born at `at`. The head was observed at or after
-    /// the cut, and its slots keep the interest checkpoint of every version a restore can select. A cut below the floor of
-    /// that head is refused, and the next export takes a newer one.
-    async fn export_deadlines(&self, log: &DatabaseLog, head: &Versioned<Head>, at: Version) -> Result<Zeroizing<Vec<u8>>> {
-        use rtdb_row_deadline_store::{InheritedDeadlines, RowDeadlineIndex};
-        use rtdb_store::register::Db;
-
-        let slots = log.retained_deadline_slots(head).await.map_err(rtdb_log::log_error)?;
-        let kept_from = Version(rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position);
-        let inherited = match export_step::deadlines_from(self.row_deadline_store(), slots.is_some(), at.0, kept_from.0) {
-            Deadlines::Retired => return Err(Anomaly::from_code(
-                rtdb_row_deadline_store::errors::CUT_RETIRED, "The recovery cut is below the retained interest checkpoints",
-            )),
-            Deadlines::Read(objects) => {
-                RowDeadlineIndex::new(objects, &self.settings().memory, log.db.cell.as_str(), Db(log.database()))
-                    .inherited(rtdb_history::row_deadline::RowDeadlineRoots { slots, fired: None }, at, kept_from).await?
-            }
-            Deadlines::Empty => InheritedDeadlines::none(at),
-            Deadlines::Unreadable => return Err(Anomaly::from_code(
-                crate::errors::RECOVERY_UNROOTED, "The database has deadline slots that this node has no store to read",
-            )),
-        };
-        Ok(Zeroizing::new(inherited.encode()?))
-    }
 
     async fn export_base(
         &self, database: Uuid, root: &rtdb_fold_persisted::durable_roots::RootRef,

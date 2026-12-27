@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{engine_step, pages_step, prepared_step, row_deadlines_step, text_step};
+use crate::{engine_step, pages_step, prepared_step, text_step};
 use vstd::prelude::*;
 
 verus! {
@@ -53,28 +53,6 @@ proof fn a_page_end_ignores_the_order(held: Option<u64>, one: u64, other: u64)
     ensures
         pages_step::earlier(Some(pages_step::earlier(held, one)), other)
             == pages_step::earlier(Some(pages_step::earlier(held, other)), one),
-{
-}
-
-/// A page of rows that also waits for a restore still ends at its own cut.
-proof fn a_restore_never_shortens_a_page(cut: u64, restored_at: Option<u64>)
-    ensures
-        row_deadlines_step::position_after(cut, restored_at) >= cut,
-        pages_step::earlier(Some(row_deadlines_step::position_after(cut, restored_at)), cut) == cut,
-{
-}
-
-/// A cursor that stands past a restore is not moved by the same restore again.
-proof fn a_restore_moves_a_cursor_once(cut: u64, restored_at: Option<u64>)
-    ensures
-        row_deadlines_step::position_after(row_deadlines_step::position_after(cut, restored_at), restored_at)
-            == row_deadlines_step::position_after(cut, restored_at),
-{
-}
-
-/// A page shows what opens its cut exactly where it states a cut.
-proof fn a_stated_cut_is_opened(raw: bool, cut: u64)
-    ensures row_deadlines_step::opens_cut(raw, cut) <==> row_deadlines_step::stated_cut(raw, cut) > 0,
 {
 }
 

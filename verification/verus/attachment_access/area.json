@@ -9,17 +9,17 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::access::AttachmentAccess::default": "rust/crates/attachment/src/access.rs",
+    "proof::access::AttachmentAccess::default": "rust/crates/history/src/attachment/access.rs",
     "proof::carried::TenantSelectors::contains_audience": "verification/verus/attachment_access/proof.rs",
     "proof::carried::TenantSelectors::admits": "verification/verus/attachment_access/proof.rs",
-    "proof::access::AttachmentAccess::from_birth": "rust/crates/attachment/src/access.rs",
-    "proof::access::AttachmentAccess::audience": "rust/crates/attachment/src/access.rs",
-    "proof::access::AttachmentAccess::is_hidden": "rust/crates/attachment/src/access.rs",
-    "proof::access::AttachmentAccess::contains_audience": "rust/crates/attachment/src/access.rs",
-    "proof::access::AttachmentAccess::admits": "rust/crates/attachment/src/access.rs",
-    "proof::tenant_access::TenantAccess::audience": "rust/crates/attachment/src/tenant_access.rs",
-    "proof::tenant_access::TenantAccess::stored": "rust/crates/attachment/src/tenant_access.rs",
-    "proof::tenant_access::TenantAccess::restricted": "rust/crates/attachment/src/tenant_access.rs",
+    "proof::access::AttachmentAccess::from_birth": "rust/crates/history/src/attachment/access.rs",
+    "proof::access::AttachmentAccess::audience": "rust/crates/history/src/attachment/access.rs",
+    "proof::access::AttachmentAccess::is_hidden": "rust/crates/history/src/attachment/access.rs",
+    "proof::access::AttachmentAccess::contains_audience": "rust/crates/history/src/attachment/access.rs",
+    "proof::access::AttachmentAccess::admits": "rust/crates/history/src/attachment/access.rs",
+    "proof::tenant_access::TenantAccess::audience": "rust/crates/history/src/attachment/tenant_access.rs",
+    "proof::tenant_access::TenantAccess::stored": "rust/crates/history/src/attachment/tenant_access.rs",
+    "proof::tenant_access::TenantAccess::restricted": "rust/crates/history/src/attachment/tenant_access.rs",
     "proof::role::ServingRole::is_stateless_analytical": "rust/crates/database/src/serving/role.rs",
     "proof::laws::an_attachment_keeps_the_audience_of_its_birth": "verification/verus/attachment_access/laws.rs",
     "proof::laws::a_hidden_attachment_admits_nobody": "verification/verus/attachment_access/laws.rs"
@@ -29,14 +29,14 @@
       "defect": "an attachment is open to all until its access is known",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "find": "        Self::Closed\n",
           "replace": "        Self::Open\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "function": "default",
           "category": "postcondition not satisfied"
         }
@@ -46,14 +46,14 @@
       "defect": "an access for listed tenants is open to all",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/tenant_access.rs",
+          "file": "rust/crates/history/src/attachment/tenant_access.rs",
           "find": "    pub fn restricted(identities: TenantSelectors, ceilings: ExplicitCeilings) -> Self {\n        Self::Restricted { identities, ceilings }",
           "replace": "    pub fn restricted(identities: TenantSelectors, ceilings: ExplicitCeilings) -> Self {\n        { let _ = (identities, ceilings); Self::Open }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/tenant_access.rs",
+          "file": "rust/crates/history/src/attachment/tenant_access.rs",
           "function": "restricted",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "A caller that is no tenant reads a database that names its tenants.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "find": "                None => None,",
           "replace": "                None => Some(true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "A database that its birth hides is open to every tenant.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "find": "TenantAccess::Hidden => Self::Closed,",
           "replace": "TenantAccess::Hidden => Self::Open,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "function": "from_birth",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "Every attachment counts as hidden, one that the whole node may open included.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "find": "matches!(self, Self::Closed)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "function": "is_hidden",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "`audience` answers `Audience::Open` where it must answer `Audience::Closed` for `Self::Hidden`.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/tenant_access.rs",
+          "file": "rust/crates/history/src/attachment/tenant_access.rs",
           "find": "Self::Hidden => Audience::Closed,",
           "replace": "Self::Hidden => Audience::Open,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/tenant_access.rs",
+          "file": "rust/crates/history/src/attachment/tenant_access.rs",
           "function": "audience",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "`stored` answers `Audience::Closed` where it must answer `access.audience()` for `Some(access)`.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/tenant_access.rs",
+          "file": "rust/crates/history/src/attachment/tenant_access.rs",
           "find": "Some(access) => access.audience(),",
           "replace": "Some(access) => Audience::Closed,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/tenant_access.rs",
+          "file": "rust/crates/history/src/attachment/tenant_access.rs",
           "function": "stored",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "`audience` answers `Audience::Open` where it must answer `Audience::Closed` for `Self::Closed`.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "find": "Self::Closed => Audience::Closed,",
           "replace": "Self::Closed => Audience::Open,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "function": "audience",
           "category": "postcondition not satisfied"
         }
@@ -216,14 +216,14 @@
       "defect": "`contains_audience` answers `false` where it must answer `true` for `Self::Open`.",
       "mutate": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "find": "Self::Open => true,",
           "replace": "Self::Open => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/attachment/src/access.rs",
+          "file": "rust/crates/history/src/attachment/access.rs",
           "function": "contains_audience",
           "category": "postcondition not satisfied"
         }

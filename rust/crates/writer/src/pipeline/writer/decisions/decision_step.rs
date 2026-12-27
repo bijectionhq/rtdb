@@ -172,14 +172,14 @@ pub enum ReadAction {
     Fetch,
 }
 
-/// Only pinned decisions may wait for replay, missing keys or deadline settlement.
+/// Only pinned decisions may wait for replay or missing keys.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Ready) == (!needs_task && !deadline_due),
-    (out is Defer) == ((needs_task || deadline_due) && !pinned),
-    (out is Fetch) == ((needs_task || deadline_due) && pinned),
+    (out is Ready) == (!needs_task),
+    (out is Defer) == (needs_task && !pinned),
+    (out is Fetch) == (needs_task && pinned),
 ))]
-pub fn read_action(needs_task: bool, deadline_due: bool, pinned: bool) -> ReadAction {
-    if !needs_task && !deadline_due {
+pub fn read_action(needs_task: bool, pinned: bool) -> ReadAction {
+    if !needs_task {
         ReadAction::Ready
     } else if pinned {
         ReadAction::Fetch

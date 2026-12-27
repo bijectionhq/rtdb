@@ -1591,7 +1591,7 @@ structure Birth (D : Type) where
   owed : List Closure
 
 def inherited [DecidableEq D] (child : Nat) (edge : Nat → Nat → Option (Nat × D))
-    (birth : Birth D) (signed : Serve.InheritedRestore.ForkBirth)
+    (birth : Birth D) (signed : Serve.InheritedFloor.ForkBirth)
     (parent : RootRef Nat D) (catalog : D) (frontier : Nat) (m : Material) : Option (Pin × List Closure) :=
   if birth.cut.child = child ∧ birth.cut.parent = parent.db ∧
       birth.checkpoint = parent ∧ edge parent.db child = some (parent.through, catalog) ∧
@@ -1603,7 +1603,7 @@ def inherited [DecidableEq D] (child : Nat) (edge : Nat → Nat → Option (Nat 
 theorem Protected.inherited_exact [DecidableEq D]
     (pub : Protected line src store i n s ref) (binding : Binding store)
     (read : Opened store ref) {child : Nat} {edge : Nat → Nat → Option (Nat × D)}
-    {birth : Birth D} {signed : Serve.InheritedRestore.ForkBirth}
+    {birth : Birth D} {signed : Serve.InheritedFloor.ForkBirth}
     {pin : Pin} {owed : List Closure}
     (ok : inherited child edge birth signed ref read.fetched.bytes.catalog read.fetched.bytes.frontier read.view.1 =
       some (pin, owed)) :
@@ -4808,7 +4808,7 @@ theorem fork_and_debt :
 
 private def parent : RootRef Nat Nat := ⟨1, 7, 81, 92, 3⟩
 private def heldBirth : Birth Nat := ⟨parent, ⟨2, 1, 47, some 120⟩, [debt]⟩
-private def signedBirth : Serve.InheritedRestore.ForkBirth :=
+private def signedBirth : Serve.InheritedFloor.ForkBirth :=
   ⟨2, 1, ⟨47, some 120⟩, 0, 8, true, ⟨2, 7, 8, true⟩⟩
 
 private def inheritAt (birth : Birth Nat) (child : Nat) :=

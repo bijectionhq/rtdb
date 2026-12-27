@@ -15,7 +15,6 @@ use super::control_step::advances_clock;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Control {
     Register,
-    Firing,
     Collection,
     Clock,
 }
@@ -27,7 +26,6 @@ verus! {
 pub(super) open spec fn code(control: Control) -> u8 {
     match control {
         Control::Register => 1,
-        Control::Firing => 2,
         Control::Collection => 3,
         Control::Clock => 4,
     }
@@ -47,7 +45,6 @@ pub(super) open spec fn clock_move_spec(prior: Option<i64>, offered: i64) -> Opt
 pub(super) fn control_code(control: Control) -> u8 {
     match control {
         Control::Register => 1,
-        Control::Firing => 2,
         Control::Collection => 3,
         Control::Clock => 4,
     }

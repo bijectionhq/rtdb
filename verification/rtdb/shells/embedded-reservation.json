@@ -63,17 +63,18 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/row_deadline.rs",
         "rust/crates/index/src/kept_total.rs",
         "rust/crates/index/src/projection.rs",
         "rust/crates/typed-memory/src/memory/decided.rs",
-        "rust/crates/typed-model/src/fence.rs", "rust/crates/typed-engine/src/fence.rs",
+        "rust/crates/typed-model/src/fence.rs",
+        "rust/crates/typed-engine/src/fence.rs",
         "rust/crates/typed-model/src/generation_floor/floor.rs",
         "rust/crates/typed-model/src/instant.rs",
         "rust/crates/typed-model/src/model.rs",
         "rust/crates/domain/src/typed_tables/table_name.rs",
         "rust/crates/typed-model/src/model/valid_time.rs",
-        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs",
+        "rust/crates/typed-model/src/submit.rs",
+        "rust/crates/typed-engine/src/submit.rs",
         "rust/crates/typed-model/src/submit/recorded.rs",
         "rust/crates/value/src/id/table.rs",
         "rust/crates/domain/src/scope.rs",
@@ -84,9 +85,6 @@
         "name": "rtdb.memory/decided-submit/v7",
         "writer": "rust/crates/typed-memory/src/memory/decided.rs",
         "items": {
-          "rust/crates/history/src/row_deadline.rs": {
-            "Edit": "Deserialize Serialize enum Edit < Offset = Infallible > { Set { at_micros : i64 } , Move { event_id : Uuid , at_micros : i64 } , Cancel { event_id : Uuid } , SetAtCommit { plus_micros : Offset } , MoveAtCommit { event_id : Uuid , plus_micros : Offset } , SetMinimum { at_micros : i64 , plus_micros : Offset } }"
-          },
           "rust/crates/index/src/kept_total.rs": {
             "KeptGroup": "Deserialize Serialize serde ( try_from = \" ( Vec < u8 > , Vec < i128 > ) \" , into = \" ( Vec < u8 > , Vec < i128 > ) \" ) struct KeptGroup { key : Vec < u8 > , sums : Vec < i128 > }"
           },
@@ -125,13 +123,10 @@
             "DeleteValidTime": "Deserialize Serialize enum DeleteValidTime { FromCommit , All , Interval ( crate : : model : : ValidTime ) }",
             "ExpiredEvent": "Deserialize Serialize struct ExpiredEvent { key : Vec < u8 > , version : rtdb_index : : projection : : VersionId , deadline : i64 , group : Option < rtdb_index : : kept_total : : KeptGroup > }",
             "VersionAt": "Deserialize Serialize struct VersionAt { system_from : Timestamp , version : u64 , ordinal : u64 }",
-            "Key": "Deserialize Serialize struct Key { table : TableRef , bytes : Bytes }",
-            "RowDeadlineAddress": "Deserialize Serialize struct RowDeadlineAddress { key : Key , role : String }",
-            "RowDeadlineEdit": "Deserialize Serialize struct RowDeadlineEdit { address : RowDeadlineAddress , edit : rtdb_history : : row_deadline : : Edit < i64 > }"
+            "Key": "Deserialize Serialize struct Key { table : TableRef , bytes : Bytes }"
           },
           "rust/crates/typed-model/src/submit/recorded.rs": {
-            "Commitments": "Deserialize Serialize struct Commitments { premises : Option < Digest > , primary : Digest }",
-            "ArmEffects": "Deserialize Serialize struct ArmEffects { deadlines : Vec < RowDeadlineEdit > , serde ( with = \" crate : : checkpoint : : self_describing \" ) interests : Vec < InterestEdit > , closed : BTreeSet < KeyId > , erase_requested : Option < Timestamp > , floors : BTreeMap < [ u8 ; 32 ] , GenerationFloor > }"
+            "Commitments": "Deserialize Serialize struct Commitments { premises : Option < Digest > , primary : Digest }"
           },
           "rust/crates/value/src/id/table.rs": {
             "TableRef": "Deserialize Serialize struct TableRef { schema : String , table : String }"

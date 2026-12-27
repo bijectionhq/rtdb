@@ -2,7 +2,6 @@
   "summary": "Tries to record an equivocation, the removals that end folded deadlines, and the environment entries that a process reads.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/equivocation.rs",
-    "rust/crates/history/src/row_deadline/armings.rs",
     "rust/crates/host/src/host_effects.rs"
   ],
   "flags": [
@@ -16,10 +15,6 @@
     "proof::equivocation_step::last_error": "rust/crates/cell/src/lifecycle/equivocation_step.rs",
     "proof::equivocation_step::last_pause": "rust/crates/cell/src/lifecycle/equivocation_step.rs",
     "proof::equivocation_step::judged": "rust/crates/cell/src/lifecycle/equivocation_step.rs",
-    "proof::armings_step::is_later": "rust/crates/history/src/row_deadline/armings_step.rs",
-    "proof::armings_step::newest": "rust/crates/history/src/row_deadline/armings_step.rs",
-    "proof::armings_step::place": "rust/crates/history/src/row_deadline/armings_step.rs",
-    "proof::armings_step::keeps_row": "rust/crates/history/src/row_deadline/armings_step.rs",
     "proof::host_effects_step::text": "rust/crates/host/src/host_effects_step.rs",
     "proof::host_effects_step::entry": "rust/crates/host/src/host_effects_step.rs",
     "proof::laws::a_spent_budget_tells_the_error_of_the_last_try": "verification/verus/w28_c18_steps/laws.rs",
@@ -82,69 +77,37 @@
     "w28_c18_armings_is_later": {
       "defect": "Takes any commit of the same time for a later one.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/armings_step.rs",
-          "find": "fn is_later(one: (i64, Option<i64>), other: (i64, Option<i64>)) -> bool {\n    one.0 > other.0 ||",
-          "replace": "fn is_later(one: (i64, Option<i64>), other: (i64, Option<i64>)) -> bool {\n    one.0 >= other.0 ||"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/armings_step.rs",
-          "function": "is_later",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c18_armings_newest": {
       "defect": "Keeps the oldest removal.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/armings_step.rs",
-          "find": "        Some(held) => if is_later(at, held) { at } else { held },\n        None => at,",
-          "replace": "        Some(held) => if is_later(at, held) { held } else { at },\n        None => at,"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/armings_step.rs",
-          "function": "newest",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c18_armings_place": {
       "defect": "Places every version at the start of its line.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/armings_step.rs",
-          "find": "if version >= 0 { version as u64 } else { 0 }",
-          "replace": "if version >= 0 { 0 } else { 0 }"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/armings_step.rs",
-          "function": "place",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c18_armings_keeps_row": {
       "defect": "Drops a row that has one arming left.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/armings_step.rs",
-          "find": "    slots > 0\n",
-          "replace": "    slots > 1\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/armings_step.rs",
-          "function": "keeps_row",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c18_host_effects_text": {

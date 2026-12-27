@@ -10,13 +10,13 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-attachment/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-plan/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-value/verus"]
+verus = ["rtdb-history/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-plan/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-adapter-feeds.workspace = true
 rtdb-wire.workspace = true
 rtdb-buggify.workspace = true
-rtdb-attachment.workspace = true
+rtdb-history.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-database.workspace = true

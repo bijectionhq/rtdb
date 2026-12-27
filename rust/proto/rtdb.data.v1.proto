@@ -5,7 +5,6 @@ package rtdb.data.v1;
 import public "data/changes.proto";
 import public "data/erasure_and_retention.proto";
 import public "data/evidence.proto";
-import public "data/row_deadlines.proto";
 import public "data/read.proto";
 import public "data/read_results.proto";
 import public "data/refusal.proto";
@@ -36,7 +35,6 @@ import public "data/types.proto";
 //                                       one typed change feed over a
 //                                       persistent interest index, or the changes
 //                                       of a sealed database through its last cut
-//   /rtdb.data.v1.Data/PendingRowDues
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
 // Cell lifecycle, head inspection, the watch session and the pool feed live in
@@ -101,6 +99,5 @@ service Data {
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
-  rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
   rpc Capabilities(Empty) returns (rtdb.data.v1.Capabilities);
 }

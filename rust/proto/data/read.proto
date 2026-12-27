@@ -14,7 +14,6 @@ message Capabilities {
   reserved 2;
   reserved "max_row_selections";
   AppendEnvelope append_envelope = 1;
-  uint32 max_row_deadlines = 3;
   // Build revision, empty when the build did not supply it.
   string revision = 4;
   repeated string features = 5;

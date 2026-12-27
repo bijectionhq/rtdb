@@ -106,7 +106,6 @@ impl Resolution {
 /// Evidence carried from admission into a single witnessed grant.
 struct FreshWrite {
     admission: Admission,
-    interest_edits: bool,
     buffers: Arc<BufferPool>,
     opening: Option<Arc<rtdb_log::seat::Stand>>,
     witnessed: rtdb_log::Witnessed,
@@ -577,7 +576,7 @@ impl Writes<'_> {
         prefetched: Option<Prefetched>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<Planned> {
         let scope = order.authority();
-        let (admission, interest_edits) = self.admit_fresh(request, premises).await?;
+        let admission = self.admit_fresh(request, premises).await?;
         let buffers = Arc::clone(&self.database.buffers);
         let opening = self.database.db_log.seat().map(|seat| seat.stand());
         let witnessed = self.database.write_view().write_witness(request).await?;
@@ -593,7 +592,7 @@ impl Writes<'_> {
             )).await;
         }
         let fresh = FreshWrite {
-            admission, interest_edits, buffers, opening, witnessed: witnessed.ok_or_else(no_writer)?, write_features, kernel,
+            admission, buffers, opening, witnessed: witnessed.ok_or_else(no_writer)?, write_features, kernel,
         };
         self.stage_witnessed(request, order, claims, prefetched, fresh).await
     }
@@ -602,7 +601,7 @@ impl Writes<'_> {
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, claims: &dyn ClaimVerifier,
         prefetched: Option<Prefetched>, fresh: FreshWrite,
     ) -> Result<Planned> {
-        let FreshWrite { mut admission, interest_edits, buffers, opening, witnessed, write_features, kernel } = fresh;
+        let FreshWrite { mut admission, buffers, opening, witnessed, write_features, kernel } = fresh;
         let scope = order.authority();
         let now = witnessed.lower();
         let writer_epoch = self.database.authority()?;
@@ -636,13 +635,13 @@ impl Writes<'_> {
             Preparation::Pinned,
         ).await?.pinned()?;
         let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?.holding(admission);
-        self.attach_fresh_metadata(&mut planned, request, interest_edits);
+        self.attach_fresh_metadata(&mut planned, request);
         Ok(planned)
     }
 
     async fn admit_fresh(
         &mut self, request: &GuardedWrite, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
-    ) -> Result<(Admission, bool)> {
+    ) -> Result<Admission> {
         self.database.require_fresh_premises(premises)?;
         if let Some(turn) = request.turn() {
             self.database.require_keyed_turn(turn)?;
@@ -654,13 +653,7 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         self.database.require_fresh_premises(premises)?;
         closure?;
-        let admission = self.database.write_view().admit(request)?;
-        let interest_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.edits_interests());
-        if interest_edits {
-            self.database.require_interest_custody()?;
-            rtdb_typed_model::submit::interest::require_read_scope(request.read_scope())?;
-        }
-        Ok((admission, interest_edits))
+        self.database.write_view().admit(request)
     }
 
     async fn fresh_kernel(&mut self, request: &GuardedWrite) -> Result<Request> {
@@ -715,9 +708,8 @@ impl Writes<'_> {
         Ok(())
     }
 
-    fn attach_fresh_metadata(&self, planned: &mut Planned, request: &GuardedWrite, interest_edits: bool) {
+    fn attach_fresh_metadata(&self, planned: &mut Planned, request: &GuardedWrite) {
         let Planned::Append(write) = planned else { return };
-        write.interest_edits = interest_edits;
         if let Some(ticket) = request.ticket() && !self.database.is_suspended() {
             write.admit_before = Some(ticket.lapse());
             write.entry.record = Record::Reservation(ReservationRecord {
@@ -850,7 +842,6 @@ impl Writes<'_> {
                     let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;
                     let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
                         writer_epoch, stream, family_mask_read.clone())?;
-                    let planned = planned.mark_plain_put_without_deadlines(request);
                     tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
                     return Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)));
                 }
@@ -1127,7 +1118,6 @@ impl Writes<'_> {
                 deferred_drops.push(prepared);
             }
             let planned = planned
-                .mark_plain_put_without_deadlines(input.request)
                 .with_ceiling(ceiling, decided_wall_us)
                 .holding(admission);
             decisions.push(GroupDecision::Decided(Ok(planned)));
@@ -1342,7 +1332,7 @@ async fn resolve_reads(
     let mut replay = None;
     loop {
         let reads;
-        match round.prepare_reads(&head, buffers, kernel, admission, replay, pipeline.deadline_reader(), preparation).await? {
+        match round.prepare_reads(&head, buffers, kernel, admission, replay, preparation).await? {
             PreparedRound::Ready(set, budget) => (reads, admission) = (set, budget),
             PreparedRound::Deferred(pending, budget) => return Ok(Resolution::Incomplete(pending, budget)),
         }
@@ -1372,7 +1362,7 @@ impl ReadRound {
     async fn prepare_reads(
         self, head: &HeadState, buffers: &Arc<BufferPool>, kernel: &Request, mut admission: Admission,
         answers: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>>,
-        deadlines: Option<crate::speculation::DeadlineReader>, preparation: Preparation,
+        preparation: Preparation,
     ) -> Result<PreparedRound> {
         use decision_step::ReadAction;
 
@@ -1382,9 +1372,7 @@ impl ReadRound {
         if resolution_step::rebase_locally(reads.cut() == cut, needs_task) {
             reads = reads.rebase(cut, ReadSet::empty(cut))?;
         }
-        let deadline_due = !needs_task
-            && deadlines.as_ref().map(|reader| reader.needed(head, &reads)).transpose()? == Some(true);
-        match decision_step::read_action(needs_task, deadline_due, preparation == Preparation::Pinned) {
+        match decision_step::read_action(needs_task, preparation == Preparation::Pinned) {
             ReadAction::Ready => return Ok(PreparedRound::Ready(reads, admission)),
             ReadAction::Defer => return Ok(PreparedRound::Deferred(ReadRound { reads, missing }, admission)),
             ReadAction::Fetch => {}
@@ -1397,10 +1385,7 @@ impl ReadRound {
                 replays.read_pending(&storage, &mut admission).await?;
             }
             let fresh = rtdb_fold_persisted::persisted::prefetch_from(&base, &storage, &missing, cut, valid_from, &mut admission).await?;
-            let mut complete = reads.rebase(cut, fresh)?;
-            if let Some(deadlines) = deadlines {
-                deadlines.settle(&base, &mut complete, &mut admission).await?;
-            }
+            let complete = reads.rebase(cut, fresh)?;
             Ok(PreparedRound::Ready(complete, admission))
         })).await
     }
@@ -1622,17 +1607,6 @@ impl WriterCore {
         self.require_ordered_authority(request, order, require_dedicated_turn).await
     }
 
-    /// Whether this database can keep a change interest and the deadline that it arms.
-    pub(super) fn require_interest_custody(&self) -> Result<()> {
-        if !decisions_w30_step::may_keep_interests(
-            self.options.row_deadline_store.is_some(), self.options.due_reporter.is_some(), self.db_log.seat().is_some(),
-            self.applied_head()?.meta.placed(),
-        ) {
-            return Err(Anomaly::from_code(rtdb_dues::errors::ROW_DEADLINE_TIMER,
-                "A change interest needs a durable deadline index with its timer, and one owner of every place"));
-        }
-        Ok(())
-    }
 
     /// Checks the grant or the bound epoch of a typed order, and the dedicated turn that it asks for.
     async fn require_ordered_authority(

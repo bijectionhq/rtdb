@@ -3,7 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod registry_step;
 
-use rtdb_dues::DueReporter;
+use rtdb_fold_persisted::obligations::DueReporter;
 use rtdb_value::error::Result;
 use uuid::Uuid;
 

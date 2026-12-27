@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::*;
 use super::suspension::resume_unsettled;
-use rtdb_attachment::due::DuePurpose;
+use rtdb_history::attachment::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_cell_registers::records::{ForkDiscard, ForkDiscardFence, ForkDisposition, MoveAdmission, MoveReservation, NamedRecord, Relocation, RouteClaim, RouteGeneration};
@@ -96,14 +96,6 @@ struct Trace {
     installed_roll: Mutex<Option<u64>>,
 }
 
-impl rtdb_row_deadline_store::review::DeadlineReviews for Trace {
-    fn clear_ended_row_deadlines<'a>(
-        &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadline_store::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-        Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-    }
-}
 
 impl DueReporter for Trace {
     fn report<'a>(
@@ -126,9 +118,6 @@ impl DueReporter for Trace {
         self.reports.lock().push(position);
         Box::pin(async { Ok(()) })
     }
-    fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
 }
 
 impl Trace {
@@ -627,20 +616,20 @@ impl HeadAuthority for Trace {
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(*self.unopened.lock()) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<crate::lifecycle::acts::AbandonedUnborn> { Ok(crate::lifecycle::acts::AbandonedUnborn::Occupied) }
-    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>> {
+    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<crate::maintenance::due_queue::ArmedTimer>> {
         self.armed_births.lock().push(db);
         Ok(None)
     }
-    async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()> { Ok(()) }
+    async fn clear_unbound_birth(&self, _: &crate::maintenance::due_queue::ArmedTimer) -> Result<()> { Ok(()) }
     async fn birth_began(&self, _: Db) -> Result<bool> { Ok(true) }
     async fn arm_unborn_disposal(&self, _: Db) -> Result<()> { Ok(()) }
     async fn arm_lost_collection(&self, _: Db) -> Result<()> { Ok(()) }
     async fn loss_predecessor(&self, _: Db) -> Result<Option<Db>> { Ok(None) }
 }
 
-pub(in crate::lifecycle) fn test_birth_access(cell: &Cell, subject: &str) -> rtdb_attachment::tenant_access::TenantAccess {
+pub(in crate::lifecycle) fn test_birth_access(cell: &Cell, subject: &str) -> rtdb_history::attachment::tenant_access::TenantAccess {
     let realm = rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap();
-    rtdb_attachment::tenant_access::TenantAccess::restricted(
+    rtdb_history::attachment::tenant_access::TenantAccess::restricted(
         rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(), Default::default(),
     )
 }
@@ -1864,7 +1853,7 @@ async fn an_act_on_a_living_database_writes_no_due_once_the_head_has_ended() {
     let disposal = DueSet::from_iter([DuePurpose::Dispose { at_micros: 0 }]);
     let late = DueSet::from_iter([DuePurpose::PinExpiry { at_micros: 7 }]);
     let ended = ReportPosition::sealed(5, Lsn(10));
-    assert_eq!(DueSet::apply_report(Some((ended, &disposal)), ReportPosition::cover(5), late), rtdb_attachment::due::ReportApplied::Ignored);
+    assert_eq!(DueSet::apply_report(Some((ended, &disposal)), ReportPosition::cover(5), late), rtdb_history::attachment::due::ReportApplied::Ignored);
 }
 
 fn quarantine_evidence(db: Db) -> QuarantineEvidenceRecord {
@@ -3328,7 +3317,7 @@ fn a_fork_that_left_its_reservation_pool_settles_its_expiry_there() {
     let coded = |code| Anomaly::from_code(code, "refused");
     assert!(left_this_pool(&coded(rtdb_log::errors::MOVING)));
     assert!(left_this_pool(&coded(rtdb_cell_registers::errors::MOVE_IN_FLIGHT)), "its route does not stand yet");
-    assert!(left_this_pool(&coded(rtdb_attachment::errors::DATABASE_NOT_HELD)), "its attach published no move");
+    assert!(left_this_pool(&coded(rtdb_history::attachment::errors::DATABASE_NOT_HELD)), "its attach published no move");
     assert!(left_this_pool(&Departure::Gone.refusal()));
     assert!(!left_this_pool(&coded(UNAVAILABLE)), "an unreadable head proves nothing");
 }

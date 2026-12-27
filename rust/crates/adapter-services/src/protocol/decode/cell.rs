@@ -21,13 +21,13 @@ use tonic::Status;
 
 use super::cell_step::{
     SelectorPlacesCheck, attach_route_name_valid, check_selector_places, confirm_scopes_nonempty,
-    due_table_valid, fired_deadline_narrowed, lifecycle_mode_admitted, list_forks_has_after,
+    lifecycle_mode_admitted, list_forks_has_after,
     pool_watch_follow_within, restore_chain_marker_valid, route_wait_clamped,
     scope_writer_epoch_valid, seal_history_genesis_within, seal_terminal_successor_nil_order,
     split_child_distinct, writer_continuation_restored_valid,
 };
 use super::order_step::{
-    ArmedAsk, ArmedFault, CursorFault, Fired, MAX_ROW_KEY_PREFIX, SealBytes, armed_fault, cursor_fault, ends_a_parent, fired,
+    CursorFault, SealBytes, cursor_fault, ends_a_parent,
     is_inline_seal, reservation_pair, splits,
 };
 use crate::protocol::proto;
@@ -443,140 +443,6 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
             databases: request.databases,
         })
     }
-}
-
-#[derive(Debug)]
-pub struct DecodedArmedDeadlines {
-    pub pool: Pool,
-    pub table: TableRef,
-    pub purpose: Option<String>,
-    pub row_key_prefix: Bytes,
-    pub window: (i64, i64),
-    pub limit: usize,
-    pub continuation: Option<Bytes>,
-}
-
-// The armed cursor carries the shard component and suffix of a register key. The fired cursor carries its last component.
-static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new(|| {
-    let name = "1".repeat(MAX_CURSOR_FIELD_BYTES);
-    proto::ArmedDeadlinesCursor {
-        selection_digest: Bytes::from_static(&[0; 32]), shard: name.clone(), after: name,
-    }.encoded_len()
-});
-
-static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new(|| {
-    proto::FiredDeadlinesCursor {
-        selection_digest: Bytes::from_static(&[0; 32]), after: "x".repeat(MAX_CURSOR_FIELD_BYTES),
-    }.encoded_len()
-});
-
-impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
-    type Error = Status;
-
-    fn try_from(request: proto::ArmedDeadlinesRequest) -> Result<Self, Status> {
-        require(!request.pool.is_empty(), "an armed deadline page names its pool")?;
-        let table = due_table(request.table)?;
-        let window = (
-            present("armed_deadlines.not_before_micros", request.not_before_micros).map_err(field_refused)?,
-            present("armed_deadlines.through_micros", request.through_micros).map_err(field_refused)?,
-        );
-        let ask = ArmedAsk {
-            purpose: (!request.purpose.is_empty()).then(|| rtdb_history::row_deadline::valid_role(&request.purpose)),
-            prefix: request.row_key_prefix.len(),
-            from: window.0,
-            through: window.1,
-        };
-        if let Some(fault) = armed_fault(ask) {
-            return Err(invalid_request_status(match fault {
-                ArmedFault::Prefix => "invalid armed deadline row key prefix",
-                ArmedFault::Purpose => "invalid armed deadline purpose",
-                ArmedFault::EndsBeforeStart => "an armed deadline window ends at or after its start",
-            }));
-        }
-        let limit = admit_page_limit(request.limit, 64, 128, "invalid armed deadline page size")?;
-        require_token(request.continuation.as_ref(), *ARMED_DEADLINES_CURSOR_BYTES, "invalid armed deadline continuation")?;
-        Ok(Self {
-            pool: Pool::new(request.pool),
-            table,
-            purpose: (!request.purpose.is_empty()).then_some(request.purpose),
-            row_key_prefix: request.row_key_prefix,
-            window,
-            limit,
-            continuation: request.continuation,
-        })
-    }
-}
-
-#[derive(Debug)]
-pub enum FiredDeadlineTable {
-    Exact(TableRef),
-    Prefix(TableRef),
-}
-
-/// What a page of fired deadlines lists.
-#[derive(Debug)]
-pub enum DecodedFiredSelection {
-    Rows { table: FiredDeadlineTable, purpose: String, row_key_prefix: Bytes },
-    /// One due of each database that has one, of any table and purpose.
-    OnePerDatabase,
-}
-
-#[derive(Debug)]
-pub struct DecodedFiredDeadlines {
-    pub pool: Pool,
-    pub selection: DecodedFiredSelection,
-    pub limit: usize,
-    pub continuation: Option<Bytes>,
-}
-
-impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
-    type Error = Status;
-
-    fn try_from(request: proto::FiredDeadlinesRequest) -> Result<Self, Status> {
-        use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE};
-        require(!request.pool.is_empty(), "a fired deadline page names its pool")?;
-        let selection = decode_fired_selection(
-            request.table, request.table_prefix, request.one_per_database, request.purpose, request.row_key_prefix,
-        )?;
-        let limit = admit_page_limit(request.limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE,
-            "invalid fired deadline page size")?;
-        require_token(request.continuation.as_ref(), *FIRED_DEADLINES_CURSOR_BYTES, "invalid fired deadline continuation")?;
-        Ok(Self { pool: Pool::new(request.pool), selection, limit, continuation: request.continuation })
-    }
-}
-
-fn decode_fired_selection(
-    table: Option<proto::Table>, table_prefix: Option<proto::Table>, one_per_database: bool,
-    purpose: String, row_key_prefix: Bytes,
-) -> Result<DecodedFiredSelection, Status> {
-    let narrowed = fired_deadline_narrowed(!purpose.is_empty(), !row_key_prefix.is_empty());
-    let table = match fired(table.is_some(), table_prefix.is_some(), one_per_database, narrowed) {
-        Fired::Table => Some(FiredDeadlineTable::Exact(due_table(table)?)),
-        Fired::Prefix => {
-            let prefix = table_prefix.ok_or_else(|| invalid_request_status("invalid typed fired deadline table prefix"))?;
-            require(rtdb_typed_model::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix")?;
-            Some(FiredDeadlineTable::Prefix(TableRef::new(prefix.schema, prefix.name)))
-        }
-        Fired::OnePerDatabase => None,
-        Fired::Unformed => return Err(invalid_request_status(
-            "a fired deadline page names one table, one table prefix or one due per database, which takes no purpose or row key prefix",
-        )),
-    };
-    let Some(table) = table else { return Ok(DecodedFiredSelection::OnePerDatabase); };
-    require(rtdb_history::row_deadline::valid_role(&purpose), "a fired deadline page names one valid purpose")?;
-    require(row_key_prefix.len() <= MAX_ROW_KEY_PREFIX, "invalid fired deadline row key prefix")?;
-    Ok(DecodedFiredSelection::Rows { table, purpose, row_key_prefix })
-}
-
-fn due_table(table: Option<proto::Table>) -> Result<TableRef, Status> {
-    let valid = match &table {
-        Some(t) => due_table_valid(true, !t.schema.is_empty(), !t.name.is_empty()),
-        None => due_table_valid(false, false, false),
-    };
-    let Some(table) = table.filter(|_| valid) else {
-        return Err(invalid_request_status("adapter table requires a schema and name"));
-    };
-    Ok(TableRef::new(table.schema, table.name))
 }
 
 /// The keys that a create or an attach names, with the Erase and Export that the birth adds to each. The rights are

@@ -1,4 +1,4 @@
-// Who may ask another pool for dues, and how many (`rtdb_cell_due::asked_step`): what `Seats::arm_asked_dues` and
+// Who may ask another pool for dues, and how many (`rtdb_cell::maintenance::asked_step`): what `Seats::arm_asked_dues` and
 // `AskedWindows::take` rely on. `RTDB.Erase.AskedDues` states what the queue keeps.
 use crate::asked_step::{Asker, closes_hold, may_ask, take};
 use vstd::prelude::*;

@@ -124,8 +124,7 @@ impl Effect {
         }
     }
 
-    /// The row that this effect changes, by its table and storage key: what a change interest is matched with, and what the commit
-    /// signs an address of ([`crate::transact::db_writer`]). Both read it here, so no change is matched and left unnamed.
+    /// The table and storage key signed in the commit for this row change.
     ///
     /// An erase that reached no version changed no row. A put without a typed key names no row, as do the effects that keep
     /// counts, places, bindings and the closure of a family. A series edit is no effect: the metadata carries it.

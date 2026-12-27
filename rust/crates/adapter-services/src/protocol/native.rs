@@ -118,8 +118,6 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             head,
             batch_digest,
             adds,
-            row_deadlines,
-            cancelled,
             erasures,
             ..
         } => SubmitResult::Applied(proto::Applied {
@@ -133,47 +131,11 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             frame: None,
             adds: adds.into_iter().map(add_result).collect(),
             erasures: erasures.into_iter().map(|erasure| Bytes::copy_from_slice(&erasure)).collect(),
-            row_deadlines: row_deadlines.into_iter().map(deadline_edited).collect(),
-            cancelled_deadlines: cancelled.into_iter().map(|ended| proto::RowDeadlineCancelled {
-                mutation_ordinal: ended.mutation_ordinal,
-                address: Some(proto::RowDeadlineAddress {
-                    table: Some(proto::Table { schema: ended.address.key.table.schema, name: ended.address.key.table.table }),
-                    row_key: ended.address.key.bytes,
-                    purpose: ended.address.role,
-                }),
-                armed: Some(proto::ArmedRowDeadline {
-                    at_micros: ended.armed.at_micros,
-                    event_id: Bytes::copy_from_slice(ended.armed.event_id.as_bytes()),
-                    edit_generation: Bytes::copy_from_slice(&ended.armed.edit_generation()),
-                }),
-            }).collect(),
         }),
         tx::Recorded::Refused { head, cause } => refused_submit(database, Some(submit_cut_to_wire(database, head)), &cause, false),
     }
 }
 
-fn deadline_edited(edit: tx::RowDeadlineEdited) -> proto::RowDeadlineEdited {
-    proto::RowDeadlineEdited {
-        mutation_ordinal: edit.mutation_ordinal,
-        address: Some(proto::RowDeadlineAddress {
-            table: Some(proto::Table { schema: edit.address.key.table.schema, name: edit.address.key.table.table }),
-            row_key: edit.address.key.bytes,
-            purpose: edit.address.role,
-        }),
-        outcome: Some(match edit.armed {
-            Some(armed) => proto::row_deadline_edited::Outcome::Armed(proto::ArmedRowDeadline {
-                at_micros: armed.at_micros,
-                event_id: Bytes::copy_from_slice(armed.event_id.as_bytes()),
-                edit_generation: Bytes::copy_from_slice(&armed.edit_generation()),
-            }),
-            None => proto::row_deadline_edited::Outcome::Cancelled(proto::Empty {}),
-        }),
-        minimum_arm: edit.minimum_arm.map(|arm| match arm {
-            tx::DeadlineMinimumArm::Absolute => proto::row_deadline_edited::MinimumArm::Absolute as i32,
-            tx::DeadlineMinimumArm::CommitRelative => proto::row_deadline_edited::MinimumArm::CommitRelative as i32,
-        }),
-    }
-}
 
 /// The reply to a submission the ordered transaction pipeline answered or recorded, from the receipt it returned.
 /// A receipt from another database or without an adapter outcome leaves the outcome unknown.
@@ -463,38 +425,6 @@ fn apply_term(put_row: &mut tx::PutRow, term: &proto::CommitTerm) -> Result<(), 
     Ok(())
 }
 
-fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
-    use proto::row_deadline_edit::Edit as Wire;
-    use rtdb_history::row_deadline::Edit;
-    let invalid = || invalid_request_status("invalid row deadline");
-    let address = edit.address.as_ref().ok_or_else(invalid)?;
-    let table = address.table.as_ref().ok_or_else(invalid)?;
-    let event = |bytes: &[u8]| uuid::Uuid::from_slice(bytes).map_err(|_| invalid());
-    Ok(tx::RowDeadlineEdit {
-        address: tx::RowDeadlineAddress {
-            key: tx::Key { table: TableRef::new(&table.schema, &table.name), bytes: address.row_key.clone() },
-            role: address.purpose.clone(),
-        },
-        edit: match edit.edit.as_ref().ok_or_else(invalid)? {
-            Wire::SetAtMicros(at_micros) => Edit::Set { at_micros: *at_micros },
-            Wire::Move(value) => Edit::Move {
-                event_id: event(&value.event_id)?,
-                at_micros: present("row_deadline.move.at_micros", value.at_micros).map_err(field_refused)?,
-            },
-            Wire::Cancel(value) => Edit::Cancel { event_id: event(&value.event_id)? },
-            Wire::SetAtCommitTimePlusMicros(plus_micros) => Edit::SetAtCommit { plus_micros: *plus_micros },
-            Wire::MoveAtCommit(value) => Edit::MoveAtCommit {
-                event_id: event(&value.event_id)?,
-                plus_micros: present("row_deadline.move_at_commit.commit_time_plus_micros", value.commit_time_plus_micros)
-                    .map_err(field_refused)?,
-            },
-            Wire::SetMinimum(value) => Edit::SetMinimum {
-                at_micros: value.at_micros.ok_or_else(invalid)?,
-                plus_micros: value.commit_time_plus_micros.ok_or_else(invalid)?,
-            },
-        },
-    })
-}
 
 /// The units a removal carries, as a canonical set names them.
 fn removal_units(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, Status> {
@@ -550,7 +480,7 @@ fn lower_schema_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, S
         },
         None | Some(
             Op::Put(_) | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
-            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
         ) => return Ok(None),
     }))
 }
@@ -582,7 +512,7 @@ fn lower_row_op(
         Some(Op::AtomicAdd(delta)) => lower_atomic_add(delta)?,
         None | Some(
             Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_)
-            | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+            | Op::Erase(_) | Op::Floor(_)
         ) => return Ok(None),
     }))
 }
@@ -608,8 +538,6 @@ fn lower_upkeep_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, D
                 requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
             })
         }
-        Some(Op::RowDeadline(edit)) => tx::Mutation::RowDeadline(lower_row_deadline(edit)?),
-        Some(Op::Interest(edit)) => tx::Mutation::Interest(typed_wire::interest_from_wire(edit)?),
         Some(Op::Floor(_)) => return Err(DataSubmitError::RequiresOrderedControl),
         None | Some(
             Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
@@ -687,34 +615,6 @@ mod tests {
         assert_eq!(lower_submit_ops(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), ops);
     }
 
-    #[test]
-    fn change_interest_edits_round_trip_through_submit_admission() {
-        use rtdb_typed_model::submit::interest::{ChangeInterest, InterestEdit};
-        use rtdb_value::place::{Selector, row_key};
-
-        let database = DatabaseId([7; 16]);
-        let deadline = tx::RowDeadlineAddress {
-            key: tx::Key { table: TableRef::new("app", "handlers"), bytes: row_key(b"home", b"totals").into() }, role: "refresh".into(),
-        };
-        let ops = vec![
-            tx::Mutation::Interest(InterestEdit::Declare(ChangeInterest {
-                deadline: deadline.clone(), table: TableName::new("app", "jobs").unwrap(),
-                places: Some(Selector::Places([b"queue".to_vec()].into())),
-            })),
-            tx::Mutation::Interest(InterestEdit::Withdraw { deadline }),
-        ];
-        let submit = tx::Submit {
-            fence_lineage: None, blinding: None,
-            database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
-            ops: ops.clone(), within: None,
-        };
-        let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
-        assert_eq!(lower_submit_ops(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), ops);
-        let Some(proto::mutation::Op::Interest(declared)) = &mut wire.mutations[0].op else { panic!("expected a change interest"); };
-        let Some(proto::change_interest_edit::Edit::Declare(interest)) = &mut declared.edit else { panic!("expected a declaration"); };
-        interest.selector = None;
-        assert!(matches!(lower_submit_ops(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)), Err(DataSubmitError::Malformed(_))));
-    }
 
     #[test]
     fn a_submit_says_which_incarnation_it_is_for() {
@@ -839,13 +739,6 @@ mod tests {
         };
         for (op, reads) in [
             (tx::Mutation::RequireUnique(probe), true),
-            (tx::Mutation::RowDeadline(tx::RowDeadlineEdit {
-                address: tx::RowDeadlineAddress {
-                    key: tx::Key { table: table.table_ref(), bytes: rtdb_value::place::row_key(b"home", b"probed").into() },
-                    role: "wake".into(),
-                },
-                edit: rtdb_history::row_deadline::Edit::Set { at_micros: 75 },
-            }), true),
         ] {
             let wire = typed_wire::submit_to_wire(&tx::Submit { ops: vec![op], ..single.clone() }, database, "named", Some(4), None).unwrap();
             let rights = DecodedSubmit::decode(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().required_rights();
@@ -872,13 +765,6 @@ mod tests {
                         &table, b"scheduled", Value::List(vec![Value::Id(vec![5])]),
                         Some(tx::Instant::CommitTime { plus_micros: 4 }), None,
                     ),
-                    tx::Mutation::RowDeadline(tx::RowDeadlineEdit {
-                        address: tx::RowDeadlineAddress {
-                            key: tx::Key { table: table.table_ref(), bytes: rtdb_value::place::row_key(b"home", b"scheduled").into() },
-                            role: "wake".into(),
-                        },
-                        edit: rtdb_history::row_deadline::Edit::Set { at_micros: 75 },
-                    }),
                 ],
                 within: tx::HistoryWindow::between(Timestamp(10), Timestamp(20)),
             };
@@ -911,101 +797,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn commit_relative_deadlines_round_trip_in_a_submit() {
-        use prost::Message as _;
-        use rtdb_history::row_deadline::Edit;
-        use rtdb_value::coord::{LogId, WriterEpoch};
 
-        let database = DatabaseId([7; 16]);
-        let db_log = LogId::of(database);
-        let address = tx::RowDeadlineAddress {
-            key: tx::Key {
-                table: TableName::new("app", "records").unwrap().table_ref(),
-                bytes: rtdb_value::place::row_key(b"home", b"a").into(),
-            },
-            role: "wake".into(),
-        };
-        let ops = [
-            Edit::SetAtCommit { plus_micros: 0 },
-            Edit::MoveAtCommit { event_id: uuid::Uuid::from_u128(1), plus_micros: -17 },
-            Edit::SetMinimum { at_micros: 0, plus_micros: -17 },
-        ].into_iter().map(|edit| tx::Mutation::RowDeadline(tx::RowDeadlineEdit {
-            address: address.clone(), edit,
-        })).collect();
-        let submit = tx::Submit {
-            fence_lineage: None, blinding: None,
-            database_id: db_log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops, within: None,
-        };
-        let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), None).unwrap();
-        let bytes = wire.encode_to_vec();
-        let wire = proto::SubmitRequest::decode(bytes.as_slice()).unwrap();
-        let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
-        assert_eq!(lower_data_submit(&binding, &wire, bytes.len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), submit);
-        for (absolute, offset) in [(None, Some(0)), (Some(0), None)] {
-            let mut malformed = wire.clone();
-            let Some(proto::mutation::Op::RowDeadline(edit)) = malformed.mutations[2].op.as_mut() else {
-                panic!("expected a row deadline");
-            };
-            edit.edit = Some(proto::row_deadline_edit::Edit::SetMinimum(proto::row_deadline_edit::SetMinimum {
-                at_micros: absolute, commit_time_plus_micros: offset,
-            }));
-            assert!(lower_data_submit(&binding, &malformed, malformed.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
-        }
-    }
-
-    #[test]
-    fn a_mixed_deadline_minimum_receipt_names_the_selected_term_and_instant() {
-        use proto::row_deadline_edited::{MinimumArm, Outcome};
-        use rtdb_history::row_deadline::Armed;
-        use rtdb_value::coord::{LogCut, Version};
-
-        let database = DatabaseId([7; 16]);
-        let head = tx::Head {
-            cut: LogCut { log: LogId::of(database), through: Version(2) },
-            time: Some(Timestamp(200)),
-        };
-        let event_id = uuid::Uuid::from_u128(1);
-        for (arm, expected) in [
-            (tx::DeadlineMinimumArm::Absolute, MinimumArm::Absolute),
-            (tx::DeadlineMinimumArm::CommitRelative, MinimumArm::CommitRelative),
-        ] {
-            let recorded = tx::Recorded::Applied {
-                head, batch_digest: [0; 32],
-                adds: vec![], cancelled: vec![], erasures: vec![],
-                fences: Vec::new(),
-                row_deadlines: vec![tx::RowDeadlineEdited {
-                    mutation_ordinal: 0,
-                    address: tx::RowDeadlineAddress {
-                        key: tx::Key { table: TableRef::new("app", "jobs"), bytes: Bytes::from_static(b"job") },
-                        role: "wake".into(),
-                    },
-                    armed: Some(Armed { at_micros: 240, event_id }),
-                    minimum_arm: Some(arm),
-                }],
-            };
-            let mut receipt = tx::AdapterReceipt {
-                basis: rtdb_value::coord::Cut::new(database.0, 2), system_time: Timestamp(200),
-                adapter: Some(recorded.into()), reservation_guard: None, admission: None, decision: None, replayed: false,
-            };
-            let Ok(SubmitResult::Applied(applied)) = receipt_submit(database, &receipt) else { panic!("expected an applied receipt") };
-            receipt.replayed = true;
-            let Ok(SubmitResult::Applied(replay)) = receipt_submit(database, &receipt) else { panic!("expected an applied replay") };
-            assert!(!applied.replayed);
-            assert_eq!(applied.cut, Some(submit_cut_to_wire(database, head)), "the reply names the cut of its record");
-            assert_eq!(replay, proto::Applied { replayed: true, ..applied.clone() }, "a replay repeats the decision and says so");
-            receipt.system_time = Timestamp(201);
-            assert!(receipt_submit(database, &receipt).is_err());
-            receipt.system_time = Timestamp(200);
-            receipt.basis = rtdb_value::coord::Cut::new(database.0, 3);
-            assert!(receipt_submit(database, &receipt).is_err());
-            let [edited] = applied.row_deadlines.as_slice() else { panic!("expected one deadline edit") };
-            assert_eq!(edited.minimum_arm, Some(expected as i32));
-            let Some(Outcome::Armed(armed)) = &edited.outcome else { panic!("expected an armed deadline") };
-            assert_eq!(armed.at_micros, 240);
-            assert_eq!(armed.event_id.as_ref(), event_id.as_bytes());
-        }
-    }
 
     #[test]
     fn a_window_and_a_removal_say_where_they_have_no_limit() {

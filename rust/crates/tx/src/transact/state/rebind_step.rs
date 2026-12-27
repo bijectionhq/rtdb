@@ -126,12 +126,12 @@ pub(super) fn frame_put(all_time: bool, no_expiry: bool, referenced: bool) -> bo
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (has_writes && no_bindings && no_deadlines && no_cancellations && no_erasures),
+    ensures out == (has_writes && no_bindings && no_erasures),
 ))]
 pub(super) fn clean_outcome(
-    has_writes: bool, no_bindings: bool, no_deadlines: bool, no_cancellations: bool, no_erasures: bool,
+    has_writes: bool, no_bindings: bool, no_erasures: bool,
 ) -> bool {
-    has_writes && no_bindings && no_deadlines && no_cancellations && no_erasures
+    has_writes && no_bindings && no_erasures
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -65,25 +65,6 @@ impl WritePermit {
     }
 }
 
-/// Authority for a stationary firing only. A reserved child has a live
-/// register for recovery, but cannot obtain this permit until attachment.
-pub struct FiringPermit(WritePermit);
-
-impl super::FamilySet<super::Registered> {
-    pub fn firing_permit(&self, db: &MemoryDatabase, permit: WritePermit) -> Result<FiringPermit, Anomaly> {
-        self.require_published(db.id)?;
-        self.check_member(db)?;
-        permit.require(db)?;
-        Ok(FiringPermit(permit))
-    }
-}
-
-impl FiringPermit {
-    pub(crate) fn activate(self, db: &MemoryDatabase) -> Result<Arc<()>, Anomaly> {
-        self.0.control(db)
-    }
-}
-
 pub(crate) enum Mutation {
     Standalone,
     Registered(WritePermit),

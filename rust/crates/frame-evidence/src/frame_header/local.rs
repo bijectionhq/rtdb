@@ -79,7 +79,6 @@ pub open spec fn place_tag(place: LocalPlace) -> u8 {
         LocalPlace::Decision(DecisionKind::Submit) => 1,
         LocalPlace::Decision(DecisionKind::Register) => 2,
         LocalPlace::Decision(DecisionKind::Answers) => 3,
-        LocalPlace::Decision(DecisionKind::Firing) => 4,
         LocalPlace::Decision(DecisionKind::Collection) => 5,
         LocalPlace::Decision(DecisionKind::Witness) => 6,
         LocalPlace::Decision(DecisionKind::Publication) => 7,
@@ -162,7 +161,6 @@ impl LocalPlace {
             Self::Decision(DecisionKind::Submit) => 1,
             Self::Decision(DecisionKind::Register) => 2,
             Self::Decision(DecisionKind::Answers) => 3,
-            Self::Decision(DecisionKind::Firing) => 4,
             Self::Decision(DecisionKind::Collection) => 5,
             Self::Decision(DecisionKind::Witness) => 6,
             Self::Decision(DecisionKind::Publication) => 7,
@@ -179,7 +177,6 @@ impl LocalPlace {
             1 => DecisionKind::Submit,
             2 => DecisionKind::Register,
             3 => DecisionKind::Answers,
-            4 => DecisionKind::Firing,
             5 => DecisionKind::Collection,
             6 => DecisionKind::Witness,
             7 => DecisionKind::Publication,
@@ -421,8 +418,8 @@ mod tests {
     use crate::frame_header::FrameHeader;
     use rtdb_value::codec::image;
 
-    const KINDS: [DecisionKind; 7] = [
-        DecisionKind::Submit, DecisionKind::Register, DecisionKind::Answers, DecisionKind::Firing, DecisionKind::Collection,
+    const KINDS: [DecisionKind; 6] = [
+        DecisionKind::Submit, DecisionKind::Register, DecisionKind::Answers, DecisionKind::Collection,
         DecisionKind::Witness, DecisionKind::Publication,
     ];
 

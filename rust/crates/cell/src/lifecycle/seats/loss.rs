@@ -353,25 +353,6 @@ impl Seats {
         Ok(())
     }
 
-    /// The deadline roots of a successor born on the birth root of a `lost` that never published one of its own. A
-    /// regional replacement began with the deadlines its image carried, so its successor takes them on. One created empty
-    /// had none. The child of a fork is born on that fork's basis and takes them there.
-    pub(super) async fn unflushed_loss_deadlines(
-        &self, lost: Db, successor: Db, root: &Bytes,
-    ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
-        use rtdb_history::row_deadline::RowDeadlineRoots;
-
-        let ColdRoot::Imported(imported) = ColdRoot::decode(root)? else { return Ok(RowDeadlineRoots::default()) };
-        let storage = self.databases.opener();
-        let Some(deadlines) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()) };
-        let log = self.log(lost);
-        let observed = log.head().await.map_err(log_error)?;
-        let slots = log.lost_deadline_slots(&observed, None).await.map_err(log_error)?;
-        let inherited = rtdb_row_deadline_store::RowDeadlineIndex::new(deadlines, &storage.settings().memory, log.db.cell.as_str(), lost)
-            // It never registered a root, so nothing was ever trimmed.
-            .inherited(RowDeadlineRoots { slots, fired: None }, imported.birth_version(), imported.birth_version()).await?;
-        crate::lifecycle::birth_deadlines::stage_imported(storage, self.cell.as_str(), successor, &imported, root, &inherited).await
-    }
 
     /// The cut that `successor` shares with the lost database that it continues. The version is the one its lineage register
     /// was given before its birth root, and the time is that of the root. Neither is written again while the successor

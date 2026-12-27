@@ -4,12 +4,10 @@
     "--no-external-by-default"
   ],
   "caller_sources": [
-    "rust/crates/erase-ledger/src/masking_mark.rs",
-    "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
+    "rust/crates/erase-ledger/src/masking_mark.rs"
   ],
   "required_functions": {
     "proof::mark::raised": "rust/crates/erase-ledger/src/mark_step.rs",
-    "proof::head::fences_publication": "rust/crates/row-deadlines/src/head_fence.rs",
     "proof::an_acknowledged_erase_stays_marked": "verification/verus/erase_fences/proof.rs",
     "proof::a_fenced_publication_never_lands": "verification/verus/erase_fences/proof.rs"
   },
@@ -32,18 +30,10 @@
     },
     "accept_an_unmoved_head": {
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/head_fence.rs",
-          "find": "-> bool { before < after }",
-          "replace": "-> bool { before <= after }"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/head_fence.rs",
-          "function": "fences_publication",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     }
   }

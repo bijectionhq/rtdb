@@ -19,8 +19,6 @@ pub enum DecisionKind {
     Register,
     #[codec(tag = 3)]
     Answers,
-    #[codec(tag = 4)]
-    Firing,
     #[codec(tag = 5)]
     Collection,
     #[codec(tag = 6)]
@@ -42,7 +40,7 @@ impl DecisionKind {
         match self {
             Self::Submit => ordinal == 0,
             Self::Register => true,
-            Self::Answers | Self::Firing | Self::Collection | Self::Witness | Self::Publication => ordinal > 0,
+            Self::Answers | Self::Collection | Self::Witness | Self::Publication => ordinal > 0,
         }
     }
 }

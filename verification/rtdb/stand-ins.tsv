@@ -42,11 +42,9 @@ verification/verus/decision_encoding/leaf.rs	leaf::text	model	law	`str::as_bytes
 verification/verus/decision_encoding/proof.rs	fence::FenceValue	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
 verification/verus/decision_encoding/proof.rs	id::TableRef	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
 verification/verus/decision_encoding/proof.rs	model::TableName	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
-verification/verus/decision_encoding/proof.rs	row_deadline::Armed	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
 verification/verus/decision_encoding/proof.rs	submit::Head	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
 verification/verus/decision_encoding/proof.rs	submit::Key	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
 verification/verus/decision_encoding/proof.rs	submit::Refusal	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
-verification/verus/decision_encoding/proof.rs	submit::RowDeadlineAddress	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
 verification/verus/decision_encoding/proof.rs	submit::TypedValue	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
 verification/verus/due_report/proof.rs	Uuid	carrier	crate	A UUID carries sixteen bytes. Purpose keys and issuer selection only pass the identity through.
 verification/verus/erase_only/proof.rs	Condition	model	crate	The real type has more conditions. The mounted code treats every other one as `Other`

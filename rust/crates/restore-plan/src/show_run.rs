@@ -28,14 +28,10 @@ pub enum Ask {
     Reread,
     /// Arm the ends of the index stages that come back.
     Stages,
-    /// Stage the row deadlines that come back.
-    Deadlines,
     /// Seal the restored root as the private head.
     Park,
     /// Let every reader see that head.
     Show,
-    /// Name the staged row deadlines in the head of a log whose heads have no scope.
-    Roots,
 }
 
 pub enum Told<E> {
@@ -44,8 +40,6 @@ pub enum Told<E> {
     Named(bool),
     /// Whether the receipt that was read is the one of this rewind.
     Same(bool),
-    /// The deadlines stand as far as they must before the head is shown. Whether there are new roots of them.
-    Staged(bool),
     /// The act failed, or nobody answered.
     Failed(E),
 }
@@ -69,16 +63,12 @@ enum Stage {
     Publish,
     Reread,
     Stages,
-    Deadlines,
-    // Each says whether there are new roots of row deadlines.
-    Park { staged: bool },
-    Show { staged: bool },
-    Roots,
+    Park,
+    Show,
 }
 
 /// The way of one rewind to the shown head, waiting for one answer.
 pub struct ShowRun {
-    /// The log's heads have a scope, so the private head carries the row deadlines.
     scoped: bool,
     stage: Stage,
 }
@@ -101,14 +91,10 @@ pub uninterp spec fn opening_stored() -> bool;
 pub uninterp spec fn keys_durable() -> bool;
 /// The receipt under the order's key is the one of this rewind, and it was read with its durable keys.
 pub uninterp spec fn receipt_read() -> bool;
-pub uninterp spec fn stages_armed() -> bool;
-pub uninterp spec fn deadlines_staged() -> bool;
 /// The restored root is sealed as the private head.
 pub uninterp spec fn parked() -> bool;
 /// Every reader sees the restored head.
 pub uninterp spec fn shown() -> bool;
-/// The shown head names the row deadlines that come back, or none do.
-pub uninterp spec fn deadlines_named() -> bool;
 
 /// The pack is where the archive or this run's keys lead to it.
 pub open spec fn held(kept: bool) -> bool { if kept { pack_stored() } else { archived() } }
@@ -119,7 +105,6 @@ pub open spec fn whole() -> bool {
 }
 
 /// Whatever comes back has its timer.
-pub open spec fn timed() -> bool { stages_armed() && deadlines_staged() }
 
 pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
     match (ask, told) {
@@ -132,10 +117,8 @@ pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
         (Ask::Publish, Told::Done) => archived(),
         (Ask::Reread, Told::Same(same)) => same ==> receipt_read(),
         (Ask::Stages, Told::Done) => stages_armed(),
-        (Ask::Deadlines, Told::Staged(roots)) => deadlines_staged() && (!roots ==> deadlines_named()),
         (Ask::Park, Told::Done) => parked(),
         (Ask::Show, Told::Done) => shown(),
-        (Ask::Roots, Told::Done) => deadlines_named(),
         _ => false,
     }
 }
@@ -155,10 +138,8 @@ impl ShowRun {
             (Stage::Publish, Ask::Publish) => pack_stored() && receipt_stored() && opening_stored() && keys_durable(),
             (Stage::Reread, Ask::Reread) => archived() && receipt_stored() && opening_stored() && keys_durable(),
             (Stage::Stages, Ask::Stages) => whole(),
-            (Stage::Deadlines, Ask::Deadlines) => whole() && stages_armed(),
-            (Stage::Park { staged }, Ask::Park) => whole() && timed() && (!staged ==> deadlines_named()),
-            (Stage::Show { staged }, Ask::Show) => whole() && timed() && parked() && (!staged ==> deadlines_named()),
-            (Stage::Roots, Ask::Roots) => whole() && timed() && parked() && shown(),
+            (Stage::Park, Ask::Park) => whole() && stages_armed(),
+            (Stage::Show, Ask::Show) => whole() && stages_armed() && parked(),
             _ => false,
         }
     }
@@ -173,10 +154,8 @@ impl ShowRun {
             Stage::Publish => 6,
             Stage::Reread => 5,
             Stage::Stages => 4,
-            Stage::Deadlines => 3,
-            Stage::Park { .. } => 2,
-            Stage::Show { .. } => 1,
-            Stage::Roots => 0,
+            Stage::Park => 2,
+            Stage::Show => 1,
         }
     }
 }
@@ -184,7 +163,7 @@ impl ShowRun {
 /// A restore that is told as done is shown, and everything that its head rests on can be read.
 pub open spec fn true_of<E>(scoped: bool, end: End<E>) -> bool {
     match end {
-        Ok(_) => shown() && parked() && whole() && timed() && (scoped || deadlines_named()),
+        Ok(_) => shown() && parked() && whole() && stages_armed(),
         Err(Refusal::Failed(_)) | Err(Refusal::Differs) => true,
         Err(Refusal::Stray) => false,
     }
@@ -229,15 +208,9 @@ impl<E> Plan<Ask, Told<E>, End<E>> for ShowRun {
                 Next::Ask(Ask::Reread, ShowRun { scoped, stage: Stage::Reread }),
             (Stage::Reread, Told::Same(true)) => Next::Ask(Ask::Stages, ShowRun { scoped, stage: Stage::Stages }),
             (Stage::Reread, Told::Same(false)) => Next::Done(Err(Refusal::Differs)),
-            (Stage::Stages, Told::Done) => Next::Ask(Ask::Deadlines, ShowRun { scoped, stage: Stage::Deadlines }),
-            (Stage::Deadlines, Told::Staged(staged)) => Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park { staged } }),
-            (Stage::Park { staged }, Told::Done) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show { staged } }),
-            (Stage::Show { staged }, Told::Done) => if staged && !scoped {
-                Next::Ask(Ask::Roots, ShowRun { scoped, stage: Stage::Roots })
-            } else {
-                Next::Done(Ok(()))
-            },
-            (Stage::Roots, Told::Done) => Next::Done(Ok(())),
+            (Stage::Stages, Told::Done) => Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park }),
+            (Stage::Park, Told::Done) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show }),
+            (Stage::Show, Told::Done) => Next::Done(Ok(())),
             _ => Next::Done(Err(Refusal::Stray)),
         }
     }

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell-due/src/due_queue/due_queue_w41_step.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/due_queue/due_queue_w41_step.rs"]
 mod due_queue_w41_step;
 #[path = "../../../rust/crates/xtql/src/embedded/embedded_w41_step.rs"]
 mod embedded_w41_step;

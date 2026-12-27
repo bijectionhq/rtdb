@@ -823,7 +823,6 @@ mod tests {
         assert!(capability.authorize_directory_page("cell", DirectoryRead::Route {
             pool: &destination, id: [4; 16], birth_key: &[9],
         }, now).is_err());
-        assert!(capability.authorize_directory_page("cell", DirectoryRead::Deadlines { pool: "pool", births: &[] }, now).is_err());
 
         let page = capability.authorize_member_page([4; 16], now).unwrap();
         assert_eq!(page.member(), [4; 16]);

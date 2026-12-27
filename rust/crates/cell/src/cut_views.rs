@@ -64,7 +64,7 @@ impl CutView {
 
     async fn head_for_basis(
         &self, basis: Option<rtdb_value::coord::Cut>,
-    ) -> Result<(rtdb_adapter_feeds::read_capture::UnopenedHead, rtdb_attachment::read_selector::ReadSelector)> {
+    ) -> Result<(rtdb_adapter_feeds::read_capture::UnopenedHead, rtdb_history::attachment::read_selector::ReadSelector)> {
         let handle = self.handle();
         // Retired before ahead: a cut below the floor in force refuses `cut-retired` even when it is also above the
         // view's head (`select`, `F > h`), so the floor is checked before the head admits the cut.
@@ -74,9 +74,9 @@ impl CutView {
         Ok(match basis {
             Some(cut) => (
                 handle.admitted_head(cut.position(), handle.monotonic().now()).await?,
-                rtdb_attachment::read_selector::ReadSelector::exact(cut),
+                rtdb_history::attachment::read_selector::ReadSelector::exact(cut),
             ),
-            None => (handle.applied_head().await?, rtdb_attachment::read_selector::ReadSelector::latest()),
+            None => (handle.applied_head().await?, rtdb_history::attachment::read_selector::ReadSelector::latest()),
         })
     }
 

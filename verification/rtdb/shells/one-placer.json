@@ -41,7 +41,7 @@
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
-        "rust/crates/cell-due/src/**/*.rs",
+        "rust/crates/cell/src/maintenance/**/*.rs",
         "rust/crates/database/src/**/*.rs"
       ],
       "forbid": {

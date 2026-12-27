@@ -95,11 +95,11 @@ impl DecidedSubmit {
         let fingerprint = *prepared.fingerprint();
         let reclaimed = prepared.reclaimed_bounds().to_vec();
         let (recorded, writes, arm) = match prepared.into_outcome() {
-            BatchOutcome::Writes { writes, adds, row_deadlines, cancelled, erasures, .. } => {
+            BatchOutcome::Writes { writes, adds, erasures, .. } => {
                 let ops = request.ops.as_slice();
-                let arm = ArmEffects::of(ops, &row_deadlines)?;
+                let arm = ArmEffects::of(ops);
                 (Recorded::Applied {
-                    head, batch_digest: fingerprint, adds, row_deadlines, cancelled, erasures,
+                    head, batch_digest: fingerprint, adds, erasures,
                     fences: Vec::new(),
                 }, writes, arm)
             }
@@ -220,8 +220,8 @@ impl DecidedSubmit {
 
     fn payload_coherent(&self) -> bool {
         match &self.recorded {
-            Recorded::Applied { batch_digest, row_deadlines, .. } =>
-                decided_step::applied_payload_coherent(*batch_digest == self.fingerprint, row_deadlines.len(), self.arm.deadlines.len()),
+            Recorded::Applied { batch_digest, .. } =>
+                *batch_digest == self.fingerprint,
             Recorded::Refused { .. } => self.arm == ArmEffects::default(),
         }
     }
@@ -314,7 +314,6 @@ impl MemoryDatabase {
         if let Cow::Owned(carries) = carries {
             state.carries = Arc::new(carries);
         }
-        if let Some(time) = decided.head().time { state.end_shown_erased(time, erased); }
         state.time = decided.head().time;
         if !advance.is_empty() { Arc::make_mut(&mut state.table_versions).advance(advance); }
         let mut effects = Effects::default();
@@ -322,20 +321,6 @@ impl MemoryDatabase {
         Ok((state, effects))
     }
 
-    /// Decides the change interests of `state` over the writes of `decided` and over the samples that its erase takes.
-    fn react(&self, decided: &DecidedSubmit, state: &mut State, effects: &Effects) -> Result<()> {
-        let edits: Vec<_> = decided.arm.interests.iter().cloned().map(Mutation::Interest).collect();
-        let selected = (!edits.is_empty()).then_some((decided.principal, edits.as_slice()));
-        // The samples that this submit's erase takes, which no write of it names.
-        let closed: BTreeSet<_> = effects.closed.iter().chain(&decided.arm.closed).copied().collect();
-        let lost = if closed.is_empty() { BTreeSet::new() } else {
-            self.history.values().flat_map(|entry| entry.erased_series(&closed)).collect()
-        };
-        let decision = state.decide_interests(
-            decided.head().cut.through, selected, &decided.writes, &ErasedAddresses::default(), &lost,
-        )?;
-        state.apply_interests(decision)
-    }
 
     /// Records the erase of `decided` in the ledger of the family. Answers the units that it closed.
     fn record_erase(
@@ -344,7 +329,6 @@ impl MemoryDatabase {
         let position = decided.head().cut.through;
         self.reflect_history(family).map_err(|_| Refusal::EvidenceUnavailable)?;
         effects.closed.extend(decided.arm.closed.iter().copied());
-        self.masked_armings.extend(self.state.erased_armings(&effects.closed));
         let own_closed = std::mem::take(&mut effects.closed);
         let mut reached: BTreeSet<_> = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed))
             .map(|(name, _)| name.clone()).collect();
@@ -359,7 +343,6 @@ impl MemoryDatabase {
         Ok(own_closed)
     }
 
-    /// Publishes a staged decision with its receipt. Only the interest edits can still refuse, before anything changes.
     pub(super) fn commit(
         &mut self, decided: &DecidedSubmit, mut state: State, mut effects: Effects, family: &mut purge::Family,
         erased: &BTreeSet<KeyId>,
@@ -369,9 +352,6 @@ impl MemoryDatabase {
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
         state.generation_floors.join(&decided.arm.raised());
         state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, decided.stamps_state());
-        if decided_step::decides_interests(decided.applied(), decided.arm.interests.is_empty(), state.interests.is_empty()) {
-            self.react(decided, &mut state, &effects).map_err(|error| Refusal::Interest(Box::new(error)))?;
-        }
         let erasures = decided.own_erasures();
         let own_closed = match erasures {
             Some(erasures) => self.record_erase(decided, &state, &mut effects, family, erasures)?,

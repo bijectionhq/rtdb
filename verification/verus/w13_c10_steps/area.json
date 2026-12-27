@@ -43,7 +43,6 @@
     "proof::pool_watch_step::head_cut": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::seal_cut": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::accepts_birth": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::notify_due": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::cursor_stamp": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::seal_progress": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::split_extent": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -547,11 +546,6 @@
       "defect": "A birth under another feed key is accepted for the database.",
       "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"    same_database && same_key","replace":"    same_database"}],
       "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"accepts_birth","category":"postcondition not satisfied"}]
-    },
-    "watch_probes_deferred_due": {
-      "defect": "A row deadline is probed before the page carries its change.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"row_due && matches!(applied, Applied::Consumed)","replace":"row_due"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"notify_due","category":"postcondition not satisfied"}]
     },
     "watch_split_empty": {
       "defect": "The reader reconstructs a split with no successor.",

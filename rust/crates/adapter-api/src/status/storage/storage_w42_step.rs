@@ -39,7 +39,7 @@ pub(super) enum Cause {
     NothingLost, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PoolClosed, PoolNotEmpty,
     ProtectedRowUnreadable, PublicationWrongDatabase, RankedContinuationStale, ReadOvertaken, Redirect,
     ReplicationDiffers, ReservationDisabled, ReservationStockExhausted, RestoreGivenUp, RetryAnotherPlace,
-    RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowAbsent, RowPageUnbounded, SealUnavailable, SpanBusy,
+    RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowPageUnbounded, SealUnavailable, SpanBusy,
     SplitChildRejected, StagingExhausted, Suspended, Terminal, Unauthorized, Unavailable, Undone, Unindexed,
     UnitErasedSinceDecision, UnitIdTooShort, UnknownTable, UnrecordableDecision, Unsupported, VectorUncalibrated,
     VectorWork, VersionMismatch, Withdrawn, Withheld, WriterEpochStale, WriterQuarantined, ZeroVector,
@@ -87,7 +87,7 @@ pub(super) open spec fn outcome(reason: Cause) -> Outcome {
         Cause::Conflict | Cause::Fenced | Cause::NotAfterPredecessor | Cause::LeadsTooFar | Cause::AssertFailed
         | Cause::CounterBound | Cause::PinConflict | Cause::NameTaken | Cause::HeadMoved | Cause::NotForkedAt
         | Cause::WriterEpochStale | Cause::ForkAttachSelected | Cause::OutsideWindow | Cause::Erased
-        | Cause::Expired | Cause::RowAbsent | Cause::PoolNotEmpty | Cause::Duplicate
+        | Cause::Expired | Cause::PoolNotEmpty | Cause::Duplicate
         | Cause::UnitErasedSinceDecision | Cause::GenerationBelowFloor | Cause::IncarnationChanged
         | Cause::RankedContinuationStale | Cause::FusionImageConflict | Cause::VersionMismatch
         | Cause::DatabaseIdTaken | Cause::NothingLost => Outcome::Refused(Class::GuardConflict),
@@ -137,7 +137,7 @@ pub(super) fn classify(reason: Cause) -> Outcome {
         Cause::Conflict | Cause::Fenced | Cause::NotAfterPredecessor | Cause::LeadsTooFar | Cause::AssertFailed
         | Cause::CounterBound | Cause::PinConflict | Cause::NameTaken | Cause::HeadMoved | Cause::NotForkedAt
         | Cause::WriterEpochStale | Cause::ForkAttachSelected | Cause::OutsideWindow | Cause::Erased
-        | Cause::Expired | Cause::RowAbsent | Cause::PoolNotEmpty | Cause::Duplicate
+        | Cause::Expired | Cause::PoolNotEmpty | Cause::Duplicate
         | Cause::UnitErasedSinceDecision | Cause::GenerationBelowFloor | Cause::IncarnationChanged
         | Cause::RankedContinuationStale | Cause::FusionImageConflict | Cause::VersionMismatch
         | Cause::DatabaseIdTaken | Cause::NothingLost => Outcome::Refused(Class::GuardConflict),

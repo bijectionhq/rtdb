@@ -9,19 +9,6 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-services/src/protocol/decode/data.rs"],
-      "require": {
-        "pending dues size both envelopes with the maximum escaped fired key (R83)": "(?s)static PENDING_DUE_RESUME_BYTES: LazyLock<\\(usize, usize\\)> = LazyLock::new\\(\\|\\| \\{.*?row_key: vec!\\[0; MAX_ROW_DEADLINE_KEY_BYTES\\],.*?FiredKey::new\\(&row, 0, uuid::Uuid::nil\\(\\)\\).*?let overhead = rtdb_database::read_tokens::PENDING_DUES_TOKEN_OVERHEAD \\+ 1;\\s*\\(cursor\\.encoded_len\\(\\) \\+ overhead, watermark\\.encoded_len\\(\\) \\+ overhead\\)",
-        "the pending dues request admits both encoder-sized resume fields (R83)": "(?s)let \\(cursor_bytes, watermark_bytes\\) = \\*PENDING_DUE_RESUME_BYTES;\\s*require_token\\(request\\.continuation\\.as_ref\\(\\), cursor_bytes,.*?require_token\\(request\\.watermark\\.as_ref\\(\\), watermark_bytes,"
-      }
-    },
-    {
-      "paths": ["rust/crates/adapter-services/src/protocol/decode/cell.rs"],
-      "require": {
-        "route and deadline continuations include register key bytes and protobuf framing (R83)": "(?s)static ROUTE_SNAPSHOT_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::RouteSnapshotCursor.*?\\.encoded_len\\(\\).*?require_token\\(request\\.continuation\\.as_ref\\(\\), \\*ROUTE_SNAPSHOT_CURSOR_BYTES,.*?static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"1\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::ArmedDeadlinesCursor.*?\\.encoded_len\\(\\).*?static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize>.*?after: \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\),.*?\\.encoded_len\\(\\).*?require_token\\(request\\.continuation\\.as_ref\\(\\), \\*ARMED_DEADLINES_CURSOR_BYTES,.*?require_token\\(request\\.continuation\\.as_ref\\(\\), \\*FIRED_DEADLINES_CURSOR_BYTES,"
-      }
-    },
-    {
       "paths": ["rust/crates/adapter-services/src/protocol/watch.rs"],
       "require": {
         "the database watch cursor ceiling includes the full frame and credentials (R83)": "(?s)from: Some\\(proto::Cut \\{ database_id: database_id\\.clone\\(\\), position: Some\\(u64::MAX\\), time_micros: Some\\(i64::MIN\\) \\}\\),\\s*database_id,\\s*capability_chain: Bytes::from_static\\(&\\[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES\\]\\),\\s*resume_cursor: Bytes::new\\(\\),\\s*\\};.*?let delimiter = length_delimiter_len\\(WATCH_FRAME_BYTES\\);\\s*cursor_room\\(\\s*WATCH_FRAME_BYTES, uint64::encoded_len\\(1, &u64::MAX\\), key_len\\(2\\), subscribe\\.encoded_len\\(\\), key_len\\(3\\), delimiter,\\s*\\)"

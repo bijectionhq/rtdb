@@ -65,8 +65,8 @@
     {
       "paths": [
         "rust/crates/cell/src/agent.rs",
-        "rust/crates/cell-due/src/due_runner/firing.rs",
-        "rust/crates/cell-due/src/due_runner.rs"
+        "rust/crates/cell/src/maintenance/due_runner/firing.rs",
+        "rust/crates/cell/src/maintenance/due_runner.rs"
       ],
       "forbid": {
         "node startup does not scan drop records to restore timers": "restore_drop_timers|restore_drop_timer_page|drop_ids"
@@ -133,14 +133,14 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "a node's register disposal goes to the control process through its disposal port": "async\\s+fn\\s+dispose_registers\\(&self,\\s*claimed:\\s*&rtdb_cell_due::due_queue::DueMarker\\)\\s*->\\s*Result<Disposal>\\s*\\{\\s*self\\.disposal\\.dispose\\(claimed\\)\\.await\\s*\\}"
+        "a node's register disposal goes to the control process through its disposal port": "async\\s+fn\\s+dispose_registers\\(&self,\\s*claimed:\\s*&rtdb_cell::maintenance::due_queue::DueMarker\\)\\s*->\\s*Result<Disposal>\\s*\\{\\s*self\\.disposal\\.dispose\\(claimed\\)\\.await\\s*\\}"
       }
     },
     {
       "paths": [
         "rust/crates/cell/src/node_dues.rs",
-        "rust/crates/cell-due/src/due_runner/firing.rs",
-        "rust/crates/cell-due/src/due_runner.rs",
+        "rust/crates/cell/src/maintenance/due_runner/firing.rs",
+        "rust/crates/cell/src/maintenance/due_runner.rs",
         "rust/crates/cell/src/agent.rs"
       ],
       "forbid": {
@@ -157,7 +157,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-due/src/due_queue.rs"
+        "rust/crates/cell/src/maintenance/due_queue.rs"
       ],
       "require": {
         "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim": "Self::Claim\\s*\\{\\s*by\\s*\\}\\s*=>\\s*Some\\(DueClaim\\s*\\{\\s*node:\\s*by\\.clone\\(\\),\\s*shard:\\s*from\\.clone\\(\\),\\s*rearmed:\\s*false\\s*\\}\\),\\s*Self::Renew\\s*=>\\s*held,\\s*Self::Succeeded\\s*\\|\\s*Self::Retry\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Self::Wait\\s*=>\\s*None,[\\s\\S]*?async\\s+fn\\s+retime_occurrence\\([\\s\\S]*?let\\s+\\(at,\\s+mut\\s+body,\\s+failing\\)\\s+=\\s+Self::retimed_body\\(work,\\s+entry,\\s+attempt,\\s+ends,\\s+now,\\s+at\\);[\\s\\S]*?if\\s*let\\s*Some\\(successor\\)\\s*=\\s*self\\.replace_occurrence\\(index,\\s*work,\\s*at,\\s*body\\)\\.await\\?\\s*\\{[\\s\\S]*?fn\\s+retimed_body\\([\\s\\S]*?let\\s*claim\\s*=\\s*attempt\\.claim\\(&work\\.shard,\\s*entry\\.body\\.claim\\.clone\\(\\)\\);\\s*let\\s*mut\\s*body\\s*=\\s*MarkerBody\\s*\\{\\s*failures,\\s*failing_since,\\s*failed_at,\\s*claim,\\s*waits:\\s*Some\\(meant_wait\\(now,\\s*at\\)\\),\\s*\\.\\.entry\\.body\\.clone\\(\\)\\s*\\};[\\s\\S]*?\\(at,\\s+body,\\s+failing_for\\(prior,\\s+tries\\)\\)"
@@ -258,13 +258,13 @@
         "rust/crates/cell/src/**/*.rs",
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
-        "rust/crates/cell-due/src/**/*.rs",
+        "rust/crates/cell/src/maintenance/**/*.rs",
         "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/host/src/**/*.rs",
         "rust/crates/deploy/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/restore-plan/src/**/*.rs",
-        "rust/crates/dues/src/**/*.rs",
+        "rust/crates/fold-persisted/src/obligations/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/maintenance/src/**/*.rs",
         "rust/crates/file-rewrite/src/**/*.rs",

@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/routes.rs",
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
-    "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
     "rust/crates/typed-memory/src/memory/retention.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
@@ -24,7 +23,6 @@
     "proof::admission_w29_step::receipt_says": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
     "proof::admission_w29_step::left_unborn": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
     "proof::admission_w29_step::same_fork": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
-    "proof::row_deadlines_w29_step::listing_void": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
     "proof::retention_w29_step::walk_cut": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
     "proof::retention_w29_step::above_floor": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
     "proof::retention_w29_step::first_frame": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
@@ -197,23 +195,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
           "function": "same_fork",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_row_deadlines_listing_void": {
-      "defect": "Keeps a listing over the end of its head.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-          "find": "    !same_pool || listed_ended != ended\n",
-          "replace": "    !same_pool\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-          "function": "listing_void",
           "category": "postcondition not satisfied"
         }
       ]

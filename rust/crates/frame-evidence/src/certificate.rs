@@ -1782,7 +1782,7 @@ mod tests {
         assert_eq!(single_log(&opening, database, version), Ok(at.0));
 
         for kind in [
-            DecisionKind::Register, DecisionKind::Answers, DecisionKind::Firing, DecisionKind::Collection,
+            DecisionKind::Register, DecisionKind::Answers, DecisionKind::Collection,
             DecisionKind::Witness, DecisionKind::Publication,
         ] {
             let stationary = frame(LocalPlace::Decision(kind), 1);

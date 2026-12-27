@@ -17,7 +17,7 @@ use crate::residency::occupancy;
 use crate::residency::held_step::{Asking, AskingAct, AskingNews};
 use crate::residency::visit_step::{Owed, Pauses, SeatUse, crowded_pause, next_visit, park_at};
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit};
-use rtdb_attachment::placement::AttachmentGeneration;
+use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_maintenance::jobs::{JobDispatcher, ReceiptWork};
 use tokio::{sync::watch::Receiver, time::Instant};
 use tokio_util::sync::CancellationToken;
@@ -28,7 +28,7 @@ use rtdb_value::timestamp::Timestamp;
 use crate::{databases::{WriterDatabases, catalog_name}, decide::Place, peer::Verdict, seat::{Seat, SeatKind}};
 use crate::lifecycle::{dispatch_unavailable, tenure::Serving, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
 use rtdb_cell_membership::{outcome::Outcome, dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
-use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
+use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
 
 use super::{
     AgentOptions,
@@ -783,10 +783,10 @@ impl NodeServing {
     pub(super) async fn maintain_held(
         &self,
         hold: InUse,
-        work: &rtdb_cell_due::due_runner::MaintenanceWork,
+        work: &crate::maintenance::due_runner::MaintenanceWork,
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
-        use rtdb_cell_due::due_runner::MaintenanceWork;
+        use crate::maintenance::due_runner::MaintenanceWork;
         let db = Db(hold.db_id.uuid());
         let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
         if matches!(work, MaintenanceWork::FinishErase) {
@@ -855,10 +855,10 @@ impl NodeServing {
         db: Db,
         hold: &InUse,
         seat: &Arc<Seat>,
-        work: &rtdb_cell_due::due_runner::MaintenanceWork,
+        work: &crate::maintenance::due_runner::MaintenanceWork,
     ) -> Result<Option<crate::peer::MaintenanceProgress>> {
         use crate::peer::MaintenanceProgress;
-        use rtdb_cell_due::due_runner::MaintenanceWork;
+        use crate::maintenance::due_runner::MaintenanceWork;
         match work {
             MaintenanceWork::ExpireIndex(expiry) => Ok(Some(self.maintain_expire_index(db, hold, seat, expiry).await?)),
             MaintenanceWork::ReplaceDamagedRoot { root } => {
@@ -1314,8 +1314,8 @@ impl NodeServing {
         let status = serving.writer().status();
         let Some(next) = status.row_expiry_due else { return Ok(()) };
         let Some(at) = status.expiry_invitation.owed(next, self.presence.wall.now().as_micros()) else { return Ok(()) };
-        let marker = DueMarker::of_db(self.seats.pool().clone(), rtdb_cell_due::pacing::pacing_millis(at), DueKind::RowExpiry, db);
-        let due = [rtdb_cell_due::database_dues::DatabaseDue::new(marker, self.presence.node().as_str())];
+        let marker = DueMarker::of_db(self.seats.pool().clone(), crate::maintenance::pacing::pacing_millis(at), DueKind::RowExpiry, db);
+        let due = [crate::maintenance::database_dues::DatabaseDue::new(marker, self.presence.node().as_str())];
         self.seats.registers().arm_database_dues(self.seats.cell(), db, Some(self.seats.pool()), &due).await.map(|_| ())?;
         status.expiry_invitation.armed(at);
         Ok(())
@@ -1413,7 +1413,7 @@ impl NodeServing {
     async fn arm_maintenance_due(&self, db: Db, immediate: bool) -> Result<()> {
         let now = rtdb_cell_registers::timing::wall_millis(self.presence.wall.as_ref());
         let delay = if immediate { 0 } else { residency_step::clamp_nonnegative_i64(self.job_delay.as_millis()) };
-        let due = [rtdb_cell_due::database_dues::DatabaseDue::after(
+        let due = [crate::maintenance::database_dues::DatabaseDue::after(
             self.seats.pool(), db, DueKind::Maintenance, now, delay, self.presence.node().as_str(),
         )];
         self.seats.registers().arm_database_dues(self.seats.cell(), db, Some(self.seats.pool()), &due).await.map(|_| ())

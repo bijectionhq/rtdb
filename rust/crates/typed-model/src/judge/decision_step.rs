@@ -112,14 +112,6 @@ pub fn int64_column_verdict(column_exists: bool, is_int64: bool) -> ColumnTypeVe
     }
 }
 
-/// Address validity for a row deadline edit.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (role_valid && key_len <= max_key_len),
-))]
-pub fn row_deadline_edit_valid(role_valid: bool, key_len: usize, max_key_len: usize) -> bool {
-    role_valid && key_len <= max_key_len
-}
 
 /// Whether a unique index tuple's arity and column types are admitted (`admits_tuple`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -23,7 +23,6 @@ impl Receipt {
             self.key == other.key && self.basis == other.basis && self.system_time == other.system_time,
             self.outcome == other.outcome && self.adapter == other.adapter,
             self.erasure == other.erasure,
-            self.cancelled_deadlines == other.cancelled_deadlines,
             self.decision == other.decision,
         )
     }

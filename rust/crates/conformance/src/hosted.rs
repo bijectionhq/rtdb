@@ -11,7 +11,6 @@ pub enum HostedCase {
     ReadRequestBytes,
     ByteBudgetedSelectors,
     /// Owner, lineage and placement scope of hosted dues; the embedded engine has no placement to address.
-    DueScope,
     /// An erased put on a page with event positions; the embedded engine names the row there.
     ErasedAddress,
     /// Work reports of reads and their refusals, requested per call at the transport.
@@ -30,8 +29,8 @@ pub enum HostedCase {
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 12] = [
-        Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::ErasedAddress,
+    pub const ALL: [Self; 11] = [
+        Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::ErasedAddress,
         Self::RefusalQueryWork, Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
         Self::OrderedUnitBindingProposals, Self::UnitBindingLineage, Self::UnitBindingAdoption,
         Self::UnwitnessedRead, Self::Join,
@@ -51,7 +50,6 @@ impl HostedCase {
         match self {
             Self::ReadRequestBytes => &["typed.read-request-bytes"],
             Self::ByteBudgetedSelectors => &["typed.byte-budgeted-selectors"],
-            Self::DueScope => &["typed.pending-dues-scope", "typed.row-due-owner-lineage"],
             Self::ErasedAddress => &["typed.change-erased-address"],
             Self::RefusalQueryWork => &["typed.refusal-query-work", "typed.query-work-plan"],
             Self::RefusalSubmitWork => &["typed.refusal-submit-work"],
@@ -72,8 +70,6 @@ verus! {
 pub enum Feature {
     ReadRequestBytes,
     ByteBudgetedSelectors,
-    PendingDuesScope,
-    RowDueOwnerLineage,
     ChangeErasedAddress,
     RefusalQueryWork,
     QueryWorkPlan,
@@ -101,7 +97,6 @@ pub open spec fn features_spec(case: HostedCase) -> Seq<Feature> {
     match case {
         HostedCase::ReadRequestBytes => seq![Feature::ReadRequestBytes],
         HostedCase::ByteBudgetedSelectors => seq![Feature::ByteBudgetedSelectors],
-        HostedCase::DueScope => seq![Feature::PendingDuesScope, Feature::RowDueOwnerLineage],
         HostedCase::ErasedAddress => seq![Feature::ChangeErasedAddress],
         HostedCase::RefusalQueryWork => seq![Feature::RefusalQueryWork, Feature::QueryWorkPlan],
         HostedCase::RefusalSubmitWork => seq![Feature::RefusalSubmitWork],
@@ -118,8 +113,6 @@ pub open spec fn feature_name(feature: Feature) -> &'static str {
     match feature {
         Feature::ReadRequestBytes => "typed.read-request-bytes",
         Feature::ByteBudgetedSelectors => "typed.byte-budgeted-selectors",
-        Feature::PendingDuesScope => "typed.pending-dues-scope",
-        Feature::RowDueOwnerLineage => "typed.row-due-owner-lineage",
         Feature::ChangeErasedAddress => "typed.change-erased-address",
         Feature::RefusalQueryWork => "typed.refusal-query-work",
         Feature::QueryWorkPlan => "typed.query-work-plan",
@@ -139,16 +132,15 @@ pub proof fn roster_complete(case: HostedCase)
     match case {
         HostedCase::ReadRequestBytes => assert(HostedCase::ALL@[0] == case),
         HostedCase::ByteBudgetedSelectors => assert(HostedCase::ALL@[1] == case),
-        HostedCase::DueScope => assert(HostedCase::ALL@[2] == case),
-        HostedCase::ErasedAddress => assert(HostedCase::ALL@[3] == case),
-        HostedCase::RefusalQueryWork => assert(HostedCase::ALL@[4] == case),
-        HostedCase::RefusalSubmitWork => assert(HostedCase::ALL@[5] == case),
-        HostedCase::AnswerRecipeBudget => assert(HostedCase::ALL@[6] == case),
-        HostedCase::OrderedUnitBindingProposals => assert(HostedCase::ALL@[7] == case),
-        HostedCase::UnitBindingLineage => assert(HostedCase::ALL@[8] == case),
-        HostedCase::UnitBindingAdoption => assert(HostedCase::ALL@[9] == case),
-        HostedCase::UnwitnessedRead => assert(HostedCase::ALL@[10] == case),
-        HostedCase::Join => assert(HostedCase::ALL@[11] == case),
+        HostedCase::ErasedAddress => assert(HostedCase::ALL@[2] == case),
+        HostedCase::RefusalQueryWork => assert(HostedCase::ALL@[3] == case),
+        HostedCase::RefusalSubmitWork => assert(HostedCase::ALL@[4] == case),
+        HostedCase::AnswerRecipeBudget => assert(HostedCase::ALL@[5] == case),
+        HostedCase::OrderedUnitBindingProposals => assert(HostedCase::ALL@[6] == case),
+        HostedCase::UnitBindingLineage => assert(HostedCase::ALL@[7] == case),
+        HostedCase::UnitBindingAdoption => assert(HostedCase::ALL@[8] == case),
+        HostedCase::UnwitnessedRead => assert(HostedCase::ALL@[9] == case),
+        HostedCase::Join => assert(HostedCase::ALL@[10] == case),
     }
 }
 

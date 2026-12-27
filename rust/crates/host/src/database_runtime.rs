@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_fold_persisted::HeadExtension;
 use {rtdb_history::admission::SchemaInventory, rtdb_frame_evidence::frame_facts::FrameFacts};
 use rtdb_domain::storage_domain::StorageDomain;

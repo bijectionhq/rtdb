@@ -26,7 +26,6 @@ enum LimitKind {
   LIMIT_KIND_ROW_COUNT = 9;
   reserved 10;
   reserved "LIMIT_KIND_CALLER_LABEL_BYTES";
-  LIMIT_KIND_ROW_DEADLINES = 11;
   LIMIT_KIND_PIN_READ = 12;
   LIMIT_KIND_PIN_DURABLE = 13;
   LIMIT_KIND_PIN_SYSTEM = 14;
@@ -156,9 +155,6 @@ enum ErrorKind {
   reserved "ERROR_KIND_CONFLICT_SHARD_MOVED";
   ERROR_KIND_CONFLICT_GLOBAL_CHANGED = 102;
   reserved 103 to 119;
-  // The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired). Nothing was
-  // applied, and the same batch is refused again.
-  ERROR_KIND_CONFLICT_ROW_ABSENT = 120;
   ERROR_KIND_CONFLICT_POOL_NOT_EMPTY = 121;
   ERROR_KIND_CONFLICT_POOL_CLOSED = 122;
   ERROR_KIND_CONFLICT_GRANT_ROOT_ROTATION_STALE = 123;

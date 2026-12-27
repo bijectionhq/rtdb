@@ -25,9 +25,8 @@ use rtdb_recovery_proof::replaced::ReplacedRegions;
 use rtdb_history::succession::Succession;
 use rtdb_lineage::birth_records::inherit_birth;
 use rtdb_store::register::{Cell, Db};
-use rtdb_cell_due::due_store::DueStore;
+use crate::maintenance::due_store::DueStore;
 use rtdb_cell_registers::records::Pool;
-use rtdb_row_deadline_store::InheritedDeadlines;
 use uuid::Uuid;
 use rtdb_log::{PoolLog, RootBasis, log_error, write_error};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
@@ -35,7 +34,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 use super::history::ReplacementRoot;
 use super::installer::ReplacementBirth;
 use super::replacement_run::{self, Act, Told, Unfinished};
-use crate::{databases::WriterDatabases, lifecycle::{birth_deadlines, seats::{BIRTH_BOUND, BIRTH_IN_FLIGHT, arm_late_birth}}};
+use crate::{databases::WriterDatabases, lifecycle::{birth_maintenance, seats::{BIRTH_BOUND, BIRTH_IN_FLIGHT, arm_late_birth}}};
 
 /// Passive Object over this Cell's writer storage domain and its pool's log.
 ///
@@ -169,11 +168,7 @@ impl ImportedRoots {
     async fn stand_head(&self, replacement: Uuid, image: &CertifiedImage, cold: ColdImage) -> Result<Option<Born>> {
         let ColdRoot::Imported(imported) = cold.decode()? else { return Ok(None) };
         let log = self.log.database(replacement);
-        let inherited = InheritedDeadlines::decode(&image.base().deadlines)?;
-        let deadlines = birth_deadlines::stage_imported(
-            self.databases.opener(), log.db.cell.as_str(), Db(replacement), &imported, &cold.root, &inherited,
-        ).await?;
-        let (evidence, head) = match log.create_with_deadlines(cold.root.clone(), deadlines).await {
+        let (evidence, head) = match log.create(cold.root.clone()).await {
             Ok(head) => (root_step::HeadEvidence::Created, head),
             Err(WriteError::Definite(Refusal::Exists)) => {
                 let head = log.observe_head().await.map_err(log_error)?.into_head();
@@ -196,7 +191,7 @@ impl ImportedRoots {
             Act::Owe(cold) => self.record_erases(birth, cold).await?,
             Act::Publish(cold) => self.publish_birth(replacement, cold).await?,
             Act::Head(cold) => self.create_head(birth, cold).await?,
-            Act::Arm(born) => self.arm_birth_deadlines(*replacement, born).await?,
+            Act::Arm(born) => self.arm_birth_maintenance(*replacement, born).await?,
         })
     }
 
@@ -235,10 +230,9 @@ impl ImportedRoots {
         Ok(self.stand_head(birth.replacement, birth.image, cold).await?.map_or(Told::Another, Told::Headed))
     }
 
-    /// The source is fenced before any birth, so no deadline fires on both sides.
-    async fn arm_birth_deadlines(&self, replacement: Uuid, (cold, head): Born) -> Result<Told<ColdImage, Born, Anomaly>> {
+    async fn arm_birth_maintenance(&self, replacement: Uuid, (cold, head): Born) -> Result<Told<ColdImage, Born, Anomaly>> {
         let log = self.log.database(replacement);
-        birth_deadlines::arm(&self.registers, self.databases.as_ref(), &log, &head, Succession::Region, &self.node).await?;
+        birth_maintenance::arm(&self.registers, self.databases.as_ref(), &log, &head, Succession::Region, &self.node).await?;
         Ok(Told::Armed((cold, head)))
     }
 }
@@ -273,7 +267,7 @@ pub(in crate::lifecycle) mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use rtdb_cell_due::due_queue::DueKind;
+    use crate::maintenance::due_queue::DueKind;
     use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
     pub(in crate::lifecycle) const SOURCE: Uuid = Uuid::from_u128(41);
@@ -322,7 +316,6 @@ pub(in crate::lifecycle) mod tests {
             catalog_root: exported.base.catalog_root,
             root_publish: exported.base.root_publish.clone(),
             units: exported.base.units.clone(),
-            deadlines: exported.deadlines.clone(),
             open_erases: open.map_or_else(|| exported.open_erases.clone(), Into::into),
             birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: CellName::try_from("source".to_owned()).unwrap(), lineage_policy: ImageLineage::Mutable, access: ImageAccess::Open,
                 statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),

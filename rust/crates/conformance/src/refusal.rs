@@ -17,9 +17,7 @@ pub enum RefusalKind {
     CounterBound,
     CounterType,
     ZeroVector,
-    RowDeadline,
     Expired,
-    RowAbsent,
     UnknownTable,
     IndexBuilding,
     StageHeld,
@@ -54,7 +52,6 @@ pub enum RefusalKind {
     BindingConflict,
     BindingProposalExpired,
     BindingProbeRetired,
-    Interest,
 }
 
 impl From<&Refusal> for RefusalKind {
@@ -70,10 +67,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::CounterBound { .. } => Self::CounterBound,
             Refusal::CounterType { .. } => Self::CounterType,
             Refusal::ZeroVector { .. } => Self::ZeroVector,
-            Refusal::RowDeadline { .. } => Self::RowDeadline,
-            Refusal::Interest(_) => Self::Interest,
             Refusal::Expired { .. } => Self::Expired,
-            Refusal::RowAbsent { .. } => Self::RowAbsent,
             Refusal::UnknownTable { .. } => Self::UnknownTable,
             Refusal::IndexBuilding { .. } => Self::IndexBuilding,
             Refusal::StageHeld { .. } => Self::StageHeld,
@@ -165,9 +159,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         (Kind::CounterBound, Refusal::CounterBound { mutation: 2 }),
         (Kind::CounterType, Refusal::CounterType { mutation: 2 }),
         (Kind::ZeroVector, Refusal::ZeroVector { mutation: 2 }),
-        (Kind::RowDeadline, Refusal::RowDeadline { mutation: 2 }),
         (Kind::Expired, Refusal::Expired { mutation: 2 }),
-        (Kind::RowAbsent, Refusal::RowAbsent { mutation: 2 }),
         (
             Kind::UnknownTable,
             Refusal::UnknownTable {

@@ -1,15 +1,3 @@
-"""Mutation controls for the history shells (spec/history.allium): folds, persisted state, formats and row deadlines."""
-
-import json
-from pathlib import Path
-import tempfile
-
-from gate import ROOT
-from shell_gate import REPOSITORY, RULES, SourceTree, check_shell
-from shell_tests.base import ShellCase
-
-
-class HistoryShellTests(ShellCase):
     def test_refused_pins_keep_the_original_register_and_exact_post_image(self):
         record = "stationary pin settlement captures the proposal against the original register"
         reuse = "register reuse compares all three shared maps and the closed names"
@@ -174,8 +162,6 @@ class HistoryShellTests(ShellCase):
              "Ok(registered.then_some(newest.frontier))", "Ok(Some(newest.frontier))"),
             ("a raise trims the checkpoints at the lower of the floor and the newest registered root",
              ".position).min(loss_start);", ".position);"),
-            ("a review trims the checkpoints at the oldest kept root",
-             "index.trim_interest_cuts_below(roots, kept.oldest)", "index.trim_interest_cuts_below(roots, kept.erased)"),
             ("every late root object leaves with the birth root",
              "            .into_iter().map(|object| object.key).collect();\n        let listed = !late",
              "            .into_iter().map(|object| object.key).filter(|object| object == birth.key()).collect();\n        let listed = !late"),
@@ -187,8 +173,6 @@ class HistoryShellTests(ShellCase):
              "let seen = log.head_snapshot().await?.revision();", "let seen = head.revision();"),
             ("a round deletes only below a head that moved after its listing, by what that head names",
              "let at = moved.revision().number();", "let at = u64::MAX;"),
-            ("every checkpoint of the head and of the slots an ended head keeps is named",
-             "checkpoints.extend(index.interest_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);", ""),
             ("a prepared trim lands only on the head it was staged over",
              "raise::trim_ready(version.0, trim.over.0,", "raise::trim_ready(version.0, version.0,"),
         ):
@@ -1379,48 +1363,6 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutation,))
 
-    def test_an_expiry_page_cannot_enumerate_places_without_fired_deadlines(self):
-        self.check_rejected_replacements(
-            "automatic-expiry", "the expiry page seeks only the owner time index through the witnessed deadline (R69)",
-            "rtdb_cow_tree::visit(&self.pages, &root, start..end,",
-            ("rtdb_cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_ROW]..vec![AUTOMATIC_BY_ROW + 1],",
-             "rtdb_cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..vec![AUTOMATIC_BY_TIME + 1],",
-             "rtdb_cow_tree::visit(&self.pages, &root, vec![AUTOMATIC_BY_TIME]..end,"),
-        )
-        self.check_rejected_replacements(
-            "automatic-expiry", "the expiry page stops at its nominated row limit (R69)",
-            "Ok(deadlines.len() < limit.get())", ("Ok(true)",),
-        )
-        self.check_rejected_replacements(
-            "automatic-expiry", "the single owner nominates exclusively from its fired deadline page (R69)",
-            "index.automatic_expiry_page(roots, through, PAGE, self.row_expiry.stuck.as_ref()).await?",
-            ("enumerate_places(roots).await?",),
-        )
-        self.check_rejected_replacements(
-            "automatic-expiry", "the sweep waits after a failure by the monotonic clock",
-            "Some(self.options.monotonic.now().saturating_add(wait))", ("Some(self.options.wall.now().saturating_add(wait))",),
-        )
-        for law, pause in (
-            ("the seeding of a bound waits after a failure by the monotonic clock", "self.bound_seed.retry_at = Some(self.options."),
-            ("the reclamation of a bound waits after a failure by the monotonic clock", "self.bound_reclaim.retry_at = Some(self.options."),
-        ):
-            self.check_rejected_replacements("automatic-expiry", law, pause + "monotonic.now()", (pause + "wall.now()",))
-            self.check_rejected_replacements("automatic-expiry", law, "matches!(self.role(), Role::Writer(_))", ("true",))
-            self.check_rejected_replacements("automatic-expiry", law, "self.require_admitted(RequestKind::Write).is_err()", ("false",))
-        self.check_rejected_replacements(
-            "automatic-expiry", "a seed that never fits is passed, and the walk stays armed for it",
-            "self.bound_seed.armed = self.bound_seed.retry_at.is_some();", ("self.bound_seed.armed = false;",),
-        )
-        self.check_rejected_replacements(
-            "automatic-expiry", "the row expiry due is armed before the group with the first expiring row takes its place in the log",
-            "Box::pin(self.invite_row_expiry(row)).await;", ("let _ = row;",),
-        )
-        self.check_forbidden_replacements(
-            "automatic-expiry", "the serving expiry pass never walks an index by place, table, or head version (R69)",
-            "let mut deadlines = {",
-            ("let _ = expiry_indexes(&self.head()).count();\n        let mut deadlines = {",),
-        )
-
     def test_history_pin_stops_holding_at_the_witnessed_expiry(self):
         for shell, law in (
             ("fold-meta", "pins hold strictly before their expiry"),
@@ -2579,81 +2521,6 @@ class HistoryShellTests(ShellCase):
             'INSTALL_REFUSED, "The source catalog holds', ('FORK_PAST_ROOT, "The source catalog holds',),
         )
 
-    def test_a_birth_takes_the_parents_deadlines_only_to_continue_it(self):
-        for law, original, replacement in (
-            ("a birth reads the parent's slots at the inherited cut and the armings of its own registered image",
-             "let parent_log = self.log(parent);\n        let observed = parent_log.head()",
-             "let parent_log = self.log(child);\n        let observed = parent_log.head()"),
-            ("a birth reads the parent's slots at the inherited cut and the armings of its own registered image",
-             "parent_log.lost_deadline_slots(&observed, durable).await", "parent_log.retained_deadline_slots(&observed).await"),
-            ("a birth reads the parent's slots at the inherited cut and the armings of its own registered image",
-             "(fork.parent == parent.0).then_some(logkeeper_contract::Lsn(fork.at))", "Some(logkeeper_contract::Lsn(fork.at))"),
-            ("a declared loss decides a pending deadline append from the durable point alone",
-             "durable.map(|durable| durable.0), hot_base", "Some(append.at.0), hot_base"),
-            ("the End of a declared loss settles the pending deadline append",
-             "durable.as_ref().map(|checkpoint| checkpoint.through),", "None,"),
-            ("only a child that continues the database reads its parent's deadlines",
-             "if !succession.takes_over(Owed::RowDeadlines) { return target.stage_branch_birth(position).await; }", ""),
-            ("a child that continues its parent arms every live arming and every declared interest, under the parent's masks and floor",
-             "        for roles in folded.values_mut() { roles.retain(|_, armed| !parent.masked.contains(&armed.event_id)); }\n", ""),
-            ("a child that continues its parent arms every live arming and every declared interest, under the parent's masks and floor",
-             "if parent.at != birth.at {", "if false {"),
-            ("what a child inherits is read whole from the parent's slots at one version",
-             "masked: self.masked_armings(roots).await?,", "masked: BTreeSet::new(),"),
-            ("a replacement arms what its image leaves live, at the certified version",
-             "at: imported.birth_version()", "at: inherited.at()"),
-            ("a birth arms the timers of every slot, expiring row and index stage it was born with",
-             "arm_newborn(registers, &pool, log, succession, &owed, armed_by, memory).await", "Ok(())"),
-            ("a replacement is born with the deadlines its certified image carries, and a retry arms them again",
-             "log.create_with_deadlines(cold.root.clone(), deadlines)", "log.create(cold.root.clone())"),
-            ("a replacement is born with the deadlines its certified image carries, and a retry arms them again",
-             "root_step::HeadEvidence::Reopened(same)", "root_step::HeadEvidence::Created"),
-            ("a replacement is born with the deadlines its certified image carries, and a retry arms them again",
-             "Err(error) => return Err(write_error(error)),", "Err(_) => return Ok(None),"),
-            ("the successor of a replacement lost before its first root takes that replacement's deadlines",
-             "BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, root).await?,\n", ""),
-            ("an image carries what the source's slots hold at its last record",
-             "self.export_deadlines(&log, &head, version)", "self.export_deadlines(&log, &head, publish.frontier)"),
-            ("an image carries what the source's slots hold at its last record",
-             "slots.is_some(), at.0, kept_from.0", "slots.is_some(), at.0, 0"),
-            ("an image carries what the source's slots hold at its last record",
-             "rtdb_row_deadline_store::errors::CUT_RETIRED", "crate::errors::RECOVERY_UNROOTED"),
-            ("an image without its source's deadline slots is refused", "self.deadlines.len()", "1"),
-            ("an image without its source's deadline slots is refused", "self.open_erases.len()", "self.deadlines.len()"),
-            ("an image without its source's deadline slots is refused", "self.cut.system_time == Timestamp::MIN", "false"),
-            ("an image without its source's deadline slots is refused", "self.birth.check(), self.replaced.admits(&self.destroyed)", "true, true"),
-            ("a child that continues its parent arms every live arming and every declared interest, under the parent's masks and floor",
-             "if let Some(ended) = ended_through { folded.retain_above(ended); }", ""),
-            ("a continuing child records its parent's floor and masks",
-             "ForkPurpose::Continue, ended_through };", "ForkPurpose::Continue, ended_through: None };"),
-            ("a branch takes no deadline and ends every inherited arming",
-             "purpose: ForkPurpose::Branch, ended_through: Some(at) }", "purpose: ForkPurpose::Branch, ended_through: None }"),
-            ("a restore arms nothing a branch did not inherit",
-             "        if let Some(ended) = self.birth(roots).await?.and_then(|birth| birth.ended_through) { folded.retain_above(ended); }\n", ""),
-            ("a continued deadline is armed under an event of the child and keeps its arming event",
-             "Slot::Armed(Armed { event_id, ..armed }), born);", "Slot::Armed(armed), born);"),
-            ("only a loss successor continues its parent by plan",
-             "Self::LossSuccessor { .. } => Some(Succession::Loss),", "Self::LossSuccessor { .. } => Some(Succession::Branch),"),
-            ("a prepared fork is born for the purpose it names, and a replay under another is refused",
-             "self.birth_deadline_roots(&registered, &folded, Succession::from(fork.purpose))", "self.birth_deadline_roots(&registered, &folded, Succession::Branch)"),
-            ("a prepared fork is born for the purpose it names, and a replay under another is refused",
-             "\n            && self.born_for(child, &observed, fork.purpose).await?)", ")"),
-            ("a birth arms the timers of every slot, expiring row and index stage it was born with",
-             "expiring_rows: parked && reader.may_hold_expiring_rows().await?,", "expiring_rows: false,"),
-            ("a birth arms what its succession takes over",
-             "for expiry in &owed.index_stages {\n            let payload", "for expiry in [] {\n            let payload"),
-            ("a restore arms the ends of the index stages it brings back, before its record",
-             "self.arm_restored_index_stages(Version(restore.position), restore.cap).await?;", ""),
-            ("a parked restore arms the ends of the index stages it brings back, before the head names them",
-             "forks.arm_restored_index_stages(Version(restore.position), restore.cap).await?,", "{}"),
-            ("a child that continues its parent takes no filter",
-             "fork.purpose == ForkPurpose::Continue, fork.filter.is_some()", "false, fork.filter.is_some()"),
-            ("a fork request that names no known purpose is refused",
-             "Ok(proto::ForkPurpose::Unspecified) | Err(_) =>\n                return Err(invalid_request_status(\"adapter fork requires a purpose: continue the database or branch from it\")),",
-             "Ok(proto::ForkPurpose::Unspecified) | Err(_) => ForkPurpose::Branch,"),
-        ):
-            self.check_rejected_replacements("birth-deadlines", law, original, (replacement,))
-
     def test_restore_and_fork_keep_the_content_cut(self):
         shell = "restore-fork-cut-t-regression"
         for law, original, replacement in (
@@ -2810,7 +2677,7 @@ class HistoryShellTests(ShellCase):
             ("record_of(AlignedFacts.fence_time(&verified)?)",
              "record_of(facts.fence_time(&verified).unwrap_or(FenceTime::Skip))"),
         )
-        for shell in ("row-deadline-move", "pool-due-move"):
+        for shell in ("pool-due-move",):
             self.check_rejected_replacements(
                 shell, "a parked move independently authenticates an Anchor at its floor",
                 "frame.require_home_cut(cut, at, self.facts())", ("Ok::<(), Anomaly>(())",),

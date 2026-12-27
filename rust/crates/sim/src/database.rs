@@ -282,7 +282,7 @@ impl SimDatabase {
     /// Whether the disk has `bytes` anywhere, also in space that a crash could bring back.
     pub fn disk_holds(&self, bytes: &[u8]) -> bool { self.machine.simulation.holds(bytes) }
 
-    /// Does the work that a host does beside its calls: fires what is due, removes a page of expired rows and writes a
+    /// Does the work that a host does beside its calls: removes a page of expired rows and writes a
     /// checkpoint if one is due. Nothing does it by itself, however far the clock is moved.
     pub fn tend(&self) -> Result<(), SimError> {
         let machine = &*self.machine;

@@ -133,7 +133,6 @@ mod tests {
             erasure: None,
             adapter: None,
             reservation_guard: None, admission: None, decision: None,
-            cancelled_deadlines: Vec::new(),
         }
     }
 

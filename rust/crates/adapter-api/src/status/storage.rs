@@ -70,7 +70,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         NotWriter, NothingLost, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PoolClosed,
         PoolNotEmpty, ProtectedRowUnreadable, PublicationWrongDatabase, RankedContinuationStale, ReadOvertaken,
         Redirect, ReplicationDiffers, ReservationDisabled, ReservationStockExhausted, RestoreGivenUp,
-        RetryAnotherPlace, RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowAbsent, RowPageUnbounded,
+        RetryAnotherPlace, RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowPageUnbounded,
         SealUnavailable, SpanBusy, SplitChildRejected, StagingExhausted, Suspended, Terminal, Unauthorized,
         Unavailable, Undone, Unindexed, UnitErasedSinceDecision, UnitIdTooShort, UnknownTable, UnrecordableDecision,
         Unsupported, VectorUncalibrated, VectorWork, VersionMismatch, Withdrawn, Withheld, WriterEpochStale,

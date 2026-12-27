@@ -6,15 +6,10 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{head::{HeadState, MaskedEvidence}, history::{MaskedTextSubjects, record_masked_text_subjects}};
-use rtdb_history::row_deadline::RowAddress;
-use rtdb_row_deadlines::RowRemovals;
-use rtdb_row_deadline_store::{DeadlineStore, RowDeadlineIndex};
-use rtdb_history::row_deadline::RowDeadlineRoots;
-use rtdb_log::deadline::{RowDeadlineHead};
 use rtdb_store::register::Db;
 use rtdb_value::{coord::Version, error::Result, id::TableRef, schema::Framed, timestamp::Timestamp};
 
-use super::{WriterCore, erasure::unreflected_erase, writer::{fewer_rows, row_deadlines::MaskedPlaces}};
+use super::{WriterCore, erasure::unreflected_erase, writer::fewer_rows};
 
 #[path = "lineage_masks_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -157,11 +152,9 @@ impl WriterCore {
         let (erases, evidence) = self.masked_evidence(&head, erases).await?;
         let (gone, unread) = (evidence.gone, evidence.unread);
         let masks = head.open_lineage_masks(&self.erasure_reader, &erases).await?;
-        let removals = self.masked_deadline_rows(&masks).await?;
         let fold = head.census_for_lineage_masks(census_moment, &masks)?;
         let next = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
         let version = self.require_prefix()?.stream.version(next)?;
-        let masked = self.masked_places(&head, &masks, version).await?;
         let mut sections = self.text_corrections(&head, &erases, version).await?;
         let census = self.persist_census_snapshot(writer_epoch, next, &fold).await?;
         let mask_section = Framed::encode(&LineageMask {
@@ -172,7 +165,7 @@ impl WriterCore {
         let census_section = Framed::encode(&CensusSnapshot::base(census.digest))?;
         sections.extend([mask_section, census_section]);
         let sections = rtdb_history::Entry::new(sections)?;
-        self.writes().append_lineage_mask(writer_epoch, sections, removals, masked).await?;
+        self.writes().append_lineage_mask(writer_epoch, sections ).await?;
         self.report_lost_counts(gone, unread);
         // The mask has committed. Promote its log-tail claim to its committed projection version.
         if let Err(error) = self.claim_committed_census(version, &census).await {
@@ -232,63 +225,6 @@ impl WriterCore {
             record_masked_text_subjects(&mut subjects, issuer_slot, &suffix);
         }
         Ok(subjects)
-    }
-
-    /// The row deadlines of this database, with the roots that the head of its log holds.
-    pub(super) async fn open_row_deadlines<'a>(&'a self, objects: &'a DeadlineStore) -> Result<(RowDeadlineIndex<'a>, RowDeadlineRoots)> {
-        let log = &self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
-        let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
-            else { return Err(rtdb_log::no_writer()); };
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()));
-        Ok((index, roots))
-    }
-
-    /// What `masks` take from the tables that an interest of this database follows, so the record at `version` arms it. The
-    /// rows that this database wrote itself are not here: the resolution of the erase names them, and is ordered before.
-    async fn masked_places(
-        &self, head: &HeadState, masks: &rtdb_fold_core::erasure::LineageErasures, version: rtdb_value::coord::Version,
-    ) -> Result<MaskedPlaces> {
-        let Some(objects) = &self.options.row_deadline_store else { return Ok(MaskedPlaces::default()); };
-        let (index, roots) = self.open_row_deadlines(objects).await?;
-        let followed: BTreeSet<_> = index.interests(roots).await?.declared().map(|entry| entry.interest.table.table_ref()).collect();
-        if followed.is_empty() { return Ok(MaskedPlaces::default()); }
-        let rows = head.rows_under_masks(&self.buffers, &self.options.memory, masks, &followed).await?;
-        let closed = masks.closed_units().map(rtdb_value::key_id::KeyId).collect();
-        let (_, lost) = head.meta.instant_series().close_at(version, &closed)?;
-        let series = lost.places.into_iter().filter(|(table, _)| followed.contains(table)).collect();
-        Ok(MaskedPlaces { rows, series })
-    }
-
-    async fn masked_deadline_rows(&self, masks: &rtdb_fold_core::erasure::LineageErasures) -> Result<RowRemovals> {
-        let mut removals = RowRemovals::default();
-        let Some(objects) = &self.options.row_deadline_store else { return Ok(removals); };
-        let head = self.applied_head()?;
-        let masks = head.meta.source_erasures(masks);
-        let tables: Vec<_> = head.snapshot().table_catalog().entries().map(|entry| &entry.table)
-            .filter(|table| masks.inherits_erase_of(table)).collect();
-        if tables.is_empty() { return Ok(removals); }
-        let (index, roots) = self.open_row_deadlines(objects).await?;
-        for table in tables {
-            removals.rows.extend(self.masked_rows_of(table, &head, &masks, &index, roots).await?);
-        }
-        Ok(removals)
-    }
-
-    /// The rows of `table` with a deadline that `masks` take from this database.
-    async fn masked_rows_of(
-        &self, table: &TableRef, head: &HeadState, masks: &rtdb_fold_core::erasure::LineageErasures,
-        index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots,
-    ) -> Result<Vec<RowAddress>> {
-        let mut rows = index.table_rows(roots, table).await?;
-        rows.extend(index.automatic_expiry_rows(roots, table).await?);
-        let mut taken = Vec::new();
-        for row in rows {
-            if head.deadline_row_removed_by_mask(&row, masks)? || head.deadline_row_gone_under(&self.buffers, &row, masks).await? {
-                taken.push(row);
-            }
-        }
-        Ok(taken)
     }
 
     /// The single writer of this database's erase ledger and masking mark.

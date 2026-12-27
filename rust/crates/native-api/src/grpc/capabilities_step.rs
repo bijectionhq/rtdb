@@ -71,6 +71,3 @@ pub(super) fn key_bounds(minimum: usize, maximum: usize) -> (u32, u32) {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == 0,
 ))]
-pub(super) fn row_deadlines() -> u32 {
-    0
-}

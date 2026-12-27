@@ -175,7 +175,7 @@ async fn applied_batches_charge_the_callers_memory_budget_and_refuse_when_it_is_
 #[tokio::test]
 async fn a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time() {
     use rtdb_adapter_feeds::read_capture::resolve;
-    use rtdb_attachment::read_selector::ReadSelector;
+    use rtdb_history::attachment::read_selector::ReadSelector;
 
     let database = FlushedDocs::without_the_later_file().await;
     let (head, storage) = (database.head(), database.storage());

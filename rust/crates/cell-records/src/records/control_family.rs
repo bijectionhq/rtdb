@@ -84,8 +84,6 @@ pub enum ControlFamily {
     DueBuckets,
     /// Pool-scoped due item execution / `Escalated` state (T34).
     DueItemState,
-    /// Pool-scoped index of fired, unclaimed row deadlines, by (table, purpose, row key) and by database (wave 46 R7).
-    FiredRowDues,
     /// Pool-scoped unified lifecycle receipt ordered by `issued_at` (T37).
     Receipt,
     /// Pool-scoped single `expired_through` receipt watermark (T37).
@@ -198,8 +196,6 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
         Some(ControlFamily::DueBuckets)
     } else if word == "due-item"@ {
         Some(ControlFamily::DueItemState)
-    } else if word == "row-due-fired"@ {
-        Some(ControlFamily::FiredRowDues)
     } else if word == "receipt"@ {
         Some(ControlFamily::Receipt)
     } else if word == "receipt-watermark"@ {
@@ -329,7 +325,6 @@ impl ControlFamily {
             Self::DueTimeIndex => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
             Self::DueBuckets => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
             Self::DueItemState => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
-            Self::FiredRowDues => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "row-due-fired", 1),
             Self::Receipt => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
             Self::ReceiptSweep => RegisterFamily::new(

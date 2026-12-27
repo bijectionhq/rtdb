@@ -296,7 +296,7 @@ mod tests {
     }
 
     fn fenced_error() -> Anomaly {
-        Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, "This node no longer holds the database")
+        Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, "This node no longer holds the database")
     }
 
     #[tokio::test]
@@ -341,7 +341,7 @@ mod tests {
             },
         ).await.err().expect("empty optimistic write on a fenced writer must not succeed");
 
-        assert_eq!(error.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+        assert_eq!(error.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
         assert_eq!(linearizable_calls.load(Ordering::SeqCst), 1);
     }
 
@@ -362,7 +362,7 @@ mod tests {
             },
         ).await.err().expect("fenced writer must return fencing error rather than stale user error");
 
-        assert_eq!(error.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+        assert_eq!(error.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
         assert_eq!(linearizable_calls.load(Ordering::SeqCst), 1);
     }
 
@@ -403,7 +403,7 @@ mod tests {
         let error = resolve_with_fallback(
             &mut next, &token, || async { Err(fenced_error()) }, || async { Ok(non_empty_write()) },
         ).await.err().unwrap();
-        assert_eq!(error.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
+        assert_eq!(error.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
         let claimed = resolve_with_fallback(
             &mut next, &token, || async { Err(fenced_error()) }, || async { Ok(non_empty_write()) },
         ).await.unwrap();

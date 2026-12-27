@@ -1,6 +1,6 @@
 //! Composition of the production steps at storage, visibility and acknowledgement boundaries.
 
-use crate::{deadlines_step as deadlines, grant_roots_step as grants, key_home_step as home,
+use crate::{grant_roots_step as grants, key_home_step as home,
     pool_domain_step as pool, recent_frames_step as frames, transaction_reads_step as reads};
 use vstd::prelude::*;
 
@@ -31,41 +31,6 @@ proof fn eviction_is_exactly_the_excess(limit: usize, held: usize, incoming: usi
 proof fn a_group_covers_every_position_of_a_contained_batch(base: u64, len: usize, first: u64, last: u64, at: u64)
     requires frames::covers(base, len, first), frames::covers(base, len, last), first <= at <= last,
     ensures frames::covers(base, len, at),
-{
-}
-
-fn a_later_cut_keeps_each_durable_arming(
-    tx: Option<i64>, time: i64, basis: u64, through: i64, newer: u64, later: i64,
-)
-    requires basis <= newer, through <= later,
-{
-    let before = deadlines::durable(tx, time, basis, through);
-    let after = deadlines::durable(tx, time, newer, later);
-    assert(before ==> after);
-    if let Some(position) = tx {
-        assert(position >= 0 ==> (before == (position <= basis)));
-        assert(position < 0 ==> (before == (time <= through)));
-    } else {
-        assert(before == (time <= through));
-    }
-}
-
-proof fn a_position_overrides_the_timestamp(tx: i64, time: i64, basis: u64, through: i64)
-    requires tx >= 0,
-    ensures deadlines::covered(deadlines::position(tx), time, basis, through) <==> tx <= basis,
-{
-}
-
-proof fn a_negative_position_uses_time(tx: i64, time: i64, basis: u64, through: i64)
-    requires tx < 0,
-    ensures deadlines::covered(deadlines::position(tx), time, basis, through) <==> time <= through,
-{
-}
-
-proof fn a_missing_slot_is_final<T>(original: T)
-    ensures
-        deadlines::settled(original, Some(deadlines::live(original, None))) == None,
-        deadlines::settled(original, None) == Some(original),
 {
 }
 

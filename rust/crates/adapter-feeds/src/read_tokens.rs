@@ -31,31 +31,11 @@ pub struct ReadTokens {
     answers: AnswerCustody,
 }
 
-struct PendingDuesToken;
-
-pub const PENDING_DUES_TOKEN_OVERHEAD: usize =
-    read_tokens_step::sealing_overhead(PendingDuesToken::MAX_SEALED_BYTES, PendingDuesToken::MAX_BYTES);
-
-impl TokenPayload for PendingDuesToken {
-    const PURPOSE: &'static str = "rtdb.read/pending-row-dues/v1";
-    const MAX_BYTES: usize = read_tokens_step::dues_handle_bytes(
-        rtdb_history::row_deadline::MAX_ROW_DEADLINE_KEY_BYTES, rtdb_typed_model::model::MAX_NAME_BYTES,
-    );
-
-    fn invalid() -> rtdb_value::error::Anomaly {
-        rtdb_value::error::Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Invalid pending row dues handle")
-    }
-}
-
 impl ReadTokens {
     fn is_own(&self, database: [u8; 16]) -> bool {
         read_tokens_step::is_own(u128::from_be_bytes(database), self.database_id.as_u128())
     }
 
-    pub async fn open_pending_dues(&self, token: &[u8]) -> Result<Vec<u8>> {
-        let payload = tokens::open_read_token::<PendingDuesToken>(self.database_id, self.keys.as_ref(), token).await?;
-        Ok(payload.to_vec())
-    }
 
     /// A database's read tokens over its witnesses' ephemeral custody and the store's entropy. A read holds no durable
     /// write: the witnesses it seals are held without a barrier, and nothing here can name a barrier-synced write. `names` is
@@ -200,9 +180,6 @@ impl ReadTokens {
 pub struct ReadTokenIssuer(TokenIssuer);
 
 impl ReadTokenIssuer {
-    pub fn seal_pending_dues(&self, payload: &[u8]) -> Result<Vec<u8>> {
-        self.0.seal_read_token::<PendingDuesToken>(payload)
-    }
 
     pub async fn check_readable(&self) -> Result<()> {
         self.0.check_readable().await

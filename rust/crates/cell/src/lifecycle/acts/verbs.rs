@@ -19,8 +19,8 @@ use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use super::{ActDispatch, LifecycleActs, PostSealRecord, PreparedFork, TerminalSeal};
-use rtdb_dues::Disposition;
-use rtdb_attachment::due::DueSet;
+use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_history::attachment::due::DueSet;
 use crate::lifecycle::desk::LifecycleAct;
 use rtdb_cell_registers::records::{ForkSource, LifecycleOutcome};
 use crate::residency::{Tenancy, TenancyState};
@@ -178,7 +178,7 @@ impl LifecycleActs {
         self.release_sealed_tenancy(tenancy).await;
 
         self.write_post_seal_records(db, records).await?;
-        self.due_reporter.report(db.0, rtdb_attachment::due::ReportPosition::sealed(version, Lsn(lsn)), exact).await?;
+        self.due_reporter.report(db.0, rtdb_history::attachment::due::ReportPosition::sealed(version, Lsn(lsn)), exact).await?;
         self.heads.run_hygiene(db).await
     }
 }

@@ -4,7 +4,7 @@ use rtdb_register_schema::register::{GrantClass, ScopeKind, WriteDiscipline};
 use rtdb_value::coord::Version;
 use super::*;
 use std::sync::Arc;
-use rtdb_attachment::due::{DueSet, ReportPosition};
+use rtdb_history::attachment::due::{DueSet, ReportPosition};
 
 #[test]
 fn caller_chosen_birth_uses_the_public_reservation_horizon() {
@@ -682,7 +682,7 @@ async fn due_report_record_and_typed_receipt_round_trip() {
     let pool = Pool::new("p1");
     let db = Db(Uuid::from_u128(42));
 
-    let expiry = rtdb_attachment::due::DuePurpose::RowExpiry { at_micros: 10 };
+    let expiry = rtdb_history::attachment::due::DuePurpose::RowExpiry { at_micros: 10 };
     let expiry_key = expiry.key();
     let cover = DueSet::from_iter([expiry]);
     let applied = records.apply_due_report(&Cell::new("c"), &pool, db, ReportPosition::cover(2), cover).await.unwrap();
@@ -987,7 +987,7 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
         "an audience recorded by name alone does not decode");
     let tenant = serde_json::from_str::<TenantAccess>(wire).unwrap();
     assert_eq!(serde_json::to_string(&tenant).unwrap(), wire);
-    let access = rtdb_attachment::access::AttachmentAccess::from_birth(
+    let access = rtdb_history::attachment::access::AttachmentAccess::from_birth(
         rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), tenant,
     );
     assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "ada", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));

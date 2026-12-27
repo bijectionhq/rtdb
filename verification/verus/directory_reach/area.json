@@ -7,7 +7,6 @@
     "rust/crates/adapter-services/src/cell/heads/route/pool_envelope.rs",
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs",
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs",
-    "rust/crates/adapter-services/src/cell/heads/route/row_deadlines.rs",
     "rust/crates/adapter-services/src/cell/heads/route/owner_feed.rs",
     "rust/crates/adapter-services/src/cell/heads/route/sealed_changes.rs",
     "rust/crates/adapter-services/src/verbs/directory.rs"

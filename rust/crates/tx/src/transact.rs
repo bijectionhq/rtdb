@@ -565,11 +565,6 @@ impl ResolvedTransact {
     /// What it changes beyond its rows: its definitions, scoped hold and control edits.
     pub fn metadata(&self) -> &Metadata { &self.metadata }
 
-    /// The rows it removes, whose row deadlines end with it, and the single deadlines that it ends ([`db_writer::row_removals`]).
-    pub fn row_removals(&self) -> rtdb_row_deadlines::RowRemovals {
-        let cut = self.receipt.timed_cut();
-        db_writer::row_removals(cut, &self.metadata, &self.effects, db_writer::ended_addresses(&self.receipt))
-    }
 
     /// The placement classes it declares, which key its tables' rows from then on.
     pub fn declared_placements(&self) -> BTreeMap<TableRef, rtdb_value::id::PlacementClass> {
@@ -647,7 +642,6 @@ fn answer_parts(receipt: &Receipt) -> step::AnswerParts {
         erases: receipt.erasure.is_some(),
         adapter: receipt.adapter.is_some(),
         reserved: receipt.reservation_guard.is_some(),
-        cancels: !receipt.cancelled_deadlines.is_empty(),
     }
 }
 

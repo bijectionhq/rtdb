@@ -19,7 +19,7 @@ use super::{
     read_capture::{self, CapturedHead},
     read_files::DatabaseFiles,
 };
-use rtdb_attachment::read_selector::{ReadPoint, ReadSelector};
+use rtdb_history::attachment::read_selector::{ReadPoint, ReadSelector};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scope_filter_step;

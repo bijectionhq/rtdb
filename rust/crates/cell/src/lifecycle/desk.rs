@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_attachment::tenant_access::TenantAccess;
+use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_identity::issuer_records::accounts::AccountRecords;
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccountPage, CellAccountState};
 use rtdb_store::register::CasOutcome;

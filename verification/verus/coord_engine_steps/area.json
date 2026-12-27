@@ -1,13 +1,11 @@
 {
-  "summary": "Pure Verus-verified decision steps carved out of publish_record, registry, membership, writer/pipeline/erasure, and row-deadlines: publication/cold-archive/backfill validation, catalog registry id/placement/definition/sketch rules, pool membership summary/liveness/dispatch/compaction/gossip gates, writer erasure closure/overdue/collection/authority decisions, and row-deadline slot/fired/expiry/CoW-tree transitions.",
+  "summary": "Production decisions in coord engine steps for the listed callers.",
   "caller_sources": [
     "rust/crates/catalog/src/publish_record.rs",
     "rust/crates/catalog/src/registry.rs",
     "rust/crates/cell-membership/src/membership.rs",
     "rust/crates/writer/src/pipeline/erasure.rs",
-    "rust/crates/writer/src/pipeline/lineage_masks.rs",
-    "rust/crates/attachment/src/timer.rs",
-    "rust/crates/row-deadline-store/src/lib.rs"
+    "rust/crates/writer/src/pipeline/lineage_masks.rs"
   ],
   "flags": [
     "--edition",
@@ -89,21 +87,6 @@
     "proof::erasure_step::report_authority_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::report_still_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::ledger_growth_incident": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-    "proof::target_step::target_is_unsharded": "rust/crates/attachment/src/timer/target_step.rs",
-    "proof::deadline_step::removals_empty": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::row_is_removed": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::should_rearm_timer": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::page_is_complete": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::slot_change_action": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::create_page_outcome": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::fired_slot_transition": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::moved_expiry_action": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::fired_visit_action": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::expiry_stage_noop": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::expiry_edit_action": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::apply_noop": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::empty_root_valid": "rust/crates/row-deadlines/src/deadline_step.rs",
-    "proof::deadline_step::named_slot_matches": "rust/crates/row-deadlines/src/deadline_step.rs",
     "proof::laws::backfill_yields_is_strict_order": "verification/verus/coord_engine_steps/laws.rs",
     "proof::laws::cold_modes_partition": "verification/verus/coord_engine_steps/laws.rs",
     "proof::laws::sketch_clear_dominates_prior_changes": "verification/verus/coord_engine_steps/laws.rs",
@@ -1358,256 +1341,136 @@
     "target_is_unsharded_accepts_shard": {
       "defect": "Sharded due target is misclassified as unsharded.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/target_step.rs",
-          "find": "    matches!(target, TargetKind::Unsharded)\n}",
-          "replace": "    true\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/target_step.rs",
-          "function": "target_is_unsharded",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "removals_empty_ignores_slots": {
       "defect": "RowRemovals reports empty while single-slot removals remain.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    rows_empty && tables_empty && slots_empty\n}",
-          "replace": "    rows_empty && tables_empty\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "removals_empty",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "row_is_removed_ignores_table_drop": {
       "defect": "Row removal check ignores dropped table membership.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    in_rows || table_removed\n}",
-          "replace": "    in_rows\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "row_is_removed",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "should_rearm_timer_skips_event_check": {
       "defect": "Rearm timer omits a restored timer with a different event id.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    !(in_held && same_role && same_event && same_at)\n}",
-          "replace": "    !(in_held && same_role && same_at)\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "should_rearm_timer",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "page_is_complete_stops_on_full_page": {
       "defect": "Paged slot scan stops early on a full page.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    row_count < page_size\n}",
-          "replace": "    row_count <= page_size\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "page_is_complete",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "slot_change_stores_empty": {
       "defect": "Empty next slots are stored instead of deleted.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    } else if next_empty {\n        SlotChangeAction::Delete",
-          "replace": "    } else if next_empty {\n        SlotChangeAction::Store"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "slot_change_action",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "create_page_hides_mismatch": {
       "defect": "Stored page byte mismatch is treated as Created.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    } else if bytes_equal {\n        CreatePageOutcome::Created\n    } else {\n        CreatePageOutcome::Mismatch",
-          "replace": "    } else if bytes_equal {\n        CreatePageOutcome::Created\n    } else {\n        CreatePageOutcome::Created"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "create_page_outcome",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "fired_transition_hides_replacement": {
       "defect": "Replaced fired slot is treated as Unchanged.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "            if same_firing {\n                FiredTransition::Unchanged\n            } else {\n                FiredTransition::Replaced",
-          "replace": "            if same_firing {\n                FiredTransition::Unchanged\n            } else {\n                FiredTransition::Unchanged"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "fired_slot_transition",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "moved_expiry_hides_key_mismatch": {
       "defect": "Corrupted expiry row key is skipped instead of refused.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    if !same_key {\n        MovedExpiryAction::KeyMismatch",
-          "replace": "    if !same_key {\n        MovedExpiryAction::Skip"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "moved_expiry_action",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "fired_visit_hides_key_mismatch": {
       "defect": "Corrupted fired-row key is skipped instead of refused.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    if !same_key {\n        FiredVisitAction::KeyMismatch",
-          "replace": "    if !same_key {\n        FiredVisitAction::Skip"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "fired_visit_action",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "expiry_stage_noop_ignores_entries": {
       "defect": "Expiry staging short-circuits when entries remain.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    removals_empty && entries_empty\n}",
-          "replace": "    removals_empty\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "expiry_stage_noop",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "expiry_edit_skips_delete_when_unarmed": {
       "defect": "Unarmed expiry with existing entry skips deleting it.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    } else if has_existing {\n        ExpiryEditAction::WriteDelete",
-          "replace": "    } else if has_existing {\n        ExpiryEditAction::RemovePendingEdit"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "expiry_edit_action",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "apply_noop_ignores_inline_cut": {
       "defect": "CoW tree apply treats an inline rewind cut as a no-op.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    edits_empty && !has_inline_cut\n}",
-          "replace": "    edits_empty\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "apply_noop",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "empty_root_valid_allows_inline_cut": {
       "defect": "Empty slot tree is accepted even with an inline rewind cut.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    !has_inline_cut\n}",
-          "replace": "    true\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "empty_root_valid",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "named_slot_matches_ignores_id": {
       "defect": "Named slot lookup ignores timer id verification.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "find": "    has_slot && same_id\n}",
-          "replace": "    has_slot\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
-          "function": "named_slot_matches",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "fold_row_delta_negative_reports_overflow": {

@@ -89,7 +89,7 @@ impl LifecycleDesk {
 #[cfg(test)]
 mod tests {
     use rtdb_cell_registers::records::NamedRecord;
-    use rtdb_attachment::tenant_access::TenantAccess;
+    use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::tenant::AccountIncarnation;
     use rtdb_history::lineage::BirthStatement;
     use rtdb_store::register::Db;

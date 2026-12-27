@@ -3,7 +3,7 @@ use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
     StorageTotals, TotalsAt, TotalsContents, TotalsCut, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
 }};
-use rtdb_attachment::access::AttachmentAccess;
+use rtdb_history::attachment::access::AttachmentAccess;
 use std::num::NonZeroU64;
 use rtdb_trust::{capability::{AccessTarget, LabelCoverage, RootRef}, rights::Right};
 

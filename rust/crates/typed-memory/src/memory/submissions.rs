@@ -379,11 +379,7 @@ impl MemoryDatabase {
     /// Refuses a request that this engine takes from nobody, or not from this caller. No row is read before that.
     fn require_admission(&self, request: &Submit, visibility: &DecisionScope) -> Result<(), Refusal> {
         self.require_submit_scope(request)?;
-        request.require_interest_admission().map_err(|error| Refusal::Interest(Box::new(error)))?;
         // The right comes before any row is read, so a refusal for it tells nothing of one.
-        if request.edits_interests() {
-            require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Interest(Box::new(error)))?;
-        }
         if !submissions_step::unlabelled_write_admitted(request.admits_unlabelled_writes(visibility)) { return Err(Refusal::Unauthorized); }
         Ok(())
     }
@@ -496,7 +492,6 @@ impl MemoryDatabase {
     pub(super) fn publish_control(&mut self, position: u64, time: Timestamp) {
         let mut state = self.state.as_ref().clone();
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
-        state.end_shown_erased(time, &erased);
         state.time = Some(time);
         self.publish(position, state, Effects::default(), &ancestry::Step::Control);
     }

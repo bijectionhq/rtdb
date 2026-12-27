@@ -9,7 +9,7 @@ mod expiry_step;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{HeadState, catalog::{PageCache, roots::FollowedSuccessors}, expiry_entries::{expiry_keys, shown_ends}, live::LiveIndex};
-use rtdb_history::row_deadline::RowAddress;
+use rtdb_fold_persisted::expiry_entries::RowAddress;
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 use rtdb_typed_model::{erase::row_ends::ShownEnd, model::TableName, seek};
 use rtdb_unit_store::cache::BufferPool;
@@ -50,46 +50,15 @@ impl Collector {
         Ok(Some(CurrentRoot { head, _charge }))
     }
 
-    /// Whether an index of `member` names a row of `places` at an end that no version left of the row has ([`holds_erase`]).
-    /// `live` is what the live expiry index names of them. The entries of the `expires` tables are read here, from the newest
-    /// root, and so are the rows, each with every version that stands, whatever valid time it holds for.
-    ///
-    /// The live index is of another moment than the root, and a busy row moves its end between the two. So an end of the live
-    /// index is asked only if the erase took it: the ledger then names its entry in the `expires` table. An end that a version
-    /// had and that the erase did not take still has its entry in that table, which is of the same root as the rows.
-    ///
-    /// Where nothing tells which rows were reached, any entry in `live` holds the erase, and every entry of the `expires` tables
-    /// is held against its row.
     pub(super) async fn names_ended_row(
-        &self, member: Uuid, places: &ErasedPlaces, live: &BTreeSet<(RowAddress, i64)>,
+        &self, member: Uuid, places: &ErasedPlaces,
     ) -> Result<bool> {
         let erased = places.rows();
-        if expiry_step::holds_unread(erased.is_some(), live.len()) { return Ok(true); }
         let cut = current_roots_unbounded(self.storage.store().as_ref(), member, false).await?.cut;
         let current = self.current_root(member, cut.published.last(), &crate::storage::page_cache(self.storage.options())).await?;
-        let Some(current) = current else { return Ok(expiry_step::holds_without_root(live.len())) };
+        let Some(current) = current else { return Ok(false) };
         let (head, buffers) = (&current.head, self.storage.unshared_buffers(self.storage.options().buffer_bytes));
-        if self.live_index_names(member, head, Arc::clone(&buffers), erased, live).await? { return Ok(true); }
         self.expiry_tables_name(member, head, buffers, erased).await
-    }
-
-    /// Whether an entry of the live expiry index names an ended row, by the rows of `head`.
-    async fn live_index_names(
-        &self, member: Uuid, head: &HeadState, buffers: Arc<BufferPool>, erased: Option<&ErasedRows>, live: &BTreeSet<(RowAddress, i64)>,
-    ) -> Result<bool> {
-        let mut named = BTreeMap::<&TableRef, Vec<(Vec<u8>, i64)>>::new();
-        for (row, at) in live { named.entry(&row.table).or_default().push((row.row_key.clone(), *at)); }
-        for (table, ends) in named {
-            let index = TableName::new(&table.schema, &table.table).map(|table| seek::Index::Expires.of(&table))
-                .ok_or_else(|| corrupt(format!("The live expiry index names {table}, no typed table")))?;
-            let took = |key: &[u8], at: i64| erased.and_then(|erased| {
-                rtdb_value::place::split_key(key).map(|(place, id)| erased.names(&index, &seek::expires_key(place, at, id)))
-            });
-            for ends in ends.chunks(ENTRY_PAGE) {
-                if self.has_ended_row(member, head, &buffers, table, ends, took).await? { return Ok(true); }
-            }
-        }
-        Ok(false)
     }
 
     /// Whether an `expires` table of `head` that the erase may have reached names an ended row.

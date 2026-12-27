@@ -18,8 +18,8 @@ use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed_model::submit::HistoryWindow;
 use rtdb_value::coord::TerminalCut;
 use rtdb_fork_staging::staging::WritingForkStaging;
-use rtdb_dues::Disposition;
-use rtdb_attachment::due::{DueSet, ReportPosition};
+use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use {
     rtdb_history::fork_scope::ForkScopeFilter,
     rtdb_typed_model::submit::{AdapterHandoff, AdapterWriter},

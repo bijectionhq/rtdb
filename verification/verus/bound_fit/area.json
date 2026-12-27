@@ -79,23 +79,6 @@
         }
       ]
     },
-    "unarmed_deadline_stays_open": {
-      "defect": "An unrepresentable cutoff keeps work alive past the erase admission.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
-          "find": "        None => admission,",
-          "replace": "        None => Timestamp(i64::MAX),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
-          "function": "inflight_cutoff",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_oversized_duration_wraps": {
       "defect": "A duration longer than the entire timestamp range can shrink to zero.",
       "mutate": [

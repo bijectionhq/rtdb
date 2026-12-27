@@ -273,7 +273,7 @@
 -- The same keeper reply supplies the checked positions and the entire fixed-width seal of the own cut.
 -- A malformed reply cannot supply the bytes of an own cut.
 -- Each unflushed nonempty table contributes its own CatalogPublish position, even when one packet holds the whole group.
--- The stream-local batch file comes first, then the dirty tables in catalog name order, including receipts, local deadline edits and typed index tables.
+-- The stream-local batch file comes first, then the dirty tables in catalog name order, including receipts and typed index tables.
 -- A required SketchesDropped group consumes a further position before the root.
 -- RootPublish takes a separate position and retains the covered physical end, mapped frontier and row time of the cut.
 -- RootCovered consumes a further control position naming that publication position, physical cut and catalog digest.
@@ -288,7 +288,7 @@
 -- A later coverage control cannot enter an earlier checkpoint even when the catalog position precedes the cut.
 -- Store at most one winner per physical position in increasing position order.
 -- A retained predecessor end or either log floor still names its own basis even when a sibling has identical catalog bytes.
--- Register edits, deadline reservations and certified object writes consume no frame.
+-- Register edits and certified object writes consume no frame.
 -- Compare two admitted orders by scoped request, selected operations and application time in order.
 -- Locate each decision by counting preceding controls and decisions in its own stream, then mapping that position through its own basis.
 -- Grouping alone changes no position, but each additional boundary, file or root does.
@@ -450,9 +450,7 @@ rule ReleaseAbandonedPublication {
 -- A definite fence or authorization refusal withdraws the writer and returns its typed refusal without marking the outcome unknown.
 -- A refusal is definite only when the log holds none of the batch.
 -- A fence, authorization, cutoff, expiry, capacity, rejected, wrong-end or unbound outcome of a later group after an earlier verified group leaves the batch possibly held: only the contiguous verified prefix folds, no later verified group can fill an unresolved hole, carried pending witnesses on the unverified suffix stay preserved, and the writer withdraws or recovers while answering every write of the batch unknown (MAY_HAVE_APPLIED, resolve first) with the failure as its cause.
--- Both ordinary and deadline-reserved appends mint origin-bound observations directly from the sending `SeatedLog` (`SeatedLog::{send_group, send_group_on, append_group}`) before propagating clock bounds, advancing witnessed time or settling deadline reservations; zero-nonce append stamps are never surfaced as a raw `upper` deadline verdict.
--- A deadline-reserved append binds its send to the reserved segment via `SeatedLog::send_group_on` so a roll between reservation and send refuses unsent (`Expired`) and cancels the reservation; dropping a submitted claim or a multi-group deadline append after a verified prefix marks the sending stand unknown synchronously before releasing recovery control.
--- A rejected, wrong-end or unbound deadline-reserved append leaves its head reservation unsettled for authoritative fenced recovery, while a definite refusal cancels the reservation.
+-- Appends mint origin-bound observations directly from the sending `SeatedLog` (`SeatedLog::{send_group, send_group_on, append_group}`) before propagating clock bounds, advancing witnessed time or settling deadline reservations; zero-nonce append stamps are never surfaced as a raw `upper` deadline verdict.
 -- The cancellation is retried over the head that another annex write left, and a head that reserves nothing owes none, so a floor or ceiling raise beside a refused append does not leave a reservation that stops the writer's recovery on that segment.
 -- A reservation whose reply was lost, or whose cancellation did not land, may stand on the head or still land there, although its group was not sent.
 -- Recovery then rolls the segment even if nothing else asks for it: the roll waits for every call on the segment, the fence settles the segment's end, and the head write of the roll settles the reservation against that end and refuses every later write over an older head.
@@ -544,12 +542,10 @@ use "./history.allium" as history
 use "./log.allium" as log
 use "./read.allium" as read
 
--- The single owner nominates at most 64 automatic expiries per turn from the committed R48 deadline order through witnessed time.
+-- The owner reads the folded expiry tables at one applied cut and nominates at most 64 current entries in expiry order.
 -- Each nominated page is judged at its own ordered commit time (transaction SweepExpiredRows).
--- Its append retires the nominations, or an exact head comparison retires a page that validated without an append.
 -- An acknowledged arming can advance the timer, and an unrelated head change leaves it alone.
--- A successor writer takes the next deadline from the committed index.
--- First admission of an unindexed history and a fork or restore seed the index at the admitted history cap.
+-- A successor writer derives the next wake from those same tables.
 -- Embedded ordering can reserve one attempt on the guard footprint after a caller guard conflict.
 -- The dedicated single-log writer orders a hosted conflict's redemption in its own turn journal.
 -- The live turn and its first grant survive replay and checkpointing in the base reservation register.
@@ -1004,10 +1000,6 @@ rule GroupCommitQueuedWrites {
     -- An append of the writer's own that waits for room ends the same way, and one that finds room goes on.
     -- A batch of several keeper groups can wait for room behind a group of its own that landed, and then the command ends the wait and the batch is told as one that may be held.
     -- A writer that stays, because its move was not fenced, waits for room again.
-    -- Deadline arms and cancellations join other decided writes in arrival order, with their own receipts at their own positions.
-    -- Each exact keeper append folds deadline changes in position order, including removals and any earlier staged arms or cancellations in the group.
-    -- It waits for older appends before reserving at the head and settles the authoritative roots before any later group sends; a group whose remainder needs a roll also holds subsequent sends.
-    -- If keeper reads have yet to expose the acknowledged reservation's batch, root settlement waits for the evidence of that reservation.
     -- A failed flush reports a pending boundary root only when the retained prefix still names the boundary cut.
     -- Reporting a failure after withdrawal requires no recovered prefix and cannot reoccupy the seat.
     -- A batch goes out behind the last position sent, and a write is acknowledged only once it is applied (RTDB.Writer.Safety.append_behind_sent, ack_only_committed_applied_own; RTDB.System.Execution.GroupsInFlight.two_in_flight).
@@ -1102,7 +1094,7 @@ rule GroupCommitQueuedWrites {
     -- Missing base history, scalar counts whose inputs changed, and whole-table and catalog changes are read at the speculative head.
     -- Acknowledgement preserves the retained suffix and the snapshot generation; withdrawal, recovery, control changes affecting decisions and new lineage erasures end it.
     -- Missing preparation or an incomplete suffix requires a full first round at the ordered predecessor.
-    -- A changed cut discards deadline settlements and coverage, and refreshed counts replace all corresponding clearance evidence.
+    -- A changed cut discards coverage, and refreshed counts replace all corresponding clearance evidence.
     -- A reader outside the writer task resolves residuals, missing keys, deadline evidence, signed answer replays and reservation occupancy against the pinned predecessor.
     -- A batchable request missing receipt evidence or decision reads yields without taking a position, and later ready requests with distinct transaction keys may proceed at their exact speculative predecessors.
     -- Retries of a refreshing key remain behind its original request.
@@ -1270,7 +1262,7 @@ rule FlushOnBytesOrAge {
     -- A failed preparation appends no table entry and leaves the logged cut recoverable.
     -- After ordering the table publications the actor admits later writes while one worker prepares the frozen checkpoint, its frame chain, immutable pages and retirement evidence.
     -- For policy cuts the actor pairs an applied prefix with a keeper observation between groups.
-    -- While writes continue, the next worker resolves recorded times and surviving versions on that prefix, prepares the deadline directory trim and certifies the root.
+    -- While writes continue, the next worker resolves recorded times and surviving versions on that prefix and certifies the root.
     -- The actor checks its epoch, segment, pending cut and tip, stream, catalog, previous publication and refreshed erase ledgers before advancing retention.
     -- A later batch may extend the same prefix without invalidating the searches.
     -- A changed restore chain, window, raised floor, pin, reader lease, slot root or floor in force requires new searches.
@@ -1614,9 +1606,6 @@ invariant SpeculativeReadObservesDecided {
 
 
 -- The writer decides the interests of a commit with its rows: it ends those of the rows that it removes, takes the edits of the selected arm, then names the changed places to those that remain.
--- A commit in which an interest begins or ends records an interest checkpoint at its version, so a restore at or after it selects the registry that stood there. A commit that only arms one records none, because a restore arms every interest that it finds.
--- An ordinary write captures the registry from the predecessor's slot root. A commit that changes the registry is an append barrier for later speculative ones.
--- No interest reads or judges the admission of the changes that it is told of. Whoever may write a place may arm the deadline of an interest on it.
 -- Every write that carries a recorded admission is still checked against the roots of its cell as they stand at its decision.
 -- A displaced root reservation discards the uninstalled plan and a retry judges the winning predecessor.
 -- An ambiguous success resolves through the retained receipt and preserves the exact event identities in its committed root.
@@ -1654,7 +1643,6 @@ invariant SpeculativeReadObservesDecided {
 -- Advancing the floor keeps every surviving digest at its original position.
 -- An ordered restore authenticates the signed predecessor and publishes its marker under the held family restore party.
 -- The restore opens the original marker batch after the keepers expose its commit.
--- A birth takes the parent's aligned deadline state at the registered cut.
 -- The writer refreshes fence enrollments independently of live grants.
 -- A fence-free open admits no enrollment schema and performs no fence register read.
 -- A nonempty open or resumed drain admits custody only after the Home orders the replacement tags read for that open.
@@ -1726,10 +1714,6 @@ entity CensusFencedTenure {
 
 -- The Park for an admitted pool Move drains ordered writes and selects the keeper Move envelope in its epoch-ending CAS.
 -- Previously admitted writer operations are ordered before that fence or are refused by the keeper.
--- A restore reserves its deadline rewind in the append of its own record, so no crash separates the undone history from its deadlines.
--- A deadline rewind stages its reconciled slots, change interests and restore checkpoint in one slot-tree update.
--- It stages the matching fired entries in one fired-tree update, with both roots settled by the same head publication.
--- A pending row deadline keeps its stable identity while an adopted head waits for its published route.
 -- A burst may prepare the next contiguous append group concurrently while earlier batches are in flight, keeping waiters on the ordering owner so cancellation settles them in submission order.
 -- Resolve emits a nonempty contiguous single-epoch group paired one-to-one with its waiters.
 -- It takes the longest such prefix within the record count and estimated-byte limits. A single oversized
@@ -1895,5 +1879,4 @@ entity TableVersionAdvance {
 -- A logged group retains every physical packet's settlement evidence through apply and evidence publication.
 -- Admission sums the retained charges of the prepared records.
 -- Successful settlement projects charges in that same physical order from the covered records, including after a definite retry.
--- Deadline groups recheck earlier packets before sending a suffix and the current packet across reservation settlement.
 -- Sampling the current stand after a reply cannot replace a sending opening.

@@ -19,7 +19,7 @@ use rtdb_adapter_services::data::service::{DataRoutes, DataService};
 use rtdb_native_api::grpc::{ExactReplicaResolver, NativeService};
 use rtdb_grpc::admission::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_attachment::placement::AttachmentGeneration;
+use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
 use logkeeper_effects::{WallClock, WallTime};
 use crate::fixtures::hosted_cell::HostedCell;
@@ -304,7 +304,7 @@ impl Running {
         let node = u8::try_from(version).expect("fewer than 256 attachments");
         let seat = Arc::new(Seat::new(self.cell.writer(id, node).await));
         let serving = Arc::new(Attachment::new(
-            rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)
+            rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)
                 .with_capability_scope("pool".into(), id.as_bytes().to_vec()),
         ));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot");

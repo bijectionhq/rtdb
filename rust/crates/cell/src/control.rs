@@ -68,7 +68,7 @@ use rtdb_cell_registers::records::{
     ReceiptBirth, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope, unknown_birth,
 };
-use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
+use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
 use rtdb_cell_registers::registers::Registers;
 use rtdb_cell_registers::timing::{ACT_TIMEOUT, ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 use rtdb_cell_membership::routing::{CellRouter, RouteControl};
@@ -229,7 +229,7 @@ fn unexpected_peer_read() -> Anomaly {
 /// The birth that a create asks for, as far as its founder authority depends on it.
 struct FounderBirth<'a> {
     name: &'a DatabaseName,
-    access: &'a rtdb_attachment::tenant_access::TenantAccess,
+    access: &'a rtdb_history::attachment::tenant_access::TenantAccess,
     statement: &'a rtdb_history::lineage::BirthStatement,
     claim: IdClaim,
 }
@@ -549,7 +549,7 @@ impl ControlPlane {
                 stale_work_bound_micros: request.stale_work_bound_micros,
                 held_until_micros: Some(Provisioned::held_from(now)),
             }),
-            birth_access: Some(rtdb_attachment::tenant_access::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
+            birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
             ..NamedRecord::new(request.name.as_str(), request.statement)
         };
         self.desk.reserve_birth(&pool, db, &record).await?;
@@ -695,7 +695,7 @@ impl ControlPlane {
                 records: registers.control_records(), dialer: dialer.clone(), instance, wall: Arc::clone(&wall),
             }),
         );
-        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone(), None);
+        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
         let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let dispatcher: Arc<dyn ActDispatcher> = Arc::new(ControlDispatcher {
@@ -756,7 +756,7 @@ impl ControlPlane {
                 records: registers.control_records(), dialer: dialer.clone(), instance, wall: Arc::clone(&wall),
             }),
         );
-        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone(), None);
+        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
         let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let desk = LifecycleDesk::new(

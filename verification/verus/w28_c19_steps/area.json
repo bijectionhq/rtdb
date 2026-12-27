@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions of the successor view, client refusals at the node, names of row deadlines and signer custody failures.",
+  "summary": "Production decisions in w28 c19 steps for the listed callers.",
   "caller_sources": [
     "rust/crates/catalog/src/successors.rs",
     "rust/crates/cell-ingress/src/front.rs",
@@ -23,7 +23,6 @@
     "proof::role::role_step::is_mark": "rust/crates/history/src/row_deadline/role_step.rs",
     "proof::role::role_step::is_role_byte": "rust/crates/history/src/row_deadline/role_step.rs",
     "proof::due_signing_step::told": "rust/crates/cell-custody/src/due_signing_step.rs",
-    "proof::role::valid_role": "rust/crates/history/src/row_deadline/role.rs",
     "proof::laws::another_pool_learns_no_protocol": "verification/verus/w28_c19_steps/laws.rs",
     "proof::laws::an_admitted_protocol_is_served": "verification/verus/w28_c19_steps/laws.rs",
     "proof::laws::a_role_byte_separates_nothing": "verification/verus/w28_c19_steps/laws.rs",
@@ -101,69 +100,37 @@
     "w28_c19_role_is_digit": {
       "defect": "Refuses the digit nine.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role_step.rs",
-          "find": "b'0'..=b'9'",
-          "replace": "b'0'..=b'8'"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role_step.rs",
-          "function": "is_digit",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c19_role_is_letter": {
       "defect": "Admits the bracket after Z.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role_step.rs",
-          "find": "b'A'..=b'Z'",
-          "replace": "b'A'..=b'['"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role_step.rs",
-          "function": "is_letter",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c19_role_is_mark": {
       "defect": "Admits a full stop.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role_step.rs",
-          "find": "b'-' | b'_'",
-          "replace": "b'-' | b'.' | b'_'"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role_step.rs",
-          "function": "is_mark",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c19_role_is_role_byte": {
       "defect": "Refuses digits.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role_step.rs",
-          "find": "    is_letter(byte) || is_digit(byte) || is_mark(byte)\n",
-          "replace": "    is_letter(byte) || is_mark(byte)\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role_step.rs",
-          "function": "is_role_byte",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w28_c19_due_signing_told": {
@@ -186,18 +153,10 @@
     "w28_c19_role_valid_role": {
       "defect": "Admits a name of 65 bytes.",
       "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role.rs",
-          "find": "bytes.len() > 64",
-          "replace": "bytes.len() > 65"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/role.rs",
-          "function": "valid_role",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     }
   }

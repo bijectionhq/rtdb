@@ -228,32 +228,6 @@ fn a_pin_before_the_erase_keeps_it_pending_until_its_release() {
     assert!(!names_the_row(&db) && purged(&db, &id));
 }
 
-/// The drop of a table answers with the key of each row whose deadline it ended.
-#[test]
-fn an_erase_takes_the_key_out_of_the_receipt_that_dropped_the_table() {
-    use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    let due = Mutation::RowDeadline(RowDeadlineEdit {
-        address: RowDeadlineAddress {
-            key: Key { table: table().table_ref(), bytes: rtdb_value::place::row_key(PLACE.as_bytes(), ID.as_bytes()).into() },
-            role: "due".into(),
-        },
-        edit: rtdb_history::row_deadline::Edit::Set { at_micros: 40 },
-    });
-    apply(&mut db, 2, vec![named(ERASED[0], UNIT), due]);
-    let dropped = apply(&mut db, 3, vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
-    let Evidence::Applied { cancelled, .. } = dropped else { panic!("applied drop") };
-    assert_eq!(cancelled.len(), 1);
-    db.reclaim(Version(3)).unwrap();
-    assert!(holds_key(&db.export_full_snapshot_bytes().unwrap()), "only a receipt can name it now");
-
-    let id = erase(&mut db, 4);
-    assert!(purged(&db, &id));
-    let slot = rtdb_typed_model::submit::receipt_key(&[4; 32], &perpetual_key(3));
-    assert!(matches!(db.receipts[&slot], MemoryReceipt::Redacted { position: Version(3) }));
-    assert!(!holds_key(&db.export_full_snapshot_bytes().unwrap()));
-}
 
 #[test]
 fn a_row_written_again_keeps_its_key_and_the_erase_is_purged() {
@@ -296,25 +270,6 @@ fn a_fork_after_an_erase_holds_no_key_of_it() {
     assert!(names_the_row(&db) && !names_the_row(&fork));
 }
 
-#[test]
-fn the_next_deadline_is_the_earliest_that_still_has_to_fire() {
-    use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    assert_eq!(db.next_deadline().unwrap(), None);
-    let set = |id: u8, at_micros| Mutation::RowDeadline(RowDeadlineEdit {
-        address: RowDeadlineAddress {
-            key: Key { table: table().table_ref(), bytes: rtdb_value::place::row_key(b"one", &[id]).into() }, role: "due".into(),
-        },
-        edit: rtdb_history::row_deadline::Edit::Set { at_micros },
-    });
-    apply(&mut db, 2, vec![put(1, ERASED[0], UNIT), set(1, 40), put(3, KEPT, b"unit/kept"), set(3, 50)]);
-    assert_eq!(db.next_deadline().unwrap(), Some(Timestamp(40)));
-    erase(&mut db, 4);
-    assert_eq!(db.next_deadline().unwrap(), Some(Timestamp(50)));
-    db.fire_due_deadlines(Timestamp(50)).unwrap();
-    assert_eq!(db.next_deadline().unwrap(), None, "a deadline that fired is not armed");
-}
 
 /// A second erase of the unit finds no version, and the key that the first one left is still there.
 #[test]

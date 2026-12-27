@@ -11,7 +11,6 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseMark, ErasedIids, Slot};
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice, removal};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result, id::{EntityId, Iid, TableRef}, logical::TimeUnit, ordered::StructFields, time::Interval, timestamp::Timestamp,
@@ -85,55 +84,6 @@ pub struct RowLookup {
 }
 
 impl HeadState {
-    /// The valid time of each version of one row of `table`, the oldest commit first, with the time from which an erase takes it:
-    /// what [`rtdb_history::row_deadline::ended_slot::has_ended`] asks about at `cut`. `events` are the versions of the row at
-    /// or below `cut`, in any order, as they are stored or as the masks leave them. A version that an erase of the whole row or
-    /// a drop of its table took is left out, since each of them is a removal of its own.
-    pub fn row_slices(&self, table: &TableRef, events: &[StoredEvent], cut: Cut) -> Vec<Slice> {
-        let masks = self.snapshot().lineage_erasures().table(table);
-        let shown_from = self.meta.shown_from(table, cut.basis.version());
-        let mut slices = Vec::with_capacity(events.len());
-        for event in oldest_first(events) {
-            let header = event.header();
-            let (at, ordinal) = (header.version().transaction_version().0, header.version().ordinal());
-            let erased = masks.is_some_and(|masks| masks.slot(event.iid, event.system_from, at, ordinal) == Some(Slot::Erased));
-            match row_lookup_step::version_fate(header.op == EventOp::Erase, erased, at, shown_from) {
-                Fate::Clears => slices.clear(),
-                Fate::Hidden => {}
-                Fate::Counts => slices.push(slice_of(event, masks)),
-            }
-        }
-        slices
-    }
-
-    /// The row of an application's deadline as the folded deadline table names it, if an erase names a version of it. Of any
-    /// other row, no version is erased, so none of its deadlines has ended by the clock.
-    pub fn erased_deadline_row(&self, row: &rtdb_history::row_deadline::RowAddress) -> Result<Option<FoldedRow>> {
-        let Some(masks) = self.snapshot().lineage_erasures().table(&row.table) else { return Ok(None) };
-        let (_, iid) = self.deadline_row_ids(row)?;
-        Ok(masks.names_version_of(iid).then(|| FoldedRow { table: row.table.clone(), iid }))
-    }
-
-    /// Whether `masks`, one of which names a version of `row`, leave the row without a version, so that a deadline of it would
-    /// be all that still names its key ([`removal::names_row`]). The census says it only for the version that the row shows
-    /// now; another can lie before or after this instant of valid time. A row of which no erase names a version costs no read.
-    ///
-    /// Where the erase destroyed the key of the page before this history followed its successor, nothing tells, and the
-    /// answer is no.
-    pub async fn deadline_row_gone_under(
-        &self, storage: &Arc<BufferPool>, row: &rtdb_history::row_deadline::RowAddress,
-        masks: &rtdb_fold_core::erasure::LineageErasures,
-    ) -> Result<bool> {
-        let Some(masks) = masks.table(&row.table) else { return Ok(false) };
-        let (_, iid) = self.deadline_row_ids(row)?;
-        if !masks.names_version_of(iid) { return Ok(false); }
-        let open = self.without_masks();
-        let keys: BTreeSet<ReadKey> = [ReadKey::Point { table: row.table.clone(), iid }].into();
-        let Some(rows) = readable(&open, storage, &keys).await? else { return Ok(false) };
-        let shown_from = self.meta.shown_from(&row.table, self.cut().basis.version());
-        Ok(!removal::names_row(&versions_taken(rows.point(&row.table, iid)?, masks, shown_from)))
-    }
-
     /// The row `iid` of `table`, which an erase at `erased_at` ends. The read is made under no lineage mask, so a row a mask will
     /// end is still found, and returns no content: `groups` derives each grouped projection's payload-free group from the
     /// fields the table leaves uncovered. A row alive at the erase stays in the totals that keep erased rows, and one that had
@@ -386,39 +336,6 @@ fn admitted_deadline(expires: bool, cells: &StructFields<Value>) -> Result<Optio
         Some(_) => Err(invalid_row()),
         None => Ok(None),
     }
-}
-
-fn oldest_first(events: &[StoredEvent]) -> Vec<&StoredEvent> {
-    let mut events: Vec<&StoredEvent> = events.iter().collect();
-    events.sort_by_key(|event| event.header().precedence());
-    events
-}
-
-/// The valid time of `event`, with the time from which one of `masks` takes it.
-fn slice_of(event: &StoredEvent, masks: Option<&ErasedIids>) -> Slice {
-    let header = event.header();
-    let (at, ordinal) = (header.version().transaction_version().0, header.version().ordinal());
-    let named = masks.and_then(|masks| masks.tombstoned_at(event.iid, event.system_from, at, ordinal)).map(|(time, _)| time.0);
-    let removal = matches!(header.op, EventOp::Delete | EventOp::Erase);
-    Slice {
-        from: event.valid_time.lower().0, until: event.valid_time.upper().0, written: event.system_from.0,
-        taken: row_lookup_step::taken_at(removal, header.op == EventOp::Redacted, named),
-    }
-}
-
-/// Of each put since the last erase of the whole row, the oldest first, whether `masks` take it.
-fn versions_taken(events: &[StoredEvent], masks: &ErasedIids, shown_from: u64) -> Vec<bool> {
-    let mut taken = Vec::new();
-    for event in oldest_first(events) {
-        let header = event.header();
-        let (at, ordinal) = (header.version().transaction_version().0, header.version().ordinal());
-        match row_lookup_step::version_fate(header.op == EventOp::Erase, header.op != EventOp::Put, at, shown_from) {
-            Fate::Clears => taken.clear(),
-            Fate::Hidden => {}
-            Fate::Counts => taken.push(masks.slot(event.iid, event.system_from, at, ordinal).is_some()),
-        }
-    }
-    taken
 }
 
 /// About how many bytes the record of a mask takes for the evidence of one row.

@@ -2,9 +2,8 @@
 
 use super::*;
 use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
-use rtdb_history::row_deadline::Edit;
 use rtdb_typed_model::submit::{
-    Blinding, HistoryWindow, Key, RowDeadlineAddress, RowDeadlineEdit, interest::{ChangeInterest, InterestEdit},
+    Blinding, HistoryWindow,
     receipt_key,
 };
 
@@ -69,22 +68,6 @@ fn denied_by_guard() -> Submit {
     }
 }
 
-fn arms_a_deadline() -> Submit {
-    submission(vec![seat(2, "bob", b"unit/new"), Mutation::RowDeadline(RowDeadlineEdit {
-        address: RowDeadlineAddress {
-            key: Key { table: table().table_ref(), bytes: rtdb_value::place::row_key(b"one", &[2]).into() }, role: "due".into(),
-        },
-        edit: Edit::Set { at_micros: 40 },
-    })])
-}
-
-fn declares_an_interest() -> Submit {
-    let deadline = RowDeadlineAddress {
-        key: Key { table: table().table_ref(), bytes: rtdb_value::place::row_key(b"one", &[2]).into() }, role: "changed".into(),
-    };
-    let declare = InterestEdit::Declare(ChangeInterest { deadline, table: table(), places: None });
-    submission(vec![seat(2, "bob", b"unit/new"), Mutation::Interest(declare)])
-}
 
 fn closes_a_generation() -> Submit { submission(vec![erase_unit(&GenerationUnit { protection: [8; 32], generation: 4 }.to_unit())]) }
 
@@ -101,8 +84,6 @@ fn decisions() -> Vec<(&'static str, Submit)> {
             seat(2, "bob", b"unit/new"),
             Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() },
         ])),
-        ("deadline", arms_a_deadline()),
-        ("interest", declares_an_interest()),
         ("definition", submission(vec![other])),
         ("global", submission(vec![Mutation::SetGlobal { key: b"named".to_vec(), value_digest: [2; 32] }])),
         ("bound full", denied_by_capacity()),
@@ -184,7 +165,7 @@ fn an_unrecorded_refusal_releases_armed_pins_and_fences_the_key_across_recovery(
     let mut before = seated();
     pin(&mut before);
     let mut proposal = before.fork_snapshot();
-    let request = arms_a_deadline(); // No upper window, outside the pin's fence.
+    let request = submission(vec![seat(2, "bob", b"unit/new")]); // No upper window, outside the pin's fence.
     let (answer, decision) = decide_at(&mut proposal, &request, 4);
     assert!(matches!(answer, SubmitOrder::Refused(Refusal::OutsideWindow(_))));
     assert!(decision.is_none());
@@ -244,15 +225,13 @@ fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
 #[test]
 fn a_record_that_leaves_out_one_effect_does_not_leave_the_live_state() {
     type Omission = fn(&mut DecidedSubmit);
-    let omissions: [(&str, Submit, Omission); 8] = [
-        ("the edits of deadlines", arms_a_deadline(), |decided| decided.arm.deadlines.clear()),
-        ("the edits of interests", declares_an_interest(), |decided| decided.arm.interests.clear()),
+    let omissions: [(&str, Submit, Omission); 6] = [
         ("the closed units", submission(vec![erase_unit(b"unit/of-no-row")]), |decided| decided.arm.closed.clear()),
         ("the raised floors", closes_a_generation(), |decided| decided.arm.floors.clear()),
         ("the units of a denied arm", denied_by_capacity(), |decided| decided.units.clear()),
         ("the folds a decision read", denied_by_capacity(), |decided| decided.folded = Folded::default()),
-        ("the custody position", arms_a_deadline(), |decided| decided.cover = None),
-        ("the writes", arms_a_deadline(), |decided| decided.writes.clear()),
+        ("the custody position", submission(vec![seat(2, "bob", b"unit/new")]), |decided| decided.cover = None),
+        ("the writes", submission(vec![seat(2, "bob", b"unit/new")]), |decided| decided.writes.clear()),
     ];
     let base = seated();
     for (name, request, omit) in omissions {
@@ -362,7 +341,7 @@ fn a_record_installs_only_on_the_log_it_was_decided_on() {
         assert!(whole(&twin) == before, "{name}");
     }
     // Control: with the name of the twin's log in it, nothing else stops the record.
-    let mut forged = record(&mut base.fork_snapshot(), &arms_a_deadline());
+    let mut forged = record(&mut base.fork_snapshot(), &submission(vec![seat(2, "bob", b"unit/new")]));
     forged.predecessor = twin.state.ancestry;
     twin.install_decided(&forged).unwrap();
 }

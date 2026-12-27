@@ -48,7 +48,7 @@ use uuid::Uuid;
 
 use self::{confirmed_head::ConfirmedHead, handle_step::SeatHead, head_choice::{Health, health, retained_cut}, head_source::Source, read_progress::{AppliedProgress, MirrorEvidence}, view_cache::FreshViewCoalescer};
 use rtdb_adapter_feeds::read_capture::UnopenedHead;
-use rtdb_attachment::read_selector::ReadSelector;
+use rtdb_history::attachment::read_selector::ReadSelector;
 
 /// Rechecks the current scope of a pool reader against its placement authority.
 #[async_trait::async_trait]
@@ -394,6 +394,6 @@ fn not_held(error: Anomaly) -> Anomaly {
     let no_writer = lost_writer(&error);
     match handle_step::kept_refusal(error, no_writer) {
         Some(error) => error,
-        None => Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, "This node no longer holds the database"),
+        None => Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, "This node no longer holds the database"),
     }
 }

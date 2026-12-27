@@ -13,11 +13,10 @@ use rtdb_log::{
 };
 use prost::Message;
 
-use crate::cell::row_due::RowDueStatement;
 use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
 use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::{decode, read_proof}};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_cell::head_access::{Db, FiredRowDue};
+use rtdb_cell::head_access::Db;
 use rtdb_cell::pool_feed::{Claim, Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
     HeadSweeps, PoolFeed, PoolFeedVerifier, SealStep, WatchTime};
 use logkeeper_effects::{Monotonic, WallClock};
@@ -36,23 +35,11 @@ use pool_watch_step::{Applied, TerminalFrame};
 
 const PER_SOURCE: usize = 64;
 const CHANGE_BYTES: usize = 4 * 1024 * 1024;
-/// The most row dues one page carries.
-const ROW_DUES_PER_PAGE: usize = 128;
-
-/// The row dues one page lists, and the databases on it that hold more.
-#[derive(Default)]
-struct RowDues {
-    events: Vec<proto::RowDueEvent>,
-    clipped: Vec<Bytes>,
-}
-
 #[derive(Default)]
 struct PageChanges {
     bytes: usize,
     first: Option<proto::refusal::feed_item_position::Cell>,
     by_database: BTreeMap<Bytes, EncodedChange>,
-    /// The databases whose change on this page advanced their fired index.
-    row_due: BTreeSet<uuid::Uuid>,
     /// The databases of this page whose audience does not admit the reader. A later page asks again, because the attach of
     /// a fork gives it its audience.
     left_out: BTreeSet<uuid::Uuid>,
@@ -141,8 +128,6 @@ impl PageChanges {
 }
 
 struct ReadPage {
-    /// The check of the page's row dues, the only rows it names.
-    closure: Cleared<()>,
     page: proto::PoolWatchPage,
     full: bool,
     position: FeedPosition,
@@ -199,10 +184,6 @@ impl PoolWatch {
         Self { pool, monotonic, wall, roots }
     }
 
-    pub(super) fn sign_row_due(&self, statement: RowDueStatement) -> Reply<Bytes> {
-        let ticket = self.roots.attest(statement, self.wall.now()).map_err(|error| refusal(&error))?;
-        Ok(Bytes::from(ticket.into_bytes()))
-    }
 
     /// Mints the release of one directory page under the caller's `renewed` chain.
     pub(super) fn release_directory(
@@ -293,7 +274,7 @@ impl PoolWatch {
         if !principal.is_capability() { return Err(Reason::Forbidden(Empty {})); }
         let read = self.poll_interval(node, principal, request.feed, None, &cursors).await?;
         self.release_feed(node, node.renewed(principal).await?, &ranges)?;
-        Ok(read.closure.over(read.page))
+        Ok(Cleared::unerasable(read.page, NoErasable::Directory))
     }
 
     /// Reads one feed page from `start` and applies its changes. A page that fills before its
@@ -373,9 +354,6 @@ impl PoolWatch {
                 birth_key: &first.start,
             });
             let capability = self.admit(node, principal, request.pool.as_str(), target)?;
-            if database.is_none() {
-                row_deadlines::admit_deadline_disclosure(&capability)?;
-            }
             let feed = node
                 .access
                 .pool_feed(&self.pool)
@@ -406,19 +384,12 @@ impl PoolWatch {
                 root_set_version: self.roots.versions().cell,
                 feed_position: encoded.into(),
             };
-            let (row_dues, closure) = if database.is_none() {
-                self.row_dues(node, principal, &changes).await?
-            } else {
-                Cleared::unerasable(RowDues::default(), NoErasable::Directory)
-            }.split();
             capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
             let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|change| change.value).collect();
             let mut page = proto::PoolWatchPage {
                 changes: wire_changes,
                 position: Some(position),
                 pool_lifecycle: Vec::new(),
-                row_dues: row_dues.events,
-                clipped_row_due_databases: row_dues.clipped,
                 not_covered: Vec::new(),
                 // One poll reads no head of its own, so it has nothing to hold an owner's completeness against.
                 shard_horizons: wire_horizons(&applied.horizons, &HeadSweeps::new()),
@@ -431,7 +402,7 @@ impl PoolWatch {
                 self.state_page(node, &capability, &mut page)?;
             }
             changes.check_transport(prost::encoding::message::encoded_len(1, &page))?;
-            Ok(ReadPage { page, closure, full, position: applied.position, first: changes.first })
+            Ok(ReadPage { page, full, position: applied.position, first: changes.first })
         })
     }
 
@@ -554,55 +525,11 @@ impl PoolWatch {
             CHANGE_BYTES,
             MAX_GRPC_MESSAGE_BYTES,
         )?;
-        if pool_watch_step::notify_due(applied, matches!(change.kind, FeedChangeKind::RowDue { .. })) {
-            changes.row_due.insert(database);
-        }
         Ok(applied)
     }
 
-    /// The row dues of a page: the fired, unclaimed row deadlines of each database whose change on it advanced its fired
-    /// index, read from the pool's fired index by database, verified against the database's head and judged once per
-    /// database for the page ([`HeadAccess::clear_deadlines`]), at most [`ROW_DUES_PER_PAGE`]. The page admitted each of
-    /// those changes under the capability's read of that database's feed. The feed position passes the change either way,
-    /// so the page names each database whose dues it does not list in full, one it could not
-    /// judge or that lay past its bound of forks included.
-    async fn row_dues(&self, node: &NodeHeads, principal: &Principal, changes: &PageChanges) -> Reply<Cleared<RowDues>> {
-        let (fired, mut clipped) = self.fired_dues(node, changes).await?;
-        if fired.is_empty() {
-            return Ok(Cleared::unerasable(RowDues { events: Vec::new(), clipped: database_names(clipped) }, NoErasable::Directory));
-        }
-        let (standing, closure) = node.clear_deadlines(&self.pool, fired, |_| true).await?.split();
-        clipped.extend(standing.unjudged);
-        clipped.extend(standing.beyond);
-        let events = standing.deadlines.into_iter()
-            .map(|(due, _, lineage)| self.wire_row_due(node, principal, due, lineage)).collect::<Reply<_>>()?;
-        Ok(closure.over(RowDues { events, clipped: database_names(clipped) }))
-    }
-
-    /// What the fired index holds of each database that `changes` names as due, and the databases it was not read in full for.
-    async fn fired_dues(&self, node: &NodeHeads, changes: &PageChanges) -> Reply<(Vec<FiredRowDue>, BTreeSet<Db>)> {
-        let mut clipped = BTreeSet::new();
-        let mut fired = Vec::new();
-        let mut silent = rtdb_cell::head_access::SILENT_DATABASES;
-        for &db in &changes.row_due {
-            let db = Db(db);
-            // Nothing answers. The page names the others unread, and does not wait for each of them.
-            let Some(left) = pool_watch_step::due_limit(silent, fired.len(), ROW_DUES_PER_PAGE) else {
-                clipped.insert(db);
-                continue;
-            };
-            let read = node.access.fired_row_deadlines_of(&self.pool, db, left).await.map_err(|error| refusal(&error))?;
-            if read.clipped { clipped.insert(db); }
-            silent = pool_watch_step::silence_left(silent, read.silent, rtdb_cell::head_access::SILENT_DATABASES);
-            fired.extend(read.dues);
-        }
-        Ok((fired, clipped))
-    }
 }
 
-fn database_names(databases: BTreeSet<Db>) -> Vec<Bytes> {
-    databases.into_iter().map(|db| Bytes::copy_from_slice(db.0.as_bytes())).collect()
-}
 
 /// A position as the wire carries it, empty for none.
 fn position_bytes(position: Option<&FeedPosition>) -> Reply<Bytes> {
@@ -629,7 +556,6 @@ fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_li
         FeedChangeKind::Cold { .. } | FeedChangeKind::Quarantined => Kind::Parked,
         FeedChangeKind::Suspended => Kind::Suspended,
         FeedChangeKind::Resuming => Kind::Resumed,
-        FeedChangeKind::RowDue { .. } => Kind::Unspecified,
         FeedChangeKind::Ended(end) => ended_kind(end),
     };
     pool_watch_step::lifecycle(forked, ordinary, Kind::Forked)
@@ -1249,12 +1175,12 @@ mod audience_tests {
     #[tokio::test]
     async fn a_pool_feed_leaves_out_an_advance_of_a_database_whose_audience_does_not_admit_the_reader() {
         let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-        let fixture = Fixture::with_registers(rtdb_cell_due::due_store::DueStore::new(store.clone()));
+        let fixture = Fixture::with_registers(rtdb_cell::maintenance::due_store::DueStore::new(store.clone()));
         let within = |ordinal: u128| (u128::from(b'a') << 120) | ordinal;
         let reader = feed_range_reader(&fixture, store).await;
         let ranges = [FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
         let admitted = fixture.create("admitted", within(1)).await;
-        let foreign = fixture.bind_with_birth_access("foreign", within(2), Some(rtdb_attachment::tenant_access::TenantAccess::Hidden)).await;
+        let foreign = fixture.bind_with_birth_access("foreign", within(2), Some(rtdb_history::attachment::tenant_access::TenantAccess::Hidden)).await;
         fixture.born(foreign, &empty_root()).await.unwrap();
 
         let (node, watch) = (&fixture.heads, fixture.heads.pool_watch.as_ref().unwrap());

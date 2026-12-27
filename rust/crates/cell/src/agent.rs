@@ -40,7 +40,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{databases::{MemberWorkers, WriterDatabases}, node_dues::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
 use crate::passes::{Due, Job, Ticked, every, run_job, stopped_by};
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
-use rtdb_cell_due::{due_runner::{DueClaims, DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
+use crate::maintenance::{due_runner::{DueClaims, DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState}}, rank::MemberKey};
 use rtdb_cell_registers::{records::MemberRole, registers::ring_position};
 use rtdb_maintenance::jobs::JobDispatcher;
@@ -379,7 +379,7 @@ pub struct Agent {
 }
 
 pub struct AgentParts {
-    pub due_budget: rtdb_cell_due::due_runner::DueBudget,
+    pub due_budget: crate::maintenance::due_runner::DueBudget,
     pub network: Arc<dyn rtdb_net::Network>,
     pub job_client: MemberDialer<network_caps::Job>,
     pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
@@ -406,7 +406,7 @@ pub struct AgentParts {
 /// Presence, shard ownership and job dispatch must observe the same membership.
 struct MemberWiring {
     membership: Arc<Membership>,
-    ownership: Arc<rtdb_cell_due::due_runner::MemberShardOwnership>,
+    ownership: Arc<crate::maintenance::due_runner::MemberShardOwnership>,
     jobs: Arc<JobDispatcher>,
 }
 
@@ -415,7 +415,7 @@ fn member_wiring(
     job_client: MemberDialer<network_caps::Job>, wall: &Arc<dyn WallClock>,
 ) -> MemberWiring {
     let membership = databases.membership().unwrap_or_default();
-    let ownership = rtdb_cell_due::due_runner::MemberShardOwnership::new(Arc::clone(&membership), pool.clone(), member.clone());
+    let ownership = crate::maintenance::due_runner::MemberShardOwnership::new(Arc::clone(&membership), pool.clone(), member.clone());
     let workers = MemberWorkers::new(job_client, Arc::clone(&membership), Arc::clone(wall));
     let jobs = Arc::new(JobDispatcher::new(Arc::clone(databases.jobs()), Arc::new(workers)));
     MemberWiring { membership, ownership, jobs }
@@ -423,7 +423,7 @@ fn member_wiring(
 
 /// What the timers of a node run over.
 struct DueWiring<'a> {
-    budget: rtdb_cell_due::due_runner::DueBudget,
+    budget: crate::maintenance::due_runner::DueBudget,
     cell: Cell,
     pool: Pool,
     monotonic: Arc<dyn logkeeper_effects::Monotonic>,
@@ -431,7 +431,7 @@ struct DueWiring<'a> {
     registers: DueStore,
     log: rtdb_log::PoolLog,
     databases: Arc<dyn WriterDatabases>,
-    ownership: Arc<dyn rtdb_cell_due::due_runner::ShardOwnership>,
+    ownership: Arc<dyn crate::maintenance::due_runner::ShardOwnership>,
     register_disposal: Arc<ControlRegisterDisposal>,
     pool_acts: Arc<PoolActs>,
     residency: &'a NodeServing,
@@ -509,7 +509,7 @@ impl Agent {
             }));
             let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), Arc::clone(&logs.pools), registers.control_records());
             let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic), Arc::clone(&wall)));
-            let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), cell_id.clone(), pool.clone(), presence.node().as_str());
+            let reporter = crate::maintenance::due_runner::CellDueReporter::new(registers.clone(), cell_id.clone(), pool.clone(), presence.node().as_str());
             let acts = Arc::new(LifecycleActs::new(Arc::clone(&monotonic),
                 cell_id.clone(), pool.clone(), Arc::clone(&tenancies),
                 registers.control_records().with_route_control(Arc::clone(&route_control) as Arc<dyn rtdb_cell_registers::records::RoutePublication>), reporter, node_heads,
@@ -613,7 +613,7 @@ impl Agent {
     /// Revisit durable segment demand even with no resident writers or
     /// queue shards. Keeper time and timer repair must progress independently.
     async fn restore_collections(&self, cancellation: CancellationToken) {
-        use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
+        use crate::maintenance::due_runner::BUCKET_REVIEW_EVERY;
         let seats = self.seats();
         let records = &rtdb_reclaim_ledger::collection::CollectionRecords::new(seats.opener().store().as_ref());
         let restore = Ticked::new(BUCKET_REVIEW_EVERY, || async move {

@@ -4,7 +4,7 @@ path	function	law	types
 rust/crates/adapter-services/src/protocol/interests/interval_tree.rs	*	interest_keys::the_index_files_by_lawful_keys	JoinKey; By
 rust/crates/adapter-services/src/protocol/interests/posting_step.rs	*	interest_keys::the_index_files_by_lawful_keys	Vec<u8>; RowId; Columns; Values; By; JoinKey; Iid
 rust/crates/adapter-services/src/protocol/interests/witness_step.rs	*	write_touch::iids_are_ordered	Iid
-rust/crates/cell-due/src/due_runner/director.rs	*	text_lookup::texts_are_ordered	String
+rust/crates/cell/src/maintenance/due_runner/director.rs	*	text_lookup::texts_are_ordered	String
 rust/crates/cell-membership/src/membership/snapshot_step.rs	lookup_by_node	text_lookup::texts_are_ordered	&str
 rust/crates/cell/src/control/balancer/attach_turns.rs	*	text_lookup::texts_are_ordered	String
 rust/crates/adapter-feeds/src/read_progress/watch_step.rs	*	byte_keys::byte_strings_are_ordered, write_touch::iids_are_ordered	Vec<u8>; Iid
@@ -15,7 +15,6 @@ rust/crates/fold-core/src/erasure/closed_bounds.rs	close	write_touch::iids_are_o
 rust/crates/fold-core/src/erasure/join_step.rs	*	write_touch::iids_are_ordered, bound_erases::erased_versions_are_ordered, missed_erases::spans_are_ordered, byte_keys::digests_are_ordered	Iid; (Iid, EraseMark); Span; [u8; 16]; [u8; 32]; ([u8; 16], u64)
 rust/crates/fold-core/src/erasure/missed_step.rs	*	write_touch::iids_are_ordered, bound_erases::erased_versions_are_ordered, missed_erases::spans_are_ordered, byte_keys::digests_are_ordered	Iid; (Iid, EraseMark); Span; [u8; 32]
 rust/crates/keys/src/keyrings/edit_step.rs	ordinal_among	keyring_edit::ordinals_are_ordered	u32
-rust/crates/log/src/deadline/step.rs	over	deadline_step::digest_pairs_are_exact	(Option<[u8; 32]>, Option<[u8; 32]>)
 rust/crates/log/src/seat/claims.rs	*	seat_custody::claim_fields_are_exact	SegmentId; u64; [u8; 32]; Option<i64>
 rust/crates/scalar/src/lookup.rs	at	lawful_keys::tables_are_ordered, named_keys::the_judge_asks_with_lawful_keys	TableRef; TableName
 rust/crates/typed-engine/src/judge/bounds/charges.rs	*	named_keys::bounds_are_ordered	BoundKey

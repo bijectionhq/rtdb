@@ -20,13 +20,12 @@ pub(super) struct Beside {
     pub(super) index: bool,
     pub(super) automatic_expiries: bool,
     pub(super) erased_series: bool,
-    pub(super) emptied_rows: bool,
 }
 
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) const NOTHING: Beside = Beside {
     labels: false, renewed: false, index_changes: false, sql_tables: false, index: false, automatic_expiries: false,
-    erased_series: false, emptied_rows: false,
+    erased_series: false,
 };
 
 #[cfg(verus_keep_ghost)]
@@ -41,7 +40,6 @@ pub(super) open spec fn kept(carried: Beside, handed_on: Beside) -> bool {
     &&& carried.index ==> handed_on.index
     &&& carried.automatic_expiries ==> handed_on.automatic_expiries
     &&& carried.erased_series ==> handed_on.erased_series
-    &&& carried.emptied_rows ==> handed_on.emptied_rows
 }
 
 }
@@ -51,7 +49,7 @@ pub(super) fn loses_nothing(carried: Beside, handed_on: Beside) -> bool {
     (!carried.labels || handed_on.labels) && (!carried.renewed || handed_on.renewed)
         && (!carried.index_changes || handed_on.index_changes) && (!carried.sql_tables || handed_on.sql_tables)
         && (!carried.index || handed_on.index) && (!carried.automatic_expiries || handed_on.automatic_expiries)
-        && (!carried.erased_series || handed_on.erased_series) && (!carried.emptied_rows || handed_on.emptied_rows)
+        && (!carried.erased_series || handed_on.erased_series)
 }
 
 /// Whether the event at place `at` of a table has the ordinal `at` in its own transaction. `ordinal` is `None` for an event
@@ -78,7 +76,7 @@ mod tests {
         for carried in [
             Beside { renewed: true, ..NOTHING }, Beside { index_changes: true, ..NOTHING },
             Beside { sql_tables: true, ..NOTHING }, Beside { automatic_expiries: true, ..NOTHING },
-            Beside { erased_series: true, ..NOTHING }, Beside { emptied_rows: true, ..NOTHING },
+            Beside { erased_series: true, ..NOTHING },
         ] {
             assert!(!loses_nothing(carried, handed_on), "{carried:?}");
         }

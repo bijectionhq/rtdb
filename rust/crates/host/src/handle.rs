@@ -13,7 +13,7 @@ use rtdb_cell::agent::residency::{InUse, WakeKind};
 use rtdb_cell::databases::catalog_name;
 use rtdb_cell::peer::Verdict;
 use rtdb_cell_registers::records::ServingScope;
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell::maintenance::due_store::DueStore;
 #[cfg(feature = "servers")]
 use rtdb_adapter_services::cell::lifecycle::{DatabaseLifecycle, PoolLifecycle};
 #[cfg(feature = "servers")]

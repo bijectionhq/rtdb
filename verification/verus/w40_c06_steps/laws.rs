@@ -1,7 +1,7 @@
-//! Composition laws for the evidence of a cell, stored series values, family journals, table statistics and the interests on rows.
+//! Composition laws for the evidence of a cell, stored series values, family journals, table statistics.
 
 use crate::{
-    evidence_w40_step, interests_w40_step, journal_w40_step, memory_w40_step, numeric_w40_step,
+    evidence_w40_step, journal_w40_step, memory_w40_step, numeric_w40_step,
     stats_w40_step, takeover_w40_step, verifier_w40_step,
 };
 use vstd::prelude::*;
@@ -84,15 +84,6 @@ proof fn unchanged_statistics_follow(follows: bool, uncounted: int, sketches: in
 proof fn trackers_lead_on_and_on(one: bool, two: bool, three: Option<bool>)
     requires stats_w40_step::leads(one, Some(two)), stats_w40_step::leads(two, three),
     ensures stats_w40_step::leads(one, three),
-{
-}
-
-/// A commit that decided interests keeps none that it did not name, and one that decided none can write no entry.
-proof fn only_a_decision_changes_an_interest(declared: bool, kept: bool)
-    ensures
-        !(interests_w40_step::entry_of(declared, true, kept) is Keep),
-        interests_w40_step::unasked(true, false),
-        !interests_w40_step::unasked(false, false),
 {
 }
 

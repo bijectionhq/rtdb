@@ -8,9 +8,9 @@ use rtdb_typed_model::{
         TableName, ValidTime, Value,
     },
     submit::{
-        edit_time::written, erasure_id, interest::InterestEdit, sorts::Ask, AddResult, ChangeError, DeleteValidTime,
+        edit_time::written, erasure_id, sorts::Ask, AddResult, ChangeError, DeleteValidTime,
         ExpiredEvent, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal,
-        RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term,
+        RetainedReceipt, Submit, Term,
         UniqueCondition, UniqueRead, VersionAt, WitnessError, Write,
     },
 };
@@ -56,8 +56,6 @@ mod sweep_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replaced;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod told;
 pub mod stage_rights;
 pub use fence::judge_fence_claims;
 mod bounds;
@@ -65,9 +63,7 @@ pub use bounds::{StoredRows, goes_uncounted, settle_erased, stays_charged};
 
 use arm::{Checked, Together};
 use guard_reads::{Claim, Places, reads, registry_at};
-use removals::{Names, Takes};
 use replaced::{Edit, Standing, may_edit};
-use told::Told;
 use unique_read::{Counts, Named, counts};
 use write_gate::Written;
 
@@ -119,28 +115,14 @@ impl PreparedBatch {
         Some(())
     }
 
-    fn rebind_deadline_events(
-        row_deadlines: &mut [RowDeadlineEdited],
-        fingerprint: &Digest,
-        time: Timestamp,
-        position: Version,
-    ) {
-        for edit in row_deadlines {
-            if let Some(armed) = &mut edit.armed {
-                armed.event_id = deadline_event(fingerprint, time, position, edit.mutation_ordinal);
-            }
-        }
-    }
-
     fn rebind_outcome_position(
         outcome: &mut BatchOutcome,
         fingerprint: &Digest,
         time: Timestamp,
         position: Version,
     ) -> Option<()> {
-        let BatchOutcome::Writes { writes, row_deadlines, .. } = outcome else { return Some(()); };
+        let BatchOutcome::Writes { writes, .. } = outcome else { return Some(()); };
         Self::rebind_binding_puts(writes, position)?;
-        Self::rebind_deadline_events(row_deadlines, fingerprint, time, position);
         Some(())
     }
 
@@ -605,75 +587,6 @@ fn select_maintenance_writes<V: Predecessor>(view: &AtCommit<'_, V>, head: Head,
     Ok(None)
 }
 
-pub fn deadline_event(fingerprint: &Digest, time: Timestamp, position: Version, ordinal: u32) -> uuid::Uuid {
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.adapter.v1/row-deadline\0");
-    digest.update(fingerprint);
-    digest.update(time.0.to_be_bytes());
-    digest.update(position.0.to_be_bytes());
-    digest.update(ordinal.to_be_bytes());
-    let bytes: Digest = digest.finalize().into();
-    let mut event = [0; 16];
-    event.copy_from_slice(&bytes[..16]);
-    uuid::Builder::from_custom_bytes(event).into_uuid()
-}
-
-/// The ordinal by which the receipt of `edit` names its operation. Refused where the edit has no well-formed address.
-fn deadline_ordinal(edit: &RowDeadlineEdit, ordinal: usize) -> Result<u32, Refusal> {
-    use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, valid_role};
-    if !decision_step::row_deadline_edit_valid(valid_role(&edit.address.role), edit.address.key.bytes.len(), MAX_ROW_DEADLINE_KEY_BYTES) {
-        return Err(Refusal::RowDeadline { mutation: ordinal });
-    }
-    judge_w29_step::operation_ordinal(ordinal).ok_or(Refusal::RowDeadline { mutation: ordinal })
-}
-
-pub fn row_deadline_receipt(
-    edit: &RowDeadlineEdit, ordinal: usize, fingerprint: &Digest, time: Timestamp, position: Version,
-) -> Result<RowDeadlineEdited, Refusal> {
-    use rtdb_typed_model::submit::DeadlineMinimumArm;
-    use rtdb_history::row_deadline::Edit;
-    let mutation_ordinal = deadline_ordinal(edit, ordinal)?;
-    let armed = settled_deadline(edit, ordinal, mutation_ordinal, fingerprint, time, position)?;
-    let minimum_arm = match (edit.edit, armed) {
-        (Edit::SetMinimum { at_micros, .. }, Some(armed)) => Some(if armed.at_micros == at_micros {
-            DeadlineMinimumArm::Absolute
-        } else {
-            DeadlineMinimumArm::CommitRelative
-        }),
-        _ => None,
-    };
-    Ok(RowDeadlineEdited { mutation_ordinal, address: edit.address.clone(), armed, minimum_arm })
-}
-
-/// The deadline that `edit` leaves armed once its commit has a time. `None` where it cancels one.
-fn settled_deadline(
-    edit: &RowDeadlineEdit, ordinal: usize, mutation_ordinal: u32, fingerprint: &Digest, time: Timestamp, position: Version,
-) -> Result<Option<rtdb_history::row_deadline::Armed>, Refusal> {
-    use rtdb_history::row_deadline::{Armed, CommitTimeTerms, Edit, valid_time};
-    let invalid = || Refusal::RowDeadline { mutation: ordinal };
-    let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(time);
-    let slot_edit = edit.edit.resolve_relative(|terms| Some(match terms {
-        CommitTimeTerms::Offset(plus_micros) => relative_instant(plus_micros),
-        CommitTimeTerms::Minimum { at_micros, plus_micros } => at_micros.min(relative_instant(plus_micros)),
-    })).ok_or_else(invalid)?;
-    let armed = match slot_edit {
-        Edit::Set { at_micros } | Edit::Move { at_micros, .. } if valid_time(at_micros) =>
-            Some(Armed { at_micros, event_id: deadline_event(fingerprint, time, position, mutation_ordinal) }),
-        Edit::Cancel { event_id } if !event_id.is_nil() => None,
-        _ => return Err(invalid()),
-    };
-    if moves_unnamed(slot_edit) { return Err(invalid()); }
-    Ok(armed)
-}
-
-/// Whether an edit moves a deadline without naming the event that it moves.
-fn moves_unnamed(edit: rtdb_history::row_deadline::Edit) -> bool {
-    judge_w29_step::moves_unnamed(match edit {
-        rtdb_history::row_deadline::Edit::Move { event_id, .. } => Some(event_id.is_nil()),
-        _ => None,
-    })
-}
-
 #[derive(Clone, Copy)]
 struct BatchIdentity<'a> {
     fingerprint: &'a Digest,
@@ -958,63 +871,6 @@ fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>,
     Ok(())
 }
 
-/// The row deadlines a batch's removals cancel (NoDeadlineOutlivesItsRow): each deadline armed at the predecessor on a
-/// row the batch deletes, whose visible version it erases, or whose table it drops, reported once, at the first removal
-/// of its row. A batch's removals take effect before its own deadline edits, so what it arms itself stands, and a
-/// deadline armed on a row absent at the commit is refused ([`Refusal::RowAbsent`]).
-///
-/// A write that leaves the row in place names the deadlines of it that had ended before the batch
-/// ([`Predecessor::ended_deadlines`]). It takes the evidence away, since a slice that it hides can be compacted.
-struct Cancellations {
-    commit_time: i64,
-    /// Each row stands with its table, and each deadline with its row and its role.
-    told: Told<TableName, (TableName, Vec<u8>), (TableName, Vec<u8>, String)>,
-    cancelled: Vec<RowDeadlineCancelled>,
-}
-
-impl Cancellations {
-    fn at(commit_time: i64) -> Self { Self { commit_time, told: Told::new(), cancelled: Vec::new() } }
-
-    fn classify_write<'w>(&self, write: &'w Write) -> Option<(&'w TableName, Cow<'w, [u8]>, Takes, &'w [VersionAt])> {
-        Some(match write {
-            Write::Delete { table, key, valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) =>
-                (table, Cow::Borrowed(key.as_slice()), Takes::Evidence, &[][..]),
-            Write::Delete { table, key, .. } | Write::Erase { table, key, ends_visible: true, .. } =>
-                (table, Cow::Borrowed(key.as_slice()), Takes::Row, &[][..]),
-            Write::Drop(table) => (table, Cow::Borrowed(&[][..]), Takes::Table, &[][..]),
-            Write::Erase { table, key, versions, ends_visible: false, .. } =>
-                (table, Cow::Borrowed(key.as_slice()), Takes::Evidence, versions.as_slice()),
-            Write::Put { table, row } => (table, Cow::Owned(row.key()), Takes::Evidence, &[][..]),
-            Write::Define { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => {
-                return None;
-            }
-        })
-    }
-
-    /// Records what `write`, of operation `mutation`, removes. [`Told::note`] says which deadlines are new.
-    fn removes(&mut self, view: &impl Predecessor, mutation: u32, write: &Write) -> Result<(), Refusal> {
-        let Some((table, key, takes, erased)) = self.classify_write(write) else { return Ok(()); };
-        let row = (table.clone(), key.into_owned());
-        let names = self.told.asks(takes, table, &row);
-        let found = match names {
-            Names::Nothing => return Ok(()),
-            Names::Row => view.row_deadlines(table, Some(&row.1))?,
-            Names::Table => view.row_deadlines(table, None)?,
-            Names::Ended => view.ended_deadlines(table, &row.1, erased)?,
-        };
-        let deadlines = found.iter().map(|held| {
-            ((table.clone(), held.row_key.clone()), (table.clone(), held.row_key.clone(), held.role.clone()))
-        }).collect();
-        let told = self.told.note(names, table.clone(), row, deadlines);
-        self.cancelled.extend(found.into_iter().zip(told).filter(|(_, told)| *told).map(|(held, _)| RowDeadlineCancelled {
-            mutation_ordinal: mutation,
-            address: RowDeadlineAddress { key: Key { table: table.table_ref(), bytes: held.row_key.into() }, role: held.role },
-            armed: held.armed,
-        }));
-        Ok(())
-    }
-}
-
 /// Admits the units a removal carries, whether or not it finds a row: the answer must not tell a caller which.
 /// Refuses `Erased` for a unit this batch closes, or that an earlier erase closed, exactly as a put does.
 fn admit_removal(
@@ -1295,20 +1151,17 @@ fn materialize<'v, V: Predecessor>(
     }).flatten().collect();
     let raised = GenerationFloors::of_arm(ops);
     let predecessor_floor = |protection: &[u8; 32]| view.generation_floor(protection);
-    let mut cancellations = Cancellations::at(identity.time.0);
     let mut writes = Vec::with_capacity(initial.len());
     for (mutation, write) in initial.into_iter().enumerate() {
         if let Write::Put { table, row } = &write {
             raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;
         }
         unerased(view, &closing, &write, mutation)?;
-        cancellations.removes(view, 0, &write)?;
         labelled(&overlay, &write, mutation)?;
         append(&mut overlay, &mut writes, write)?;
     }
     let mut mutation_starts = Vec::with_capacity(ops.len());
     let mut adds = Vec::new();
-    let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
     let mut erased = ErasedVersions::default();
     let mut named = NamedErased::default();
@@ -1564,13 +1417,6 @@ fn materialize<'v, V: Predecessor>(
                 }
                 erasures.push(erasure_id(identity.position, ordinal));
             }
-            Mutation::RowDeadline(edit) => {
-                row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
-            }
-            Mutation::Interest(edit) => {
-                edit.check().map_err(|_| Refusal::InvalidMutation { mutation })?;
-                if let InterestEdit::Declare(interest) = edit { overlay.defined(&interest.table)?; }
-            }
             Mutation::ExpireIndexStage(expiry) => {
                 if stage_live_at(identity.time.0, expiry.expires_at_micros) {
                     return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
@@ -1613,7 +1459,6 @@ fn materialize<'v, V: Predecessor>(
                 raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;
             }
             unerased(view, &closing, &write, mutation)?;
-            cancellations.removes(view, ordinal, &write)?;
             append(&mut overlay, &mut writes, write)?;
         }
     }
@@ -1629,36 +1474,9 @@ fn materialize<'v, V: Predecessor>(
         Together::Unread => return Err(Refusal::UniqueUnread(unique.unread)),
         Together::Duplicate | Together::Refused => return Err(unique.cause.unwrap_or(Refusal::EvidenceUnavailable)),
     }
-    // versions that the batch leaves. An interest arms a deadline, so its edit asks the same.
-    let interests: Vec<_> = ops.iter().enumerate()
-        .filter_map(|(mutation, op)| match op { Mutation::Interest(edit) => Some((mutation, edit)), _ => None }).collect();
-    for address in row_deadlines.iter().map(|edit| &edit.address).chain(interests.iter().map(|(_, edit)| edit.deadline())) {
-        let key = &address.key;
-        let Some(table) = key.typed_table() else { continue };
-        let column = overlay.label_column(&table);
-        judged.require_place_write(column, split_key(&key.bytes).map_or(&[][..], |(place, _)| place))?;
-        let ended = DeleteValidTime::FromCommit.at(identity.time.0);
-        judged.require_ended_writes(column, ended, || Ok(overlay.slices(&table, &key.bytes)?.into_owned()))?;
-    }
-    // A deadline is armed only on a row present at the commit: live at its time in the batch's own overlay, so a row the
-    // batch puts or adds to counts and one it removes, or one expired then, does not (NoDeadlineOutlivesItsRow).
-    let armed = row_deadlines.iter().filter(|edit| edit.armed.is_some()).map(|edit| (edit.mutation_ordinal as usize, &edit.address));
-    let declared = interests.iter().filter_map(|(mutation, edit)| match edit {
-        InterestEdit::Declare(interest) => Some((*mutation, &interest.deadline)),
-        InterestEdit::Withdraw { .. } => None,
-    });
-    for (mutation, address) in armed.chain(declared) {
-        let key = &address.key;
-        let present = match TableName::new(&key.table.schema, &key.table.table) {
-            Some(table) => overlay.row(&table, &key.bytes)?.is_some(),
-            None => false,
-        };
-        if !present { return Err(Refusal::RowAbsent { mutation }); }
-    }
     take_ends(view, &mut writes)?;
     // Every operation was judged with the erased rows gone. Where the record cannot name them all, later ones name those that
     // nothing else here changes. They also settle what those rows were charged, so a bound still counts them here.
-    let mut cancelled = cancellations.cancelled;
     let left = if mutation_policy::splits_erase(view.erases_in_parts(), erasures.len()) {
         crate::erase::parts::leave(
             &mut writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES,
@@ -1670,11 +1488,6 @@ fn materialize<'v, V: Predecessor>(
     // A row named here is named whole, or this record would leave versions that no later one is owed for.
     if writes.iter().any(|write| matches!(write, Write::Erase { table, key, .. } if view.unnamed_versions(table, key) != 0)) {
         return Err(Refusal::EvidenceUnavailable);
-    }
-    if let Some(left) = &left {
-        let dropped: BTreeSet<_> = overlay.fresh.iter().map(TableName::table_ref).collect();
-        cancelled.retain(|ended| dropped.contains(&ended.address.key.table)
-            || !left.contains(&ended.address.key.table, &ended.address.key.bytes));
     }
     // Maintenance writes have no submitted ordinal.
     let arm_end = writes.len();
@@ -1696,8 +1509,7 @@ fn materialize<'v, V: Predecessor>(
     };
     writes.extend(bounded);
     Ok(BatchOutcome::Writes {
-        writes, bindings: binding_verdicts, adds, row_deadlines,
-        cancelled, erasures, rows_owed: left.map_or(0, |left| left.versions),
+        writes, bindings: binding_verdicts, adds, erasures, rows_owed: left.map_or(0, |left| left.versions),
     })
 }
 
@@ -2108,9 +1920,9 @@ impl SubmitJudge {
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         let mut reclaims = bounds::Reclaims::default();
         let outcome = materialize(&judged, submit, initial, ops, identity, &mut reclaims)?;
-        if let BatchOutcome::Writes { writes, adds, row_deadlines, cancelled, erasures, .. } = &outcome
+        if let BatchOutcome::Writes { writes, adds, erasures, .. } = &outcome
             && mutation_policy::may_validate_without_append(
-                writes.len(), adds.len(), row_deadlines.len(), cancelled.len(), erasures.len(),
+                writes.len(), adds.len(), erasures.len(),
             )
             && submit.ops.iter().all(|op| !op.answers(Ask::Append))
         {

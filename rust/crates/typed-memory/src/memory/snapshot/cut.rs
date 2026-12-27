@@ -11,7 +11,6 @@ use imbl::{ordmap::DiffItem, ordset::DiffItem as SetDiff};
 use rtdb_index::section::{Sign, SignedEntry, WideSummary};
 use rtdb_typed_model::{
     checkpoint::Catalog, generation_floor::GenerationFloor, instant::{Op, Reduction, Sample},
-    submit::{interest::DeclaredInterest, RowDeadlineAddress},
 };
 use {rtdb_value::id::TableRef, rtdb_domain::table_versions::TableVersions};
 use serde::{Serialize, de::DeserializeOwned};
@@ -151,20 +150,15 @@ pub(super) fn decode_cut(
     Ok(entry)
 }
 
-/// The registers of a cut, the definitions of its new and redefined tables, and its change interests.
+/// The registers of a cut, the definitions of its new and redefined tables.
 fn encode_registers(before: &State, state: &State, tables: &[TableEdit<'_>], out: &mut impl std::io::Write) -> Result<()> {
-    let interests = if Arc::ptr_eq(&before.interests, &state.interests) { Edits::none() } else {
-        Edits::between(declared(before), declared(state))
-    };
     let catalog = Catalog {
         definitions: tables.iter().filter(|table| table.redefined).map(|table| table.next.def.clone()).collect(),
-        interests: interests.put.into_iter().map(|(_, entry)| entry).collect(),
     };
     snapshot_write!(out, (state.ancestry.0, state.time, state.incarnation, state.custody_edep));
-    snapshot_write!(out, (catalog.encode().map_err(|_| invalid())?, interests.gone));
+    snapshot_write!(out, catalog.encode().map_err(|_| invalid())?);
     Edits::of_map(before.generation_floors.entries(), state.generation_floors.entries()).write(out)?;
     Edits::of(&before.named_globals, &state.named_globals).write(out)?;
-    Edits::of(&before.deadlines, &state.deadlines).write(out)?;
     let mut expiries = (Vec::new(), Vec::new());
     for item in before.expiries.diff(&state.expiries) {
         match item {
@@ -176,9 +170,6 @@ fn encode_registers(before: &State, state: &State, tables: &[TableEdit<'_>], out
     Edits::between(dropped(before), dropped(state)).write(out)
 }
 
-fn declared(state: &State) -> impl Iterator<Item = (RowDeadlineAddress, DeclaredInterest)> {
-    state.interests.declared().map(|entry| (entry.interest.deadline.clone(), entry.clone()))
-}
 
 fn dropped(state: &State) -> impl Iterator<Item = (&TableName, (&Option<ScopeTagColumn>, bool))> {
     state.dropped.iter().map(|(name, left)| (name, (&left.visibility, left.placed)))
@@ -187,11 +178,9 @@ fn dropped(state: &State) -> impl Iterator<Item = (&TableName, (&Option<ScopeTag
 /// Turns the registers, and returns the definitions of the tables that are new or redefined, in the order of the tables.
 fn decode_registers(input: &mut &[u8], state: &mut State, at: u64) -> Result<Vec<Defined>> {
     decode_clock(input, state, at)?;
-    let (definitions, told) = decode_catalog(input, state)?;
+    let definitions = decode_catalog(input)?;
     turn_floors(state, Edits::read(input)?)?;
     turn_globals(state, Edits::read(input)?, at)?;
-    let armed = turn_deadlines(state, Edits::read(input)?);
-    if cut_step::check_pairs(told, armed) && !state.pairs_interests() { return Err(invalid()); }
     let (gone, put): (Vec<(i64, TableName, Vec<u8>)>, Vec<(i64, TableName, Vec<u8>)>) = snapshot_read!(input);
     turn_expiries(state, gone, put)?;
     turn_dropped(state, Edits::read(input)?)?;
@@ -206,13 +195,10 @@ fn decode_clock(input: &mut &[u8], state: &mut State, at: u64) -> Result<()> {
     Ok(())
 }
 
-/// The definitions that come with a cut, and whether it changes an interest.
-fn decode_catalog(input: &mut &[u8], state: &mut State) -> Result<(Vec<Defined>, bool)> {
-    let (catalog, ended): (Vec<u8>, Vec<RowDeadlineAddress>) = snapshot_read!(input);
+fn decode_catalog(input: &mut &[u8]) -> Result<Vec<Defined>> {
+    let catalog: Vec<u8> = snapshot_read!(input);
     let catalog = Catalog::decode(&catalog).map_err(|_| invalid())?;
-    let told = !cut_step::empty_edit(ended.len(), catalog.interests.len());
-    if told { turn_interests(state, &ended, catalog.interests)?; }
-    Ok((catalog.definitions, told))
+    Ok(catalog.definitions)
 }
 
 fn turn_globals(state: &mut State, globals: Edits<Vec<u8>, Version>, at: u64) -> Result<()> {
@@ -222,13 +208,6 @@ fn turn_globals(state: &mut State, globals: Edits<Vec<u8>, Version>, at: u64) ->
     Ok(())
 }
 
-/// Returns whether a row got other slots.
-fn turn_deadlines(state: &mut State, deadlines: Edits<RowAddress, Slots>) -> bool {
-    let armed = !deadlines.is_empty();
-    for address in deadlines.gone { state.deadlines.replace(address, Slots::default()); }
-    for (address, slots) in deadlines.put { state.deadlines.replace(address, slots); }
-    armed
-}
 
 fn turn_dropped(state: &mut State, dropped: Edits<TableName, (Option<ScopeTagColumn>, bool)>) -> Result<()> {
     for name in &dropped.gone { state.dropped.remove(name).ok_or_else(invalid)?; }
@@ -236,13 +215,6 @@ fn turn_dropped(state: &mut State, dropped: Edits<TableName, (Option<ScopeTagCol
     Ok(())
 }
 
-fn turn_interests(state: &mut State, ended: &[RowDeadlineAddress], put: Vec<DeclaredInterest>) -> Result<()> {
-    let mut held: BTreeMap<_, _> = declared(state).collect();
-    for deadline in ended { held.remove(deadline).ok_or_else(invalid)?; }
-    held.extend(put.into_iter().map(|entry| (entry.interest.deadline.clone(), entry)));
-    state.interests = Arc::new(InterestRegistry::new(held.into_values())?);
-    Ok(())
-}
 
 /// A register only raises its floors, and a restore can bring lower ones back, so changed floors are made again.
 fn turn_floors(state: &mut State, edits: Edits<[u8; 32], GenerationFloor>) -> Result<()> {

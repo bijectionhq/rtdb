@@ -6,7 +6,6 @@ namespace RTDB.Link.hosted_case
 def toCase : HostedCase → RTDB.Serve.HostedCase.Case
   | .ReadRequestBytes => .ReadRequestBytes
   | .ByteBudgetedSelectors => .ByteBudgetedSelectors
-  | .DueScope => .DueScope
   | .ErasedAddress => .ErasedAddress
   | .RefusalQueryWork => .RefusalQueryWork
   | .RefusalSubmitWork => .RefusalSubmitWork
@@ -20,8 +19,6 @@ def toCase : HostedCase → RTDB.Serve.HostedCase.Case
 def toFeature : Feature → RTDB.Serve.HostedCase.Feature
   | .ReadRequestBytes => .ReadRequestBytes
   | .ByteBudgetedSelectors => .ByteBudgetedSelectors
-  | .PendingDuesScope => .PendingDuesScope
-  | .RowDueOwnerLineage => .RowDueOwnerLineage
   | .ChangeErasedAddress => .ChangeErasedAddress
   | .RefusalQueryWork => .RefusalQueryWork
   | .QueryWorkPlan => .QueryWorkPlan

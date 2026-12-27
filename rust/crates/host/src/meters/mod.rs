@@ -15,8 +15,6 @@ mod pending_retirements;
 pub(crate) use pending_retirements::register_pending_retirements;
 mod root_sizes;
 pub(crate) use root_sizes::register_root_sizes;
-mod row_dues;
-pub(crate) use row_dues::register_row_dues;
 mod unexplained;
 pub(crate) use unexplained::unexplained_changes;
 mod untaken_jobs;

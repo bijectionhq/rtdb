@@ -316,14 +316,6 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Erase.DeadlineSweep",
-      "status": "unproved"
-    },
-    {
-      "id": "lean/RTDB.Erase.DeadlineTimers",
-      "status": "unproved"
-    },
-    {
       "id": "lean/RTDB.Erase.DerivedCoverage",
       "status": "unproved"
     },
@@ -440,10 +432,6 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Erase.MovedCopies",
-      "status": "unproved"
-    },
-    {
       "id": "lean/RTDB.Erase.NamingEntries",
       "status": "unproved"
     },
@@ -532,10 +520,6 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Erase.SealedCopies",
-      "status": "unproved"
-    },
-    {
       "id": "lean/RTDB.Erase.SegmentKeyCopies",
       "status": "unproved"
     },
@@ -557,10 +541,6 @@
     },
     {
       "id": "lean/RTDB.Erase.SpentLease",
-      "status": "unproved"
-    },
-    {
-      "id": "lean/RTDB.Erase.StandingSlot",
       "status": "unproved"
     },
     {
@@ -633,10 +613,6 @@
     },
     {
       "id": "lean/RTDB.Log.MessagePosition",
-      "status": "unproved"
-    },
-    {
-      "id": "lean/RTDB.Log.NeutralAnnex",
       "status": "unproved"
     },
     {
@@ -1268,10 +1244,6 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Reclaim.CheckpointTrim",
-      "status": "unproved"
-    },
-    {
       "id": "lean/RTDB.Reclaim.Classify",
       "status": "unproved"
     },
@@ -1876,7 +1848,7 @@
       "status": "unproved"
     },
     {
-      "id": "lean/RTDB.Serve.InheritedRestore",
+      "id": "lean/RTDB.Serve.InheritedFloor",
       "status": "unproved"
     },
     {
@@ -5216,10 +5188,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/change_interest",
-      "status": "unproved"
-    },
-    {
       "id": "verus/change_page_fit",
       "status": "unproved"
     },
@@ -5524,26 +5492,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/deadline_append",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/deadline_judgement",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/deadline_listing",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/deadline_rebuild",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/deadline_step",
-      "status": "unproved"
-    },
-    {
       "id": "verus/decided_once",
       "status": "unproved"
     },
@@ -5748,10 +5696,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/due_late",
-      "status": "unproved"
-    },
-    {
       "id": "verus/due_lease",
       "status": "unproved"
     },
@@ -5772,10 +5716,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/due_page",
-      "status": "unproved"
-    },
-    {
       "id": "verus/due_pass",
       "status": "unproved"
     },
@@ -5789,14 +5729,6 @@
     },
     {
       "id": "verus/due_route",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/due_row",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/due_scan",
       "status": "unproved"
     },
     {
@@ -5865,10 +5797,6 @@
     },
     {
       "id": "verus/ended_slices",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/ended_slot",
       "status": "unproved"
     },
     {
@@ -6569,10 +6497,6 @@
     },
     {
       "id": "verus/integer_result",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/interest_cuts",
       "status": "unproved"
     },
     {
@@ -7476,10 +7400,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/pending_deadline_roots",
-      "status": "unproved"
-    },
-    {
       "id": "verus/pending_resume",
       "status": "unproved"
     },
@@ -8124,10 +8044,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/retired_erase",
-      "status": "unproved"
-    },
-    {
       "id": "verus/retired_floor",
       "status": "unproved"
     },
@@ -8429,10 +8345,6 @@
     },
     {
       "id": "verus/seat_view",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/secret_run",
       "status": "unproved"
     },
     {
@@ -8905,10 +8817,6 @@
     },
     {
       "id": "verus/swap_or_mark",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/sweep_run",
       "status": "unproved"
     },
     {
@@ -10596,10 +10504,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w33_c07_steps",
-      "status": "unproved"
-    },
-    {
       "id": "verus/w33_c08_steps",
       "status": "unproved"
     },
@@ -10637,10 +10541,6 @@
     },
     {
       "id": "verus/w34_c07_steps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/w34_c08_steps",
       "status": "unproved"
     },
     {

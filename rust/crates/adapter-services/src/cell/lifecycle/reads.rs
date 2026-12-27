@@ -51,7 +51,7 @@ impl BoundLifecycleReads {
 }
 
 /// Whether the fork was given to somebody: only Attach records an audience for it.
-fn attached(binding: &DatabaseBinding) -> bool { !matches!(binding.access, rtdb_attachment::access::AttachmentAccess::Closed) }
+fn attached(binding: &DatabaseBinding) -> bool { !matches!(binding.access, rtdb_history::attachment::access::AttachmentAccess::Closed) }
 
 /// Whether the caller reaches `database` for what it `wants`, by the `binding` of its birth. Its `actor` is compared with the
 /// audience, and its grant with the id and the birth key, never with a name.

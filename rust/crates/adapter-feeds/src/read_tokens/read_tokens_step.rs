@@ -11,21 +11,3 @@ use vstd::prelude::*;
 pub(super) fn is_own(stated: u128, own: u128) -> bool {
     stated == own
 }
-
-/// The bytes of a handle for pending dues: the keys of both ends of a range, and the names of two tables.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires 2 * key + 4 * name + 256 <= usize::MAX,
-    ensures out - 256 == (key + 2 * name) + (key + 2 * name),
-))]
-pub(super) const fn dues_handle_bytes(key: usize, name: usize) -> usize {
-    2 * key + 4 * name + 256
-}
-
-/// What sealing adds to a payload.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires payload <= sealed,
-    ensures out + payload == sealed,
-))]
-pub(super) const fn sealing_overhead(sealed: usize, payload: usize) -> usize {
-    sealed - payload
-}

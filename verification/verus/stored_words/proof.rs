@@ -13,7 +13,7 @@ pub mod record_field;
 pub mod timestamp;
 
 pub mod messages;
-pub use messages::{changes, filter, id, logical, model, row_deadline, total, Bytes, Uuid};
+pub use messages::{changes, filter, id, logical, model, total, Bytes, Uuid};
 pub mod submit {
     pub use crate::messages::submit::*;
 }
@@ -22,8 +22,6 @@ pub use messages::proto;
 
 #[path = "../../../rust/crates/tx/src/family/words.rs"]
 mod words;
-#[path = "../../../rust/crates/tx/src/family/stored_deadlines.rs"]
-mod stored_deadlines;
 
 mod laws;
 

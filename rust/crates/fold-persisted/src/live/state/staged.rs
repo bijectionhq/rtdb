@@ -120,14 +120,11 @@ pub struct StagedWrite {
     pub(super) sql_tables: Vec<SqlTable>,
     /// The signed index entries this write derives, which applying it adds to the head sections.
     pub(super) index: rtdb_index::section::IndexDelta,
-    /// The automatic row deadline changes for this ordered write's head reservation.
-    pub(super) automatic_expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>,
+    /// Changes to the folded expiry index.
+    pub(super) automatic_expiries: BTreeMap<crate::expiry_entries::ExpiryDeadline, bool>,
     /// The places of instant series that lost a sample to this write's erase, for the interests that select them. The head
     /// marks the table alone.
     pub(super) erased_series: std::collections::BTreeSet<(TableRef, Vec<u8>)>,
-    /// The rows that this write's erase leaves without a version although none of them was visible, for the interests that they
-    /// hold. The effect of an erase tells only of the visible version.
-    pub(super) emptied_rows: std::collections::BTreeSet<rtdb_history::row_deadline::RowAddress>,
     pub(super) segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -154,7 +151,6 @@ impl StagedWrite {
             index: BTreeMap::new(),
             automatic_expiries: BTreeMap::new(),
             erased_series: Default::default(),
-            emptied_rows: Default::default(),
             segments: OnceLock::new(),
         })
     }
@@ -164,13 +160,13 @@ impl StagedWrite {
     /// treats it.
     fn beside(&self) -> Beside {
         let Self {
-            order: _, tables: _, labels, renewed, index_changes, sql_tables, index, automatic_expiries, erased_series, emptied_rows,
+            order: _, tables: _, labels, renewed, index_changes, sql_tables, index, automatic_expiries, erased_series,
             segments: _,
         } = self;
         Beside {
             labels: !labels.is_empty(), renewed: !renewed.is_empty(), index_changes: !index_changes.is_empty(),
             sql_tables: !sql_tables.is_empty(), index: !index.is_empty(), automatic_expiries: !automatic_expiries.is_empty(),
-            erased_series: !erased_series.is_empty(), emptied_rows: !emptied_rows.is_empty(),
+            erased_series: !erased_series.is_empty(),
         }
     }
 
@@ -360,12 +356,12 @@ impl StagedWrite {
 
     pub fn index(&self) -> &rtdb_index::section::IndexDelta { &self.index }
 
-    pub fn with_automatic_expiries(mut self, expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>) -> Self {
+    pub fn with_automatic_expiries(mut self, expiries: BTreeMap<crate::expiry_entries::ExpiryDeadline, bool>) -> Self {
         self.automatic_expiries = expiries;
         self
     }
 
-    pub fn automatic_expiries(&self) -> &BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool> {
+    pub fn automatic_expiries(&self) -> &BTreeMap<crate::expiry_entries::ExpiryDeadline, bool> {
         &self.automatic_expiries
     }
 
@@ -375,13 +371,6 @@ impl StagedWrite {
     }
 
     pub fn erased_series(&self) -> &std::collections::BTreeSet<(TableRef, Vec<u8>)> { &self.erased_series }
-
-    pub fn with_emptied_rows(mut self, rows: std::collections::BTreeSet<rtdb_history::row_deadline::RowAddress>) -> Self {
-        self.emptied_rows = rows;
-        self
-    }
-
-    pub fn emptied_rows(&self) -> &std::collections::BTreeSet<rtdb_history::row_deadline::RowAddress> { &self.emptied_rows }
 
     /// `catalog` with the oids, placements, and side-index declarations applying this batch updates.
     pub fn register_tables(&self, catalog: &rtdb_catalog::TableCatalog) -> Result<rtdb_catalog::TableCatalog> {

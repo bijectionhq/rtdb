@@ -19,8 +19,8 @@ use super::retire_run;
 use super::*;
 use crate::lifecycle::OwnWrite;
 use rtdb_effects::plan::drive;
-use rtdb_cell_due::due_runner::row_deadlines::OwedAtMove;
-use rtdb_cell_due::selected_move::{AdoptedHead, SelectedMove};
+use crate::maintenance::succession::OwedAtMove;
+use crate::maintenance::selected_move::{AdoptedHead, SelectedMove};
 use rtdb_value::{counter::next_u64, error::behind_what_stands};
 
 /// The Move that the destination adopts: its two logs, the source head as it was checked and the fence that the head selects.
@@ -235,15 +235,8 @@ impl Seats {
         }
     }
 
-    /// Checks that the parked source head has open deadline roots, and that its cut stands on the inherited birth and floor.
     async fn prove_adoption(&self, adoption: &MoveAdoption<'_>) -> Result<()> {
         let MoveAdoption { from_log, log, old, fence, .. } = *adoption;
-        if !matches!(
-            rtdb_log::deadline::RowDeadlineHead::from_head(&old.head).map_err(log_error)?,
-            rtdb_log::deadline::RowDeadlineHead::Open(_)
-        ) {
-            return Err(log_error(Refusal::InvalidBasis));
-        }
         let MoveMembership { inherited_version, read } = self.move_membership(from_log, &old.head).await?;
         if log.scoped_heads().is_some() {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
@@ -292,23 +285,17 @@ impl Seats {
     async fn stage_moved_dues(
         &self, guard: &MoveGuard<'_>, id: uuid::Uuid, destination: &DatabaseLog, adopted: &Versioned<Head>,
     ) -> Result<()> {
-        let open = match rtdb_log::deadline::RowDeadlineHead::from_head(adopted).map_err(log_error)? {
-            rtdb_log::deadline::RowDeadlineHead::Open(roots) => Some(roots),
-            rtdb_log::deadline::RowDeadlineHead::Frozen { .. } | rtdb_log::deadline::RowDeadlineHead::Gone => None,
-        };
-        let roots = movement_step::deadline_roots(open).map_err(|()| log_error(Refusal::InvalidBasis))?;
         let head = AdoptedHead::new(destination, id);
         // The move froze the head and parked it at a complete checkpoint, so its newest root holds all that it owes.
         let reader = self.databases.reader_database(DatabaseId::from(guard.database().0)).await?;
         reader.load_newest_root().await?;
         let opener = self.databases.opener();
         let owed = OwedAtMove {
-            roots,
             set: reader.due_report(Disposition::Parked).await?.1,
             index_stages: reader.applied_index_stages(&opener.buffers(), &opener.settings().memory).await?,
         };
-        rtdb_cell_due::due_runner::row_deadlines::stage_move(
-            &self.registers, &SelectedMove::new(guard, &head), destination, &owed, self.node.as_str(), &self.databases.opener().settings().memory,
+        crate::maintenance::succession::stage_move(
+            &self.registers, &SelectedMove::new(guard, &head), &owed, self.node.as_str(),
         ).await
     }
 
@@ -428,14 +415,7 @@ impl Seats {
     async fn settle_leaving(&self, db: Db, log: &DatabaseLog, leaving: LeavingHead) -> Result<LeaveTold> {
         use leave_run::Told;
 
-        Ok(if log.read_annex(&leaving.observed.head).await.map_err(log_error)?.row_deadline_append.is_none() {
-            Told::Settled(leaving)
-        } else {
-            let head = log.settle_row_deadline_append(leaving.observed.into_head()).await.map_err(write_error)?;
-            let observed = self.observe(db).await?.ok_or_else(no_head)?;
-            if observed.head != head { return Err(head_moved(db, "the settled Move cut changed")); }
-            Told::Settled(LeavingHead { observed, standing: leaving.standing })
-        })
+        Ok(Told::Settled(leaving))
     }
 
     /// Fences the parked head at `version`, the one that was read before the route was checked again.
@@ -503,7 +483,7 @@ impl Seats {
                 // the database there. So the head is read again before each removal, and once more after the last.
                 let head = AdoptedHead::new(destination, id);
                 let selected = SelectedMove::new(guard, &head);
-                rtdb_cell_due::due_runner::row_deadlines::retire_move(
+                crate::maintenance::succession::retire_move(
                     &self.registers, &self.cell, &selected,
                 ).await?;
                 let version = next_u64(adopted.head.version.0, || log_error(Refusal::Exhausted))?;
@@ -547,7 +527,7 @@ impl Seats {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use rtdb_cell_due::due_store::DueStore;
+    use crate::maintenance::due_store::DueStore;
     use uuid::Uuid;
     use crate::{
         lifecycle::acts::MoveFenceTarget,

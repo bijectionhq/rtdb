@@ -589,7 +589,7 @@ mod tests {
         let issued = ClientKey::until(Timestamp::MAX, b"order-7-nonce-16").unwrap();
         let decided = |outcome, admission| NativeReceipt {
             key: issued.native_ledger_key(), basis: Cut::new([2; 16], 9), system_time: Timestamp(10), outcome,
-            replayed: false, unreadable_by: None, cancelled_deadlines: Vec::new(), admission,
+            replayed: false, unreadable_by: None, admission,
         };
         let damaged = rtdb_schema_vocab::event::EventAdmission::from_encoded(&[0xFF]).unwrap();
         for undelivered in [

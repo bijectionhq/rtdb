@@ -56,7 +56,7 @@ pub struct ParkedFloorParts {
     pub adapter_receipt_retention: Duration,
     pub successors: Arc<dyn SuccessorSource>,
     pub masking_marks: Option<MaskingMarks>,
-    pub due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
+    pub due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
     pub frame_facts: &'static dyn FrameFacts,
     pub head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
 }
@@ -83,7 +83,7 @@ pub struct ParkedFloor {
     adapter_receipt_retention: Duration,
     successors: Arc<dyn SuccessorSource>,
     masking_marks: Option<MaskingMarks>,
-    due_reporter: Option<Arc<dyn rtdb_dues::DueReporter>>,
+    due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
     frame_facts: &'static dyn FrameFacts,
     head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
 }
@@ -261,7 +261,7 @@ impl DomainFloor for ParkedFloor {
         ParkedFloor::retention_floor(self, log, head, witnessed).await
     }
 
-    fn due_reporter(&self) -> Option<&Arc<dyn rtdb_dues::DueReporter>> { self.due_reporter.as_ref() }
+    fn due_reporter(&self) -> Option<&Arc<dyn rtdb_fold_persisted::obligations::DueReporter>> { self.due_reporter.as_ref() }
 
     fn masking_marks(&self) -> Option<&MaskingMarks> { self.masking_marks.as_ref() }
 

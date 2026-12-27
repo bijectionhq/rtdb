@@ -16,8 +16,7 @@
     "rust/crates/typed-model/src/submit/decision/leaf.rs",
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/typed-model/src/fence.rs",
-    "rust/crates/typed-model/src/model.rs",
-    "rust/crates/history/src/row_deadline.rs"
+    "rust/crates/typed-model/src/model.rs"
   ],
   "required_functions": {
     "proof::leaf::text": "verification/verus/decision_encoding/leaf.rs",
@@ -347,7 +346,6 @@
       ]
     },
     "a_deadline_address_has_no_schema": {
-      "defect": "The address of a row deadline is written without its schema.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
@@ -359,23 +357,6 @@
         {
           "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "put_address",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "an_armed_deadline_has_no_time": {
-      "defect": "An armed deadline is written without its instant.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "find": "    to.word(*at_micros as u64);\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "function": "put_armed",
           "category": "assertion failed"
         }
       ]

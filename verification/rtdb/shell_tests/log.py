@@ -870,8 +870,6 @@ class LogShellTests(ShellCase):
              "seal, &self.path, self.replication)",
              ("seal, &self.path, logkeeper_contract::Replication::Standard)",
               f"seal, &self.path, {local})")),
-            ("row-deadline-head", "settling a row append verifies the end and whole authenticated group before selecting new roots",
-             "!segment.genesis.well_formed_with_replication(replication)", (f"!segment.genesis.well_formed_with_replication({local})",)),
             ("restorable-floor", "the terminal entry checks its ending, its settled successors and the identity of each local predecessor",
              "!current.genesis.well_formed_with_replication(self.verifier.now().replication())",
              (f"!current.genesis.well_formed_with_replication({local})",)),
@@ -1164,10 +1162,7 @@ class LogShellTests(ShellCase):
         for law, original, replacement in (
             (atomic, "reserved, at.0, staged_here", "reserved, floor.position, staged_here"),
             (atomic, "(annex.floor, annex.floor_lsn), (floor, at),", "(annex.floor, None), (floor, at),"),
-            (atomic, "(floor, at), annex.row_deadlines.slots,", "(floor, Lsn(floor.position)), annex.row_deadlines.slots,"),
-            (atomic, "annex.row_deadlines.slots, trim.map(|trim| trim.to),", "annex.row_deadlines.slots, None,"),
             (atomic, "raise::trim_ready(version.0, trim.over.0,", "raise::trim_ready(version.0, version.0,"),
-            (atomic, "trim.over.0, annex.has_pending_row_deadline_append()", "trim.over.0, false"),
             (atomic, "if !raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position)", "if false"),
             (projected, "self.pin.map(|pin| pin.0)", "None"),
             (projected, "head.meta.oldest_pin().map(|pin| pin.0)", "None"),
@@ -1968,17 +1963,6 @@ class LogShellTests(ShellCase):
              ("", "let _ = self.scoped_heads().map(|registers| registers.bind_loss_asker(self.clone()));")),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, mutants)
-
-    def test_a_terminal_seal_freezes_the_decided_deadline_roots(self):
-        for law, original, mutants in (
-            ("the frozen row deadline root is written by the terminal head CAS",
-             "annex.retained_deadline_slots = roots.slots;",
-             ("",)),
-            ("the frozen row deadline root is written by the terminal head CAS",
-             "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };",
-             ("annex.row_deadlines = RowDeadlineRoots { slots: None, fired: None };", "",)),
-        ):
-            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
     def test_a_call_takes_only_a_checkpoint_that_was_made(self):
         shell = "checkpoint-made"

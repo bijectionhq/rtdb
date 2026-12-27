@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the claims of a draining node and for the halves, places and stated size of an IID filter.",
   "caller_sources": [
-    "rust/crates/cell-due/src/due_runner/claims.rs",
+    "rust/crates/cell/src/maintenance/due_runner/claims.rs",
     "rust/crates/format/src/trie/bloom.rs"
   ],
   "flags": [
@@ -12,7 +12,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::claims_step::may_claim": "rust/crates/cell-due/src/due_runner/claims/claims_step.rs",
+    "proof::claims_step::may_claim": "rust/crates/cell/src/maintenance/due_runner/claims/claims_step.rs",
     "proof::filter_step::halves": "rust/crates/format/src/trie/filter_step.rs",
     "proof::filter_step::place": "rust/crates/format/src/trie/filter_step.rs",
     "proof::filter_frame::bits_for": "rust/crates/format/src/trie/filter_frame.rs",
@@ -43,14 +43,14 @@
       "defect": "Lets a node that drains claim another due item.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/claims/claims_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/claims/claims_step.rs",
           "find": "    !closed\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_runner/claims/claims_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_runner/claims/claims_step.rs",
           "function": "may_claim",
           "category": "postcondition not satisfied"
         }

@@ -35,7 +35,6 @@ pub(crate) enum StandingTag {
 pub(crate) enum ClassifiedChange {
     Ended,
     Quarantined,
-    RowDue,
     Suspended,
     Resuming,
     Hot,
@@ -56,16 +55,14 @@ pub(crate) struct PageDisposition {
     out is None <==> ((standing is Ended) != (head is End)),
     out == Some(ClassifiedChange::Ended) <==> (standing is Ended && head is End),
     out == Some(ClassifiedChange::Quarantined) <==> (standing is Quarantined && !(head is End)),
-    out == Some(ClassifiedChange::RowDue) <==> (!(standing is Ended) && !(standing is Quarantined) && !(head is End) && row_due),
-    out == Some(ClassifiedChange::Suspended) <==> (standing is Suspended && !(head is End) && !row_due),
-    out == Some(ClassifiedChange::Resuming) <==> (standing is Resuming && !(head is End) && !row_due),
-    out == Some(ClassifiedChange::Hot) <==> (standing is Serving && head is Hot && !row_due),
-    out == Some(ClassifiedChange::Cold) <==> (standing is Serving && head is Cold && !row_due),
+    out == Some(ClassifiedChange::Suspended) <==> (standing is Suspended && !(head is End)),
+    out == Some(ClassifiedChange::Resuming) <==> (standing is Resuming && !(head is End)),
+    out == Some(ClassifiedChange::Hot) <==> (standing is Serving && head is Hot),
+    out == Some(ClassifiedChange::Cold) <==> (standing is Serving && head is Cold),
 ))]
 pub(crate) fn classify_head_step(
     head: HeadShape,
     standing: StandingTag,
-    row_due: bool,
 ) -> Option<ClassifiedChange> {
     match standing {
         StandingTag::Ended => match head {
@@ -78,16 +75,16 @@ pub(crate) fn classify_head_step(
         },
         StandingTag::Suspended => match head {
             HeadShape::End => None,
-            HeadShape::Hot | HeadShape::Cold => Some(if row_due { ClassifiedChange::RowDue } else { ClassifiedChange::Suspended }),
+            HeadShape::Hot | HeadShape::Cold => Some(ClassifiedChange::Suspended),
         },
         StandingTag::Resuming => match head {
             HeadShape::End => None,
-            HeadShape::Hot | HeadShape::Cold => Some(if row_due { ClassifiedChange::RowDue } else { ClassifiedChange::Resuming }),
+            HeadShape::Hot | HeadShape::Cold => Some(ClassifiedChange::Resuming),
         },
         StandingTag::Serving => match head {
             HeadShape::End => None,
-            HeadShape::Hot => Some(if row_due { ClassifiedChange::RowDue } else { ClassifiedChange::Hot }),
-            HeadShape::Cold => Some(if row_due { ClassifiedChange::RowDue } else { ClassifiedChange::Cold }),
+            HeadShape::Hot => Some(ClassifiedChange::Hot),
+            HeadShape::Cold => Some(ClassifiedChange::Cold),
         },
     }
 }

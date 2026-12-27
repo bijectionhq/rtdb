@@ -23,8 +23,6 @@ service Cell {
   rpc SealsAfter(SealsAfterRequest) returns (SealsAfterReply);
   rpc RestoreChain(RestoreChainRequest) returns (RestoreChainReply);
   rpc ForkFilterOpening(ForkFilterOpeningRequest) returns (ForkFilterOpeningReply);
-  rpc ArmedDeadlines(ArmedDeadlinesRequest) returns (ArmedDeadlinesReply);
-  rpc FiredDeadlines(FiredDeadlinesRequest) returns (FiredDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
   rpc WriterContinuation(WriterContinuationRequest) returns (WriterContinuationReply);
   rpc DatabaseEnd(DatabaseEndRequest) returns (DatabaseEndReply);

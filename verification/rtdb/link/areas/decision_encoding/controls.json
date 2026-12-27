@@ -2,8 +2,6 @@
   {
     "name": "adds_and_deadlines_swapped",
     "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "find": "many_layout(adds) + many_layout(row_deadlines)",
-    "replace": "many_layout(row_deadlines) + many_layout(adds)",
     "theorem": "link_applied_layout"
   },
   {

@@ -2,7 +2,6 @@
   "summary": "Pure decisions for the acts of a park, the listing of the page sweep, the cuts of a family manifest and the expiry indexes of a writer.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/parking.rs",
-    "rust/crates/row-deadline-store/src/page_sweep.rs",
     "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
     "rust/crates/writer/src/pipeline/expiry.rs"
   ],
@@ -17,9 +16,6 @@
     "proof::parking_w35_step::is_spent": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
     "proof::parking_w35_step::pause_millis": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
     "proof::parking_w35_step::arms_pass": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
-    "proof::page_sweep_w35_step::is_full": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
-    "proof::page_sweep_w35_step::after_listing": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
-    "proof::page_sweep_w35_step::delete_from": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
     "proof::manifest_w35_step::source_of": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
     "proof::manifest_w35_step::image_bytes": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
     "proof::expiry_w35_step::holds_rows": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
@@ -87,52 +83,28 @@
     "w35_c02_sweep_is_full": {
       "defect": "Lists on past the size of a round.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
-          "find": "    round <= found\n",
-          "replace": "    round < found\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
-          "function": "is_full",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w35_c02_sweep_after_listing": {
       "defect": "Rests although the listing goes on.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
-          "find": "        AfterListing::Continue\n",
-          "replace": "        AfterListing::Rest\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
-          "function": "after_listing",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w35_c02_sweep_delete_from": {
       "defect": "Deletes nothing of a listing that is longer than one beat.",
       "mutate": [
-        {
-          "file": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
-          "find": "{ listed - most }",
-          "replace": "{ listed }"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
-          "function": "delete_from",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w35_c02_manifest_source_of": {

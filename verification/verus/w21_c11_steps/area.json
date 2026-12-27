@@ -5,7 +5,6 @@
     "rust/crates/dr-recovery/src/family_head/recovery/shipped.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs",
     "rust/crates/columnar/src/iid.rs",
-    "rust/crates/keys/src/database_secret.rs",
     "rust/crates/tx/src/typed/cells/columnar.rs",
     "rust/crates/cell/src/control/partner_node.rs",
     "rust/crates/host/src/config/domain.rs"
@@ -39,14 +38,6 @@
     "proof::values_funded_step::run_end16": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::run_end32": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::run_end64": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-    "proof::database_secret_step::derivation_parts": "rust/crates/keys/src/database_secret_step.rs",
-    "proof::database_secret_step::wrapping_parts": "rust/crates/keys/src/database_secret_step.rs",
-    "proof::database_secret_step::public_name": "rust/crates/keys/src/database_secret_step.rs",
-    "proof::database_secret_step::cached_key": "rust/crates/keys/src/database_secret_step.rs",
-    "proof::database_secret_step::absent_or_failed": "rust/crates/keys/src/database_secret_step.rs",
-    "proof::database_secret_step::served": "rust/crates/keys/src/database_secret_step.rs",
-    "proof::database_secret_step::finish": "rust/crates/keys/src/database_secret_step.rs",
-    "proof::database_secret_step::read_record": "rust/crates/keys/src/database_secret_step.rs",
     "proof::columnar_step::plain": "rust/crates/tx/src/typed/cells/columnar_step.rs",
     "proof::columnar_step::non_null": "rust/crates/tx/src/typed/cells/columnar_step.rs",
     "proof::columnar_step::visible_label": "rust/crates/tx/src/typed/cells/columnar_step.rs",
@@ -147,137 +138,73 @@
     "w21_c11_database_secret_derivation_parts": {
       "defect": "Derives under the database before the purpose.",
       "mutate": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "find": "    [purpose, database]\n}",
-          "replace": "    [database, purpose]\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "function": "derivation_parts",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w21_c11_database_secret_wrapping_parts": {
       "defect": "Reverses the two parts of the wrapping binding.",
       "mutate": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "find": "    (database, record)\n}",
-          "replace": "    (record, database)\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "function": "wrapping_parts",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w21_c11_database_secret_public_name": {
       "defect": "Discards the authenticated prefix.",
       "mutate": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "find": "    name\n}",
-          "replace": "    [0u8; 16]\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "function": "public_name",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w21_c11_database_secret_cached_key": {
       "defect": "Forgets a live cached key.",
       "mutate": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "find": "    match cached { Some((held, _)) => Some(held), None => None }\n}",
-          "replace": "    None\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "function": "cached_key",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w21_c11_database_secret_absent_or_failed": {
       "defect": "Reports an unreadable secret as absent.",
       "mutate": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "find": "    match failure { Some(error) => Err(error), None => Ok(None) }\n}",
-          "replace": "    Ok(None)\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "function": "absent_or_failed",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w21_c11_database_secret_served": {
       "defect": "Drops a successfully opened lease.",
       "mutate": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "find": "        Ok((key, _)) => Ok(Some(key)),\n        Err(failure) => absent_or_failed(failure),",
-          "replace": "        Ok((_, _)) => Ok(None),\n        Err(failure) => absent_or_failed(failure),"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "function": "served",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w21_c11_database_secret_finish": {
       "defect": "Loses the winning read-back key.",
       "mutate": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "find": "            Some(key) => Ok(key),",
-          "replace": "            Some(_) => Err(None),"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "function": "finish",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w21_c11_database_secret_read_record": {
       "defect": "Confuses a failed read with a missing record.",
       "mutate": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "find": "        Err(error) => Some(Err(error)),",
-          "replace": "        Err(_) => None,"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/keys/src/database_secret_step.rs",
-          "function": "read_record",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w21_c11_columnar_plain": {

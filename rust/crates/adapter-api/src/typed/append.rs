@@ -27,44 +27,7 @@ fn permit(digest: &[u8]) -> Result<(), Status> {
     require(append_step::permit_digest(digest.len()), "adapter permit digest must be 32 bytes")
 }
 
-fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
-    use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, valid_role};
 
-    let address = edit
-        .address
-        .as_ref()
-        .ok_or_else(|| invalid_request_status("missing row deadline address"))?;
-    table(address.table.as_ref())?;
-    require(
-        append_step::deadline_address(address.row_key.len(), MAX_ROW_DEADLINE_KEY_BYTES, valid_role(&address.purpose)),
-        "invalid row deadline address",
-    )?;
-    let valid = match edit.edit.as_ref() {
-        Some(edit) => valid_edit(edit)?,
-        None => false,
-    };
-    require(valid, "invalid row deadline edit")
-}
-
-fn valid_edit(edit: &proto::row_deadline_edit::Edit) -> Result<bool, Status> {
-    use proto::row_deadline_edit::Edit;
-    use rtdb_history::row_deadline::valid_time;
-
-    Ok(match edit {
-        Edit::SetAtMicros(at) => valid_time(*at),
-        Edit::Move(movement) => {
-            let timed = valid_time(present("row_deadline.move.at_micros", movement.at_micros).map_err(field_refused)?);
-            append_step::both(timed, append_step::event_named(&movement.event_id))
-        }
-        Edit::Cancel(cancel) => append_step::event_named(&cancel.event_id),
-        Edit::SetAtCommitTimePlusMicros(_) => true,
-        Edit::MoveAtCommit(movement) => {
-            present("row_deadline.move_at_commit.commit_time_plus_micros", movement.commit_time_plus_micros).map_err(field_refused)?;
-            append_step::event_named(&movement.event_id)
-        }
-        Edit::SetMinimum(terms) => append_step::both(terms.at_micros.is_some_and(valid_time), terms.commit_time_plus_micros.is_some()),
-    })
-}
 
 fn mutations(
     mutations: &[proto::Mutation],
@@ -102,7 +65,7 @@ fn schema_shape(mutation: &proto::Mutation) -> Result<(), Status> {
         }
         None | Some(
             Op::Put(_) | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
-            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
         ) => {}
     }
     Ok(())
@@ -120,7 +83,7 @@ fn row_shape(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Stat
         Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
         None | Some(
             Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::InstantSeries(_)
-            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
         ) => {}
     }
     Ok(())
@@ -134,8 +97,7 @@ fn change_shape(mutation: &proto::Mutation, _mutation_index: u32) -> Result<(), 
         Some(Op::AtomicAdd(d)) => table(d.table.as_ref())?,
         None | Some(
             Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
-            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_)
-            | Op::Interest(_)
+            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::Erase(_) | Op::Floor(_)
         ) => {}
     }
     Ok(())
@@ -156,8 +118,6 @@ fn upkeep_shape(mutation: &proto::Mutation) -> Result<(), Status> {
             table(floor.table.as_ref())?;
             permit(&floor.permit_digest)?;
         }
-        Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
-        Some(Op::Interest(edit)) => { super::interest_from_wire(edit)?; }
         None | Some(
             Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
             | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)

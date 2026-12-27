@@ -1047,7 +1047,6 @@ pub enum SealError<F = std::convert::Infallible> {
     /// Reveal a fork source only if it belongs to the requested parent.
     WrongParent(Option<FamilyCut>),
     ChildAdvanced,
-    OutstandingWork,
     NotReserved(Id),
     WrongCut(Id),
     WrongFilter(Id),
@@ -1158,12 +1157,10 @@ impl<A: FamilyWriters> FamilySet<A> {
         &self, family: &Family, parent: &MemoryDatabase, expected: FamilyCut, child: Option<&MemoryDatabase>, suspended: bool,
     ) -> family_step::Seal {
         let kind = child.and_then(|db| self.fork_kind(db.id));
-        // At its birth frame Continue has rebound every deadline and change interest.
         family_step::seal(
             expected.agrees(parent.family_cut()), child.is_some_and(|db| self.descends(family, parent, expected, db)),
             child.is_some_and(|db| self.published(db.id)), matches!(kind, Some(ForkKind::WholeBranch | ForkKind::Continue)),
             suspended, child.is_some_and(|db| db.first_frame_position() == Some(db.head)),
-            kind == Some(ForkKind::Continue), !parent.state.deadlines.is_empty(),
         )
     }
 
@@ -1190,7 +1187,6 @@ impl<A: FamilyWriters> FamilySet<A> {
                 child_fence.ok_or_else(|| invalid("Missing successor suspension"))?,
             )),
             family_step::Seal::ChildAdvanced => Err(SealError::ChildAdvanced),
-            family_step::Seal::OutstandingWork => Err(SealError::OutstandingWork),
             family_step::Seal::Admit => {
                 let route = TerminalRoute::Successor { child: child.ok_or(SealError::WrongParent(None))?.id, retention };
                 Ok(family.seal(DatabaseId(parent.id), Terminal { cut: parent.cut(), expired: false, route }))

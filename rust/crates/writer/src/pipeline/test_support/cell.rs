@@ -30,7 +30,7 @@ pub const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
 const LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
 
 /// The directory's conditional store as a decorator of its provider leaf: its writes fail while `failing` is set, and it
-/// counts the reads of masking marks and row-deadline suspensions.
+/// counts the reads of masking marks.
 pub struct Marks {
     inner: Arc<dyn rtdb_blob::BlobStore>,
     pub failing: std::sync::atomic::AtomicBool,
@@ -367,7 +367,6 @@ impl Cell {
             reclaim: Arc::new(FixtureCollection { passes: passes.clone(), reach: ByReachability::new(key_retirement()) }),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()),
-                row_deadline_store: Some(rtdb_row_deadline_store::DeadlineStore::in_memory()),
                 ..PoolPorts::isolated()
             },
         }).expect("fresh root cache");

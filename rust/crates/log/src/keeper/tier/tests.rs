@@ -431,75 +431,6 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
     ));
 }
 
-#[tokio::test(start_paused = true)]
-async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use crate::{CellLimits, PoolLog, restorable_floor::RestorableFloor};
-    use logkeeper_contract::{Birth, FeedKey, Head, Lsn};
-
-    let cell = cell_named("cell");
-    let source_pool = pool_named("source");
-    let target_pool = pool_named("target");
-    let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let registers = Arc::new(MemoryRegisters::new());
-    let keys = Arc::new(MemorySegmentKeys::new());
-    let open = |node: u8, pool: &PoolId| LogTier::new(
-        super::KeeperBoundary::standard(keepers.port([node; 32], NodeId(node.into()), cluster(&cell), group_id(&pool)), Placement::Static(keepers.members())),
-        registers.clone(), cell.clone(), pool.clone(),
-        1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
-        crate::keeper::node_ports(&rtdb_effects::system::effects()),
-    ).unwrap();
-    let database = uuid::Uuid::from_u128(41);
-    let at = |tier: &LogTier, pool: &PoolId| PoolLog::new(
-        tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool: pool.clone() },
-    ).with_scoped_heads(tier.scoped_heads()).database(database);
-
-    let source = at(&open(1, &source_pool), &source_pool);
-    let target = at(&open(2, &target_pool), &target_pool);
-    let feed_key = FeedKey::new(b"orders-cut".to_vec()).unwrap();
-    let birth = Birth { feed_key: feed_key.clone(), ..Birth::empty(log_id(source.db.db), NO_ROOT) };
-    source.heads().birth(&source.db, birth).await.unwrap();
-    let initial = source.observe_head().await.unwrap();
-    let id = uuid::Uuid::from_u128(88);
-    let order = Bytes::from_static(b"selected move");
-    source.fence_parked_for_move(&initial, id, order.clone()).await.unwrap();
-    let fenced = source.observe_head().await.unwrap();
-    assert!(matches!(fenced.head.value, Head::Sealed { .. }));
-    assert_eq!(fenced.head.version.0, initial.head.version.0 + 1);
-    assert_eq!(fenced.head.value, initial.head.value);
-    assert_eq!(fenced.cut, initial.cut);
-    assert_eq!(fenced.feed_key().unwrap(), Some(feed_key.clone()));
-
-    let refusal = |error| matches!(error, WriteError::Definite(Refusal::JudgeRefused { code, detail })
-        if code == crate::errors::MOVING.name && detail == id.to_string());
-    let wake = Next::Open { checkpoint: None, last_allowed: None };
-    assert!(refusal(source.seal(fenced.head.version, wake.clone()).await.err().unwrap()));
-    assert!(refusal(source.raise_restorable_floor(source.observe_head().await.unwrap(), RestorableFloor::default(), Lsn(0)).await.unwrap_err()));
-    assert!(refusal(source.record_collection(&fenced.head, 0).await.unwrap_err()));
-    assert!(refusal(source.compare_row_deadline_roots(fenced.head.clone(), RowDeadlineRoots::default()).await.unwrap_err()));
-    assert!(refusal(source.seal_terminal_at(fenced.head.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), order.clone()).await.err().unwrap()));
-    assert!(refusal(source.compare_control_annex(fenced.head.clone(), Bytes::new()).await.unwrap_err()));
-    assert_eq!(source.head().await.unwrap(), fenced.head);
-    let unprepared = Next::Move { to: group_id(&target_pool) };
-    assert!(target.heads().seal(logkeeper_contract::SealEnvelope::new(&target.log_ref(), fenced.head.version, unprepared)).await.is_err());
-    assert_eq!(source.head().await.unwrap(), fenced.head);
-    assert!(target.adopt_move_at(&fenced, uuid::Uuid::from_u128(89)).await.is_err());
-    target.adopt_move_at(&fenced, id).await.unwrap();
-    assert!(matches!(target.adopt_move_at(&fenced, id).await,
-        Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
-
-    let adopted = target.observe_head().await.unwrap();
-    assert_eq!(adopted.head.owner, group_id(&target_pool));
-    assert_eq!(adopted.last_seal.0, fenced.head.version.0 + 1);
-    assert_eq!(adopted.cut, fenced.cut);
-    assert_eq!(adopted.head.value, fenced.head.value);
-    assert_eq!(adopted.head.annex, fenced.head.annex);
-    assert_eq!(adopted.feed_key().unwrap(), Some(feed_key));
-    assert_eq!(target.move_control(&adopted.head).await.unwrap(), Some((id, order)));
-    assert!(refusal(target.seal(adopted.head.version, wake.clone()).await.err().unwrap()));
-    let published = target.finish_move(&adopted, id, Bytes::new()).await.unwrap();
-    assert!(matches!(target.seal(published.version, wake).await.unwrap(), Sealed::Hot { .. }));
-}
 
 #[tokio::test(start_paused = true)]
 async fn observation_binds_the_original_register_and_hot_database() {
@@ -1103,7 +1034,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         if given_up { standing.give_up(crate::given_up::GivenUp::assumed()).await.unwrap(); }
         let park = |root: &'static [u8]| crate::ParkedRoot::assumed(Bytes::from_static(root), at, end.chain(), at);
         let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
-        let parked = finisher.seal_parked_rewind(head.version, park(b"restored"), cut, None, None, &kept).await;
+        let parked = finisher.seal_parked_rewind(head.version, park(b"restored"), cut, None, &kept).await;
         if given_up {
             parked.unwrap_err();
             assert_eq!(log.head().await.unwrap(), cold, "a finisher finds nothing once the restore was given up");
@@ -1115,7 +1046,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         assert_eq!(log.read_annex(&parked).await.unwrap().last_masking, at, "a rewind masks its own position");
         assert_eq!(finisher.head().await.unwrap(), parked);
         // Another finisher cut a root of its own over the same record.
-        private.seal_parked_rewind(head.version, park(b"other"), cut, None, None, &kept).await.unwrap_err();
+        private.seal_parked_rewind(head.version, park(b"other"), cut, None, &kept).await.unwrap_err();
         assert_eq!(finisher.head().await.unwrap(), parked);
         assert_eq!(log.head().await, Err(Refusal::Busy), "a park shows nothing yet");
     }
@@ -1379,47 +1310,6 @@ fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
     });
 }
 
-#[test]
-fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
-    deterministic(async {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use crate::{PoolLog, deadline::{RowDeadlineHead}, restorable_floor::RestorableFloor};
-
-    let cell = cell_named("cell");
-    let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let pool = pool_named("pool");
-    let tier = tier(&keepers, &cell, &pool, &cell);
-    let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(7));
-    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    // Only the process that still holds the writer rolls its segment (Logkeeper `Rolled::check`).
-    let Sealed::Hot { head: hot, writer: _writer } =
-        log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap() else { panic!("a hot seal") };
-    let before_raise = log.observe_head().await.unwrap();
-    let floor = RestorableFloor { position: 1, time_micros: Some(5) };
-    log.raise_restorable_floor(before_raise, floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
-    let roots = RowDeadlineRoots { slots: Some([1; 32]), fired: None };
-    let with_roots = log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
-    assert_eq!(RestorableFloor::from_head(&with_roots), Ok(floor));
-
-    let from = hot.value.segment().unwrap().id;
-    let before_roll = log.observe_head().await.unwrap();
-    let wrong = logkeeper_contract::SegmentId(from.0 ^ 1);
-    assert!(matches!(log.seal_roll(hot.version, wrong).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
-    assert_eq!(log.head().await.unwrap(), before_roll.head);
-    let rolled = log.seal_roll(hot.version, from).await.unwrap().into_head();
-    assert_eq!(rolled.annex, before_roll.head.annex);
-    assert!(rolled.version > before_roll.head.version);
-    let higher = RestorableFloor { position: 2, time_micros: Some(9) };
-    let raised = log.raise_restorable_floor(before_roll, higher, logkeeper_contract::Lsn(higher.position)).await.unwrap();
-    let current = log.observe_head().await.unwrap();
-    assert_eq!(raised, current.head);
-    assert_eq!(current.head.value, rolled.value);
-    assert_eq!(current.writer_epoch.0, hot.version.0);
-    assert_eq!(RestorableFloor::from_head(&current.head), Ok(higher));
-    assert_eq!(RowDeadlineHead::from_head(&current.head), Ok(RowDeadlineHead::Open(roots)));
-    });
-}
 
 /// Engine audit A9 (UNRUN; guess: a created head is sealed with its cut at log position 0): the annex records the floor's
 /// version, and the raise is judged at the floor frame's log position, so a floor whose version lies above the cold cut while its
@@ -1447,44 +1337,6 @@ fn a_floor_raise_is_judged_at_its_frame_log_position_never_its_version() {
     });
 }
 
-#[test]
-fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publication() {
-    deterministic(async {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use crate::{PoolLog, deadline::{RowDeadlineHead}, succession::{SplitChild, Successor}};
-    use logkeeper_contract::{Ending, Lsn};
-
-    let cell = cell_named("cell");
-    let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let pool = pool_named("pool");
-    let tier = tier(&keepers, &cell, &pool, &cell);
-    let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(tier.scoped_heads());
-    let log = logs.database(uuid::Uuid::from_u128(7));
-    let child = |db: u128, filter: u8| SplitChild {
-        successor: Successor { pool: log.db.pool.clone(), db: uuid::Uuid::from_u128(db) }, filter: [filter; 32],
-    };
-    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let roots = RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) };
-    let before_split = log.compare_row_deadline_roots(cold.clone(), roots).await.unwrap();
-    assert_eq!(RowDeadlineHead::from_head(&log.head().await.unwrap()), Ok(RowDeadlineHead::Open(roots)));
-
-    let split = LogEnding::Split { expected_end: Lsn(0), children: vec![child(8, 4), child(9, 5)] };
-    let unprepared = Next::End(Ending::Closed { expected_end: Lsn(0), memo: Bytes::new() });
-    assert!(matches!(log.seal(before_split.version, unprepared).await, Err(WriteError::Unknown(_))));
-    assert_eq!(log.head().await.unwrap(), before_split);
-    log.seal_terminal_at(before_split.version, split, Lsn(0), Bytes::from(serde_json::json!({"predecessor": before_split.version.0}).to_string())).await.unwrap();
-    let late = RowDeadlineRoots { slots: None, fired: Some([3; 32]) };
-    assert!(matches!(log.compare_row_deadline_roots(before_split, late).await,
-        Err(WriteError::Definite(Refusal::Ended { .. } | Refusal::HeadMoved { .. }))));
-    let ended = log.head().await.unwrap();
-    assert_eq!(RowDeadlineHead::from_head(&ended), Ok(RowDeadlineHead::Frozen { through: Lsn(0), fired: roots.fired }));
-    let retired = crate::head_annex::HeadAnnex::decode(&ended.annex).unwrap();
-    assert_eq!(retired.row_deadlines, RowDeadlineRoots { slots: None, fired: roots.fired });
-    assert_eq!(retired.row_deadline_append, None);
-    assert!(matches!(log.compare_row_deadline_roots(ended, late).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
-    });
-}
 
 /// Registers whose next annex write lands with its reply lost, after which no read answers until `set_dark(false)`.
 #[derive(Default)]
@@ -1581,223 +1433,10 @@ async fn an_annex_raise_refused_after_an_unknown_send_stays_unknown() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn an_unwritten_deadline_append_is_cancelled_over_another_annex_write_and_a_lost_reply() {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use crate::{PoolLog, deadline::{RowDeadlineAppend}};
-    use logkeeper_contract::Lsn;
-    use rtdb_value::coord::Version;
 
-    let cell = cell_named("cell");
-    let pool = pool_named("pool");
-    let keepers = MemoryKeepers::new(3, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let store = Arc::new(LostAnnexReply::default());
-    let tier = LogTier::new(
-        super::KeeperBoundary::standard(
-            keepers.port([1; 32], NodeId(1), cluster(&cell), group_id(&pool)), Placement::Static(keepers.members()),
-        ),
-        store.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
-        Arc::new(MemorySegmentKeys::new()),
-        crate::keeper::node_ports(&rtdb_effects::system::effects()),
-    ).unwrap();
-    let log = PoolLog::new(
-        tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool },
-    ).with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(93));
-    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let _hot = log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap();
-    let append = RowDeadlineAppend::new(Lsn(1), [3; 32], RowDeadlineRoots { slots: Some([4; 32]), fired: None }).unwrap();
-    let other = RowDeadlineAppend::new(Lsn(1), [5; 32], RowDeadlineRoots::default()).unwrap();
 
-    let reserved = log.reserve_row_deadline_append(log.head().await.unwrap(), append).await.unwrap();
-    assert!(matches!(log.cancel_unwritten_row_deadline_append(reserved.clone(), other).await,
-        Err(WriteError::Definite(Refusal::InvalidBasis))), "another append's reservation stays");
-    log.raise_version_ceiling(Version(64)).await.unwrap();
-    let cancelled = log.cancel_unwritten_row_deadline_append(reserved, append).await.unwrap();
-    assert_eq!(log.head().await.unwrap(), cancelled);
-    assert_eq!(log.read_annex(&cancelled).await.unwrap().row_deadline_append, None);
-    assert_eq!(crate::version_ceiling::version_ceiling(&cancelled), Ok(Some(Version(64))), "the other write stays");
 
-    let reserved = log.reserve_row_deadline_append(cancelled, append).await.unwrap();
-    *store.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.log_ref()));
-    assert!(matches!(log.cancel_unwritten_row_deadline_append(reserved.clone(), append).await, Err(WriteError::Unknown(_))));
-    store.set_dark(false);
-    let landed = log.head().await.unwrap();
-    let again = log.cancel_unwritten_row_deadline_append(reserved, append).await.unwrap();
-    assert_eq!(again, landed, "the retry finds nothing reserved and writes nothing");
-}
 
-#[test]
-fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head() {
-    deterministic(async {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use crate::{PoolLog, deadline::{RowDeadlineHead}, succession::{SplitChild, Successor}, version_ceiling::{VERSION_CEILING_STRIDE, ended_version_ceiling, stride_over, version_ceiling}};
-    use logkeeper_contract::Lsn;
-    use rtdb_value::coord::Version;
-
-    let cell = cell_named("cell");
-    let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let pool = pool_named("pool");
-    let tier = tier(&keepers, &cell, &pool, &cell);
-    let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(tier.scoped_heads());
-    let log = logs.database(uuid::Uuid::from_u128(7));
-    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    assert_eq!(version_ceiling(&cold), Ok(None), "a new database carries no ceiling");
-    assert_eq!(log.version_ceiling().await.unwrap(), None);
-    let roots = RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) };
-    log.compare_row_deadline_roots(cold, roots).await.unwrap();
-
-    let first = stride_over(Version(1 << 16));
-    assert_eq!(first, Version(VERSION_CEILING_STRIDE));
-    assert_eq!(log.raise_version_ceiling(first).await.unwrap(), first);
-    let raised = log.head().await.unwrap();
-    assert_eq!(version_ceiling(&raised), Ok(Some(first)));
-    assert_eq!(RowDeadlineHead::from_head(&raised), Ok(RowDeadlineHead::Open(roots)), "the raise keeps every other section");
-
-    assert_eq!(log.raise_version_ceiling(Version(5)).await.unwrap(), first, "a lower raise answers the ceiling in force");
-    assert_eq!(log.head().await.unwrap().version, raised.version, "and writes nothing");
-    let second = Version(2 * VERSION_CEILING_STRIDE);
-    assert_eq!(log.raise_version_ceiling(second).await.unwrap(), second);
-    assert_eq!(log.version_ceiling().await.unwrap(), Some(second));
-    assert_eq!(ended_version_ceiling(&log.head().await.unwrap()), Err(Refusal::InvalidBasis), "an open head's ceiling may still rise");
-
-    let open = log.head().await.unwrap();
-    let child = |db: u128, filter: u8| SplitChild {
-        successor: Successor { pool: log.db.pool.clone(), db: uuid::Uuid::from_u128(db) }, filter: [filter; 32],
-    };
-    let split = LogEnding::Split { expected_end: Lsn(0), children: vec![child(8, 4), child(9, 5)] };
-    log.seal_terminal_at(open.version, split, Lsn(0), Bytes::from(serde_json::json!({"predecessor": open.version.0}).to_string())).await.unwrap();
-    let ended = log.head().await.unwrap();
-    assert_eq!(ended_version_ceiling(&ended), Ok(Some(second)), "the ended head carries the ceiling to a successor");
-    assert!(matches!(log.raise_version_ceiling(Version(3 * VERSION_CEILING_STRIDE)).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
-    assert_eq!(ended_version_ceiling(&log.head().await.unwrap()), Ok(Some(second)), "an ended head's ceiling is final");
-    });
-}
-
-#[test]
-fn a_hot_successor_returns_the_same_settled_deadlines_it_installs() {
-    deterministic(async {
-        use rtdb_history::row_deadline::RowDeadlineRoots;
-        use crate::{PoolLog, deadline::{RowDeadlineAppend}};
-        use logkeeper_contract::{Lsn, Record};
-
-        let cell = cell_named("cell");
-        let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-        let pool = pool_named("pool");
-        let tier = tier(&keepers, &cell, &pool, &cell);
-        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-            .with_scoped_heads(tier.scoped_heads());
-        let hot = || Next::Open { checkpoint: None, last_allowed: None };
-        for (db, written) in [(7, false), (8, true)] {
-            let log = logs.database(uuid::Uuid::from_u128(db));
-            let before = RowDeadlineRoots { slots: Some([1; 32]), fired: None };
-            let after = RowDeadlineRoots { slots: Some([2; 32]), fired: None };
-            let born = log.create_with_deadlines(Bytes::from_static(b"root"), before).await.unwrap();
-            assert_eq!(born, log.head().await.unwrap());
-            let Sealed::Hot { head, writer } = log.seal(born.version, hot()).await.unwrap() else { panic!() };
-            let append = RowDeadlineAppend::new(Lsn(1), [3; 32], after).unwrap();
-            let pending = log.reserve_row_deadline_append(head, append).await.unwrap();
-            if written {
-                writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"row"), [3; 32])]).unwrap().await.unwrap();
-            }
-            drop(writer);
-            silence().await;
-            let receipt = log.seal(pending.version, hot()).await.unwrap().into_head();
-            assert_eq!(receipt, log.head().await.unwrap());
-            let annex = log.read_annex(&receipt).await.unwrap();
-            assert_eq!(annex.row_deadline_append, None);
-            assert_eq!(annex.row_deadlines, if written { after } else { before });
-        }
-    });
-}
-
-#[test]
-fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
-    deterministic(async {
-    use rtdb_history::row_deadline::RowDeadlineRoots;
-    use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead}};
-    use logkeeper_contract::{Lsn, Record};
-
-    let cell = cell_named("cell");
-    let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let pool = pool_named("pool");
-    let tier = tier(&keepers, &cell, &pool, &cell);
-    let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(tier.scoped_heads());
-
-    for (db, actual) in [(7, [3; 32]), (8, [4; 32])] {
-        let log = logs.database(uuid::Uuid::from_u128(db));
-        let born = log.create(Bytes::from_static(b"root")).await.unwrap();
-        let Sealed::Hot { head, writer } = log.seal(born.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap() else {
-            panic!("expected a writer");
-        };
-        let before = RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) };
-        let head = log.compare_row_deadline_roots(head, before).await.unwrap();
-        let after = RowDeadlineRoots::default();
-        let append = RowDeadlineAppend::new(Lsn(1), [3; 32], after).unwrap();
-        let reserved = log.reserve_row_deadline_append(head, append).await.unwrap();
-        assert_eq!(RowDeadlineHead::from_head(&reserved), Err(Refusal::Busy));
-        assert!(matches!(log.compare_row_deadline_roots(reserved.clone(), before).await,
-            Err(WriteError::Definite(Refusal::Busy))));
-
-        writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"row write"), actual)]).unwrap().await.unwrap();
-        drop(writer);
-        silence().await;
-        let sealed = log.seal_terminal_at(reserved.version, LogEnding::Drop { through: Lsn(1) }, Lsn(0), Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string())).await.unwrap().into_head();
-        assert_eq!(log.head().await.unwrap(), sealed);
-        let selected = log.terminal_evidence(&sealed).await.unwrap();
-        assert_eq!(selected, Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string()));
-        let fired = if actual == append.commitment() { after.fired } else { before.fired };
-        let annex = crate::head_annex::HeadAnnex::decode(&sealed.annex).unwrap();
-        assert_eq!(annex.row_deadlines, RowDeadlineRoots { slots: None, fired });
-        assert_eq!(annex.row_deadline_append, None);
-        assert_eq!(log.read_row_deadline_head(&sealed).await, Ok(RowDeadlineHead::Frozen { through: Lsn(1), fired }));
-    }
-    });
-}
-
-#[test]
-fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
-    deterministic(async {
-        use rtdb_history::row_deadline::RowDeadlineRoots;
-        use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead}};
-        use logkeeper_contract::{Lsn, Record};
-
-        let cell = cell_named("cell");
-        let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-        let pool = pool_named("pool");
-        let tier = tier(&keepers, &cell, &pool, &cell);
-        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-            .with_scoped_heads(tier.scoped_heads());
-
-        for (database, cuts, first_commit, expected) in [(7, false, [1; 32], true), (8, false, [9; 32], false), (9, true, [1; 32], false)] {
-            let log = logs.database(uuid::Uuid::from_u128(database));
-            let born = log.create(Bytes::from_static(b"root")).await.unwrap();
-            let Sealed::Hot { head, writer } = log.seal(born.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap()
-                else { panic!("expected a writer"); };
-            let before = RowDeadlineRoots { slots: Some([10; 32]), fired: Some([11; 32]) };
-            let head = log.compare_row_deadline_roots(head, before).await.unwrap();
-            let after = RowDeadlineRoots { slots: Some([12; 32]), fired: Some([13; 32]) };
-            let records = [
-                (Lsn(1), Record::new(Bytes::from_static(b"ordinary write"), [1; 32])),
-                (Lsn(2), Record::new(Bytes::from_static(b"deadline edit"), [2; 32])),
-            ];
-            let reserved = log.reserve_row_deadline_append(head, RowDeadlineAppend::for_group(&records, after).unwrap()).await.unwrap();
-            let mut actual = vec![Record::new(Bytes::from_static(b"ordinary write"), first_commit)];
-            if !cuts { actual.push(records[1].1.clone()); }
-            let segment = writer.segment().clone();
-            let expected_ack = logkeeper_contract::AppendExpectation::for_records(segment.id, Lsn(1), &actual, None).unwrap();
-            let acknowledged = writer.send(Lsn(1), actual).unwrap()
-                .resolve_verified(&segment, &expected_ack, log.verifier.as_ref()).await.unwrap();
-            drop(writer);
-            silence().await;
-            let sealed = log.seal_terminal_at(reserved.version, LogEnding::Drop { through: acknowledged.end() }, Lsn(0), Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string())).await.unwrap().into_head();
-            let fired = if expected { after.fired } else { before.fired };
-            assert_eq!(log.read_row_deadline_head(&sealed).await,
-                Ok(RowDeadlineHead::Frozen { through: acknowledged.end(), fired }));
-        }
-    });
-}
 
 fn now_ms() -> u64 {
     u64::try_from(rtdb_effects::system::wall().now().as_millis()).unwrap()

@@ -483,42 +483,6 @@ message AddResult {
   optional sint64 effective_delta = 2;
 }
 
-message RowDeadlineAddress {
-  optional TableRef table = 1;
-  optional bytes key = 2;
-  optional string role = 3;
-}
-
-message ArmedDeadline {
-  optional sint64 at_micros = 1;
-  optional bytes event_id = 2;
-}
-
-message RowDeadlineEdited {
-  enum MinimumArm {
-    MINIMUM_ARM_UNSPECIFIED = 0;
-    MINIMUM_ARM_ABSOLUTE = 1;
-    MINIMUM_ARM_COMMIT_RELATIVE = 2;
-  }
-  optional uint32 mutation_ordinal = 1;
-  optional RowDeadlineAddress address = 2;
-  optional ArmedDeadline armed = 3;
-  optional MinimumArm minimum_arm = 4;
-}
-
-// A row deadline armed at the predecessor that operation `mutation_ordinal` cancelled by removing its row: a delete, an
-// erase of the row's visible version or a drop of its table.
-message RowDeadlineCancelled {
-  optional uint32 mutation_ordinal = 1;
-  optional RowDeadlineAddress address = 2;
-  optional ArmedDeadline armed = 3;
-}
-
-message CancelledDeadline {
-  optional RowDeadlineAddress address = 1;
-  optional ArmedDeadline armed = 2;
-}
-
 // Why an adapter submission was refused.
 message AdapterRefusal {
   reserved 29;
@@ -586,7 +550,6 @@ message AdapterRefusal {
     uint64 assert_failed = 7;
     uint64 counter_bound = 8;
     uint64 counter_type = 9;
-    uint64 row_deadline = 10;
     TypedTable unknown_table = 11;
     uint64 invalid_mutation = 12;
     IncompatibleDefinition incompatible_definition = 13;
@@ -597,7 +560,6 @@ message AdapterRefusal {
     Empty evidence_unavailable = 18;
     Erased erased = 19;
     uint64 expired = 20;
-    uint64 row_absent = 21;
     IndexBuilding index_building = 22;
     StageHeld stage_held = 24;
     // SHARD-v2 R59, R45: a write would take a bounded total above its maximum, after a reclaim at one cut. Wire-compatible with the
@@ -621,9 +583,7 @@ message AdapterEvidence {
     reserved "branch";
     optional bytes batch_digest = 2;
     repeated AddResult adds = 3;
-    repeated RowDeadlineEdited row_deadlines = 4;
     repeated bytes erasures = 5;
-    repeated RowDeadlineCancelled cancelled = 6;
     reserved 7;
     reserved "condition_adds";
     repeated FenceState fences = 9;
@@ -647,7 +607,6 @@ message Receipt {
   reserved 7;
   reserved "not_after";
   optional AdapterEvidence adapter = 8;
-  repeated CancelledDeadline cancelled_deadlines = 9;
 }
 
 // A receipt as its row of the receipts table stores it: its fingerprint absent once the body is redacted.
@@ -1235,34 +1194,6 @@ message EraseUnits {
   optional sint64 requested_at = 4;
 }
 
-message DeadlineEdit {
-  message Move {
-    optional bytes event_id = 1;
-    optional sint64 at_micros = 2;
-  }
-  message MoveAtCommit {
-    optional bytes event_id = 1;
-    optional sint64 commit_time_plus_micros = 2;
-  }
-  message SetMinimum {
-    optional sint64 at_micros = 1;
-    optional sint64 commit_time_plus_micros = 2;
-  }
-  oneof kind {
-    sint64 set_at_micros = 1;
-    Move move = 2;
-    bytes cancel = 3;
-    sint64 set_at_commit_time_plus_micros = 4;
-    MoveAtCommit move_at_commit = 5;
-    SetMinimum set_minimum = 6;
-  }
-}
-
-message RowDeadlineEdit {
-  optional RowDeadlineAddress address = 1;
-  optional DeadlineEdit edit = 2;
-}
-
 message TypedStageLease {
   optional bytes owner = 1;
   optional sint64 expires_at_micros = 2;
@@ -1273,24 +1204,6 @@ message UniqueCondition {
   optional string index = 2;
   optional bytes place = 3;
   repeated TypedValue values = 4;
-}
-
-message InterestEdit {
-  message Places { repeated bytes place = 1; }
-  message Declare {
-    optional RowDeadlineAddress deadline = 1;
-    optional TypedTable table = 2;
-    oneof members {
-      Places places = 3;
-      bytes family = 4;
-      // Every place, said and never assumed: a record without members is refused.
-      Empty every_place = 5;
-    }
-  }
-  oneof edit {
-    Declare declare = 1;
-    RowDeadlineAddress withdraw = 2;
-  }
 }
 
 // Retired P9 scopes: EscrowTenure and EscrowReceipt, including their nested messages.
@@ -1384,12 +1297,10 @@ message Mutation {
     Delete delete = 4;
     AtomicAdd atomic_add = 28;
     EraseUnits erase = 6;
-    RowDeadlineEdit row_deadline = 7;
     SweepExpired sweep_expired = 8;
     Retract retract = 9;
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 12;
-    InterestEdit interest = 13;
     rtdb.fold.FenceEdits.Operation fence = 15;
     SetGlobal set_global = 17;
     PutBound put_bound = 19;
@@ -1966,21 +1877,12 @@ message SubmitFrame {
     reserved "branch";
     repeated Write writes = 2;
     repeated AddResult adds = 3;
-    repeated RowDeadlineEdited row_deadlines = 4;
     repeated bytes erasures = 5;
-    repeated RowDeadlineCancelled cancelled = 6;
     reserved 7;
     reserved "condition_adds";
     reserved 8;
     reserved "fit_denials";
-    enum EmptyOrder {
-      EMPTY_ORDER_UNSPECIFIED = 0;
-      EMPTY_ORDER_INTEREST = 1;
-      reserved 2;
-      reserved "EMPTY_ORDER_PROCEDURE_DENIAL";
-    }
     reserved 9;
-    EmptyOrder empty_order = 10;
   }
   optional bytes database_id = 1;
   optional uint64 predecessor_position = 2;

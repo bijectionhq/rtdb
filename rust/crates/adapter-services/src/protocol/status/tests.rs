@@ -4,7 +4,6 @@ use crate::protocol::{
     proto::{self, Cut, refusal::{self, Gone, GoneCause, OverloadDimension, Overloaded}},
     fields,
 };
-const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowDeadlines)));
 
 #[test]
 fn malformed_predicates_have_distinct_cursor_subscription_and_lifecycle_answers() {
@@ -220,11 +219,6 @@ fn all_reasons() -> Vec<Reason> {
         Reason::LifecycleCapabilityRequired(Empty {}),
         Reason::UnrecordableDecision(Empty {}),
         Reason::RestoreGivenUp(Empty {}),
-        Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::RowDeadlines.into(),
-            limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),
-            feed_item: None,
-        }),
         crate::protocol::change_feed::feed_item_bytes_refusal(
             refusal::feed_item_position::Position::Cell(refusal::feed_item_position::Cell {
                 database_id: Bytes::from_static(&[7; 16]), head_version: 11, source_id: 3, source_sequence: 4,
@@ -253,7 +247,6 @@ fn all_reasons() -> Vec<Reason> {
             mutation_index: Some(0), protection: Bytes::from_static(&[9; 32]), generation: Some(7), minimum_generation: Some(8),
         }),
         Reason::Expired(refusal::Expired { mutation_index: Some(0) }),
-        Reason::RowAbsent(refusal::RowAbsent { mutation_index: Some(0) }),
         Reason::Duplicate(refusal::Duplicate::default()),
         Reason::CapacityExceeded(refusal::CapacityExceeded::default()),
         Reason::ConstraintAboveWriter(Empty {}),
@@ -662,23 +655,6 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
         assert_eq!(decode_status_refusal(&preserved), Some(decoded));
     }
 
-    // Anomaly metadata carried in an external status is decoded into the exact typed Reason.
-    let limit = Anomaly::from_code(ROW_DEADLINE_LIMIT, "at capacity");
-    let raw_anomaly = rtdb_wire::grpc::anomaly(limit);
-    let wrapped_anomaly = status_from_external(raw_anomaly, RefusalEffect::NotApplied);
-    let decoded = decode_status_refusal(&wrapped_anomaly).expect("anomaly status decodes");
-    assert_eq!(
-        decoded,
-        Refusal::new(
-            Reason::LimitExceeded(LimitExceeded {
-                kind: LimitKind::RowDeadlines.into(),
-                limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),
-                feed_item: None,
-            }),
-            RefusalEffect::NotApplied,
-        )
-    );
-
     // Post-handoff wrapping upgrades mutating ambiguous failures to MayHaveApplied and keeps reads NotApplied.
     let write_fail = status_after_handoff(
         Verb::Submit,
@@ -707,22 +683,6 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         assert_eq!(decoded.reason, Some(expected));
     };
 
-    // Limit checks across the verbs' checks emit LimitExceeded with closed LimitKind (never Unsupported strings).
-    assert_refusal(
-        crate::protocol::decode::data::DecodedPendingRowDues::try_from(proto::PendingRowDuesRequest {
-            database_id: Bytes::from_static(&[1; 16]),
-            range: None,
-            continuation: None,
-            limit: 129,
-            ..Default::default()
-        })
-        .unwrap_err(),
-        Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::PageSize.into(),
-            limit: Some(128),
-            feed_item: None,
-        }),
-    );
 
     let max_intervals = rtdb_log::feed_key::MAX_FEED_INTERVALS;
     assert_refusal(

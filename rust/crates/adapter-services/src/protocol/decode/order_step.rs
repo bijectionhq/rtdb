@@ -85,33 +85,6 @@ pub(super) fn archive_fault(ask: ArchiveAsk) -> Option<ArchiveFault> {
     None
 }
 
-/// What a page of fired deadlines lists.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Fired {
-    Table,
-    Prefix,
-    OnePerDatabase,
-    /// The request names none of them, or more than one.
-    Unformed,
-}
-
-/// `narrowed` says that the request names a purpose or a prefix of the row key.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Table <==> table && !prefix && !one_per_database,
-    out is Prefix <==> !table && prefix && !one_per_database,
-    out is OnePerDatabase <==> !table && !prefix && one_per_database && !narrowed,
-))]
-pub(super) fn fired(table: bool, prefix: bool, one_per_database: bool, narrowed: bool) -> Fired {
-    match (table, prefix, one_per_database) {
-        (true, false, false) => Fired::Table,
-        (false, true, false) => Fired::Prefix,
-        (false, false, true) => if narrowed { Fired::Unformed } else { Fired::OnePerDatabase },
-        _ => Fired::Unformed,
-    }
-}
-
 /// The reservation's parent is the entire directory key and its child is a different database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (parent@ =~= database@) && !(child@ =~= database@),
@@ -187,39 +160,6 @@ pub(super) fn cursor_fault(head: bool, last: Option<SealBytes>, whole: usize) ->
     }
 }
 
-/// How a page of armed deadlines asks.
-#[derive(Clone, Copy)]
-pub(super) struct ArmedAsk {
-    /// The purpose that it names is one that a deadline can have. `None` lists every purpose.
-    pub(super) purpose: Option<bool>,
-    pub(super) prefix: usize,
-    pub(super) from: i64,
-    pub(super) through: i64,
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum ArmedFault {
-    Prefix,
-    Purpose,
-    EndsBeforeStart,
-}
-
-/// The longest prefix of a row key that a page of deadlines selects by.
-pub(super) const MAX_ROW_KEY_PREFIX: usize = 4096;
-
-/// A purpose that no deadline can have is refused. It never lists every purpose.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> ask.prefix <= 4096 && ask.purpose != Some(false) && ask.from <= ask.through,
-))]
-pub(super) fn armed_fault(ask: ArmedAsk) -> Option<ArmedFault> {
-    if ask.prefix > MAX_ROW_KEY_PREFIX { return Some(ArmedFault::Prefix); }
-    if let Some(false) = ask.purpose { return Some(ArmedFault::Purpose); }
-    if ask.from > ask.through { return Some(ArmedFault::EndsBeforeStart); }
-    None
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -253,14 +193,5 @@ mod tests {
         for broken in [SealBytes { genesis: 0, ..whole }, SealBytes { segment: 15, ..whole }, SealBytes { seal: 89, ..whole }] {
             assert_eq!(cursor_fault(true, Some(broken), 90), Some(CursorFault::Seal));
         }
-    }
-
-    #[test]
-    fn an_armed_page_names_a_window_and_a_purpose_that_can_be() {
-        let ask = ArmedAsk { purpose: None, prefix: 4096, from: 5, through: 5 };
-        assert_eq!(armed_fault(ask), None);
-        assert_eq!(armed_fault(ArmedAsk { prefix: 4097, ..ask }), Some(ArmedFault::Prefix));
-        assert_eq!(armed_fault(ArmedAsk { purpose: Some(false), ..ask }), Some(ArmedFault::Purpose));
-        assert_eq!(armed_fault(ArmedAsk { through: 4, ..ask }), Some(ArmedFault::EndsBeforeStart));
     }
 }

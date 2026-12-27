@@ -2,7 +2,7 @@
   "summary": "Pure Verus-verified decision steps carved out of index/section.rs, cell-due/due_queue.rs, adapter-services/data/service.rs, and cell-records/records.rs: section summary/encoding/restart/payload-delta/admission steps, due-queue validation/split/merge/retime/unindex steps, data-service auth/certify/cut/witness/dispatch steps, and control-records lineage/split/birth/import/membership steps.",
   "caller_sources": [
     "rust/crates/index/src/section.rs",
-    "rust/crates/cell-due/src/due_queue.rs",
+    "rust/crates/cell/src/maintenance/due_queue.rs",
     "rust/crates/adapter-services/src/data/service.rs",
     "rust/crates/cell-registers/src/records.rs"
   ],
@@ -33,24 +33,24 @@
     "proof::section_step::delta_mask_valid": "rust/crates/index/src/section/section_step.rs",
     "proof::section_step::version_admitted": "rust/crates/index/src/section/section_step.rs",
     "proof::section_step::entry_amount": "rust/crates/index/src/section/section_step.rs",
-    "proof::due_step::bucket_digit_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::marker_kind_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::marker_waits_idle": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::due_time_non_negative": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::work_key_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::summary_is_empty": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::later_expiry_replaces": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::armed_is_named_match": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::claimed_job_matches": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::split_precheck": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::merge_child_blocked": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::due_entry_past_until": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::summary_refresh_stops": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::effective_wait": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::retime_updates_deadline": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::retime_target_instant": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::clear_refreshes_summary": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::unindex_store_action": "rust/crates/cell-due/src/due_queue/due_step.rs",
+    "proof::due_step::bucket_digit_valid": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::marker_kind_valid": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::marker_waits_idle": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::due_time_non_negative": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::work_key_valid": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::summary_is_empty": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::later_expiry_replaces": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::armed_is_named_match": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::claimed_job_matches": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::split_precheck": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::merge_child_blocked": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::due_entry_past_until": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::summary_refresh_stops": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::effective_wait": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::retime_updates_deadline": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::retime_target_instant": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::clear_refreshes_summary": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::unindex_store_action": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
     "proof::service_step::needs_scoped_read_check": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::service_step::capability_holds_right": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::service_step::capability_matches_pool": "rust/crates/adapter-services/src/data/service/service_step.rs",
@@ -96,9 +96,9 @@
     "proof::service_step::frame_delivery": "rust/crates/adapter-services/src/data/service/service_step.rs",
     "proof::laws::routed_frame": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::peer_witness_delivery": "verification/verus/cell_idx_engine_steps/laws.rs",
-    "proof::due_step::may_publish_minimum": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::current_deadline": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::advances_archive_turn": "rust/crates/cell-due/src/due_queue/due_step.rs",
+    "proof::due_step::may_publish_minimum": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::current_deadline": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
+    "proof::due_step::advances_archive_turn": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
     "proof::service_step::stream_witness": "rust/crates/adapter-services/src/data/service/service_step.rs"
   },
   "controls": {
@@ -429,14 +429,14 @@
       "defect": "Bucket digit validation accepts non-binary digit 2.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    byte == b'0' || byte == b'1'\n}",
           "replace": "{\n    byte == b'0' || byte == b'1' || byte == b'2'\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "bucket_digit_valid",
           "category": "postcondition not satisfied"
         }
@@ -446,14 +446,14 @@
       "defect": "Marker kind validation skips AfterErase token check.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "DueKindTag::AfterErase => is_after_erase,",
           "replace": "DueKindTag::AfterErase => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "marker_kind_valid",
           "category": "postcondition not satisfied"
         }
@@ -463,14 +463,14 @@
       "defect": "Idle wait predicate ignores an active claim.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    failures == 0 && !has_claim\n}",
           "replace": "{\n    failures == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "marker_waits_idle",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "Due time clamping passes negative timestamps through.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    if at > 0 { at } else { 0 }\n}",
           "replace": "{\n    at\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "due_time_non_negative",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "Work key validation admits negative wait durations.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    !waits_negative && key_matches\n}",
           "replace": "{\n    key_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "work_key_valid",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "Shard summary reports empty while announcements remain.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    !has_next_due && publishing_empty\n}",
           "replace": "{\n    !has_next_due\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "summary_is_empty",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "Expiry check replaces on equal timestamps.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    has_before && has_now && now > before\n}",
           "replace": "{\n    has_before && has_now && now >= before\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "later_expiry_replaces",
           "category": "postcondition not satisfied"
         }
@@ -548,14 +548,14 @@
       "defect": "Named occurrence match ignores marker id equality.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    is_named_kind && same_id\n}",
           "replace": "{\n    is_named_kind\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "armed_is_named_match",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "Claimed job match accepts expired claims at now == marker_at.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    same_node && same_kind && same_id && now < marker_at\n}",
           "replace": "{\n    same_node && same_kind && same_id && now <= marker_at\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "claimed_job_matches",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "Split precheck proceeds even without a valid shard generation.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "} else if !has_generation {\n        SplitCheck::NoGeneration",
           "replace": "} else if false && !has_generation {\n        SplitCheck::NoGeneration"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "split_precheck",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "Merge check ignores non-empty child summaries.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    child_has_split || child_non_empty\n}",
           "replace": "{\n    child_has_split\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "merge_child_blocked",
           "category": "postcondition not satisfied"
         }
@@ -616,14 +616,14 @@
       "defect": "Due batch cuts off entries due exactly at until.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    at > until\n}",
           "replace": "{\n    at >= until\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "due_entry_past_until",
           "category": "postcondition not satisfied"
         }
@@ -633,14 +633,14 @@
       "defect": "Summary refresh continues when next_due is absent.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    !has_next_due || removed != next_due\n}",
           "replace": "{\n    removed != next_due\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "summary_refresh_stops",
           "category": "postcondition not satisfied"
         }
@@ -650,14 +650,14 @@
       "defect": "Absent wait defaults to 1 instead of 0.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "        None => 0,\n    }",
           "replace": "        None => 1,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "effective_wait",
           "category": "postcondition not satisfied"
         }
@@ -667,14 +667,14 @@
       "defect": "Retime updates stored deadline even on failed attempts.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    succeeded && pays_all_owed\n}",
           "replace": "{\n    pays_all_owed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "retime_updates_deadline",
           "category": "postcondition not satisfied"
         }
@@ -684,14 +684,14 @@
       "defect": "Retime fires again immediately even when not ending a fire.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    if ends && fires_again { now } else { at }\n}",
           "replace": "{\n    if fires_again { now } else { at }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "retime_target_instant",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "Disposing a root shard skips refreshing its summary.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "{\n    is_dispose || has_parent\n}",
           "replace": "{\n    has_parent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "clear_refreshes_summary",
           "category": "postcondition not satisfied"
         }
@@ -718,14 +718,14 @@
       "defect": "Empty subject index uses CAS instead of deleting the register.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "        UnindexStoreAction::DeleteSubject\n    }",
           "replace": "        UnindexStoreAction::CasUpdate\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "unindex_store_action",
           "category": "postcondition not satisfied"
         }
@@ -1381,14 +1381,14 @@
       "defect": "Allows a previous revision to publish the queue minimum.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "same_revision && publishing == 0",
           "replace": "publishing == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "may_publish_minimum",
           "category": "postcondition not satisfied"
         }
@@ -1398,14 +1398,14 @@
       "defect": "Treats a deadline from an old generation as current on the same shard.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "same_generation && same_shard",
           "replace": "same_shard"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "current_deadline",
           "category": "postcondition not satisfied"
         }
@@ -1415,14 +1415,14 @@
       "defect": "Advances the archive turn on a claim before erasure.",
       "mutate": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "find": "claim && after_erase && archive",
           "replace": "claim && archive"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
+          "file": "rust/crates/cell/src/maintenance/due_queue/due_step.rs",
           "function": "advances_archive_turn",
           "category": "postcondition not satisfied"
         }

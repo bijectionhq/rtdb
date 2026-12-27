@@ -190,8 +190,7 @@ impl Seats {
         let created = async {
             match image.basis {
                 RootBasis::Empty => {
-                    let deadlines = self.empty_birth_deadlines(bearing, &image.root).await?;
-                    Ok(log.create_with_deadlines(image.root, unpublished(&log, deadlines)?).ours().await)
+                    Ok(log.create_with_standing(image.root, unpublished(&log)?).ours().await)
                 }
                 _ => {
                     // A database created empty has no basis to be a fork of.
@@ -199,24 +198,13 @@ impl Seats {
                     let registered = self.registered_fork_image(db, &image).await?;
                     let folded = self.fold_fork_birth(&registered).await?;
                     self.arm_filtered_birth_erasures(&registered, &folded).await?;
-                    let deadlines = self.birth_deadline_roots(&registered, &folded, succession).await?;
-                    Ok(log.create_with_deadlines(image.root, unpublished(&log, deadlines)?).ours().await)
+                    Ok(log.create_with_standing(image.root, unpublished(&log)?).ours().await)
                 }
             }
         }.await;
         self.founded(bearing, created).await
     }
 
-    /// The deadlines of a birth over no files. The successor of a loss takes those that its lost database had not flushed.
-    async fn empty_birth_deadlines(
-        &self, Bearing { db, plan, .. }: Bearing<'_>, root: &Bytes,
-    ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
-        use crate::lifecycle::acts::BirthPlan;
-        Ok(match plan {
-            BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, root).await?,
-            BirthPlan::Created { .. } | BirthPlan::Forked { .. } => rtdb_history::row_deadline::RowDeadlineRoots::default(),
-        })
-    }
 
     /// The head that stands once the log answered `created`. The errors are those of [`Self::found_birth`].
     async fn founded<T>(
@@ -242,7 +230,7 @@ impl Seats {
 
     /// Arms a durable `DueKind::Unbound` timer before a birth begins, with a keeper-witnessed expiry deadline so an
     /// abandoned admitted birth (whether or not its head was created) is fenced unborn or dropped and disposed.
-    pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<rtdb_cell_due::due_queue::ArmedTimer> {
+    pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<crate::maintenance::due_queue::ArmedTimer> {
         const UNBOUND_BIRTH_BOUND: std::time::Duration = super::BIRTH_BOUND;
 
         let hi = self.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
@@ -252,7 +240,7 @@ impl Seats {
         self.registers.timers().arm_unbound(&self.pool, at, db, self.node.as_str(), &expires_at.to_string()).await
     }
 
-    pub(crate) async fn clear_unbound_birth(&self, armed: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()> {
+    pub(crate) async fn clear_unbound_birth(&self, armed: &crate::maintenance::due_queue::ArmedTimer) -> Result<()> {
         let _ = self.registers.timers().clear_armed(armed).await;
         Ok(())
     }
@@ -330,7 +318,7 @@ impl Seats {
     ) -> Result<crate::lifecycle::acts::Born> {
         let log = self.log(db);
         if let Some(succession) = succession {
-            crate::lifecycle::birth_deadlines::arm(
+            crate::lifecycle::birth_maintenance::arm(
                 &self.registers, self.databases.as_ref(), &log, &observed.head, succession, self.node.as_str(),
             ).await?;
         }
@@ -370,14 +358,12 @@ impl Seats {
     }
 }
 
-/// What the annex of a new head carries: its deadline roots, and the mark that nobody was told of the birth yet. A log
-/// without the registers of a cell writes no annex at a birth. Its heads are born published, so no timer ends them.
 pub(super) fn unpublished(
-    log: &rtdb_log::DatabaseLog, row_deadlines: rtdb_history::row_deadline::RowDeadlineRoots,
+    log: &rtdb_log::DatabaseLog,
 ) -> Result<rtdb_log::scoped_head::BirthAnnex> {
-    if log.scoped_heads().is_none() { return Ok(row_deadlines.into()); }
+    if log.scoped_heads().is_none() { return Ok(rtdb_log::scoped_head::BirthAnnex::default()); }
     let standing = rtdb_cell_registers::standing::Standing::at_birth().encode()?;
-    Ok(rtdb_log::scoped_head::BirthAnnex { row_deadlines, standing })
+    Ok(rtdb_log::scoped_head::BirthAnnex { standing })
 }
 
 /// Arms the timer that takes back what an attempt to bear `db` writes after the disposal of `db` ([`DueKind::LateBirth`]). It
@@ -399,7 +385,7 @@ pub(crate) async fn arm_late_birth(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cell_due::due_store::DueStore;
+    use crate::maintenance::due_store::DueStore;
     use rtdb_history::lineage::{BirthStatement, LineagePolicy};
     use crate::{
         lifecycle::{

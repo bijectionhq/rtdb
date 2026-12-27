@@ -1,7 +1,7 @@
 {
   "summary": "The version and variant of a keyed timer name preserve its other bits and keep it distinct from the nil cursor.",
   "caller_sources": [
-    "rust/crates/attachment/src/timer.rs"
+    
   ],
   "flags": [
     "--edition",
@@ -11,8 +11,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::timer_w42_step::tagged": "rust/crates/attachment/src/timer/timer_w42_step.rs",
-    "proof::timer_w42_step::keyed_name": "rust/crates/attachment/src/timer/timer_w42_step.rs",
     "proof::laws::timer_names_exclude_the_nil_cursor": "verification/verus/w42_a20_steps/laws.rs",
     "proof::laws::stamping_a_timer_twice_preserves_its_name": "verification/verus/w42_a20_steps/laws.rs"
   },
@@ -20,35 +18,19 @@
     "w42-a20-timer-tagged": {
       "defect": "Clears the high bit of both UUID tags.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/timer_w42_step.rs",
-          "find": "    128 + payload\n",
-          "replace": "    64 + payload\n"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/timer_w42_step.rs",
-          "function": "tagged",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w42-a20-timer-keyed-name": {
       "defect": "Drops two digest bits from the variant octet.",
       "mutate": [
-        {
-          "file": "rust/crates/attachment/src/timer/timer_w42_step.rs",
-          "find": "    name[8] = tagged(keyed[8] % 64);",
-          "replace": "    name[8] = tagged(keyed[8] % 16);"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/attachment/src/timer/timer_w42_step.rs",
-          "function": "keyed_name",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     }
   }

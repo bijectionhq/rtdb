@@ -67,7 +67,7 @@
 -- Its receipt body can agree across different admission samples even when the transaction records differ.
 -- Scoped evidence can be ordered only within its log.
 -- The staged decision and record replay both derive the row identity from the stored receipt namespace, key and anchor.
--- Both paths stage the receipt row with its units and apply every row deadline carried by the frame.
+-- Both paths stage the receipt row with its units.
 -- A decision is sealed only at a later position and at no earlier system time than the last decision of its log, in flight or applied.
 -- Every decision, also a family resolution, a router change and a rebinding, refuses a grant whose predecessor time is earlier than the time of the head it is decided at.
 -- Staging refuses a new record whose receipt has another time than the one that its grant assigned at that head.
@@ -205,8 +205,6 @@
 -- A fence whose value differs or whose lineage is unconfirmed produces one refused receipt and no branch writes.
 -- An owner without the current open's enrollment confirmation returns a retryable refusal without allocating a receipt.
 -- The fence edit section folds an admitted mutation batch atomically at its ordered version.
--- A successful Submit can order interest edits without changing rows.
--- Its frame records them and replay checks it against the request.
 -- Owners fold the same tenure fence edit at the home's version before later grants.
 -- A fence edit cannot install a generation below the local stamp floor, even if its authorization read preceded a lineage swap.
 -- A fence-only batch that changes nothing reads back its answer from the committed register and allocates no position.
@@ -567,7 +565,6 @@ rule CommitTransaction {
 -- It cannot affect a proof over rows pinned by id when it names none of them, so such a write still commits before the member resolves the erase.
 -- An embedded member resolves the erases it owes before it decides a write, as a hosted one does, so it judges every guard against an erase that has its position.
 -- It refuses a write whose time leaves no room after that resolution.
--- A deadline arm at the time of a whole-row ancestor erase uses the common line or the local reflection to order the tie.
 -- An ancestor's exact mask names only versions on the common history of its issuer and receiver.
 -- An inherited expiry carry uses the original ancestor erase time and the owner of the source cell at reflection.
 -- Embedded reflection selects the visible predecessor the ancestor mask ended and tests its deadline at the original ancestor erase time.
@@ -1437,7 +1434,7 @@ rule FailSessionTransaction {
 -- So a write of a row whose versions hold from their commits on, as those of an SQL table without a stated valid time and of a bound do, reads the newest one, and a write into the past reads the versions that it ends.
 -- A row of a typed table other than a bound is read over all of valid time, because its lifetime may compare slices that the write leaves alone.
 -- Such a row whose table keeps valid time is read whole at each write, unless one version settles it over all of valid time.
--- The entries, the deadlines and the sections derived from those versions equal the ones derived from the whole history, so a record of an earlier build replays to what that build derived.
+-- The entries and the sections derived from those versions equal the ones derived from the whole history, so a record of an earlier build replays to what that build derived.
 -- A typed Unchanged guard reads of each row that the change index names the versions after its basis and those that stood there, and of a pinned row only what stands.
 -- So a batch that reads a row and writes it back on the condition that it is unchanged costs the versions since its read, not the history of the row.
 -- A row whose versions leave some of valid time open is still read whole, as the rows of a table with valid time often do.
@@ -1534,10 +1531,6 @@ entity TypedSubmit {
     writes_expired_row: Boolean
     -- The judge's rows, at the batch's commit time: those a guard matched, an add started from, or a condition read.
     judged_expired_rows: Integer
-    -- A row-deadline edit of the batch arms a deadline (a set or a move) on a row absent at the batch's commit.
-    arms_deadline_on_absent_row: Boolean
-    deadlines_on_removed_rows: List<Bytes>
-    cancelled_deadlines: List<Bytes>
     -- The submission counts more guards or mutations, or charges more bytes, than its envelope admits.
     exceeds_envelope: Boolean
     -- No keeper append carries the record of the decision.
@@ -1633,7 +1626,7 @@ entity TypedSubmit {
 -- The answer names the table and says that a retry does not help, because the same rows are read again.
 -- It changes nothing in the database, and a request that reads none of those rows is decided as before.
 -- Evidence that a later read can still bring stays EvidenceUnavailable.
--- Where the writer did not read rows, expiry entries, changes, index coverage or row deadlines that a decision needs, nothing is written, and the answer is IncompleteHistory. It says which kind is missing, and it names the table only if the request names it. The log line of the writer always names it.
+-- Where the writer did not read rows, expiry entries, changes or index coverage that a decision needs, nothing is written, and the answer is IncompleteHistory. It says which kind is missing, and it names the table only if the request names it. The log line of the writer always names it.
 -- Three refusals leave the session open although an earlier send of the key may have applied: RetryUnverifiable, KeyExpired and AppendEnvelopeExceeded. No retry of the same submit applies after them.
 -- Every other refusal leaves the session open.
 -- A session takes its next request only after it has answered the one before, so a request that the client already sent behind an ended one never reaches the writer.
@@ -1810,47 +1803,6 @@ rule RefuseWriteExpiredAtItsCommit {
         submit.applied = false
 }
 
-rule RefuseDeadlineOnAbsentRow {
-    -- A set or a move arms a row deadline only on a row present at the batch's commit time: live then in the batch's
-    -- own overlay (Row::live_at), so a row the batch puts or adds to counts, and one never put, one the batch removes
-    -- in any order, or one expired at the commit does not.
-    -- Otherwise the batch is refused RowAbsent naming the edit (rtdb.data.v1 Refusal.row_absent = 71, rtdb.error.v1
-    -- ERROR_KIND_CONFLICT_ROW_ABSENT = 120): nothing is applied, and the same batch is refused again.
-    -- That refusal tells whether the row is there, so a set on a row that its batch does not write requires Read (trust.allium).
-    when: TypedSubmitJudged(submit)
-    requires: submit.arms_deadline_on_absent_row
-    ensures:
-        submit.applied = false
-}
-
--- A set or move can name its deadline as the assigned commit time plus a signed microsecond offset, saturating as for a put's commit term.
--- The canonical request, including a staged part, carries the offset to ordering.
--- The shared Submit judge resolves it only for the batch, after the append time is assigned.
--- A negative resulting instant is refused as an invalid row deadline.
--- A relative move guards the same existing event as an absolute move.
--- The receipt records the absolute arming, which each owner uses when settling its slots.
--- A retry replays the original arming and its generation at the original commit time.
--- One minimum set carries a nonnegative absolute instant and a signed commit-time offset together.
--- At ordering, the same judge arms the smaller of the absolute instant and the saturating sum of the assigned time and offset.
--- A negative minimum refuses the edit, and an equal pair selects the absolute arm.
--- The durable receipt records the chosen arm and its absolute instant for settlement and retry.
-
-rule RecordDeadlinesCancelledByRowRemoval {
-    -- See control-plane.NoDeadlineOutlivesItsRow.
-    -- A selected typed mutation that deletes a row, erases its visible version or drops its table cancels every prior slot of each affected row, including fired, unclaimed slots.
-    -- A valid-time tombstone is a deadline removal only when it covers the batch's assigned commit instant.
-    -- A remove followed by a recreation ends the prior row's slots before the batch's own deadline edits arm any new ones.
-    -- The applied receipt records the cancelled slots at the first mutation removing each row, and retries return the same list.
-    -- When a restore rekeys a slot, the receipt names its live event identity while the folded arming still names the original.
-    -- A fork's receipt omits slots already ended at its head by an inherited mask.
-    -- A restore reconciles folded armings against permanent mask cancellations and the rows present at its cap.
-    -- Ordinary and internal writes use the same removal fold over committed row effects and table declarations and store its cancellations in their receipts.
-    when: TypedSubmitJudged(submit)
-    requires: submit.applied
-    ensures:
-        submit.cancelled_deadlines == submit.deadlines_on_removed_rows
-}
-
 -- Guard and reservation reads use the same predecessor for the entire mutation list.
 -- A stale or unavailable guard refuses the request without installing any writes.
 -- Direct Submit may validate a request without effects at the predecessor.
@@ -1957,7 +1909,6 @@ entity ExpirySweep {
 }
 
 rule SweepExpiredRows {
-    -- With one owner, the ordered append retires its accepted nominations from the R48 automatic deadline index.
     -- A row write removes an automatic expiry when its last asserted valid-time slice for that deadline ends.
     -- A page nominates at most 64 entries of the expires index and reads the stored versions of their rows.
     -- A page that fits no record, or no memory that there ever is, is tried again with half of its entries, and the rest stay due.
@@ -1966,7 +1917,7 @@ rule SweepExpiredRows {
     -- Its snapshots record the same expiry entry puts and ends so the sweep can nominate an old expiry on a re-extended row without deleting the live row.
     -- If the assigned commit time T precedes the expiry of any nominated entry, the page waits without a write.
     -- A row whose every visible version has _expires at or before T is deleted over all valid time.
-    -- The delete records the row's change and ends its deadlines.
+    -- The delete records the row's change.
     -- A bound that counted the row gets its quantity back in the same record, which then also moves the ledger of that bound.
     -- A replay accepts such a move beside the rows of the page, and no other write to a table that the page does not nominate.
     -- A row with a version still live at T stays, including a row re-extended before T.
@@ -2105,8 +2056,6 @@ rule ApplyBoundedRetract {
     -- Gaps and expired slices receive no tombstone.
     -- If the batch has no writes or operation results, the request validates at the predecessor.
     -- The tombstone preserves the surviving slices and earlier system cuts.
-    -- A tombstone covering the commit instant ends the removed row's predecessor deadlines.
-    -- A deadline edit in the batch sees the resulting row at the commit instant.
     when: BoundedRetractionJudged(retract)
     ensures:
         retract.tombstone_written = retract.valid_interval and retract.overlaps_live_slice and retract.authorized and retract.submit.applied
@@ -2144,7 +2093,6 @@ rule DefineTypedTable {
 rule RefuseDropOfOwnPut {
     -- A dropped table's next generation begins at the position of the drop, and a row belongs to the generation of its position.
     -- The next table of the name keeps the placement, the visibility column and the rule of a single label per transaction. A native one is erasable only if it declares so again.
-    -- A change interest names its source table by name. It outlives a drop of that table, a drop alone arms nothing, and the rows of the next table arm it. It ends with the table that holds its own row.
     -- The row counts and column sketches that steer a plan still include the rows of the earlier table until a rewrite removes them. They change no answer.
     -- A rebuilt expiry index can name rows of an earlier table. The sweep judges the stored rows of the current one, so it ends none of them early.
     -- A batch that puts or adds a row and then drops its table is refused InvalidMutation at the drop, so the row never appears in the next table.
@@ -2170,28 +2118,6 @@ rule RefuseIncompatibleDefinition {
 -- The embedded log publishes its row histories and signed index entries together at the decided cut.
 -- An embedded decision that is installed again names the log it was decided on, and installs only on the engine whose log that is. An equal database, position and time are not enough.
 -- An erase that takes the position between the decision and the install leaves the record without one. Nothing was answered from it, its key is free, and the owner removes it from its journal.
-
-
--- R73: Data Submit carries the declaration and the withdrawal of change interests as batch edits, beside its rows and row deadlines.
--- Part admission holds interest edits as bytes, and Publish joins them into the same decision as inline Submit.
--- A change interest names the row deadline that a matching commit arms, a source table and the places of it that count. An interest without places counts every place.
--- The deciding owner takes the edits of the batch before it matches the submitted changes, so a declaration hears the changes of its own commit.
--- The embedded engine takes the same decision through the same registry and publishes it with its rows and its receipt.
--- An interest runs no code in the database and has no rights of its own.
--- What a handler writes is an ordinary Submit, judged under the rights that its principal has at that time. RTDB does not judge again who wrote what the handler read.
--- An interest edit needs unrestricted read authority, so a principal whose authority is limited to labels can neither declare nor withdraw.
--- A fresh decision asks this before it reads any row, so the refusal tells nothing of one.
--- Only the principal that declared an interest can declare it again or withdraw it, and another one is refused Forbidden.
--- That principal is a stable actor or account and not a credential, so a rotated key or another grant keeps its interests.
--- One principal has at most 32 interests in a database, and a database has at most 256. One more is refused Busy.
--- A batch edits one interest at most once, and a database that is placed over several owners refuses every interest edit.
--- A handler ends its event with the ordinary cancel of the deadline, in the submission that records its effects. A stale event refuses that submission as a whole.
--- An ordinary set or move of the deadline of an interest is refused, because its time belongs to the changes.
--- Every row change of a selected place counts: a put, a delete, an atomic add, an expiry, a purge and an edit of an instant series.
--- An erase counts as a change of each place that it takes a version from. Where only the table is known, every interest on the table is told.
--- An erase that a fork inherits counts in the fork, for the rows that it wrote and for those that it took over.
--- A put, a delete or an erase that ends the row of the interest ends the interest, and the same commit arms nothing for it.
--- The matcher reads the changed row from the one function that also signs its address, and the author refuses a record that would change a typed row without signing it.
 
 
 -- R87 R94: an optional common guard names a definition version or a named global's Home generation.
@@ -2431,11 +2357,8 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
 -- A local external clock supplies the only lower bound for pin and retry expiry.
 -- Observation can see a later ordered head. Assignment can advance past that head.
 -- Neither raises the lower bound. A logical fixture explicitly uses its ordered clock.
--- Armed row deadlines identify each edit by the event UUID throughout receipts,
--- fired pages and cancellation, independently of storage and transport.
-
 -- One Submit preserves the supplied order of the mutation list in every host.
--- An erase keeps its original ordinal even beside ordinary edits and deadlines.
+-- An erase keeps its original ordinal even beside ordinary edits.
 -- A reorder changes the compared body. Each response names only slots of its batch.
 -- Both codecs charge all erases against one aggregate erase allowance.
 -- An epoch premise selects the smaller profile for the whole request.

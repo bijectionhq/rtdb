@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use logkeeper_effects::Monotonic;
-use rtdb_cell_due::due_runner::limits::TURN_WITHIN;
+use crate::maintenance::due_runner::limits::TURN_WITHIN;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_effects::act::{ActWatch, Turns};
 use logkeeper_contract::WriteError;

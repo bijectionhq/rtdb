@@ -1035,7 +1035,6 @@ impl MemoryDatabase {
             .ok_or_else(|| invalid("Child birth position exhausted"))?;
         let mut child = self.fork_locked(id, at, token_key, share, retained, family, now)?;
         let mut state = child.state.as_ref().clone();
-        state.end_shown_erased(stamp, &family.closed_units(rtdb_value::coord::DatabaseId(id)));
         state.time = Some(stamp);
         child.publish(position, state, super::Effects::default(), &super::ancestry::Step::Control);
         Ok(child)

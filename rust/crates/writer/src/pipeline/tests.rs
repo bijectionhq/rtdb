@@ -2591,30 +2591,22 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
 struct DueItems {
     /// Takes the due before an erase and refuses every other report.
     arms_alone: std::sync::atomic::AtomicBool,
-    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, (rtdb_attachment::due::ReportPosition, rtdb_attachment::due::DueSet)>>,
+    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, (rtdb_history::attachment::due::ReportPosition, rtdb_history::attachment::due::DueSet)>>,
     failing: std::sync::atomic::AtomicBool,
     /// Each error is a refusal for good.
     refusing: std::sync::atomic::AtomicBool,
 }
 
-impl rtdb_row_deadline_store::review::DeadlineReviews for DueItems {
-    fn clear_ended_row_deadlines<'a>(
-        &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadline_store::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-        Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-    }
-}
 
-impl rtdb_dues::DueReporter for DueItems {
+impl rtdb_fold_persisted::obligations::DueReporter for DueItems {
     fn refuses_for_good(&self, _: &Anomaly) -> bool { self.refusing.load(Ordering::SeqCst) }
     fn report<'a>(
         &'a self,
         database: Uuid,
-        position: rtdb_attachment::due::ReportPosition,
-        set: &'a rtdb_attachment::due::DueSet,
+        position: rtdb_history::attachment::due::ReportPosition,
+        set: &'a rtdb_history::attachment::due::DueSet,
     ) -> futures::future::BoxFuture<'a, Result<()>> {
-        let before_an_erase = set.by_key().keys().eq([&rtdb_attachment::due::DueKey::FinishErase]);
+        let before_an_erase = set.by_key().keys().eq([&rtdb_history::attachment::due::DueKey::FinishErase]);
         let reported = if self.failing.load(Ordering::SeqCst) || self.arms_alone.load(Ordering::SeqCst) && !before_an_erase {
             Err(Anomaly::from_code(rtdb_value::error::Code::new("test/due-items", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The due items are unavailable"))
         } else {
@@ -2623,29 +2615,26 @@ impl rtdb_dues::DueReporter for DueItems {
         };
         Box::pin(async move { reported })
     }
-    fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
 }
 
 impl DueItems {
-    fn report_of(&self, database: Uuid) -> Option<(rtdb_attachment::due::ReportPosition, rtdb_attachment::due::DueSet)> {
+    fn report_of(&self, database: Uuid) -> Option<(rtdb_history::attachment::due::ReportPosition, rtdb_history::attachment::due::DueSet)> {
         self.armed.lock().unwrap().get(&database).cloned()
     }
 
-    fn set(&self, database: Uuid) -> Option<rtdb_attachment::due::DueSet> {
+    fn set(&self, database: Uuid) -> Option<rtdb_history::attachment::due::DueSet> {
         self.report_of(database).map(|(_, set)| set)
     }
 
-    fn has(&self, database: Uuid, key: &rtdb_attachment::due::DueKey) -> bool {
+    fn has(&self, database: Uuid, key: &rtdb_history::attachment::due::DueKey) -> bool {
         self.set(database).is_some_and(|set| set.by_key().contains_key(key))
     }
 }
 
 #[tokio::test]
 async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_job() {
-    use rtdb_dues::Disposition;
-    use rtdb_attachment::due::DueKey;
+    use rtdb_fold_persisted::obligations::Disposition;
+    use rtdb_history::attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2691,7 +2680,7 @@ async fn publication_shares_the_applied_erase_obligation_and_preserves_control_c
 
 #[tokio::test]
 async fn idle_reclaim_replays_a_local_commit_through_repeated_notice_and_mark_failures() {
-    use rtdb_attachment::due::DueKey;
+    use rtdb_history::attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2826,8 +2815,8 @@ async fn an_erase_whose_due_cannot_be_armed_is_not_recorded() {
 
 #[tokio::test]
 async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_next_reclaim_pass_arms_them() {
-    use rtdb_dues::Disposition;
-    use rtdb_attachment::due::DueKey;
+    use rtdb_fold_persisted::obligations::Disposition;
+    use rtdb_history::attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2876,7 +2865,7 @@ async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
 
 #[tokio::test]
 async fn due_report_uses_the_log_position_of_an_offset_head() {
-    use rtdb_dues::Disposition;
+    use rtdb_fold_persisted::obligations::Disposition;
     use rtdb_frame_evidence::frame_header::FrameCoordinates;
 
     let cell = Cell::new();
@@ -2893,7 +2882,7 @@ async fn due_report_uses_the_log_position_of_an_offset_head() {
 
 #[tokio::test]
 async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_one_across_a_takeover() {
-    use rtdb_dues::Disposition;
+    use rtdb_fold_persisted::obligations::Disposition;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2920,7 +2909,7 @@ async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_
 
 #[tokio::test]
 async fn a_park_right_after_an_erase_hands_over_its_erase_job() {
-    use rtdb_attachment::due::DueKey;
+    use rtdb_history::attachment::due::DueKey;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -5859,7 +5848,6 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
 
 mod adapter;
 mod backstop;
-mod deadline_pages;
 mod differential;
 mod erasure;
 mod floor_raise;

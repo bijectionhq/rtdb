@@ -8,7 +8,7 @@
 
 use crate::standing::ReceiptKey;
 use logkeeper_effects::Monotonic;
-use rtdb_attachment::tenant_access::TenantAccess;
+use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, LineagePolicy, UNBORN_HOLD_MICROS};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_domain::retry_key::DEFAULT_MAX_RETRY_WINDOW;
@@ -445,7 +445,7 @@ impl NamedRecord {
 /// Birth metadata together with its effective publication state and principal grants.
 pub struct DatabaseBinding {
     pub birth: NamedRecord,
-    pub access: rtdb_attachment::access::AttachmentAccess,
+    pub access: rtdb_history::attachment::access::AttachmentAccess,
 }
 
 impl DatabaseBinding {
@@ -1108,21 +1108,21 @@ impl ControlRecords {
         }
         let realm = rtdb_domain::names::CellName::try_from(cell.to_string())?;
         let access = match access {
-            Some(tenant) => rtdb_attachment::access::AttachmentAccess::from_birth(realm, tenant),
-            None => rtdb_attachment::access::AttachmentAccess::Closed,
+            Some(tenant) => rtdb_history::attachment::access::AttachmentAccess::from_birth(realm, tenant),
+            None => rtdb_history::attachment::access::AttachmentAccess::Closed,
         };
         Ok(Some(DatabaseBinding { birth: named, access }))
     }
 
     /// Whom `db` admitted by the time it ended. A disposal that ran before ended the attach of a fork, and the record of that
     /// attach still names the audience. `None` where no birth record stands.
-    pub async fn ended_audience(&self, cell: &Cell, db: Db) -> Result<Option<rtdb_attachment::access::AttachmentAccess>> {
+    pub async fn ended_audience(&self, cell: &Cell, db: Db) -> Result<Option<rtdb_history::attachment::access::AttachmentAccess>> {
         let Some(DatabaseBinding { birth, access }) = self.binding(cell, db).await? else { return Ok(None) };
         if let Some(pool) = birth.fork_reservation_pool.as_ref()
             && let Some(ForkDisposition::Ended { binding, .. }) = self.fork_disposition(pool, db).await?.map(|disposition| disposition.value)
         {
             let realm = rtdb_domain::names::CellName::try_from(cell.to_string())?;
-            return Ok(Some(rtdb_attachment::access::AttachmentAccess::from_birth(
+            return Ok(Some(rtdb_history::attachment::access::AttachmentAccess::from_birth(
                 realm, TenantAccess::restricted(binding.audience, binding.ceilings))));
         }
         Ok(Some(access))

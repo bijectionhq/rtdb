@@ -76,7 +76,6 @@ async fn image_objects(
         catalog_root: exported.base.catalog_root,
         root_publish: exported.base.root_publish.clone(),
         units: exported.base.units.clone(),
-        deadlines: exported.deadlines.clone(),
         open_erases: exported.open_erases.clone(),
         founder: FounderBound::Unregistered,
         replaced: Default::default(),
@@ -439,40 +438,12 @@ async fn a_replacement_of_a_restored_source_keeps_undone_rows_gone_and_undone_ke
 }
 
 #[tokio::test]
-async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
-    use rtdb_dues::{DueReporter, RowDeadlineDue};
-    use rtdb_attachment::due::{DueSet, ReportPosition};
+async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     use crate::pipeline::writer::{Planned, TransactionOrder};
     use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootPublish};
     use rtdb_typed_model::model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName};
     use rtdb_typed_model::submit::{self as adapter, Mutation, Submit};
     use rtdb_value::coord::{DatabaseId, LogId};
-
-    #[derive(Default)]
-    struct Timers(std::sync::Mutex<Vec<RowDeadlineDue>>);
-
-    impl rtdb_row_deadline_store::review::DeadlineReviews for Timers {
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadline_store::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
-    }
-
-    impl DueReporter for Timers {
-        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn arm_row_deadline<'a>(&'a self, _: Uuid, due: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
-            self.0.lock().unwrap().push(due.clone());
-            Box::pin(async { Ok(()) })
-        }
-        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a rtdb_dues::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: rtdb_dues::HeadRead<'a, rtdb_dues::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [rtdb_dues::RowDeadlineDue], _: rtdb_dues::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-    }
 
     let typed = |database: Uuid, key: u8, ops| GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(database)).bytes(),
@@ -499,8 +470,6 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     assert_eq!(first.state().head, Lsn(1));
     let offset = base.basis.position();
     assert_eq!(first.state().version_at(Lsn(1)).unwrap(), Version(offset + 1));
-    let timers = Arc::new(Timers::default());
-    first.options.due_reporter = Some(timers.clone());
     let material = |id: &[u8]| Mutation::Put {
         table: table.clone(),
         row: adapter::PutRow {
@@ -511,13 +480,6 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     };
     let authorization = typed(REPLACEMENT, 3, vec![
         material(b"authorization"), material(b"recovery"),
-        Mutation::RowDeadline(adapter::RowDeadlineEdit {
-            address: adapter::RowDeadlineAddress {
-                key: adapter::Key { table: table.table_ref(), bytes: rtdb_value::place::row_key(b"public", b"recovery").into() },
-                role: "recover".into(),
-            },
-            edit: rtdb_history::row_deadline::Edit::SetAtCommit { plus_micros: 10_000_000 },
-        }),
     ]);
     fn empty_fallback(key: u8) -> GuardedWrite {
         let mut sibling = put(key, 2, "unselected");
@@ -543,7 +505,6 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     }
     let receipts = pair(&cell, &mut first, &authorization, 4).await;
     assert_eq!(receipts.len(), 2);
-    assert_eq!(timers.0.lock().unwrap().len(), 1);
     assert_eq!(receipts[0].basis.version(), Version(offset + 2));
     assert_eq!(receipts[1].basis.version(), Version(offset + 3));
     let frame = first.write_view().adapter_exact_seal(&receipts[0], CommitRequirement::Standard).await.unwrap().unwrap();
@@ -563,7 +524,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         end: RootLsn(3), through_tx: Some(frontier),
     }));
     let names = [
-        TableRef::new("rtdb", "batches"), TableRef::new("rtdb", "receipts"), TableRef::new("rtdb", "row_deadlines"),
+        TableRef::new("rtdb", "batches"), TableRef::new("rtdb", "receipts"),
         table.table_ref(), TableRef::new("sys", "kernel_funded$changes"), TableRef::new("sys", "kernel_funded$places"),
     ];
     let head = second.head();
@@ -628,12 +589,9 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         let cold = other.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
         other.logs.bear(REPLACEMENT, &cold).await.unwrap();
         let mut first = other.writer(REPLACEMENT, 1).await;
-        let armed = Arc::new(Timers::default());
-        first.options.due_reporter = Some(armed.clone());
         other.reach(receipts[0].system_time.0);
         let auth = first.apply_transaction(&authorization).await.unwrap();
         assert_eq!(auth.basis, receipts[0].basis);
-        assert_eq!(armed.0.lock().unwrap().len(), 1);
         let single = first.write_view().adapter_exact_seal(&auth, CommitRequirement::Standard).await.unwrap().unwrap();
         single.verify().unwrap();
         let packet = single.witness.seal.unwrap();

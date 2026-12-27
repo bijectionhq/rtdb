@@ -1,5 +1,5 @@
 {
-  "crate": "rtdb-cell-due",
+  "crate": "rtdb-cell",
   "export": ["due_runner::tenure::tests::the_transitions_are_written_for_tlc"],
   "baseline": "Tenure.cfg",
   "controls": {

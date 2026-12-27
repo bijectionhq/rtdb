@@ -17,13 +17,10 @@ verus = [
     "rtdb-cell-bridge/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
-    "rtdb-attachment/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
-    "rtdb-cell-due/verus",
     "rtdb-cell-registers/verus",
     "rtdb-domain/verus",
-    "rtdb-dues/verus",
     "rtdb-dr-recovery/verus",
     "rtdb-effects/verus",
     "rtdb-erase-ledger/verus",
@@ -50,11 +47,8 @@ rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
 rtdb-buggify.workspace = true
 rtdb-cell-bridge.workspace = true
-rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
-rtdb-dues.workspace = true
-rtdb-cell-due.workspace = true
 rtdb-cell-membership.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-dr-recovery.workspace = true
@@ -81,8 +75,6 @@ rtdb-observe.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-row-deadline-store.workspace = true
-rtdb-row-deadlines.workspace = true
 rtdb-fork-staging.workspace = true
 rtdb-unit-store.workspace = true
 logkeeper-contract.workspace = true

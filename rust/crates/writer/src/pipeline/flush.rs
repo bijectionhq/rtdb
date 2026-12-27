@@ -9,8 +9,7 @@ use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
-use rtdb_log::{ProvenRoot, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
-use rtdb_row_deadline_store::DeadlineStore;
+use rtdb_log::{ProvenRoot, no_writer, restorable_floor::RestorableFloor};
 use rtdb_store::register::Db;
 use rtdb_writer_retention::retention::{RetentionSnapshot, floor_step::held_time};
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc, time::Duration};
@@ -52,8 +51,8 @@ use {
     rtdb_budget::memory::MemoryBudget, rtdb_value::object::ObjectRef, rtdb_catalog::publish::RootPublish,
 };
 
-use rtdb_dues::Disposition;
-use rtdb_attachment::due::DueSet;
+use rtdb_fold_persisted::obligations::Disposition;
+use rtdb_history::attachment::due::DueSet;
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, RootPublished, SegmentOpening, SegmentStart};
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::{CertifiedRoot, Claim, FileRecords, InStore, PublishableNow, PublishedCheckpoint, Stored, claim_outlasts, put_root}};
@@ -393,7 +392,6 @@ pub(super) struct RetentionPlan {
     loss_start: Option<Version>,
     tip: CutTip,
     consumed: rtdb_log::segment_log::ImageEnd,
-    objects: Option<DeadlineStore>,
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn logkeeper_effects::Monotonic>,
     #[cfg(test)]
@@ -407,14 +405,13 @@ pub(super) struct PreparedCut {
     root: CertifiedRoot,
 }
 
-/// A floor and a trim, with all that they were judged under.
+/// A floor and the evidence it was judged under.
 struct PreparedPolicy {
     snapshot: RetentionSnapshot,
     pin: Option<Timestamp>,
     segment: logkeeper_contract::SegmentId,
     in_force: RestorableFloor,
     floor: RestorableFloor,
-    trim: Option<DeadlineTrim>,
 }
 
 /// A certified root whose object is not written yet, with its pages.
@@ -671,8 +668,6 @@ impl RetentionPlan {
         let t_through = basis.meta.head().system_time;
         let window = basis.meta.readable_window();
         let in_force = RestorableFloor::from_head(&self.observed).map_err(rtdb_log::log_error)?;
-        let index = self.objects.as_ref().map(|objects|
-            rtdb_row_deadline_store::RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database())));
         let projecting = self.clock.now();
         let lane = self.snapshot.lane(self.snapshot.held_lane(t_through, window).await?).await?;
         let floor = self.snapshot.project(t_through, window, None, lane).await?;
@@ -688,7 +683,6 @@ impl RetentionPlan {
         ));
         let publish = basis.publication(&self.pages.image, &self.pages.chain, reader, in_force.position)?;
 
-        let trim = self.trimmed(index.as_ref(), log, &floor, &in_force).await?;
         let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking: basis.last_masking, depth: basis.meta.fork_depth(), owed: basis.owed.clone() };
         let root = certify_root(seat, Some(self.tip), self.consumed, root).await?;
         #[cfg(test)]
@@ -698,25 +692,10 @@ impl RetentionPlan {
         }
         Ok(PreparedCut {
             pages: self.pages, tip: self.tip, root,
-            policy: PreparedPolicy { snapshot: self.snapshot, pin: self.pin, segment: *segment, in_force, floor, trim },
+            policy: PreparedPolicy { snapshot: self.snapshot, pin: self.pin, segment: *segment, in_force, floor },
         })
     }
 
-    /// The change that takes the interest checkpoints below the retained cut out of the directory, if there are any.
-    async fn trimmed(
-        &self, index: Option<&rtdb_row_deadline_store::RowDeadlineIndex<'_>>, log: &rtdb_log::DatabaseLog, floor: &RestorableFloor,
-        in_force: &RestorableFloor,
-    ) -> Result<Option<DeadlineTrim>> {
-        let retained = Version(publication_step::retained_cut(
-            floor.position, in_force.position, self.loss_start.map(|start| start.0),
-        ));
-        let Some(index) = index.filter(|_| plan_step::needs_deadline_trim(true, retained.0, false)) else { return Ok(None) };
-        let annex = log.read_annex(&self.observed).await.map_err(rtdb_log::log_error)?;
-        if !plan_step::needs_deadline_trim(true, retained.0, annex.has_pending_row_deadline_append()) { return Ok(None); }
-        let from = annex.row_deadlines;
-        let to = index.trim_interest_cuts_below(from, retained).await?;
-        Ok((from != to).then_some(DeadlineTrim { over: self.observed.version, to: to.slots }))
-    }
 }
 
 impl Checkpoint {
@@ -1809,7 +1788,6 @@ impl FlushWriter<'_> {
         Ok(Some(RetentionPlan {
             loss_start, pages: image, snapshot: self.database.fork_history().retention_snapshot()?,
             pin: self.database.pinned_floor_time(), log: self.database.db_log.clone(), observed, tip, consumed,
-            objects: self.database.options.row_deadline_store.clone(),
             memory: Arc::clone(&self.database.options.memory), clock: self.database.monotonic(),
             #[cfg(test)]
             gate: self.database.flush_cut.retention_gate.take(),
@@ -3077,7 +3055,7 @@ impl FlushRead<'_> {
         };
         if !stays_in_force(now) { return Ok(false); }
         let at = self.database.require_prefix()?.floor_lsn(Version(prepared.floor.position))?;
-        let head = match log.compare_hot_retention(observed, prepared.floor, at, prepared.trim.as_ref()).await {
+        let head = match log.compare_hot_retention(observed, prepared.floor, at).await {
             Ok(head) => head,
             Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. })) => return Ok(false),
             Err(error) => return Err(rtdb_log::write_error(error)),
@@ -3114,7 +3092,7 @@ impl FlushRead<'_> {
         let at = self.database.require_prefix()?.floor_lsn(rtdb_value::coord::Version(floor.position))?;
         let head = log.raise_restorable_floor(observed, floor, at).await.map_err(rtdb_log::write_error)?;
         self.database.raised_restorable_floor(&head);
-        self.database.trim_row_deadline_history(log, head).await
+        Ok(head)
     }
 
     /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing
@@ -3246,7 +3224,7 @@ impl FlushRead<'_> {
         self.upload_lease_expires().await
     }
 
-    /// Reports this database's `Collect` due item through Pass C's [`rtdb_dues::DueReporter`] via
+    /// Reports this database's `Collect` due item through Pass C's [`rtdb_fold_persisted::obligations::DueReporter`] via
     /// [`rtdb_reclaim::due_items`], so a pass deletes what the root just published retired whether
     /// or not the writer is still running then.
     pub(super) async fn arm_collect(&self) {

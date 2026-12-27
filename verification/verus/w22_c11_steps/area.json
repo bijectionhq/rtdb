@@ -1,5 +1,5 @@
 {
-  "summary": "Union charges, regional birth checks, erase admission, row deadline cancellation, pool feed sweeps and rebuild accounting.",
+  "summary": "Production decisions in w22 c11 steps for the listed callers.",
   "caller_sources": [
     "rust/crates/geometry/src/union.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/root.rs",

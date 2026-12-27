@@ -161,13 +161,12 @@ impl instant::Sample {
 pub mod checkpoint {
     use crate::{
         model::Defined,
-        submit::{Recorded, interest::DeclaredInterest},
+        submit::Recorded,
     };
 
     #[derive(serde::Serialize, serde::Deserialize)]
     pub struct Catalog {
         pub definitions: Vec<Defined>,
-        pub interests: Vec<DeclaredInterest>,
     }
 
     /// Writes a value of a type with optional fields as its self-describing bytes, inside a form that is not.

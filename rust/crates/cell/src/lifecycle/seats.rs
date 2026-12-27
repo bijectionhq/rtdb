@@ -91,14 +91,14 @@ use crate::databases::WriterDatabases;
 use crate::residency::occupancy;
 use crate::decide::{self, Continued, Loss, Place, Reseal};
 use super::tenure::{self, Basis, Decision, Permit, SealOver, SealedTenure, Serving};
-use rtdb_dues::{Disposition, DueReporter, EndDisposition};
-use rtdb_attachment::due::{DuePurpose, DueSet, ReportPosition};
-use rtdb_cell_due::due_queue::{DueKind, DueMarker};
+use rtdb_fold_persisted::obligations::{Disposition, DueReporter, EndDisposition};
+use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
+use crate::maintenance::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
 use rtdb_cell_registers::records::{
     AdmittedRestore, ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope, later_commit,
 };
-use rtdb_cell_due::due_store::DueStore;
+use crate::maintenance::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};
 use rtdb_cell_registers::standing::{
     ExpectedHead, KeptSeal, ParkedCut, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId,
@@ -239,7 +239,7 @@ fn writer_wrote_nothing<T>(answer: &Result<T>) -> bool {
 }
 
 fn not_held(db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{db}: this node does not write it"))
+    Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, format!("{db}: this node does not write it"))
 }
 
 fn ended(db: Db) -> Anomaly {
@@ -357,7 +357,7 @@ impl Seats {
     }
 
     pub(super) async fn report_due(&self, db: Db, position: ReportPosition, set: &DueSet) -> Result<()> {
-        rtdb_cell_due::due_runner::CellDueReporter::new(self.registers.clone(), self.cell.clone(), self.pool.clone(), self.node.as_str())
+        crate::maintenance::due_runner::CellDueReporter::new(self.registers.clone(), self.cell.clone(), self.pool.clone(), self.node.as_str())
             .report(db.0, position, set).await
     }
 

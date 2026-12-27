@@ -236,10 +236,6 @@ pub fn lineage_keys() -> crate::lineage::LineageKeys {
     crate::lineage::LineageKeys::derive(&MEMORY_LINEAGE_SECRET).expect("the memory lineage secret derives a key")
 }
 
-/// The keys that [`crate::database_secret::DatabaseSecrets::memory`] gives `database`: the fixed secret with its id.
-pub(crate) fn database_subkeys(database: uuid::Uuid) -> Result<crate::database_secret::DatabaseSubkeys> {
-    crate::database_secret::fixed_subkeys(&MEMORY_LINEAGE_SECRET, database)
-}
 
 /// The object-name key of [`MEMORY_LINEAGE_SECRET`].
 #[allow(clippy::expect_used, reason = "HKDF-SHA256 gives up to 8160 bytes, and no other key may stand in for this one.")]

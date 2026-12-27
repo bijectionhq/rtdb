@@ -3573,7 +3573,6 @@ dependencies = [
  "bijection-effects",
  "bytes",
  "parking_lot",
- "rtdb-attachment",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
@@ -3642,14 +3641,12 @@ dependencies = [
  "rtdb-adapter-api",
  "rtdb-adapter-feeds",
  "rtdb-adapter-server",
- "rtdb-attachment",
  "rtdb-auth",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
  "rtdb-cell",
- "rtdb-cell-due",
  "rtdb-cell-ingress",
  "rtdb-cell-membership",
  "rtdb-cell-records",
@@ -3678,8 +3675,6 @@ dependencies = [
  "rtdb-read-token",
  "rtdb-reclaim-ledger",
  "rtdb-record-payload",
- "rtdb-row-deadline-store",
- "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-seal-history",
  "rtdb-store",
@@ -3717,18 +3712,6 @@ dependencies = [
  "lz4_flex 0.13.1",
  "tempfile",
  "zstd 0.13.6",
-]
-
-[[package]]
-name = "rtdb-attachment"
-version = "0.1.0"
-dependencies = [
- "rtdb-domain",
- "rtdb-history",
- "rtdb-value",
- "serde",
- "serde_json",
- "uuid",
 ]
 
 [[package]]
@@ -3915,13 +3898,11 @@ dependencies = [
  "logkeeper-testkit",
  "parking_lot",
  "rtdb-adapter-feeds",
- "rtdb-attachment",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
  "rtdb-cell-bridge",
- "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
  "rtdb-cell-registers",
@@ -3929,7 +3910,6 @@ dependencies = [
  "rtdb-database",
  "rtdb-domain",
  "rtdb-dr-recovery",
- "rtdb-dues",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -3953,8 +3933,6 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
  "rtdb-register-schema",
- "rtdb-row-deadline-store",
- "rtdb-row-deadlines",
  "rtdb-seal-history",
  "rtdb-served",
  "rtdb-store",
@@ -4040,44 +4018,6 @@ dependencies = [
  "rtdb-value",
  "serde",
  "serde_json",
- "tokio",
- "tokio-util",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "rtdb-cell-due"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bijection-effects",
- "bytes",
- "futures",
- "parking_lot",
- "rtdb-attachment",
- "rtdb-blob",
- "rtdb-budget",
- "rtdb-buggify",
- "rtdb-cell-membership",
- "rtdb-cell-records",
- "rtdb-cell-registers",
- "rtdb-domain",
- "rtdb-dues",
- "rtdb-effects",
- "rtdb-erase-ledger",
- "rtdb-history",
- "rtdb-keys",
- "rtdb-log",
- "rtdb-register-schema",
- "rtdb-row-deadline-store",
- "rtdb-row-deadlines",
- "rtdb-store",
- "rtdb-typed-model",
- "rtdb-value",
- "serde",
- "serde_json",
- "sha2 0.10.9",
  "tokio",
  "tokio-util",
  "tracing",
@@ -4171,7 +4111,6 @@ dependencies = [
  "prost",
  "prost-build",
  "protoc-bin-vendored",
- "rtdb-attachment",
  "rtdb-blob",
  "rtdb-cell-evidence",
  "rtdb-cell-records",
@@ -4372,7 +4311,6 @@ dependencies = [
  "imbl",
  "parking_lot",
  "rtdb-adapter-feeds",
- "rtdb-attachment",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
@@ -4522,20 +4460,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-dues"
-version = "0.1.0"
-dependencies = [
- "rtdb-attachment",
- "rtdb-domain",
- "rtdb-index",
- "rtdb-reclaim",
- "rtdb-row-deadline-store",
- "rtdb-row-deadlines",
- "rtdb-value",
- "uuid",
-]
-
-[[package]]
 name = "rtdb-effects"
 version = "0.1.0"
 dependencies = [
@@ -4613,12 +4537,10 @@ dependencies = [
  "logkeeper",
  "logkeeper-contract",
  "parking_lot",
- "rtdb-attachment",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-database",
  "rtdb-domain",
- "rtdb-dues",
  "rtdb-effects",
  "rtdb-engine",
  "rtdb-engine-memory",
@@ -4637,7 +4559,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
- "rtdb-row-deadline-store",
  "rtdb-served",
  "rtdb-session",
  "rtdb-store",
@@ -4700,13 +4621,11 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-proto",
  "logkeeper-testkit",
- "rtdb-attachment",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
  "rtdb-domain",
- "rtdb-dues",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-file-rewrite",
@@ -4921,7 +4840,6 @@ dependencies = [
  "rtdb-cow-tree",
  "rtdb-domain",
  "rtdb-dr-recovery",
- "rtdb-dues",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-file-rewrite",
@@ -4940,8 +4858,6 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-record-payload",
  "rtdb-recovery-proof",
- "rtdb-row-deadline-store",
- "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
@@ -5218,7 +5134,6 @@ dependencies = [
  "rtdb-adapter-feeds",
  "rtdb-adapter-server",
  "rtdb-adapter-services",
- "rtdb-attachment",
  "rtdb-auth",
  "rtdb-blob",
  "rtdb-budget",
@@ -5227,7 +5142,6 @@ dependencies = [
  "rtdb-cell",
  "rtdb-cell-bridge",
  "rtdb-cell-custody",
- "rtdb-cell-due",
  "rtdb-cell-ingress",
  "rtdb-cell-membership",
  "rtdb-cell-records",
@@ -5682,7 +5596,6 @@ dependencies = [
  "prost",
  "rtdb-adapter-api",
  "rtdb-adapter-feeds",
- "rtdb-attachment",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
@@ -6144,46 +6057,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-row-deadline-store"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bijection-effects",
- "bytes",
- "futures",
- "rtdb-attachment",
- "rtdb-budget",
- "rtdb-cow-tree",
- "rtdb-effects",
- "rtdb-erase-ledger",
- "rtdb-fold-core",
- "rtdb-history",
- "rtdb-keys",
- "rtdb-log",
- "rtdb-register-schema",
- "rtdb-row-deadlines",
- "rtdb-store",
- "rtdb-typed-model",
- "rtdb-value",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "rtdb-row-deadlines"
-version = "0.1.0"
-dependencies = [
- "rtdb-attachment",
- "rtdb-effects",
- "rtdb-history",
- "rtdb-value",
- "serde",
- "uuid",
-]
-
-[[package]]
 name = "rtdb-s3"
 version = "0.1.0"
 dependencies = [
@@ -6297,7 +6170,6 @@ dependencies = [
  "futures",
  "parking_lot",
  "rtdb-adapter-feeds",
- "rtdb-attachment",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-columnar",
@@ -6305,6 +6177,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-eval",
+ "rtdb-history",
  "rtdb-ipc",
  "rtdb-lang",
  "rtdb-observe",
@@ -6631,8 +6504,6 @@ dependencies = [
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-reclaim-ledger",
- "rtdb-row-deadline-store",
- "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-store",
  "rtdb-text-epochs",
@@ -6873,7 +6744,6 @@ dependencies = [
  "logkeeper-proto",
  "logkeeper-testkit",
  "lz4_flex 0.13.1",
- "rtdb-attachment",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-buggify",
@@ -6881,7 +6751,6 @@ dependencies = [
  "rtdb-cow-tree",
  "rtdb-domain",
  "rtdb-dr-recovery",
- "rtdb-dues",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -6904,8 +6773,6 @@ dependencies = [
  "rtdb-record-payload",
  "rtdb-recovery-proof",
  "rtdb-restore-plan",
- "rtdb-row-deadline-store",
- "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-served",
@@ -6942,7 +6809,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cow-tree",
  "rtdb-domain",
- "rtdb-dues",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -6969,7 +6835,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-domain",
- "rtdb-dues",
  "rtdb-erase-ledger",
  "rtdb-fold-persisted",
  "rtdb-format",

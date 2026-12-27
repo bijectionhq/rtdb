@@ -303,7 +303,6 @@ pub enum Seal {
     WrongParent,
     ChildSuspended,
     ChildAdvanced,
-    OutstandingWork,
     Admit,
 }
 
@@ -341,21 +340,16 @@ fn a_seal_binds_the_database_position_and_optional_reading() {
     (out is WrongParent) <==> (same_head && !(direct_child && published && whole)),
     (out is ChildSuspended) <==> (same_head && direct_child && published && whole && suspended),
     (out is ChildAdvanced) <==> (same_head && direct_child && published && whole && !suspended && !at_birth),
-    (out is OutstandingWork) <==> (same_head && direct_child && published && whole && !suspended && at_birth
-        && deadlines && !continues),
-    (out is Admit) <==> (same_head && direct_child && published && whole && !suspended && at_birth
-        && (continues || !deadlines)),
+    (out is Admit) <==> (same_head && direct_child && published && whole && !suspended && at_birth),
 ))]
-#[allow(clippy::too_many_arguments)]
 pub fn seal(
     same_head: bool, direct_child: bool, published: bool, whole: bool,
-    suspended: bool, at_birth: bool, continues: bool, deadlines: bool,
+    suspended: bool, at_birth: bool,
 ) -> Seal {
     if !same_head { Seal::HeadMoved }
     else if !direct_child || !published || !whole { Seal::WrongParent }
     else if suspended { Seal::ChildSuspended }
     else if !at_birth { Seal::ChildAdvanced }
-    else if deadlines && !continues { Seal::OutstandingWork }
     else { Seal::Admit }
 }
 

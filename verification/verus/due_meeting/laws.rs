@@ -5,20 +5,20 @@ use vstd::prelude::*;
 verus! {
 
 /// An act may have read before the arm. The first arm that meets its claim leaves a mark, whatever else the arm brings.
-fn no_arm_is_lost_to_an_act_that_read_before_it(forward: bool, renews: bool, extends: bool, always: bool) {
-    let met = meeting(forward, renews, true, true, extends, always);
+fn no_arm_is_lost_to_an_act_that_read_before_it(forward: bool, renews: bool, extends: bool) {
+    let met = meeting(forward, renews, true, true, extends);
     assert(met is Written);
 }
 
 /// An arm takes no item away from the node that holds it.
-fn an_arm_moves_no_item_that_is_claimed(forward: bool, renews: bool, marks: bool, extends: bool, always: bool) {
-    let met = meeting(forward, renews, true, marks, extends, always);
+fn an_arm_moves_no_item_that_is_claimed(forward: bool, renews: bool, marks: bool, extends: bool) {
+    let met = meeting(forward, renews, true, marks, extends);
     assert(!(met is Forward) && !(met is Renewed));
 }
 
 /// An attempt that takes a timer over makes it a new one, so the clear of the earlier attempt does not hit it.
-fn a_timer_that_is_taken_over_is_a_new_one(extends: bool, always: bool) {
-    let met = meeting(false, true, false, false, extends, always);
+fn a_timer_that_is_taken_over_is_a_new_one(extends: bool) {
+    let met = meeting(false, true, false, false, extends);
     assert(met is Renewed);
 }
 

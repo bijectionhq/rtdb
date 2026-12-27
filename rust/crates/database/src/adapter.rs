@@ -274,7 +274,7 @@ impl DatabaseHandle {
                 {
                     dues.arm_erase(issuer, site.database).await?;
                 }
-                let review = rtdb_attachment::due::AfterErase::review_archive(issuer, position);
+                let review = rtdb_history::attachment::due::AfterErase::review_archive(issuer, position);
                 records.archive_settled(position, &committed, judged, live, async {
                     let Some(dues) = dues else { return Ok(()) };
                     dues.arm_after_erase(issuer, review, site.database).await

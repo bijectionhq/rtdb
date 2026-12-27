@@ -39,7 +39,7 @@ mod fork_w29_step;
 mod fork_w34_step;
 use crate::lifecycle::OwnWrite;
 use crate::decide::{self, Place};
-use rtdb_cell_due::due_queue::{DueKind, DueMarker};
+use crate::maintenance::due_queue::{DueKind, DueMarker};
 use crate::lifecycle::acts::{Born, PreparedFork};
 use rtdb_cell_registers::standing::Standing;
 use rtdb_cell_registers::records::{AdmittedRestore, ParkedSeal, TerminalSealEvidenceRecord};
@@ -105,7 +105,7 @@ fn admitted_selection(fork: &PreparedFork) -> Result<Option<(ForkScopeFilter, u6
 /// Prepares the staging row of `attempt` once `due`, the timer that removes it, stands. A caller that leaves in between leaves
 /// a timer that finds nothing, and never a row that nothing removes.
 pub(super) async fn behind_its_timer(
-    timers: &rtdb_cell_due::due_queue::DueRegisters<'_>, due: &DueMarker, node: &NodeId, stages: &ForkStaging,
+    timers: &crate::maintenance::due_queue::DueRegisters<'_>, due: &DueMarker, node: &NodeId, stages: &ForkStaging,
     attempt: uuid::Uuid, keeper_deadline: rtdb_store::register::Millis,
 ) -> Result<PendingForkStaging> {
     timers.arm_named(due, node.as_str(), Some(&attempt.simple().to_string())).await?;
@@ -172,7 +172,7 @@ impl Seats {
             ParentAnswer::Forkable => Ok((observed, moving)),
             ParentAnswer::Ended => Err(Anomaly::gone(format!("{parent} has ended"))),
             ParentAnswer::AskWriter => Err(Anomaly::from_code(
-                rtdb_attachment::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork"),
+                rtdb_history::attachment::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork"),
             )),
         }
     }
@@ -481,15 +481,14 @@ impl Seats {
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
         self.arm_filtered_birth_erasures(&registered, &folded).await?;
-        let roots = self.birth_deadline_roots(&registered, &folded, Succession::from(fork.purpose)).await?;
-        let occupied = match log.create_with_feed_key(image.root, super::birth::unpublished(&log, roots)?, feed_key).ours().await {
+        let occupied = match log.create_with_feed_key(image.root, super::birth::unpublished(&log)?, feed_key).ours().await {
             Ok(_) => false,
             Err(WriteError::Definite(Refusal::Exists)) => true,
             Err(error) => return Err(write_error(error)),
         };
         let observed = self.standing_child_head(child).await?;
         if occupied && !(self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms(), &observed.head).await?
-            && self.born_for(child, &observed, fork.purpose).await?)
+        )
         {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
         }
@@ -568,77 +567,6 @@ impl Seats {
         self.databases.opener().arm_birth_erasures(registered.database(), registered.fork().parent, folded.descent()).await
     }
 
-    /// The deadline roots a fork is born with: every duty live at the cut for a child that takes them over, none for one whose
-    /// parent keeps them.
-    pub(super) async fn birth_deadline_roots(
-        &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead, succession: Succession,
-    ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
-        use rtdb_row_deadline_store::RowDeadlineIndex;
-        use rtdb_history::row_deadline::RowDeadlineRoots;
-
-        let storage = self.databases.opener();
-        let Some(deadlines) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()); };
-        let child = Db(registered.database());
-        let position = folded.inherited_birth_version().ok_or_else(|| {
-            Anomaly::from_code(rtdb_writer::errors::FORK_PARENT, "The fork birth has no inherited version for its deadlines")
-        })?;
-        let target = RowDeadlineIndex::new(deadlines, &storage.settings().memory, self.cell.as_str(), child);
-        if !succession.takes_over(Owed::RowDeadlines) { return target.stage_branch_birth(position).await; }
-        self.continued_deadline_roots(registered, position, deadlines).await
-    }
-
-    /// The deadline roots of a child that takes over every duty that its parent had at `position`.
-    async fn continued_deadline_roots(
-        &self, registered: &RegisteredForkBirth, position: Version, deadlines: &rtdb_row_deadline_store::DeadlineStore,
-    ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
-        use rtdb_fold_persisted::durable_roots::ForkCut;
-        use rtdb_row_deadline_store::{ChildBirth, RowDeadlineIndex};
-        use rtdb_history::row_deadline::RowDeadlineRoots;
-
-        let storage = self.databases.opener();
-        let child = Db(registered.database());
-        let fork = registered.fork();
-        let memory = &storage.settings().memory;
-        let target = RowDeadlineIndex::new(deadlines, memory, self.cell.as_str(), child);
-        let (parent, lost) = match fork.cut {
-            ForkCut::DeclaredLoss { lost, .. } => (Db(lost), true),
-            _ => (Db(fork.parent), false),
-        };
-        let parent_log = self.log(parent);
-        let observed = parent_log.head().await.map_err(log_error)?;
-        let slots = if lost {
-            // A lost child that never published a root leaves nothing of its own log: its successor inherits its birth.
-            let durable = (fork.parent == parent.0).then_some(logkeeper_contract::Lsn(fork.at));
-            parent_log.lost_deadline_slots(&observed, durable).await
-        } else {
-            parent_log.retained_deadline_slots(&observed).await
-        }.map_err(log_error)?;
-        // A birth can be prepared long before its head is made, and the parent keeps trimming meanwhile. A loss starts at the
-        // newest registered root, which no trim passes, while the floor may stand above it.
-        let kept_from = if lost { position } else { Version(RestorableFloor::from_head(&observed).map_err(log_error)?.position) };
-        let source = RowDeadlineIndex::new(deadlines, memory, self.cell.as_str(), parent);
-        let inherited = source.inherited(RowDeadlineRoots { slots, fired: None }, position, kept_from).await?;
-        let (inherited, armings) =
-            storage.reader_state(registered.database()).await?.folded_birth_deadlines(registered, inherited).await?;
-        target.stage_continued_birth(
-            &inherited, armings,
-            ChildBirth { child, root: logkeeper_contract::root_digest(&registered.image().root), at: position },
-        ).await
-    }
-
-    /// Whether the head that already stands for `child` was born for `purpose`. A pool that keeps no deadlines gives a child
-    /// none either way.
-    async fn born_for(&self, child: Db, observed: &rtdb_log::scoped_head::HeadObservation, purpose: ForkPurpose) -> Result<bool> {
-        use rtdb_row_deadline_store::RowDeadlineIndex;
-
-        let storage = self.databases.opener();
-        let Some(deadlines) = storage.row_deadline_store() else { return Ok(true); };
-        let log = self.log(child);
-        let roots = log.nameable_row_deadline_roots(&observed.head).await.map_err(log_error)?;
-        let Some(roots) = roots.first() else { return Ok(false); };
-        let index = RowDeadlineIndex::new(deadlines, &storage.settings().memory, self.cell.as_str(), child);
-        Ok(index.birth(*roots).await?.is_some_and(|birth| birth.purpose == purpose))
-    }
 
     async fn matches_published_fork(
         &self,

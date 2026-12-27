@@ -38,7 +38,7 @@ fn wake_answer(outcome: Outcome) -> Wake<Pool> {
 
 fn not_writing_here(db: Db, refusal: Refusal<Pool>) -> Anomaly {
     let code = match step::reason(&refusal) {
-        Reason::NotHeld => rtdb_attachment::errors::DATABASE_NOT_HELD,
+        Reason::NotHeld => rtdb_history::attachment::errors::DATABASE_NOT_HELD,
         Reason::Standing => STANDING_STATE,
         Reason::WakeAnswer => rtdb_cell_registers::errors::WAKE_ANSWER,
     };

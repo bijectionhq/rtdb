@@ -439,39 +439,6 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
     }
 }
 
-/// Finds two roots of the deadline index that it cannot open, and leaves nothing.
-struct DamagedDeadlineRoots;
-
-#[async_trait::async_trait]
-impl crate::DeadlineCopies for DamagedDeadlineRoots {
-    async fn clear_ended(
-        &self, _: &str, _: Uuid, _: Option<&rtdb_log::DatabaseLog>,
-        _: rtdb_log::deadline::CopyBasis<&rtdb_keys::lineage::ErasedPlaces>,
-    ) -> rtdb_value::error::Result<rtdb_log::deadline::ReviewedCopies> {
-        Ok(rtdb_log::deadline::ReviewedCopies {
-            left: rtdb_log::deadline::EndedCopies::Cleared, damaged: ["roots/one".to_owned(), "roots/two".to_owned()].into(),
-        })
-    }
-
-    async fn holds_deadline_of(
-        &self, _: &str, _: &rtdb_log::DatabaseLog, _: &rtdb_keys::lineage::ErasedRows,
-    ) -> rtdb_value::error::Result<rtdb_erase_ledger::settled::NamedDeadlines> { Ok(rtdb_erase_ledger::settled::NamedDeadlines::Free) }
-}
-
-#[tokio::test]
-async fn a_damaged_root_of_the_deadline_index_holds_no_review_and_each_is_told_to_an_operator() {
-    use rtdb_keys::lineage::{ErasedPlaces, LineageKeys};
-    use rtdb_log::deadline::{CopyBasis, EndedCopies, KeptHistory};
-    use rtdb_value::coord::Version;
-
-    let (cell, _store) = fixture();
-    let erasure = cell.erasure.clone().with_deadline_copies(Some(Arc::new(DamagedDeadlineRoots)));
-    let places = ErasedPlaces::unrecorded(LineageKeys::derive(&[7; 32]).unwrap());
-    let kept = KeptHistory { oldest: Version(1), erased: Version(1) };
-    let left = erasure.clear_ended_deadlines("cell", DATABASE, None, CopyBasis::Kept(kept, &places)).await.unwrap();
-    assert_eq!(left, EndedCopies::Cleared);
-    assert_eq!(cell.incidents.count(rtdb_reclaim::physical::OBJECT_UNSETTLED_TOTAL), 2);
-}
 
 struct RecoveryBucket {
     objects: keyhome::MemoryKeyBucket,
@@ -2900,7 +2867,6 @@ mod erase_retirement {
         erase_ledger::{self, EraseLedger, MaskingMarks, OwedEntry},
         purge_archive::ArchivedPurge,
         retirement::{self, EnabledRetirement, Windows},
-        settled::NamedDeadlines,
     };
     use rtdb_fold_core::erasure::EraseInflight;
     use rtdb_typed_model::purge::{
@@ -4566,95 +4532,6 @@ mod erase_retirement {
             rtdb_erase_ledger::errors::ERASE_RETIRED);
     }
 
-    /// What one database says of the deadlines of the rows that the erase named. Every other one has none.
-    struct DeadlineIn(Arc<Mutex<Option<(Uuid, NamedDeadlines)>>>);
-
-    #[async_trait::async_trait]
-    impl crate::DeadlineCopies for DeadlineIn {
-        async fn clear_ended(
-            &self, _: &str, _: Uuid, _: Option<&rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&rtdb_keys::lineage::ErasedPlaces>,
-        ) -> rtdb_value::error::Result<rtdb_log::deadline::ReviewedCopies> {
-            Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() })
-        }
-
-        async fn holds_deadline_of(
-            &self, _: &str, log: &rtdb_log::DatabaseLog, erased: &rtdb_keys::lineage::ErasedRows,
-        ) -> rtdb_value::error::Result<NamedDeadlines> {
-            assert!(!erased.is_empty());
-            Ok(match *self.0.lock().unwrap() {
-                Some((database, said)) if database == log.database() => said,
-                _ => NamedDeadlines::Free,
-            })
-        }
-    }
-
-    /// A family of two whose erase at 8 names a version. Everything that its entry waits for is done, except for what `said`
-    /// answers of the deadlines.
-    async fn named_version_reviewed(said: &Arc<Mutex<Option<(Uuid, NamedDeadlines)>>>) -> Fixture {
-        use rtdb_fold_core::erasure::EraseMark;
-        use rtdb_value::id::{Iid, TableRef};
-
-        let (mut cell, ledger, writer) = retirement_fixture();
-        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
-        cell.erasure = cell.erasure.with_deadline_copies(Some(Arc::new(DeadlineIn(Arc::clone(said)))));
-        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
-        cell.create(CHILD).await;
-        let position = 8;
-        let versions = [(TableRef::new("app", "rows"), Iid([4; 16]), EraseMark { time: Timestamp(5), version: 4, ordinal: 0 })];
-        ledger.write_with_kept_totals(&writer, OwedEntry {
-            requested_at: None, after: None, erase_ordinals: Default::default(),
-            position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &versions, places: &BTreeSet::new(), units: &[[1; 32]],
-            resolves: &[], rows_owed: false, part_of: None, scope: SCOPE.to_vec(),
-            inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
-        }, BTreeSet::new(), Default::default(), None).await.unwrap();
-        ledger.publish_and_mark(position, None, erase_ledger::Issued {
-            requested_at: None, time: ERASED, ordinals: &BTreeSet::new(), units: &[[1; 32]],
-            resolves: &[], rows_owed: false, part_of: None, rows: erase_ledger::Rows { versions: &versions, ..erase_ledger::Rows::NONE },
-        }).await.unwrap();
-        let archive = cell.erasure.purge_archive().unwrap();
-        let settled = observed_receipt(&cell, position).await;
-        let committed = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, position).await.unwrap();
-        archive.prepare(DATABASE, position, &committed, settled, 0).await.unwrap();
-        archive.publish(DATABASE, position, &committed).await.unwrap();
-        witness_from(&cell.world, EXPIRED);
-        record_child_clear(&cell, position, 25).await;
-        end_images(&cell, DATABASE, position).await;
-        end_images(&cell, CHILD, 1).await;
-        cell
-    }
-
-    /// The deadline is one of the fork's, so the review asks every database of the family. (Unrun.)
-    #[tokio::test]
-    async fn an_entry_stays_while_a_database_of_the_family_has_a_deadline_of_a_row_that_the_erase_named() {
-        let said = Arc::new(Mutex::new(None));
-        let cell = named_version_reviewed(&said).await;
-        let reclamation = cell.reclamation(DATABASE);
-        for member in [CHILD, DATABASE] {
-            *said.lock().unwrap() = Some((member, NamedDeadlines::Held));
-            assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1, "{member}");
-            assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
-        }
-        *said.lock().unwrap() = None;
-        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().deleted, 1);
-        assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
-    }
-
-    /// A birth that failed leaves its id in the family for good. The entry waits until the disposal of the id is settled, and no
-    /// longer. The record of the settled erases does not wait, because the entry stays. (Unrun.)
-    #[tokio::test]
-    async fn a_member_that_never_gets_a_head_ends_and_then_holds_no_entry() {
-        let said = Arc::new(Mutex::new(Some((CHILD, NamedDeadlines::NotKnown))));
-        let cell = named_version_reviewed(&said).await;
-        assert_eq!(cell.reclamation(DATABASE).retire_erases(DATABASE).await.unwrap().pending, 1);
-        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
-        let plain = cell.erasure.clone().with_retirement_windows(None);
-        Reclamation::over(&plain, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap();
-        assert_eq!(rtdb_erase_ledger::settled::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
-        settle_disposal(&cell, CHILD, 1).await;
-        assert_eq!(cell.reclamation(DATABASE).retire_erases(DATABASE).await.unwrap().deleted, 1);
-        assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
-    }
 }
 
 #[test]

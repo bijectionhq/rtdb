@@ -5,7 +5,6 @@
     "rust/crates/maintenance/src/jobs/dispatch.rs",
     "rust/crates/fold-persisted/src/sections/addresses.rs",
     "rust/crates/cell-custody/src/second_key_bucket.rs",
-    "rust/crates/cell-due/src/due_runner/late.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs",
     "rust/crates/cell-custody/src/recovery_key_bucket.rs"
   ],
@@ -56,18 +55,6 @@
     "proof::second_key_bucket_step::probe_interval_seconds": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
     "proof::second_key_bucket_step::seconds_part": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
     "proof::second_key_bucket_step::nanos_part": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
-    "proof::watch_step::row_due": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::ask_again": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::advances": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::still_standing": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::waiting": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::age_at": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::heard_until": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::last_log": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::rediscovered": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::oldest": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::record": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-    "proof::watch_step::minutes": "rust/crates/cell-due/src/due_runner/watch_step.rs",
     "proof::pass_step::period_micros": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
     "proof::pass_step::lifecycle_tick": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
     "proof::pass_step::periods_set": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
@@ -870,208 +857,103 @@
         }
       ]
     },
-    "w19_c18_watch_row_due": {
-      "defect": "Accepts a zero deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    row && at > 0\n}",
-          "replace": "    row && at >= 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "row_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w19_c18_watch_ask_again": {
       "defect": "Skips the first clock request.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    match elapsed { None => true, Some(time) => time >= period }\n}",
-          "replace": "    match elapsed { None => false, Some(time) => time >= period }\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "ask_again",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_advances": {
       "defect": "Resets elapsed time at an unchanged bound.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    match known { None => true, Some(time) => time < at }\n}",
-          "replace": "    match known { None => true, Some(time) => time <= at }\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "advances",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_still_standing": {
       "defect": "Keeps an expired observation.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    now < until\n}",
-          "replace": "    now <= until\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "still_standing",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_waiting": {
       "defect": "Forgets a previous wait while a fire is running.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    match report { Some(waits) => waits, None => previous }\n}",
-          "replace": "    match report { Some(waits) => waits, None => false }\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "waiting",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_age_at": {
       "defect": "Loses the lower saturation bound.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    let age = confirmed as i128 - deadline as i128;\n    if age > i64::MAX as i128 { i64::MAX }\n    else if age < i64::MIN as i128 { i64::MIN }\n    else { age as i64 }\n}",
-          "replace": "    let age = confirmed as i128 - deadline as i128;\n    if age > i64::MAX as i128 { i64::MAX }\n    else if age < i64::MIN as i128 { 0 }\n    else { age as i64 }\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "age_at",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_heard_until": {
       "defect": "Ends the hearing window early at overflow.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    if again > i64::MAX - window { i64::MAX } else { again + window }\n}",
-          "replace": "    if again > i64::MAX - window { again } else { again + window }\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "heard_until",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_last_log": {
       "defect": "Forgets an earlier log on a quiet fire.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    if logs { Some(age) } else { previous }\n}",
-          "replace": "    if logs { Some(age) } else { None }\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "last_log",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_rediscovered": {
       "defect": "Treats an unchanged deadline as retimed.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    row && deadline < at\n}",
-          "replace": "    row && deadline <= at\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "rediscovered",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_oldest": {
       "defect": "Reports the youngest observation.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    if age > held { age } else { held }\n}",
-          "replace": "    if age < held { age } else { held }\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "oldest",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_record": {
       "defect": "Attributes a waiting due to ordinary work.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    if waits { (old.0, oldest(old.1, age)) } else { (oldest(old.0, age), old.1) }\n}",
-          "replace": "    if !waits { (old.0, oldest(old.1, age)) } else { (oldest(old.0, age), old.1) }\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "record",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "w19_c18_watch_minutes": {
       "defect": "Reports seconds as minutes.",
       "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "find": "    age / 60_000\n}",
-          "replace": "    age / 1_000\n}"
-        }
+        
       ],
       "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/watch_step.rs",
-          "function": "minutes",
-          "category": "postcondition not satisfied"
-        }
+        
       ]
     },
     "recovery_write_blocked": {

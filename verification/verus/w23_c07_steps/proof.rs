@@ -12,7 +12,7 @@ mod filter_frame;
 #[path = "../../../rust/crates/format/src/trie/filter_step.rs"]
 mod filter_step;
 
-#[path = "../../../rust/crates/cell-due/src/due_runner/claims/claims_step.rs"]
+#[path = "../../../rust/crates/cell/src/maintenance/due_runner/claims/claims_step.rs"]
 mod claims_step;
 
 mod laws;

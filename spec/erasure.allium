@@ -271,7 +271,7 @@ rule EraseByUnit {
     -- The erase ends unit index entries and records a change at each reached row's place, so guards conflict only there.
     -- The erase never writes a surviving image of a reached version.
     -- From the erase cut, the ledger masks signed ordered index entries and retractions of the erased versions.
-    -- A reached row whose visible version carries an erased unit reads as absent and loses its row deadlines at that cut.
+    -- A reached row whose visible version carries an erased unit reads as absent at that cut.
     -- The expiry index gives up the end of each erased version in the erase's own append, except where another version of the row still has it, so its live pages do not name the key of a row that has no version left (area expiry_step).
     -- The erase also ends the entries of the expires table whose end no version left has, and its record names them. A read or a restore at an earlier cut then does not show the key there either. A rebuild of the expiry index takes up an entry only where a version of the row that the read shows still has that end.
     -- An ancestor's erase hides such an entry in its forks too, at once and before a fork resolves the erase. A fork that wrote a version of the row with the very same end keeps the end in its live index, which a rebuild judges by the row and not by the entry.
@@ -377,11 +377,8 @@ rule LedgerCarriesExactVersions {
     -- An inherited erase carries its issuer's keeper ceiling, which the receiving database's own clock may still read below.
     -- Every write decided under inherited masks therefore takes a time strictly after the latest admission time they hold, so no whole-subject mask covers a write acknowledged after it.
     -- A restore to or below a version at which an erase with a retired ledger entry took effect here is refused EraseRetired before its record. For an erase of an ancestor that is the version at which this history took it over.
-    -- A restore reads every ancestor's masking afresh under its family party. Its marker takes a time after those erases, awake or parked, and the census and row deadlines it rebuilds count no row they mask.
+    -- A restore reads every ancestor's masking afresh under its family party. Its marker takes a time after those erases, awake or parked, and the census it rebuilds counts no row they mask.
     -- No replay shows an erased row again, from whatever root it begins and whatever restores the log holds: the ledger through its mark names each erase at or below the root, and the records above the root name the others (RTDB.System.ErasedStays).
-    -- Of a row's deadlines a restore or a birth brings back none where an erase takes the version that the row shows at the cut, whatever older version still names its key. The live index ends them by the same rule (row_deadline::removal, area deadline_rebuild).
-    -- A row can also come to show an erased version by the clock alone: its slice of valid time begins after the erase, or a newer version stops holding. From then on its deadlines have ended (row_deadline::ended_slot, area ended_slot), although no record says so until the next one that writes to the row (control-plane.NoDeadlineOutlivesItsRow).
-    -- The reads of pending dues, a restore and a birth ask for that. Only a row of which an erase names a version costs such a read more: the versions of the row, and its entries of the folded deadline table.
     -- The reflected prefixes survive checkpoint and retain the prefix already applied below a raised version floor.
     when: UnitEraseCommitted(erase)
     ensures:
@@ -637,10 +634,10 @@ rule IssuerErasesInParts {
     -- An attempt that met a write in flight is no failure. It is made again when the write lands.
     -- While a serving database owes names, it asks for the due finish_erase, so attempts and alerts repeat within a minute until one succeeds. A parked member is not woken for them.
     -- The first record decides every other operation and condition of the batch as if the rows were gone, and answers all of it. Only the names of rows wait.
-    -- It names each row that another operation of the batch changes, because what that does to totals, expiries and deadlines depends on the erase.
+    -- It names each row that another operation of the batch changes, because what that does to totals and expiries depends on the erase.
     -- A write of the batch under a unit that the batch closes is refused, in either order, with the whole batch.
     -- Where the other operations do not fit in the record with the closure, the batch is refused whole.
-    -- The rows' bounds, expiries and armed deadlines are settled by the part that ends them.
+    -- The rows' bounds and expiries are settled by the part that ends them.
     when: EraseRowsOwed(issuer)
     ensures:
         issuer.units_closed = true
@@ -654,7 +651,7 @@ rule FamilyReadAdmitsCommittedErase {
     -- A clean wake installs the selected birth obligations before the ledger preload whose result it serves.
     -- The first captured mask includes those units even if the writer stops after genesis and before resolution.
     -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
-    -- An erase masks every row version that carries the unit, at every admitted cut, and ends the deadlines of a row whose visible version it ends.
+    -- An erase masks every row version that carries the unit, at every admitted cut.
     -- A row that carries no unit of the erase survives with its armed or fired slots.
     -- An unsharded replica masks an earlier applied cut by comparing stored unit attachments to the committed mask.
     -- A held answer is refused at delivery if it missed a family closure.
@@ -692,12 +689,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- A lower bound would not do: one slow faulty answer drags it arbitrarily far back.
 -- A writer-port read returns its reply only with its closure check, or with the named reason no erase can reach it (delivery::cleared::Cleared).
 -- A change feed frame, a sealed changes page and a sealed read require the same evidence, and a relayed feed frame was cleared by the node that read it.
--- Every other unary answer of the Data and Cell services requires it too, pending row dues after their capture is confirmed.
--- The armed and fired deadline lists and a pool feed page's row dues list a deadline only while its row stands at its database's current head (HeadAccess::clear_deadlines).
--- The head's slots reflect the database's own erases, and a member that inherits erases has each row read under the family mask in force before the page leaves.
--- A database that cannot be judged has none of its deadlines listed, and a pool feed page names it as clipped.
--- One page opens at most FORK_OPENS_PER_PAGE forks that the node does not already follow.
--- Past that bound an armed or fired page refuses DeadlinePageForks for a retry with a smaller limit, a page of one fired due per database ends before the first such fork, and a pool feed page names the forks as clipped.
+-- Other unary Data and Cell answers require the same check unless they are exempt.
 -- A read of the table totals confirms the masks behind its totals after its last head read and refuses MasksChanged when an erase is ahead of them.
 -- The exempt replies are the directory of routes, scopes, positions and seals, a fork's stated filter, a footprint's bytes, the database's history floors, an index's build coverage, and a refusal of the table totals: each says nothing about a row.
 -- A live feed takes the closure when it opens and ends ReadOvertaken once an inherited unit mask advances, since an inherited mask has no position on its line.
@@ -854,8 +846,7 @@ entity ReceiptOfAnErase {
 -- An erase can be hidden and never acknowledged. It then stands and still has to be purged.
 -- The erased content of a row is its values, its labels and units, and its key: a key often names the person the row is about.
 -- So a stored copy of the key alone is a copy of the row, and no erase is purged while one is stored where RTDB controls it. A digest of the key under a secret that the erase destroys is no copy.
--- A row's iid is a digest of its key under the lineage secret, which outlives the erase. RTDB keeps iids as addresses: in history, in the erase ledger and in the folded row-deadline table. An iid alone gives no key, not even a short or guessable one. A holder of the lineage secret can test a guessed key against it until that secret is destroyed.
--- The folded row-deadline table therefore names a row by its iid and never by its key (row_deadline::armings::FoldedRow). A restore and a table drop take the key from the application row, so a row that is erased whole gives them none. A row of which an erase left older versions still names its key, and its deadlines end by the version that it shows (row_deadline::removal).
+-- A row's iid is a digest of its key under the lineage secret, which outlives the erase. RTDB keeps iids as addresses: in history and in the erase ledger. An iid alone gives no key, not even a short or guessable one. A holder of the lineage secret can test a guessed key against it until that secret is destroyed.
 -- Purged is settlement: every page, derived file and receipt version the erase reaches is rewritten to a tombstone, superseded keys are destroyed in both key-home regions after their holders' leases, and EraseStatusAnswer.purged holds.
 -- A deadline bound is a premise, not evidence: X20's legal deadline is met only under rtdb.allium Premise ledger X-17 (the scheduler runs deadline-driven removal), X-8 and X-9 (the object store and both key-home buckets delete what a settled tombstone names within the provider's stated window) and X-14 (copies outside them).
 -- A status that reports family_masked reports that the erase is hidden; only purged reports physical destruction, and neither implies the other's evidence.
@@ -1188,29 +1179,6 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
     when: AddressSurvivedPurge(address)
     ensures:
         address.holds_erasable_material = false
-}
-
-rule PurgeWaitsForDeadlineCopies {
-    -- A row deadline is stored in more places than its slot: the timer's payload, the fired entries, and every index page and interest checkpoint superseded since.
-    -- The commit that erases the row, or that applies an ancestor's mask, ends the slot. The copies outlive it.
-    -- The commit or the mask that takes the last version of a row ends every slot of it, also where the row showed none of them then (removal::names_row, area deadline_rebuild). The review takes the committed slots as they are and does not ask this again.
-    -- So a member retires its images only after its copies are cleared: the timers and fired entries its committed slots do not name, the application rows of every interest checkpoint at or below its oldest kept root, and every index object its head does not reach.
-    -- A checkpoint is named by a version, so the oldest kept root counts by its version and not by its log position. The two differ in a database that was imported from another region.
-    -- The index is swept behind a head move: an object listed before the move that the moved head does not reach was staged for a version that can no longer be published.
-    -- A superseded root of the index that does not open stays alone: every other unreached object goes, each review reports the root by name, and no erase waits for it, because a root names a page and no row.
-    -- A disposal clears every copy before it destroys anything, and a pool move removes the source pool's index with its timers.
-    -- The wake of a change interest names the interest's own row and never the changed one, so it holds nothing of an erased row.
-    -- The places that an interest selects are what its principal wrote. They stay until the interest ends, as the name of a table does.
-    -- The issuer's entry names the rows of its own history. For an erase by unit the member's own resolution names those of the member's, except the rows it inherited from a fork between it and the issuer: that fork's resolution already hides them, and names them alone. So the entries of the whole chain are read, and they name every row the erase ended there (RTDB.Erase.NamingEntries). A row that another erase had ended before is named by the entry of that erase, which holds its own review.
-    -- Copies still held near the deadline page like any other stored state (ImagesHeldLate).
-    -- A recovery point that a damaged object keeps incomplete holds the collection, and with it the erase, until the object is repaired, also past the deadline. A legal hold can cover what the older points name. Only a recorded decision of the custodian of the holds would withdraw them inside that margin, and none can be recorded yet.
-    -- The last complete point of a relative holds the objects that it names in the same way until the relative completes a newer point, whether or not an object is damaged. The incident of a withdrawal names the relative.
-    -- Where a kept root is what holds the erase, that alert names what keeps the root: the root register, which a park narrows to one root, an open fork edge by its child, an inherited root by its owner, or that it is the newest root (RootHolder).
-    -- A history pin, a scoped hold, the fence of a suspension and the restore window hold no erase, because the erase rewrites the files below them and an old root object holds no row. The erase stays owed until an operator releases it or it lapses.
-    when: MemberImagesRetired(member, erase)
-    requires: member.oldest_kept_root_reflects(erase)
-    ensures:
-        (for copy in member.row_deadline_copies: not copy.names_row_erased_by(erase))
 }
 
 rule PurgeWaitsForTurns {
@@ -1554,8 +1522,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Its pages, log, objects, backups, derived files and index sections are dated at the later of that sample and memory settlement.
 -- Neither the clock's accuracy nor removal of external backups and device remnants follows from the directory barrier.
 -- A detached candidate answers for memory only. Read the committed receipt after publication.
--- A row that is written again under another unit states its key again, and so do a deadline and a delete that name the key later. Such a key belongs to the later write.
--- A receipt that lists the deadlines which its write ended names their rows, so it depends on the units of those rows. An erase of one of them takes the answer of the receipt with it, as in a hosted database (ReceiptsRedactWhatErasureCovers).
+-- A row that is written again under another unit states its key again, and so does a delete that names the key later. Such a key belongs to the later write.
 -- An erase that reached only samples of instant series, or nothing, keeps no key and settles.
 -- Volatile copies report deletion without a pool seal.
 -- A hosted receipt covers stored copies only. RTDB.Erase.PlaintextPlaces names the places in a running process and which of them have a bound.

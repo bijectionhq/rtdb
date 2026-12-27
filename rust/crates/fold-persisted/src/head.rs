@@ -644,13 +644,6 @@ impl HeadState {
             .map(|(table, _)| table.clone()).collect()
     }
 
-    /// The last version at which an erase whose ledger entry is retired can have taken effect, if a restore to `cut` can undo it
-    /// ([`loses_names`](rtdb_history::row_deadline::retired_erase::loses_names)). The masks that left rows in the ledger still
-    /// find them there, so they do not count.
-    pub fn unnamed_erase_after(&self, cut: Version) -> Option<Version> {
-        self.erases_named_from(|_| false).filter(|unnamed| rtdb_history::row_deadline::retired_erase::loses_names(cut.0, unnamed.0))
-    }
-
     pub fn reflected_erase_prefix(&self, database: [u8; 16]) -> Option<u64> {
         self.meta.applied_erase_mask(database).max(self.meta.shared_ancestor_through(database))
     }
@@ -673,25 +666,6 @@ impl HeadState {
         let masks = self.meta.source_erasures(masks);
         census.apply_masks(at, self.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &masks)?;
         Ok(census)
-    }
-
-    /// Whether the projected source mask removes the row named by an existing deadline slot.
-    pub fn deadline_row_removed_by_mask(
-        &self, row: &rtdb_history::row_deadline::RowAddress, masks: &rtdb_fold_core::erasure::LineageErasures,
-    ) -> Result<bool> {
-        if !masks.inherits_erase_of(&row.table) { return Ok(false); }
-        let Some(masks) = masks.table(&row.table) else { return Ok(false); };
-        Ok(self.meta.census_fold().removes_visible_row(self.deadline_row_ids(row)?, masks))
-    }
-
-    fn deadline_row_ids(
-        &self, row: &rtdb_history::row_deadline::RowAddress,
-    ) -> Result<(rtdb_value::id::Iid, rtdb_value::id::Iid)> {
-        let keys = self.snapshot().lineage_keys();
-        let id = rtdb_value::id::EntityId::Binary(row.row_key.clone());
-        let iid = crate::live::row_iid(keys, &row.table, self.snapshot().placement(&row.table), &id, None)?;
-        let table = crate::census::table_id(keys, &row.table);
-        Ok((table, iid))
     }
 
     pub async fn load_lineage_mask_census(

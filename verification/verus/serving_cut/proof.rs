@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_attachment;
+extern crate self as rtdb_history;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
@@ -13,8 +13,11 @@ pub mod coord {
     pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::Version};
 }
 
-#[path = "../../../rust/crates/attachment/src/read_bound.rs"]
+#[path = "../../../rust/crates/history/src/attachment/read_bound.rs"]
 pub mod read_bound;
+pub mod attachment {
+    pub use crate::read_bound;
+}
 
 mod laws;
 #[path = "../../../rust/crates/database/src/serving/cut_step.rs"]

@@ -16,7 +16,7 @@ use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
 use {rtdb_domain::storage_domain::StorageDomain, rtdb_keys::keyrings::LeaseClock};
 use rtdb_erasure::DomainCollection;
-use rtdb_cell_due::due_store::DueStore;
+use crate::maintenance::due_store::DueStore;
 use rtdb_cell_membership::membership::{Membership, WorkerPeer};
 use rtdb_identity::network_caps::{Job, MemberDialer};
 use rtdb_value::{error::{Anomaly, Result}};
@@ -60,8 +60,6 @@ pub fn writer_databases(
 }
 
 /// The pool's ports a node's writers are opened with:
-/// - they report what a commit owes and arm Amendment 7 row deadlines through Pass C's `DueReporter`
-///   (`cell::due_runner::CellDueReporter`) and stage row-deadline pages in the shared registers;
 /// - they advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
 ///   database of a descendant reads in place of listing the ledgers, held for `lease`'s key lease;
 /// - they honour the census read fence the control records serve;
@@ -71,13 +69,12 @@ pub fn pool_ports(
     lease: Arc<dyn LeaseClock>,
 ) -> PoolPorts {
     PoolPorts {
-        due_reporter: Some(rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), cell.clone(), pool.clone(), node.as_str())),
+        due_reporter: Some(crate::maintenance::due_runner::CellDueReporter::new(registers.clone(), cell.clone(), pool.clone(), node.as_str())),
         masking_marks: Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             registers.directory().shared().clone(), domain.as_str().to_owned(), lease,
         )),
         census_fence_reader: Some(census_fence_reader(registers.control_records())),
         reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(WriterPorts::new(registers.control_records()))),
-        row_deadline_store: Some(registers.deadlines().clone()),
         fence_registers: None,
         principal_revocations: Some(Arc::new(WriterPorts::new(registers.control_records()))),
         // The serving host injects the cell's grant-root observation (`rtdb_host::process::node_domain`).

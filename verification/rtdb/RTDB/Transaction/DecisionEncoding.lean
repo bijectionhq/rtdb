@@ -125,23 +125,11 @@ def Code.many (f : Code α) : Code (List α) where
 
 /-! ## The statement -/
 
-/-- A row deadline's address: schema, table, row key and role. -/
-abbrev address := framed.pair (framed.pair (framed.pair framed))
-
-/-- An armed deadline: its time and its event id. -/
-abbrev armed := fixed 24
-
-/-- An edited deadline: the mutation's ordinal, the address, the armed deadline and the minimum arm. -/
-abbrev deadline := (fixed 4).pair (address.pair (armed.opt.pair (fixed 1)))
-
-abbrev cancelled := (fixed 4).pair (address.pair armed)
-
 /-- An applied outcome: the batch digest, the add results (ordinal and delta),
-the edited and the cancelled deadlines, the erasure ids, the fences (namespace, key, value and the
+the erasure ids, the fences (namespace, key, value and the
 version that raised it) and the write admission. -/
 abbrev applied :=
-  (fixed 32).pair ((fixed 12).many.pair (deadline.many.pair (cancelled.many.pair
-    ((fixed 16).many.pair ((fixed 80).many.pair framed.opt)))))
+  (fixed 32).pair ((fixed 12).many.pair ((fixed 16).many.pair ((fixed 80).many.pair framed.opt)))
 
 /-- Applied under tag 1, or refused under tag 2 with the class. -/
 abbrev outcome := Code.either 1 2 (by decide) applied (fixed 1)

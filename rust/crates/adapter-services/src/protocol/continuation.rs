@@ -55,7 +55,7 @@ fn page_event(reason: &Reason) -> Event {
         | OutsideWindow(_) | ForkReservationMissing(_) | SplitChildRejected(_) | ForkAttachSelected(_)
         | ForkDiscardSelected(_) | ForkIdSpent(_) | BirthEndedUnborn(_) | BirthPoolUncovered(_) | RestoreGivenUp(_)
         | InvalidMutation(_) | IncompatibleDefinition(_) | IndexBuilding(_)
-        | Erased(_) | Expired(_) | RowAbsent(_) | Duplicate(_) | CapacityExceeded(_)
+        | Erased(_) | Expired(_) | Duplicate(_) | CapacityExceeded(_)
         | PoolNotEmpty(_) | PoolClosed(_) | VersionMismatch(_) => Event::Unrelated,
     }
 }

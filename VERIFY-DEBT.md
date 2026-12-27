@@ -11875,6 +11875,14 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Confirm failed guards write nothing, key and ordinal attribution survive replay, each add checks its own signed prefix including zero and overflow, missing and expired rows refuse, live rows preserve units and expiry, and declared table totals charge actual row changes.
   Already passed on these inputs: `lean/RTDB`.
 
+- **refactor: retire the row deadline engine (unverified)** — Cut #61a, 2026-12-27, source inspection and diff review only.
+  No generators, builds, tests, static checks or proofs ran.
+  From the root regenerate affected wire bindings, check the lockfile and compile affected crates and test targets.
+  Run `cargo test --locked -p rtdb-writer the_folded_expiry_walk_nominates_only_the_last_end_of_a_live_row`, `cargo test --locked -p rtdb-writer row_expiry`, `cargo test --locked -p rtdb-cell maintenance::`, `cargo test --locked -p rtdb-tx adapter::`, `cargo test --locked -p rtdb-typed-memory memory::`, `cargo test --locked -p rtdb-log head_annex` and `cargo test --locked -p rtdb-adapter-services protocol::`.
+  Exercise expiry pagination, masking, pool movement, fork, rewind, emergency recovery and disposal, including bounded memory and scan cost on large tables.
+  Qualify the hard cutover of submit, receipts, journal, recovery images, head encoding and pool feeds in the client, embedded, hosted and conformance suites.
+  Refresh the persisted-name inventory, crate graph, proof census, in-place bindings, traces and mutation controls for the retired and relocated modules.
+  Run `dev/check-static.sh`, `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/rtdb/shell_gate.py --selftest`, `python3 verification/rtdb/shell_gate.py`, `python3 verification/in_place.py <crate>` and `python3 verification/rtdb/run_area.py <area>` for affected crates and areas, then `lake build RTDB` from verification/rtdb and qualify the affected link areas.
 - **Cut 63b, registry Rustls (2026-12-27, unverified).**
   RTDB's node resolver implements only upstream `ResolvesClientCert::resolve` and no consumer uses the extra certificate request view.
   The pinned crates.io release now owns parsing of TLS certificate request extensions, including malformed signature lists.
