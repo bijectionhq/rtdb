@@ -1,5 +1,5 @@
 {
-  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. Nothing is claimed of the name that a kind gives itself.",
+  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. The model groups names by family to exercise collisions between leaves. The wire spelling is outside this proof.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
     "rust/crates/database/src/errors.rs"
@@ -153,6 +153,23 @@
         {
           "file": "rust/crates/value/src/error/same_kind.rs",
           "function": "same_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unavailable_named_as_busy": {
+      "defect": "Maps unavailable errors into the busy family.",
+      "mutate": [
+        {
+          "file": "verification/verus/error_codes/proof.rs",
+          "find": "Self::Unavailable(_) => \"unavailable\",",
+          "replace": "Self::Unavailable(_) => \"busy\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_codes/proof.rs",
+          "function": "name",
           "category": "postcondition not satisfied"
         }
       ]

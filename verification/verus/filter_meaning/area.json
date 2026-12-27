@@ -1156,6 +1156,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "unsupported_as_column_failure": {
+      "defect": "Blames the column for a test the kernel cannot evaluate.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "find": "    Refused::Unsupported\n}",
+          "replace": "    Refused::Column\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/cells.rs",
+          "function": "unsupported",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

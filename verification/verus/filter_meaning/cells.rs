@@ -12,7 +12,8 @@ use crate::term::{admits, ordered};
 
 verus! {
 
-pub struct Refused;
+/// An unsupported test is distinct from a failure while reading or comparing a column.
+pub enum Refused { Unsupported, Column }
 
 pub type Result<T> = core::result::Result<T, Refused>;
 
@@ -174,7 +175,11 @@ pub open spec fn tells<F: Fn(usize) -> bool>(test: F, rows: nat, meaning: spec_f
     forall|at: usize, said: bool| at < rows && #[trigger] test.ensures((at,), said) ==> said == meaning(at as int)
 }
 
-pub fn unsupported() -> Refused { Refused }
+pub fn unsupported() -> (out: Refused)
+    ensures out is Unsupported,
+{
+    Refused::Unsupported
+}
 
 /// Build a mask by asking for each row in order, including the last one.
 fn collect<F: Fn(usize) -> bool>(count: usize, test: F) -> (out: Vec<bool>)

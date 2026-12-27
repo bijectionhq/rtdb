@@ -314,6 +314,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "default_analyzer_changes": {
+      "defect": "Selects a non-simple analyzer in the default text fixture.",
+      "mutate": [
+        {
+          "file": "verification/verus/conformance_vectors/proof.rs",
+          "find": "{ Self::Simple }",
+          "replace": "{ Self::Other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/conformance_vectors/proof.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "default_query_already_staged": {
+      "defect": "Seeds a new query with staged bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/conformance_vectors/proof.rs",
+          "find": "{ Self(Vec::new()) }",
+          "replace": "{ let mut bytes = Vec::new(); bytes.push(1u8); Self(bytes) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/conformance_vectors/proof.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
