@@ -1,7 +1,7 @@
 use rtdb_value::{error::Result, id::Iid};
 
 use super::{filter_frame::{Misread, bits_for, read_filter, stated_bits, write_filter}, filter_step::{admits_iid, mark_iid}};
-use crate::packed_bits::PackedBits;
+use rtdb_value::packed_bits::PackedBits;
 
 /// An IID membership filter over one page. It never denies an IID that was inserted (`filter_step`). It has at least one bit.
 #[derive(Clone, Debug, PartialEq, Eq)]

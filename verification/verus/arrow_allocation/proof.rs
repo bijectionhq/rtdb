@@ -7,8 +7,8 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/scalar/src/word_bits.rs"]
 pub mod word_bits;
 
-#[path = "../../../rust/crates/format/src/packed_bits.rs"]
-mod packed_bits;
+#[path = "../../../rust/crates/scalar/src/packed_bits.rs"]
+pub mod packed_bits;
 
 #[path = "../../../rust/crates/columnar/src/builders/bit_run.rs"]
 pub mod bit_run;

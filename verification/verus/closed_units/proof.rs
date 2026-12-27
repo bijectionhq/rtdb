@@ -11,7 +11,7 @@ pub mod word_bits;
 #[path = "../../../rust/crates/value/src/field.rs"]
 pub mod field;
 
-#[path = "../../../rust/crates/format/src/packed_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/packed_bits.rs"]
 pub mod packed_bits;
 
 #[path = "../../../rust/crates/format/src/trie/filter_frame.rs"]

@@ -11,9 +11,6 @@ pub mod arrow_tail;
 pub mod dod;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod packed_bits;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packed_cells;
 mod series_pack;
 pub mod basis;

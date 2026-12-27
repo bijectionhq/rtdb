@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::packed_bits::{PackedBits, words_for};
+use rtdb_value::packed_bits::{PackedBits, words_for};
 use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::field::{bytes32, each_has, joined, number32, taken};

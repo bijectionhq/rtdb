@@ -9,8 +9,8 @@ pub mod sequence;
 #[path = "../../../rust/crates/scalar/src/word_bits.rs"]
 pub mod word_bits;
 
-#[path = "../../../rust/crates/format/src/packed_bits.rs"]
-mod packed_bits;
+#[path = "../../../rust/crates/scalar/src/packed_bits.rs"]
+pub mod packed_bits;
 
 #[path = "../../../rust/crates/format/src/ipc/slice_rules.rs"]
 mod slice_rules;

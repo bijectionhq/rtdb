@@ -9,8 +9,8 @@ pub mod varint;
 pub mod word_bits;
 #[path = "../../../rust/crates/value/src/field.rs"]
 pub mod field;
-#[path = "../../../rust/crates/format/src/packed_bits.rs"]
-mod packed_bits;
+#[path = "../../../rust/crates/scalar/src/packed_bits.rs"]
+pub mod packed_bits;
 #[path = "../../../rust/crates/format/src/packed_cells.rs"]
 mod packed_cells;
 #[path = "../../../rust/crates/format/src/timeseries/int_step.rs"]

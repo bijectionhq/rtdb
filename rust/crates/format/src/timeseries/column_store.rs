@@ -7,7 +7,8 @@
 use rtdb_value::{field, varint};
 
 use super::int_step::step;
-use crate::{packed_bits::PackedBits, packed_cells::PackedCells};
+use rtdb_value::packed_bits::PackedBits;
+use crate::packed_cells::PackedCells;
 #[cfg(verus_keep_ghost)]
 use {
     super::{column_values::{cells_in, cuts_in, ends_in, integers_in, word_at, words_in}, int_step::followed},

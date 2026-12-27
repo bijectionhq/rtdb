@@ -11,15 +11,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::packed_bits::words_for": "rust/crates/format/src/packed_bits.rs",
-    "proof::packed_bits::PackedBits::new": "rust/crates/format/src/packed_bits.rs",
-    "proof::packed_bits::PackedBits::masked": "rust/crates/format/src/packed_bits.rs",
-    "proof::packed_bits::PackedBits::exact": "rust/crates/format/src/packed_bits.rs",
-    "proof::packed_bits::PackedBits::mark": "rust/crates/format/src/packed_bits.rs",
-    "proof::packed_bits::PackedBits::holds": "rust/crates/format/src/packed_bits.rs",
+    "proof::packed_bits::words_for": "rust/crates/scalar/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::new": "rust/crates/scalar/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::masked": "rust/crates/scalar/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::exact": "rust/crates/scalar/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::mark": "rust/crates/scalar/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::holds": "rust/crates/scalar/src/packed_bits.rs",
     "proof::laws::a_mark_is_found": "verification/verus/packed_bits/laws.rs",
     "proof::laws::nothing_is_held_past_the_end": "verification/verus/packed_bits/laws.rs",
-    "proof::packed_bits::last_byte_mask": "rust/crates/format/src/packed_bits.rs",
+    "proof::packed_bits::last_byte_mask": "rust/crates/scalar/src/packed_bits.rs",
     "proof::filter_step::mix": "rust/crates/format/src/trie/filter_step.rs",
     "proof::filter_step::halves": "rust/crates/format/src/trie/filter_step.rs",
     "proof::filter_step::mark_iid": "rust/crates/format/src/trie/filter_step.rs",
@@ -31,7 +31,7 @@
     "proof::filter_step::mark_entry": "rust/crates/format/src/trie/filter_step.rs",
     "proof::filter_step::admits_entry": "rust/crates/format/src/trie/filter_step.rs",
     "proof::laws::a_filter_never_denies_what_it_was_built_from": "verification/verus/packed_bits/laws.rs",
-    "proof::packed_bits::bit_of_the_tail": "rust/crates/format/src/packed_bits.rs",
+    "proof::packed_bits::bit_of_the_tail": "rust/crates/scalar/src/packed_bits.rs",
     "proof::filter_frame::laid_out_length": "rust/crates/format/src/trie/filter_frame.rs",
     "proof::filter_frame::stored_parts": "rust/crates/format/src/trie/filter_frame.rs",
     "proof::filter_frame::same_words": "rust/crates/format/src/trie/filter_frame.rs",
@@ -68,14 +68,14 @@
       "defect": "Packed bits in their only form are refused.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "        Some(PackedBits { len, words })\n",
           "replace": "        { let _ = (len, words); None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "exact",
           "category": "postcondition not satisfied"
         }
@@ -85,14 +85,14 @@
       "defect": "Bits past the last one are kept, so equal sets have different words.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "            kept[last] = word & (u64::MAX >> (64 - spare));",
           "replace": "            kept[last] = word;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "masked",
           "category": "assertion failed"
         }
@@ -102,14 +102,14 @@
       "defect": "A mark clears the other bits of its word.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "= word | (1u64 << ((at % 64) as u64));",
           "replace": "= 1u64 << ((at % 64) as u64);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "mark",
           "category": "assertion failed"
         }
@@ -119,14 +119,14 @@
       "defect": "A mark past the last bit sets a spare bit.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "        if at >= self.len { return; }",
           "replace": "        if at / 64 >= self.words.len() { return; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "mark",
           "category": "postcondition not satisfied"
         }
@@ -136,14 +136,14 @@
       "defect": "The mask of a full last byte drops its highest bit.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "        return 0xff;",
           "replace": "        return 0x7f;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "last_byte_mask",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "A stored filter with a bit past its last one is read.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "if spare != 0 && words[words.len() - 1] >> spare != 0 {",
           "replace": "if spare != 0 && words[words.len() - 1] >> spare > 1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "exact",
           "category": "precondition not satisfied"
         }
@@ -238,14 +238,14 @@
       "defect": "`words_for` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "if len % 64 == 0 { len / 64 } else { len / 64 + 1 }",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "words_for",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "`len` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "pub fn len(&self) -> usize { self.len }",
           "replace": "pub fn len(&self) -> usize { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "len",
           "category": "postcondition not satisfied"
         }
@@ -272,14 +272,14 @@
       "defect": "`is_empty` compares `self.len == 0` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "pub fn is_empty(&self) -> bool { self.len == 0 }",
           "replace": "pub fn is_empty(&self) -> bool { self.len != 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "is_empty",
           "category": "postcondition not satisfied"
         }
@@ -289,14 +289,14 @@
       "defect": "`words` always ends with the answer `&[]`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "pub fn words(&self) -> &[u64] { self.words.as_slice() }",
           "replace": "pub fn words(&self) -> &[u64] { &[] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "words",
           "category": "postcondition not satisfied"
         }
@@ -306,14 +306,14 @@
       "defect": "`holds` compares `(self.words[at / 64] >> ((at % 64) as u64)) & 1 == 1` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "at < self.len && (self.words[at / 64] >> ((at % 64) as u64)) & 1 == 1",
           "replace": "at < self.len && (self.words[at / 64] >> ((at % 64) as u64)) & 1 != 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -357,14 +357,14 @@
       "defect": "A new bit set holds a set bit.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "find": "words.push(0);",
           "replace": "words.push(1);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/packed_bits.rs",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
           "function": "new",
           "category": "invariant not satisfied at end of loop body"
         }

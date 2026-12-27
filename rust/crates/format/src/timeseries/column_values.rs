@@ -9,7 +9,8 @@
 use rtdb_value::{field, varint::{self, Issue}};
 
 use super::int_step::follow;
-use crate::{packed_bits::{PackedBits, words_for}, packed_cells::{Cuts, PackedCells}};
+use rtdb_value::packed_bits::{PackedBits, words_for};
+use crate::packed_cells::{Cuts, PackedCells};
 #[cfg(verus_keep_ghost)]
 use {
     super::int_step::followed,

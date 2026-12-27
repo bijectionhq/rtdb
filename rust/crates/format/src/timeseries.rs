@@ -21,7 +21,7 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-pub use crate::packed_bits::PackedBits;
+pub use rtdb_value::packed_bits::PackedBits;
 use crate::packed_cells::PackedCells;
 
 use crate::page_facts::{facts_of_known, flags_of};

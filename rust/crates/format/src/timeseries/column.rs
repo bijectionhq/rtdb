@@ -11,7 +11,8 @@ use super::{
     column_store::{write_cells, write_integers, word_bytes},
     column_values::{self, read_bits, read_cells, read_integers},
 };
-use crate::{packed_bits::PackedBits, packed_cells::PackedCells};
+use rtdb_value::packed_bits::PackedBits;
+use crate::packed_cells::PackedCells;
 use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use {

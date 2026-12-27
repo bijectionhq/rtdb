@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::packed_bits::last_byte_mask;
+use rtdb_value::packed_bits::last_byte_mask;
 #[cfg(verus_keep_ghost)]
 use {rtdb_value::sequence::rank, vstd::prelude::*};
 

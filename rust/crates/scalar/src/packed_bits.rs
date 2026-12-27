@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits::{self, bit, needed, one_form};
+use crate::word_bits::{self, bit, needed, one_form};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::bits::{axiom_u64_trailing_zeros, u64_trailing_zeros}};
 
@@ -87,7 +87,7 @@ pub fn last_byte_mask(len: usize) -> u8 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed(len as int)))]
-pub(crate) fn words_for(len: usize) -> usize {
+pub fn words_for(len: usize) -> usize {
     if len % 64 == 0 { len / 64 } else { len / 64 + 1 }
 }
 
