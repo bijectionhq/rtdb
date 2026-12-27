@@ -178,11 +178,12 @@ The certificate can carry names for other programs, such as a SPIFFE ID or a sig
 Any other name that begins with `urn:rtdb:`, in any letter case, refuses the certificate, and so do bytes that are no name.
 An ordinary route requires the certificate to name the target pool.
 For owner-scoped `Changes`, the selector may name the certificate-authorized home as `authorized_pool` and the physical owner pool as `pool`.
-The four exchanges of a family read, `FamilyScan`, `FamilyMemberPage`, `DescendantBindingProbe` and `FamilyRelayCapabilities`, are private to the cell, and the ingress refuses each of them to a client.
-A client sends one `Read`. The ingress opens the scan at the root pool and asks each pool of a member for its page, under the certificate-authorized root pool.
-A node sends a member page or a probe only to a node of its own pool, under a delegation that the pool signs.
+A client asks for a fork family by a `Read` and for no step of it.
+The steps are `rtdb.peer.family.v1.Family`, which only the nodes of one Cell call: the ingress refuses each of its paths to a client before it looks for a pool.
+For the `FamilyMemberPage` that the ingress makes itself, the selector names the certificate-authorized root pool and the member’s physical pool.
+A `DescendantBindingProbe` goes from the writer of a parent to a node of its own pool, under a delegation that the pool signed.
 The ingress authenticates the target member in its own cell and preserves the client's proved key for the target pool's capability admission.
-On cross-pool requests the ingress requires `changes.owner-relay` for feeds or `typed.family-member-relay` for the pages of a family read.
+On cross-pool requests the ingress requires `changes.owner-relay` for feeds or `typed.family-member-relay` for family reads.
 The ingress checks the family relay feature through a private capability exchange with the addressed member.
 The Cell-owned ingress process uses the reserved `ingress` identity and the cell's client DNS wildcard.
 Under `rtdb-pool-http2/1` a data node accepts a relay from that cell's ingress identity and checks the pool and client key carried by each routed RPC.

@@ -390,8 +390,8 @@ impl ServerDriver {
         let mut analytical_router = None;
         if let Some(settings) = &config.grpc {
             let (handle, driver) = rtdb_grpc::server::ServerDriver::new(cancellation.child_token());
-            // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and Flight SQL share one
-            // gRPC server, routed by path; all but Flight SQL, which admits inside its session protocol, pass the
+            // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.peer.family.v1.Family`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin`
+            // and Flight SQL share one gRPC server, routed by path; all but Flight SQL, which admits inside its session protocol, pass the
             // shared gRPC admission.
             let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(effects.monotonic()));
             let admission = rtdb_grpc::admission::AdmissionLayer::new(
@@ -427,6 +427,7 @@ impl ServerDriver {
                 }),
                 authority: config.database_admin.clone(),
             });
+            router.register_admitted(admission.admit(data.family()));
             router.register_admitted(admission.admit(data));
             router.register_admitted(admission.admit(cell));
             router.register_admitted(admission.admit(admin));

@@ -35,7 +35,8 @@ use unary::{UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
 use unary_step::UnaryBudget;
 mod family_subjects;
 mod sealed;
-use family::FamilyRelay;
+use family::{FamilyRelay, family_peer};
+pub use family::FamilyService;
 use family_subjects::FamilySubjects;
 
 use rtdb_adapter_api::evidence::edep;
@@ -205,13 +206,11 @@ impl NamedService for DataService {
 impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
-            data_paths::FAMILY_RELAY_CAPABILITIES => Some(Route::FamilyRelayCapabilities),
-            data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::FamilyMember),
             data_paths::SUBMIT
             | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::READ_PIN_REGISTER | data_paths::RAISE_FLOOR | data_paths::READ_INDEX
                 => Some(Route::Writer),
-            data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS
+            data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS
             | data_paths::LOOKUP_WAKEUP_LANE | data_paths::LOOKUP_WAKEUP_LAYOUT => Some(Route::Read),
             data_paths::PENDING_ROW_DUES | data_paths::WAKEUP_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::TABLE_STORAGE_TOTALS
@@ -239,11 +238,10 @@ impl AdmittedRoutes for DataService {
     }
 
     /// The read time of the node ends each call that reads rows and answers. A caller may state no deadline, and what such a
-    /// call holds, its memory, its cut and its place among the reads, is held until it ends. A family scan has its own limit.
+    /// call holds, its memory, its cut and its place among the reads, is held until it ends.
     /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
     fn statement_time(&self, path: &str) -> Option<Duration> {
-        matches!(path, data_paths::READ | data_paths::FAMILY_MEMBER_PAGE
-            | data_paths::PLACE | data_paths::PLACE_CENSUS
+        matches!(path, data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS
             | data_paths::LOOKUP_WAKEUP_LANE | data_paths::LOOKUP_WAKEUP_LAYOUT).then_some(self.0.read_time)
     }
 }
@@ -2032,13 +2030,6 @@ impl DataService {
         }).await
     }
 
-    async fn family_relay_capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
-        rtdb_grpc::admission::PublicCall::of(&request)?;
-        self.require_features(request.metadata())?;
-        let family_subjects = self.family_member_routing().is_some();
-        Ok(Response::new(advertised_capabilities(false, family_subjects)))
-    }
-
     async fn capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
@@ -2136,8 +2127,7 @@ async fn bind_changes_pin(
 fn route_group_code(path: &str) -> u8 {
     match path {
         data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::READ_INDEX
-        | data_paths::FAMILY_RELAY_CAPABILITIES | data_paths::FAMILY_SCAN | data_paths::FAMILY_MEMBER_PAGE
-        | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS => 1,
+        | data_paths::PLACE | data_paths::PLACE_CENSUS => 1,
         data_paths::LOOKUP_WAKEUP_LAYOUT | data_paths::LOOKUP_WAKEUP_LANE => 2,
         data_paths::PENDING_ROW_DUES | data_paths::WAKEUP_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
         | data_paths::READ_PIN_REGISTER | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
@@ -2182,7 +2172,7 @@ impl DataService {
     fn dispatch_data_ops(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         match data_ops_subgroup(request.uri().path()) {
             1 => self.dispatch_read_write(request),
-            _ => self.dispatch_family_place(request),
+            _ => self.dispatch_place(request),
         }
     }
 
@@ -2214,17 +2204,9 @@ impl DataService {
         }
     }
 
-    fn dispatch_family_place(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+    fn dispatch_place(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
-            data_paths::FAMILY_RELAY_CAPABILITIES => unary_route!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities,
-                CheckedRequestCodec::default(), Some(crate::cell::service::MAX_PUBLIC_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
-            data_paths::FAMILY_SCAN => streaming_route!(
-                streaming, request, move |request: Request<Streaming<proto::FamilyScanCommand>>| async move { service.family_scan(request).await },
-                CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
-            ),
-            data_paths::FAMILY_MEMBER_PAGE => unary_route!(service, request, family_member_page, proto::FamilyMemberPageRequest, proto::FamilyMemberPageReply),
-            data_paths::DESCENDANT_BINDING_PROBE => unary_route!(service, request, descendant_binding_probe, proto::DescendantBindingProbeRequest, proto::DescendantBindingProbeReply),
             data_paths::PLACE => unary_route!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
             data_paths::PLACE_CENSUS => unary_route!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
             _ => Box::pin(async move { Ok(unimplemented()) }),
@@ -2294,6 +2276,7 @@ impl DataService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_adapter_api::family_paths;
     use crate::protocol::status::unmet_requirement_status;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_grpc::deadline::GRPC_TIMEOUT_HEADER;
@@ -2778,8 +2761,9 @@ mod tests {
     fn family_relay_requires_the_target_member_listener() {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_HEADER, FAMILY_RELAY_FEATURE.parse().unwrap());
-        for path in [data_paths::FAMILY_MEMBER_PAGE, data_paths::DESCENDANT_BINDING_PROBE] {
-            assert_eq!(DataService::route(path), Some(Route::FamilyMember));
+        for path in [family_paths::FAMILY_MEMBER_PAGE, family_paths::DESCENDANT_BINDING_PROBE] {
+            assert_eq!(FamilyService::route(path), Some(Route::FamilyMember));
+            assert_eq!(DataService::route(path), None);
             assert_eq!(rtdb_adapter_api::pool_relay::authorized_pool_feature(path), Some(FAMILY_RELAY_FEATURE));
         }
         require_features(&metadata, false, true).unwrap();

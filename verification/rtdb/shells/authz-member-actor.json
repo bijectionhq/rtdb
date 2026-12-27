@@ -9,7 +9,7 @@
       }
     },
     {
-      "paths": ["rust/proto/data/read_results.proto"],
+      "paths": ["rust/proto/data/family_exchange.proto"],
       "require": {
         "the signed delegation tells an account by its opaque key alone": "(?s)message MemberReadDelegation \\{\\s*reserved 1;\\s*reserved \"principal\";[^}]*optional rtdb\\.admission\\.v1\\.CapabilityKey account = 7;"
       }

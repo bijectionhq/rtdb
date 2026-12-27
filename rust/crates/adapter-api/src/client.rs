@@ -27,10 +27,6 @@ pub mod data_paths {
     pub const SERVICE: &str = "rtdb.data.v1.Data";
     pub const READ: &str = rtdb_wire::requirement::DATA_READ_PATH;
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
-    pub const FAMILY_RELAY_CAPABILITIES: &str = "/rtdb.data.v1.Data/FamilyRelayCapabilities";
-    pub const FAMILY_SCAN: &str = "/rtdb.data.v1.Data/FamilyScan";
-    pub const FAMILY_MEMBER_PAGE: &str = "/rtdb.data.v1.Data/FamilyMemberPage";
-    pub const DESCENDANT_BINDING_PROBE: &str = "/rtdb.data.v1.Data/DescendantBindingProbe";
     pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
@@ -50,6 +46,15 @@ pub mod data_paths {
     pub const TABLE_STORAGE_TOTALS: &str = "/rtdb.data.v1.Data/TableStorageTotals";
     pub const PLACE_CENSUS: &str = "/rtdb.data.v1.Data/PlaceCensus";
     pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
+}
+
+/// gRPC paths of `rtdb.peer.family.v1.Family`, which only the nodes of one Cell call.
+pub mod family_paths {
+    pub const SERVICE: &str = "rtdb.peer.family.v1.Family";
+    pub const FAMILY_RELAY_CAPABILITIES: &str = "/rtdb.peer.family.v1.Family/FamilyRelayCapabilities";
+    pub const FAMILY_SCAN: &str = "/rtdb.peer.family.v1.Family/FamilyScan";
+    pub const FAMILY_MEMBER_PAGE: &str = "/rtdb.peer.family.v1.Family/FamilyMemberPage";
+    pub const DESCENDANT_BINDING_PROBE: &str = "/rtdb.peer.family.v1.Family/DescendantBindingProbe";
 }
 
 /// gRPC paths of `rtdb.cell.v1.Cell`.
@@ -263,19 +268,7 @@ where
         self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), CheckedReplyCodec::new()).await
     }
 
-    /// Drives one family Read from the private cell ingress connection.
-    pub async fn family_scan(
-        &mut self,
-        commands: impl IntoStreamingRequest<Message = data::FamilyScanCommand>,
-    ) -> Result<Response<Streaming<data::FamilyScanStep>>, Status> {
-        self.ready().await?;
-        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::FAMILY_SCAN), CheckedReplyCodec::new()).await
-    }
-
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
-    unary!(family_relay_capabilities, data_paths::FAMILY_RELAY_CAPABILITIES, data::Empty, data::Capabilities);
-    unary!(family_member_page, data_paths::FAMILY_MEMBER_PAGE, data::FamilyMemberPageRequest, data::FamilyMemberPageReply);
-    unary!(descendant_binding_probe, data_paths::DESCENDANT_BINDING_PROBE, data::DescendantBindingProbeRequest, data::DescendantBindingProbeReply);
     unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);
     unary!(lookup_wakeup_layout, data_paths::LOOKUP_WAKEUP_LAYOUT, data::LookupWakeupLayoutRequest, data::LookupWakeupLayoutReply);
     unary!(wakeup_debt, data_paths::WAKEUP_DEBT, data::WakeupDebtRequest, data::WakeupDebtReply);
@@ -299,6 +292,32 @@ where
     unary!(table_storage_totals, data_paths::TABLE_STORAGE_TOTALS, data::TableStorageTotalsRequest, data::TableStorageTotalsReply);
     unary!(place_census, data_paths::PLACE_CENSUS, data::PlaceCensusRequest, data::PlaceCensusReply);
     unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
+}
+
+client!(
+    /// The client of `rtdb.peer.family.v1.Family`, which a cell ingress and the nodes of a pool call.
+    FamilyClient, CheckedReplyCodec, CheckedReplyCodec::new
+);
+
+impl<T> FamilyClient<T>
+where
+    T: GrpcService<tonic::body::Body>,
+    T::Error: Into<StdError>,
+    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
+{
+    /// Drives one family Read from the private cell ingress connection.
+    pub async fn family_scan(
+        &mut self,
+        commands: impl IntoStreamingRequest<Message = data::FamilyScanCommand>,
+    ) -> Result<Response<Streaming<data::FamilyScanStep>>, Status> {
+        self.ready().await?;
+        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(family_paths::FAMILY_SCAN), CheckedReplyCodec::new()).await
+    }
+
+    unary!(family_relay_capabilities, family_paths::FAMILY_RELAY_CAPABILITIES, data::Empty, data::Capabilities);
+    unary!(family_member_page, family_paths::FAMILY_MEMBER_PAGE, data::FamilyMemberPageRequest, data::FamilyMemberPageReply);
+    unary!(descendant_binding_probe, family_paths::DESCENDANT_BINDING_PROBE, data::DescendantBindingProbeRequest, data::DescendantBindingProbeReply);
 }
 
 client!(
@@ -513,6 +532,21 @@ mod tests {
             data_paths::RAISE_FLOOR,
             data_paths::TABLE_STORAGE_TOTALS, data_paths::CAPABILITIES,
         ]);
+    }
+
+    #[tokio::test]
+    async fn every_family_exchange_travels_on_the_peer_service() {
+        let (paths, service) = recording();
+        let mut client = FamilyClient::new(service);
+        client.family_relay_capabilities(data::Empty::default()).await.unwrap_err();
+        client.family_scan(futures::stream::iter([data::FamilyScanCommand::default()])).await.unwrap_err();
+        client.family_member_page(data::FamilyMemberPageRequest::default()).await.unwrap_err();
+        client.descendant_binding_probe(data::DescendantBindingProbeRequest::default()).await.unwrap_err();
+        assert_eq!(*paths.lock().unwrap(), [
+            family_paths::FAMILY_RELAY_CAPABILITIES, family_paths::FAMILY_SCAN, family_paths::FAMILY_MEMBER_PAGE,
+            family_paths::DESCENDANT_BINDING_PROBE,
+        ]);
+        assert!(paths.lock().unwrap().iter().all(|path| path.starts_with(&format!("/{}/", family_paths::SERVICE))));
     }
 
     #[tokio::test]

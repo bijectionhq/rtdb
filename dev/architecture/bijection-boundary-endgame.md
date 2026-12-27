@@ -23,7 +23,7 @@ The same rule holds for authority and keys, and their records state what is cut 
 ## What is there today
 
 The seven gRPC services declare 87 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 25, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 19, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
+`rtdb.data.v1.Data` has 21, `rtdb.peer.family.v1.Family` 4, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 19, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
 The internal `rtdb.peer.v1.PeerPort` has one more, which makes 88.
 
 ## The six primitives
@@ -55,7 +55,6 @@ No primitive names a pool, a member, a shard or a route.
 | `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `TableStorageTotals`, `EraseStatus` | Read, over system tables. |
 | `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
 | `Changes` | Watch. The history of a sealed database is a range that ends. |
-| `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer. The router joins the members of a family below Read. No client can send them (built, unverified). They still stand in the data service. |
 | `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |
 | `ReadRecoveryCertificate` | Attest. |
 | `LookupWakeupLane`, `LookupWakeupLayout`, `WakeupDebt` | Bijection. A lane, its cursor and its debt are ordinary rows of the scheduler. RTDB keeps the declared interest whose matching commit arms a deadline. |
@@ -81,6 +80,7 @@ No primitive names a pool, a member, a shard or a route.
 | `Admin`: `CreateDatabase`, `DeleteDatabase`, `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase`, `ResumeDatabase` | Database and Attest. An application reaches them through the `AdminClient` of `rtdb-client`. `DeleteDatabase` with `cascade_forks` ends a database and all its forks in one idempotent call (built, unverified). |
 | `RegionAdmin.FailoverRegion` | It stays on the operator listener. It replaced the three calls that fenced a lost cell, imported a database of it and freed one from a spent id, and it answers one signed certificate (built, unverified). |
 | `Operator`: all 19 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. |
+| `rtdb.peer.family.v1.Family`: `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer (built, unverified). They left `rtdb.data.v1.Data`. The ingress makes these calls to answer a family Read, and refuses each to its clients. |
 | `Maintenance.Apply`, `PeerPort.Mark` | Peer, as today. |
 
 ## The router
@@ -107,7 +107,7 @@ That pool answers `Moved` with the route generation. The caller sends the genera
 
 `PoolTarget` leaves the request once these have another way:
 
-- the owner feeds and the family reads, which name two pools, until the router joins them below Read;
+- the owner feeds, which name two pools, until the router joins them below Watch;
 - the calls on a pool and not on a database, such as `PoolEnvelope`, until they are on the peer plane;
 - the callers that find the pool themselves.
 

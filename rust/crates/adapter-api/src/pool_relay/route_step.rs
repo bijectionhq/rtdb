@@ -58,6 +58,15 @@ pub(super) fn ingress_only(rpc: PoolRpc) -> bool {
     matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe)
 }
 
+/// No client asks for any of the family exchanges.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> rpc is FamilyScan || rpc is CapabilityProbe || rpc is MemberExchange,
+))]
+pub(super) fn family_exchange(rpc: PoolRpc) -> bool {
+    matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe | PoolRpc::MemberExchange)
+}
+
 /// A capability probe is private yet requires the target to support the family relay.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

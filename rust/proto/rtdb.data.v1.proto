@@ -101,11 +101,6 @@ import public "data/types.proto";
 service Data {
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
-  // The next four are exchanges between the processes of a cell. The ingress refuses them to a client, which sends one Read.
-  rpc FamilyRelayCapabilities(Empty) returns (.rtdb.data.v1.Capabilities);
-  rpc FamilyScan(stream FamilyScanCommand) returns (stream FamilyScanStep);
-  rpc FamilyMemberPage(FamilyMemberPageRequest) returns (FamilyMemberPageReply);
-  rpc DescendantBindingProbe(DescendantBindingProbeRequest) returns (DescendantBindingProbeReply);
   rpc Place(PlaceRequest) returns (PlaceReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);

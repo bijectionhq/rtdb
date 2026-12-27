@@ -341,6 +341,7 @@ rust/crates/adapter-api/src/lib.rs	said	shell	effect_tag decides the effect from
 rust/crates/adapter-api/src/lib.rs	told	shell	hands the variant that was said to the proved `limit_of`
 rust/crates/adapter-api/src/lib.rs	whole	shell	asks the proved `present` and `agrees` with what `entries` answers
 rust/crates/adapter-api/src/pool_relay.rs	authorized_pool_feature	shell	Supplies the owner and family feature strings to pool_feature for the exact path
+rust/crates/adapter-api/src/pool_relay.rs	family_exchange_path	shell	classifies the path and asks family_exchange
 rust/crates/adapter-api/src/pool_relay.rs	ingress_only_path	shell	Passes the full path through rpc and ingress_only
 rust/crates/adapter-api/src/pool_relay.rs	owner_feed_path	shell	Passes the full path through rpc and owner_feed
 rust/crates/adapter-api/src/pool_relay.rs	rpc	shell	Passes the complete path bytes and the three compile-time checked pairs to route_step::classify
@@ -1594,16 +1595,15 @@ rust/crates/adapter-server/src/data/service.rs	decode_signed_cut_metadata	shell	
 rust/crates/adapter-server/src/data/service.rs	dispatch	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_data_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_directory	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	dispatch_family_place	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_lifecycle	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_lifecycle_ops	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_pins	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	dispatch_place	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_read_write	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	dispatch_wakeups	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	encode_place_census_next	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	erase_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	family_member_routing	shell	gives back what it holds
-rust/crates/adapter-server/src/data/service.rs	family_relay_capabilities	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	feed_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	finish_owner_scoped_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	forwarded_commands	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1695,12 +1695,21 @@ rust/crates/adapter-server/src/data/service/directory.rs	pending_row_dues_reply	
 rust/crates/adapter-server/src/data/service/directory.rs	restorable_floors	shell	delegates rights, decoding and inventory admission while retaining the backend release
 rust/crates/adapter-server/src/data/service/directory.rs	table_storage_totals	shell	delegates rights and decoding to the directory and validates the batch before wrapping its entries
 rust/crates/adapter-server/src/data/service/directory.rs	wakeup_debt	shell	delegates read authorization, budget, decoding and observation before releasing the reply
-rust/crates/adapter-server/src/data/service/family.rs	descendant_binding_probe	shell	dispatches the routed request through unary admission or the peer through PublicCall and hands the authenticated read_descendant_probe reply to handoff_member
+rust/crates/adapter-server/src/data/service/family.rs	descendant_binding_probe	shell	charges the request of a pool member and hands the authenticated read_descendant_probe reply
+rust/crates/adapter-server/src/data/service/family.rs	dispatch	shell	matches each path of the peer service to its handler
+rust/crates/adapter-server/src/data/service/family.rs	family	shell	gives the peer service over the same state
 rust/crates/adapter-server/src/data/service/family.rs	family_member_page	shell	charges the complete request via read_reservation and dispatches to read_family_member under the client's unary admission or the peer's PublicCall
+rust/crates/adapter-server/src/data/service/family.rs	family_peer	shell	configures the shared message limits on a client over the opened peer relay
+rust/crates/adapter-server/src/data/service/family.rs	family_relay_capabilities	shell	answers a public call with the features of this listener
 rust/crates/adapter-server/src/data/service/family.rs	family_subject_read	shell	uses family_witness to select the relay metadata and rechecks the account before handing off and yielding the page
 rust/crates/adapter-server/src/data/service/family.rs	family_subjects	shell	passes the configured service with the availability of its member router to family_service
 rust/crates/adapter-server/src/data/service/family.rs	handoff_member	shell	sets the witness from the delivery cutoff and spends that same delivery and cutoff on stream egress
 rust/crates/adapter-server/src/data/service/family.rs	read	shell	sends one member instruction and receives its matching command variant, mapping a closed stream or a second opener to incomplete
+rust/crates/adapter-server/src/data/service/family.rs	refusal	shell	passes the refusal to the one of the data service
+rust/crates/adapter-server/src/data/service/family.rs	route	shell	exhaustive table of the paths of the peer service
+rust/crates/adapter-server/src/data/service/family.rs	statement_time	shell	names the one path that the read time ends
+rust/crates/adapter-server/src/data/service/family.rs	stopped	shell	passes the stop to the one of the data service
+rust/crates/adapter-server/src/data/service/family.rs	write_state	shell	passes the path to the one of the data service
 rust/crates/adapter-server/src/data/service/family_subjects.rs	asked_member	shell	stands decides under which authority the member is read
 rust/crates/adapter-server/src/data/service/family_subjects.rs	authorized_member	shell	OwnerGrant::check decides before the target is asked for; skew_micros bounds the skew
 rust/crates/adapter-server/src/data/service/family_subjects.rs	capability	shell	gives the capability of either authority
@@ -1791,11 +1800,13 @@ rust/crates/adapter-server/src/ingress.rs	lost_open	shell	passes the loss claim 
 rust/crates/adapter-server/src/ingress.rs	new	shell	starts with an empty channel map
 rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
 rust/crates/adapter-server/src/ingress.rs	private_exchange	shell	names the refusal of a family exchange that a client sends
+rust/crates/adapter-server/src/ingress.rs	refuse_family_exchange	shell	maps family_exchange_path to the refusal
 rust/crates/adapter-server/src/ingress.rs	route_database	shell	puts the pool that the router found in place of the database that the request names; an absent database gets the refusal of an ungranted pool
 rust/crates/adapter-server/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
 rust/crates/adapter-server/src/ingress.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
 rust/crates/adapter-server/src/ingress/family.rs	answer_family_member	shell	reads one member by forward_family_member and sends its result back on the scan
 rust/crates/adapter-server/src/ingress/family.rs	data_client	shell	configures the shared message limit on the tonic client
+rust/crates/adapter-server/src/ingress/family.rs	family_client	shell	configures the shared message limit on the tonic client
 rust/crates/adapter-server/src/ingress/family.rs	fence_family_answer	shell	passes the sampled witness to RelayAnswer and spends its admission on the stream fence
 rust/crates/adapter-server/src/ingress/family.rs	forward_family	shell	opens the home channel and runs the exchange that read_exchange answers
 rust/crates/adapter-server/src/ingress/family.rs	forward_family_member	shell	hands pool, delegation and authorization to remote_member and passes the admitted request to the target pool

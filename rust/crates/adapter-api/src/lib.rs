@@ -244,7 +244,7 @@ pub mod whole_stream;
 pub use rtdb_wire::{admin::v1 as admin_v1, requirement, told};
 #[cfg(feature = "grpc")]
 pub use client::{
-    AdminClient, CellClient, DataClient, OperatorClient, RegionAdminClient, admin_paths, cell_paths, data_paths, operator_paths, region_admin_paths,
+    AdminClient, CellClient, DataClient, FamilyClient, OperatorClient, RegionAdminClient, admin_paths, cell_paths, data_paths, family_paths, operator_paths, region_admin_paths,
 };
 
 /// Co-located RPC contract. Evaluators are installed only by the shard host.

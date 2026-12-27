@@ -125,7 +125,6 @@ pub(crate) enum RouteRefusal {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Forward {
     Family,
-    Member,
     Changes,
     Direct,
 }
@@ -133,15 +132,12 @@ pub(crate) enum Forward {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Family <==> read_hits == Some(true),
-        out is Member <==> read_hits != Some(true) && member,
-        out is Changes <==> read_hits != Some(true) && !member && changes,
-        out is Direct <==> read_hits != Some(true) && !member && !changes,
+        out is Changes <==> read_hits != Some(true) && changes,
+        out is Direct <==> read_hits != Some(true) && !changes,
 ))]
-pub(crate) fn forward(read_hits: Option<bool>, member: bool, changes: bool) -> Forward {
+pub(crate) fn forward(read_hits: Option<bool>, changes: bool) -> Forward {
     if matches!(read_hits, Some(true)) {
         Forward::Family
-    } else if member {
-        Forward::Member
     } else if changes {
         Forward::Changes
     } else {
@@ -158,7 +154,7 @@ pub(crate) fn relay_absent(probe: bool, denied: bool, unimplemented: bool, detai
     (probe && denied) || (unimplemented && (probe || details == 0))
 }
 
-/// A client member exchange must carry routing evidence and cannot borrow a pool delegation.
+/// A member step stands on the client that the ingress proved, and cannot borrow a pool delegation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (valid_route && !delegated),
 ))]
@@ -375,11 +371,10 @@ mod tests {
 
     #[test]
     fn family_headers_do_not_redirect_other_methods() {
-        assert_eq!(forward(Some(true), false, false), Forward::Family);
-        assert_eq!(forward(Some(false), false, false), Forward::Direct);
-        assert_eq!(forward(None, true, false), Forward::Member);
-        assert_eq!(forward(None, false, true), Forward::Changes);
-        assert_eq!(forward(None, false, false), Forward::Direct);
+        assert_eq!(forward(Some(true), false), Forward::Family);
+        assert_eq!(forward(Some(false), false), Forward::Direct);
+        assert_eq!(forward(None, true), Forward::Changes);
+        assert_eq!(forward(None, false), Forward::Direct);
     }
 
     #[test]

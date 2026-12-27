@@ -1,10 +1,12 @@
-//! The private exchange between the root scan and the ingress that proved its client's key.
+//! `rtdb.peer.family.v1.Family`: how the nodes of one Cell read a fork family that spans pools. Only a cell ingress, or a
+//! node of the same pool, calls it. The root scan hands its remote members to the ingress that proved its client's key.
 
 use tokio::sync::mpsc;
 
 use super::*;
 use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
 use rtdb_domain::names::PoolName;
+use rtdb_adapter_api::{FamilyClient, family_paths};
 use super::call_step::{FamilyWitness, family_witness};
 use super::family_subjects::{MAX_TIME, MemberPage, Selection, incomplete, protected};
 use proto::{family_scan_command::Command, family_scan_step::Step};
@@ -41,7 +43,80 @@ impl FamilyRelay {
     }
 }
 
+/// The peer service over the state of a [`DataService`], whose listener also serves it.
+#[derive(Clone)]
+pub struct FamilyService(DataService);
+
+impl NamedService for FamilyService {
+    const NAME: &'static str = family_paths::SERVICE;
+}
+
+impl AdmittedRoutes for FamilyService {
+    fn route(path: &str) -> Option<Route> {
+        match path {
+            family_paths::FAMILY_RELAY_CAPABILITIES => Some(Route::FamilyRelayCapabilities),
+            family_paths::FAMILY_MEMBER_PAGE | family_paths::DESCENDANT_BINDING_PROBE => Some(Route::FamilyMember),
+            family_paths::FAMILY_SCAN => Some(Route::Read),
+            _ => None,
+        }
+    }
+
+    fn refusal(path: &str, status: Status) -> Status { DataService::refusal(path, status) }
+
+    fn write_state(path: &str) -> WriteState { DataService::write_state(path) }
+
+    fn stopped(stop: Stop, write: WriteState) -> Status { DataService::stopped(stop, write) }
+
+    /// A member page reads rows and answers, so the read time of the node ends it. A family scan has its own limit.
+    fn statement_time(&self, path: &str) -> Option<Duration> {
+        matches!(path, family_paths::FAMILY_MEMBER_PAGE).then_some(self.0.0.read_time)
+    }
+}
+
+crate::dispatch::http_service!(FamilyService);
+
+impl FamilyService {
+    fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        if let Err(status) = rtdb_grpc::router::require_egress(request.extensions()) {
+            let refused = Self::refusal(request.uri().path(), status);
+            return Box::pin(async move { Ok(refused.into_http()) });
+        }
+        let service = self.0.clone();
+        match request.uri().path() {
+            family_paths::FAMILY_RELAY_CAPABILITIES => unary_route!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities,
+                CheckedRequestCodec::default(), Some(crate::cell::service::MAX_PUBLIC_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
+            family_paths::FAMILY_SCAN => streaming_route!(
+                streaming, request, move |request: Request<Streaming<proto::FamilyScanCommand>>| async move { service.family_scan(request).await },
+                CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+            ),
+            family_paths::FAMILY_MEMBER_PAGE => unary_route!(service, request, family_member_page, proto::FamilyMemberPageRequest, proto::FamilyMemberPageReply),
+            family_paths::DESCENDANT_BINDING_PROBE => unary_route!(service, request, descendant_binding_probe, proto::DescendantBindingProbeRequest, proto::DescendantBindingProbeReply),
+            _ => Box::pin(async move {
+                Ok(crate::protocol::status::unsupported_status(family_paths::SERVICE, "Unknown rtdb.peer.family.v1.Family method").into_http())
+            }),
+        }
+    }
+}
+
+/// Opens a family client over the peer relay to another node of this pool.
+pub(in crate::data::service) async fn family_peer(peer: CellChannel) -> Result<FamilyClient<Channel>, Status> {
+    let channel = rtdb_grpc::client::channel(tonic::transport::Endpoint::from_static("http://family-relay"), peer.into_stream()).await
+        .map_err(|_| incomplete())?;
+    Ok(FamilyClient::new(channel)
+        .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES))
+}
+
 impl DataService {
+    /// The family exchanges of this node, for the listener that serves its data.
+    pub fn family(&self) -> FamilyService { FamilyService(self.clone()) }
+
+    async fn family_relay_capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
+        PublicCall::of(&request)?;
+        self.require_features(request.metadata())?;
+        let family_subjects = self.family_member_routing().is_some();
+        Ok(Response::new(advertised_capabilities(false, family_subjects)))
+    }
+
     pub(in crate::data::service) async fn family_scan(
         &self,
         request: Request<Streaming<proto::FamilyScanCommand>>,
@@ -191,6 +266,7 @@ impl DataService {
         handoff_member(page, &egress)
     }
 
+    /// Only a node of this pool asks, under the delegation that the pool signed.
     pub(in crate::data::service) async fn descendant_binding_probe(
         &self, request: Request<proto::DescendantBindingProbeRequest>,
     ) -> Result<Response<proto::DescendantBindingProbeReply>, Status> {
@@ -198,12 +274,10 @@ impl DataService {
         let peer = PublicCall::of(&request)?;
         let _charged = charge(peer.memory(), request.get_ref().encoded_len(), 32)?;
         let origin = RequestOrigin { relayed: true, ..Default::default() };
-        let page = peer.cancellation().run_until_cancelled(
-            async {
-                let family = self.family_subjects().ok_or_else(incomplete)?;
-                family.read_descendant_probe(request.into_inner(), origin, peer.cancellation()).await
-            },
-        ).await.ok_or_else(incomplete)??;
+        let page = peer.cancellation().run_until_cancelled(async {
+            let family = self.family_subjects().ok_or_else(incomplete)?;
+            family.read_descendant_probe(request.into_inner(), origin, peer.cancellation()).await
+        }).await.ok_or_else(incomplete)??;
         handoff_member(page, &egress)
     }
 }

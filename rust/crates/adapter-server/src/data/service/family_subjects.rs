@@ -44,7 +44,7 @@ use crate::protocol::{
 };
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::data::adapter::{AdapterIngress, FamilyMemberRouting, FamilyMemberTarget, WriterTarget};
-use super::{RelayAnswer, from_wire_witness, relay_witness, REQUIRE_HEADER, authorize, handoff, pre, read_index_refusal, relay_read_deadline, relay_to_peer};
+use super::{RelayAnswer, from_wire_witness, relay_witness, REQUIRE_HEADER, authorize, family_peer, handoff, pre, read_index_refusal, relay_read_deadline};
 
 mod cursor;
 mod descendant;
@@ -737,7 +737,7 @@ impl FamilySubjects {
         match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) => {
                 let session = peer.relay_member(self.ingress.pool()).map_err(member_error)?;
-                let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
+                let mut peer = family_peer(peer).await?;
                 let ceiling = request.ceiling;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
                 let request = Request::from_parts(metadata, Default::default(), request);

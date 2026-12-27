@@ -109,8 +109,7 @@ impl FamilySubjects {
         let (database, attached, source, _hold) = match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) => {
                 let session = peer.relay_member(self.ingress.pool()).map_err(member_error)?;
-                let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
-                let request = Request::new(request);
+                let mut peer = family_peer(peer).await?;
                 let anchor = bijection_effects::RelayAnchor::sample(&self.monotonic);
                 let response = peer.descendant_binding_probe(request).await?;
                 let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;

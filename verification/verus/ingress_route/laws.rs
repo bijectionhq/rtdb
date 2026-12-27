@@ -4,7 +4,7 @@ use crate::{family_step as family, ingress_call_step as feed};
 use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, writer_read_verb, KeyClaim, WriterRead};
 use crate::ingress_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
-use crate::route_step::{PoolRpc, ingress_only, owner_feed, pool_feature};
+use crate::route_step::{PoolRpc, family_exchange, ingress_only, owner_feed, pool_feature};
 use crate::pool_relay_step as relay;
 use crate::pool_rule::{check_sole_header, read_selector, selector_fields, Selector};
 
@@ -99,6 +99,8 @@ fn pool_path_authority(rpc: PoolRpc, target: u64, home: u64) {
     let feature = pool_feature(rpc, false, true);
     let route = authorizing_pool(private, feature.is_some(), &target, Some(&home));
     assert(route is Ok <==> (owner || rpc is MemberExchange));
+    // The ingress makes the family exchanges itself, so its clients cross pools by the owner feed alone.
+    assert((route is Ok && !family_exchange(rpc)) <==> owner);
     if let Ok(pool) = route {
         let required = crate::ingress_step::relay_requirement(*pool != target, feature);
         assert(*pool == home);
@@ -175,7 +177,7 @@ fn family_end_is_witnessed(reply: Option<u64>, witness: Option<u64>) {
     }
 }
 
-/// Every remote scan step would also pass the client member check on the receiving exchange.
+/// Every remote scan step stands on the client that the ingress proved.
 pub(crate) fn remote_steps_are_client_exchanges(same_pool: bool, delegated: bool, route: Option<bool>) {
     let remote = crate::ingress_step::remote_member(same_pool, delegated, route);
     let client = crate::ingress_step::client_member(delegated, route.is_some());

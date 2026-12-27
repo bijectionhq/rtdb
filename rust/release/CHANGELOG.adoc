@@ -343,6 +343,7 @@ Both answer through a cell ingress under a fresh keeper witness, like every othe
 A cell ingress refuses `FamilyMemberPage` and `DescendantBindingProbe` to a client with `PermissionDenied`, as it already refused `FamilyScan` and `FamilyRelayCapabilities`.
 Send one `Read` with a query for the subjects of a family: the ingress and the pools join its members.
 `DescendantBindingProbeRequest.routed` is gone.
+The four calls and their messages left `rtdb.data.v1` for `rtdb.peer.family.v1.Family`, which only the nodes of one cell call.
 
 === RTDB keeps no register of a caller's fences
 

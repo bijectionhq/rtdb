@@ -59,6 +59,7 @@
     "proof::route_step::classify": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::laws::path_bytes_authorize_home": "verification/verus/ingress_route/laws.rs",
     "proof::route_step::owner_feed": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+    "proof::route_step::family_exchange": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::route_step::ingress_only": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::route_step::pool_feature": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
     "proof::laws::pool_path_authority": "verification/verus/ingress_route/laws.rs",
@@ -131,6 +132,23 @@
           "file": "verification/verus/ingress_route/laws.rs",
           "function": "header_probe_advances",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "member_page_opens_to_clients": {
+      "defect": "A client of the ingress asks for the page of a family member itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "find": "matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe | PoolRpc::MemberExchange)",
+          "replace": "matches!(rpc, PoolRpc::FamilyScan | PoolRpc::CapabilityProbe)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "function": "family_exchange",
+          "category": "postcondition not satisfied"
         }
       ]
     },

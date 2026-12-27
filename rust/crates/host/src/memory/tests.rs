@@ -765,6 +765,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     use super::family_ingress::{FamilyIngress, with_family_ingress};
 
     with_family_ingress(async |FamilyIngress { authorization, channel, root_id, child_id, reader: chain, root_only, .. }| {
+        let family_channel = channel.clone();
         let mut data_client = rtdb_adapter_api::DataClient::new(channel);
         let pool_a = PoolName::try_from("pool-a".to_owned()).unwrap();
         let pool_b = PoolName::try_from("pool-b".to_owned()).unwrap();
@@ -814,7 +815,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
             if found.hits.is_empty() && !found.next.is_empty()));
         assert!(pages.message().await.unwrap().is_none());
 
-        let mut point = with_chain(data::FamilyMemberPageRequest {
+        let mut step = with_chain(data::FamilyMemberPageRequest {
             query: Some(query.clone()),
             routed: Some(data::RoutedFamilyMember {
                 root: root_id.0.as_bytes().to_vec().into(),
@@ -823,13 +824,10 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
             }),
             ..Default::default()
         }, &chain);
-        point.metadata_mut().insert("authorization", authorization.parse().unwrap());
-        rtdb_wire::grpc::pool::target_family_member(&mut point, &pool_b, &pool_a);
-        assert_eq!(data_client.family_member_page(point).await.unwrap_err().code(), tonic::Code::PermissionDenied);
-        let mut probe = with_chain(data::DescendantBindingProbeRequest::default(), &chain);
-        probe.metadata_mut().insert("authorization", authorization.parse().unwrap());
-        rtdb_wire::grpc::pool::target_family_member(&mut probe, &pool_b, &pool_a);
-        assert_eq!(data_client.descendant_binding_probe(probe).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+        step.metadata_mut().insert("authorization", authorization.parse().unwrap());
+        rtdb_wire::grpc::pool::target_family_member(&mut step, &pool_b, &pool_a);
+        let refused = rtdb_adapter_api::FamilyClient::new(family_channel).family_member_page(step).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::PermissionDenied, "a client of the ingress reads a family only by a Read");
         drop(data_client);
     }).await;
 }

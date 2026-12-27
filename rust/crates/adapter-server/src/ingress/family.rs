@@ -3,7 +3,7 @@
 use std::result::Result;
 
 use futures::stream::{self, BoxStream};
-use rtdb_adapter_api::{DataClient, data::v1 as proto, data_paths};
+use rtdb_adapter_api::{DataClient, FamilyClient, data::v1 as proto, family_paths};
 use crate::protocol::status::unsupported_status;
 use crate::data::service::{MAX_MESSAGE_BYTES, serve_forwarded_read};
 use rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
@@ -108,6 +108,12 @@ impl RoutedIngress {
             .max_encoding_message_size(MAX_MESSAGE_BYTES)
     }
 
+    fn family_client(&self, channel: Channel) -> FamilyClient<Channel> {
+        FamilyClient::new(channel)
+            .max_decoding_message_size(MAX_MESSAGE_BYTES)
+            .max_encoding_message_size(MAX_MESSAGE_BYTES)
+    }
+
     pub(super) fn forward_family(
         self: Arc<Self>,
         request: http::Request<Body>,
@@ -156,7 +162,7 @@ impl RoutedIngress {
             let (fence, report_deadline) = (Arc::clone(&call.fence), call.report_deadline);
             let (metadata, _, body) = request.into_parts();
             let (commands, exchange) = open_family_scan(metadata.clone(), body.clone())?;
-            let mut root = self.data_client(channel.channel);
+            let mut root = self.family_client(channel.channel);
             let anchor = RelayAnchor::sample(self.effects.monotonic());
             let mut steps = root
                 .family_scan(exchange)
@@ -234,7 +240,7 @@ impl RoutedIngress {
         target_family_member(&mut call, &target, &home);
         let (metadata, _, body) = call.into_parts();
         let mut route = http::Request::builder()
-            .uri(data_paths::FAMILY_MEMBER_PAGE)
+            .uri(family_paths::FAMILY_MEMBER_PAGE)
             .body(body)
             .map_err(|_| unavailable())?;
         *route.headers_mut() = metadata.into_headers();
@@ -252,7 +258,7 @@ impl RoutedIngress {
             body,
         );
         let channel = Arc::clone(&self).channel(target, hint, false).await?;
-        let mut peer = self.data_client(channel.channel);
+        let mut peer = self.family_client(channel.channel);
         require_family_relay(&mut peer, call.metadata()).await?;
         let anchor = RelayAnchor::sample(self.effects.monotonic());
         let response = peer.family_member_page(call).await.map_err(negotiated)?;
@@ -284,7 +290,7 @@ fn set_witness(metadata: &mut MetadataMap, witness: &RelayWitness, report: bool)
 }
 
 async fn require_family_relay(
-    peer: &mut DataClient<Channel>,
+    peer: &mut FamilyClient<Channel>,
     metadata: &MetadataMap,
 ) -> Result<(), Status> {
     const NOT_ADVERTISED: &str = "The target pool does not advertise the family member relay";

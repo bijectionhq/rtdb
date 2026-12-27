@@ -1,4 +1,4 @@
-//! What the relay of a family read decides: which feature a header asks for, how a read reaches the home pool, and whether a
+//! What the relay of a family read decides: which feature a header asks for, how a read reaches its home pool, and whether a
 //! failure says that the pool has no relay.
 
 #![forbid(unsafe_code)]
