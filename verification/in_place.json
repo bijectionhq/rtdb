@@ -12792,7 +12792,75 @@
         "rtdb_cell::zone_peers::zone_peers_step::read_failure": "rust/crates/cell/src/zone_peers_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::record_id": "rust/crates/cell/src/zone_peers_step.rs",
         "rtdb_cell::zone_peers::zone_peers_step::roster": "rust/crates/cell/src/zone_peers_step.rs",
-        "rtdb_cell::zone_peers::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs"
+        "rtdb_cell::zone_peers::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs",
+        "rtdb_cell::due_signing::due_signing_step::told": "rust/crates/cell/src/due_signing_step.rs",
+        "rtdb_cell::head_objects::head_objects_step::lies_below": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+        "rtdb_cell::head_objects::head_objects_step::read_told": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+        "rtdb_cell::head_objects::head_objects_step::write_told": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::after_hold": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::is_handed_off": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::lands": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::next_flight": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::routed": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::answer": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::is_named": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::turn_of": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell::logkeeper_logs::give_up::GiveUp::on": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+        "rtdb_cell::logkeeper_logs::give_up::GiveUp::step": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+        "rtdb_cell::logkeeper_logs::give_up::begin": "rust/crates/cell/src/logkeeper_logs/give_up.rs",
+        "rtdb_cell::logkeeper_logs::leaving::leaving_step::exit_is_won": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell::logkeeper_logs::leaving::leaving_step::is_same_break": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell::logkeeper_logs::leaving::leaving_step::standing": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell::logkeeper_logs::leaving::leaving_step::told_millis": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell::logkeeper_logs::leaving::leaving_step::tries_again": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::claim_plan": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::hull_ends": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::issued": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::later_sequence": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::owner_name": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::range_continues": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::recovery_plan": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::route_taken": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell::logkeeper_logs::logkeeper_logs_step::settling_pause": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::break_told": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::gauge_bytes": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::lasts": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::owes_word": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::same_break": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::shown": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::was_told": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+        "rtdb_cell::logkeeper_logs::settle_node::SettleNode::on": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell::logkeeper_logs::settle_node::SettleNode::step": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell::logkeeper_logs::settle_node::ask": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell::logkeeper_logs::settle_node::begin": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell::logkeeper_logs::settle_node::begin_close": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell::logkeeper_logs::settle_node::end_served": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell::logkeeper_logs::settle_node::go_on": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell::logkeeper_logs::settle_node::pass_over": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+        "rtdb_cell::logkeeper_logs::settling::Settling::turn": "rust/crates/cell/src/logkeeper_logs/settling.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::a_place_names_one_source": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::a_retry_only_hides_what_is_owed": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::act": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::awaits_retry": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::hears": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::idle_posture": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::is_waiting": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::place": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::posture": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::logkeeper_logs::settling::settling_step::rank": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+        "rtdb_cell::pool_kek::key_home::key_home_step::refusal": "rust/crates/cell/src/pool_kek/key_home_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::answers": "rust/crates/cell/src/second_key_bucket_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::failure_count": "rust/crates/cell/src/second_key_bucket_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::nanos_part": "rust/crates/cell/src/second_key_bucket_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::observation": "rust/crates/cell/src/second_key_bucket_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::opened": "rust/crates/cell/src/second_key_bucket_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::probe_interval_seconds": "rust/crates/cell/src/second_key_bucket_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::probe_limit_seconds": "rust/crates/cell/src/second_key_bucket_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::refusal": "rust/crates/cell/src/second_key_bucket_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::seconds_part": "rust/crates/cell/src/second_key_bucket_step.rs",
+        "rtdb_cell::second_key_bucket::second_key_bucket_step::timeout_observation": "rust/crates/cell/src/second_key_bucket_step.rs"
       },
       "controls": {
         "a_deleted_receipt_says_never": {
@@ -19328,6 +19396,338 @@
           "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
           "find": "    target_hi == due_hi && target_lo == due_lo\n}",
           "replace": "    target_hi == due_hi\n}"
+        },
+        "w14_c05_logkeeper_logs_claim_plan": {
+          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::claim_plan",
+          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "ClaimPlan::Own,\n        (false",
+          "replace": "ClaimPlan::Pool,\n        (false"
+        },
+        "w14_c05_logkeeper_logs_hull_ends": {
+          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::hull_ends",
+          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    left && right\n",
+          "replace": "    left || right\n"
+        },
+        "w14_c05_logkeeper_logs_issued": {
+          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::issued",
+          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    sequence != 0",
+          "replace": "    sequence != 1"
+        },
+        "w14_c05_logkeeper_logs_later_sequence": {
+          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::later_sequence",
+          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "if seen < held { held } else { seen }",
+          "replace": "if seen < held { seen } else { held }"
+        },
+        "w14_c05_logkeeper_logs_owner_name": {
+          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::owner_name",
+          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    (owner % 0x1_0000_0000_0000_0000) as u64",
+          "replace": "    (owner % 0x1_0000_0000) as u64"
+        },
+        "w14_c05_logkeeper_logs_range_continues": {
+          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::range_continues",
+          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    successors == 0\n",
+          "replace": "    successors != 0\n"
+        },
+        "w14_c05_logkeeper_logs_recovery_plan": {
+          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::recovery_plan",
+          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    else { RecoveryPlan::Refused }",
+          "replace": "    else { RecoveryPlan::Ship }"
+        },
+        "w14_c05_logkeeper_logs_route_taken": {
+          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::route_taken",
+          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    if active { selected } else { false }",
+          "replace": "    if active { selected } else { selected }"
+        },
+        "w14_c05_logkeeper_logs_settling_pause": {
+          "function": "rtdb_cell::logkeeper_logs::logkeeper_logs_step::settling_pause",
+          "file": "rust/crates/cell/src/logkeeper_logs/logkeeper_logs_step.rs",
+          "find": "    if failed { retry } else { idle }\n",
+          "replace": "    if failed { idle } else { idle }\n"
+        },
+        "w19_c18_second_key_bucket_answers": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::answers",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    match lost { None => true, Some(compared) => compared }\n}",
+          "replace": "    match lost { None => false, Some(compared) => compared }\n}"
+        },
+        "w19_c18_second_key_bucket_failure_count": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::failure_count",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    if answer { 0 } else { 1 }\n}",
+          "replace": "    if answer { 1 } else { 0 }\n}"
+        },
+        "w19_c18_second_key_bucket_nanos_part": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::nanos_part",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    (nanos % 1_000_000_000) as u32\n}",
+          "replace": "    0\n}"
+        },
+        "w19_c18_second_key_bucket_observation": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::observation",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    let count = failure_count(answer);\n    if count == 0 { Observation::Answered } else { Observation::Failed(count) }\n}",
+          "replace": "    let count = failure_count(answer);\n    if count != 0 { Observation::Answered } else { Observation::Failed(count) }\n}"
+        },
+        "w19_c18_second_key_bucket_opened": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::opened",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    (0, now)\n}",
+          "replace": "    (1, now)\n}"
+        },
+        "w19_c18_second_key_bucket_probe_interval_seconds": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::probe_interval_seconds",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    15\n}",
+          "replace": "    10\n}"
+        },
+        "w19_c18_second_key_bucket_probe_limit_seconds": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::probe_limit_seconds",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    10\n}",
+          "replace": "    15\n}"
+        },
+        "w19_c18_second_key_bucket_refusal": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::refusal",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    match reply { Ok(_) => None, Err(error) => Some(error) }\n}",
+          "replace": "    match reply { Ok(_) | Err(_) => None }\n}"
+        },
+        "w19_c18_second_key_bucket_seconds_part": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::seconds_part",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    (nanos / 1_000_000_000) as u64\n}",
+          "replace": "    0\n}"
+        },
+        "w19_c18_second_key_bucket_timeout_observation": {
+          "function": "rtdb_cell::second_key_bucket::second_key_bucket_step::timeout_observation",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
+          "find": "    observation(false)\n}",
+          "replace": "    observation(true)\n}"
+        },
+        "w23_c01_ended_answer": {
+          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::answer",
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "    if done { yes } else { no }\n}\n",
+          "replace": "    yes\n}\n"
+        },
+        "w23_c01_ended_has_lasted": {
+          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted",
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "    elapsed >= least\n}\n\n/// The turn",
+          "replace": "    true\n}\n\n/// The turn"
+        },
+        "w23_c01_ended_is_named": {
+          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::is_named",
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "        Some(first) => first,\n        None => false,",
+          "replace": "        Some(first) => first,\n        None => true,"
+        },
+        "w23_c01_ended_tells_operator": {
+          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator",
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "    !told && has_lasted(elapsed, least)\n",
+          "replace": "    has_lasted(elapsed, least)\n"
+        },
+        "w23_c01_ended_turn_of": {
+          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::turn_of",
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "        -1 - ((-1 - now) as u64 / 14_400_000) as i64\n",
+          "replace": "        0\n"
+        },
+        "w24_c02_served_break_told": {
+          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::break_told",
+          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "    if told { Some((number, lasted)) } else { None }\n}\n\n/// What the gauge",
+          "replace": "    if told { None } else { Some((number, lasted)) }\n}\n\n/// What the gauge"
+        },
+        "w24_c02_served_gauge_bytes": {
+          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::gauge_bytes",
+          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "fn gauge_bytes() -> usize { 1024 }",
+          "replace": "fn gauge_bytes() -> usize { 0 }"
+        },
+        "w24_c02_served_lasts": {
+          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::lasts",
+          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "-> bool { lasted >= after }\n\n/// Whether an operator is told now",
+          "replace": "-> bool { lasted > after }\n\n/// Whether an operator is told now"
+        },
+        "w24_c02_served_owes_word": {
+          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::owes_word",
+          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "-> bool { lasts(lasted, after) && !told }",
+          "replace": "-> bool { lasts(lasted, after) }"
+        },
+        "w24_c02_served_same_break": {
+          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::same_break",
+          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "-> bool { seen == number }",
+          "replace": "-> bool { seen <= number }"
+        },
+        "w24_c02_served_shown": {
+          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::shown",
+          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "        Some(lasted) => lasted,\n",
+          "replace": "        Some(_) => none,\n"
+        },
+        "w24_c02_served_was_told": {
+          "function": "rtdb_cell::logkeeper_logs::served_watch::served_watch_step::was_told",
+          "file": "rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs",
+          "find": "same_break(seen, number) && told,",
+          "replace": "same_break(seen, number) || told,"
+        },
+        "w24_c03_leaving_exit_is_won": {
+          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::exit_is_won",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => false }\n}",
+          "replace": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => true }\n}",
+          "defect": "Leaves the pool where nobody knows who won."
+        },
+        "w24_c03_leaving_is_same_break": {
+          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::is_same_break",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked == now\n}",
+          "replace": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked <= now\n}",
+          "defect": "Takes a later break for the one that the node asks about."
+        },
+        "w24_c03_leaving_standing": {
+          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::standing",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { Some(lasted) } else { None }, None => None }\n}",
+          "replace": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { None } else { Some(lasted) }, None => None }\n}",
+          "defect": "Tells how long another break has lasted."
+        },
+        "w24_c03_leaving_told_millis": {
+          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::told_millis",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { u64::MAX }\n}",
+          "replace": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { 0 }\n}",
+          "defect": "Takes a time that no word holds for no time."
+        },
+        "w24_c03_leaving_tries_again": {
+          "function": "rtdb_cell::logkeeper_logs::leaving::leaving_step::tries_again",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+          "find": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => true }\n}",
+          "replace": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => false }\n}",
+          "defect": "Ends the watch where no break was told."
+        },
+        "w24_c04_advance_reads_after_hold": {
+          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::after_hold",
+          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "if advanced { AfterHold::Advanced } else { AfterHold::Elapsed }",
+          "replace": "AfterHold::Advanced"
+        },
+        "w24_c04_advance_reads_is_handed_off": {
+          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::is_handed_off",
+          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "    !(routed && owned)\n",
+          "replace": "    !routed\n"
+        },
+        "w24_c04_advance_reads_lands": {
+          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::lands",
+          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "        Some(id) => id == own,\n",
+          "replace": "        Some(_) => true,\n"
+        },
+        "w24_c04_advance_reads_next_flight": {
+          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::next_flight",
+          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "{ 0 } else { started + 1 }",
+          "replace": "{ 0 } else { started }"
+        },
+        "w24_c04_advance_reads_routed": {
+          "function": "rtdb_cell::logkeeper_logs::advance_reads::advance_reads_step::routed",
+          "file": "rust/crates/cell/src/logkeeper_logs/advance_reads_step.rs",
+          "find": "if again { Routed::Refused } else { Routed::Hold(held) }",
+          "replace": "Routed::Hold(held)"
+        },
+        "w27_c02_settling_act": {
+          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::act",
+          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        Settling::Reading => Some(SettlingAct::ReadHeads),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n",
+          "replace": "        Settling::Reading => Some(SettlingAct::Settle),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n"
+        },
+        "w27_c02_settling_awaits_retry": {
+          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::awaits_retry",
+          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "Settling::Waiting { retry } => retry,",
+          "replace": "Settling::Waiting { .. } => false,"
+        },
+        "w27_c02_settling_hears": {
+          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::hears",
+          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "SettlingSource::Owed => !awaits_retry(state),",
+          "replace": "SettlingSource::Owed => true,"
+        },
+        "w27_c02_settling_idle_posture": {
+          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::idle_posture",
+          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "    if is_waiting(state) { Posture::Resting } else { Posture::Ended }",
+          "replace": "    Posture::Resting"
+        },
+        "w27_c02_settling_is_waiting": {
+          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::is_waiting",
+          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        Settling::Waiting { .. } => true,\n        Settling::Pass | Settling::Reading | Settling::Stopped => false,",
+          "replace": "        Settling::Waiting { .. } | Settling::Stopped => true,\n        Settling::Pass | Settling::Reading => false,"
+        },
+        "w27_c02_settling_place": {
+          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::place",
+          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        SettlingSource::Stop => 0,\n        SettlingSource::Owed => 1,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#[",
+          "replace": "        SettlingSource::Stop => 1,\n        SettlingSource::Owed => 0,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#["
+        },
+        "w27_c02_settling_posture": {
+          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::posture",
+          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "        Some(act) => Posture::Acting(act),",
+          "replace": "        Some(_) => Posture::Resting,"
+        },
+        "w27_c02_settling_rank": {
+          "function": "rtdb_cell::logkeeper_logs::settling::settling_step::rank",
+          "file": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
+          "find": "    if hears(state, source) { Some(place(source)) } else { None }",
+          "replace": "    Some(place(source))"
+        },
+        "w28_c16_pool_kek_refusal": {
+          "function": "rtdb_cell::pool_kek::key_home::key_home_step::refusal",
+          "file": "rust/crates/cell/src/pool_kek/key_home_step.rs",
+          "find": "if unanswered { Refusal::AskAgain } else { Refusal::Definite }",
+          "replace": "Refusal::AskAgain"
+        },
+        "w28_c19_due_signing_told": {
+          "function": "rtdb_cell::due_signing::due_signing_step::told",
+          "file": "rust/crates/cell/src/due_signing_step.rs",
+          "find": "        Some(denial) => Told::Denied(denial),\n        None => Told::Unavailable,\n",
+          "replace": "        Some(_) => Told::Unavailable,\n        None => Told::Unavailable,\n"
+        },
+        "w39_c08_head_objects_lies_below": {
+          "function": "rtdb_cell::head_objects::head_objects_step::lies_below",
+          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+          "find": "    if key[folder.len()] != 47 {\n        return false;\n    }\n    let mut at",
+          "replace": "    if key[folder.len()] != 47 {\n        return true;\n    }\n    let mut at",
+          "defect": "Takes a name that only begins like the folder for one in it."
+        },
+        "w39_c08_head_objects_read_told": {
+          "function": "rtdb_cell::head_objects::head_objects_step::read_told",
+          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+          "find": "Failure::Unsent | Failure::Unknown => Told::Busy,\n    }\n}\n\n/// What a failed write",
+          "replace": "Failure::Unsent | Failure::Unknown => Told::Ambiguous,\n    }\n}\n\n/// What a failed write",
+          "defect": "Calls a failed read ambiguous."
+        },
+        "w39_c08_head_objects_write_told": {
+          "function": "rtdb_cell::head_objects::head_objects_step::write_told",
+          "file": "rust/crates/cell/src/head_objects/head_objects_step.rs",
+          "find": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Ambiguous,",
+          "replace": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Busy,",
+          "defect": "Says that nothing changed after a write that may have been served."
         }
       }
     },
@@ -62189,7 +62589,6 @@
         "rtdb_host::driver::supervision::supervision_step::order_of": "rust/crates/host/src/driver/supervision_step.rs",
         "rtdb_host::driver::supervision::supervision_step::place_of": "rust/crates/host/src/driver/supervision_step.rs",
         "rtdb_host::driver::supervision::supervision_step::posture_of": "rust/crates/host/src/driver/supervision_step.rs",
-        "rtdb_host::due_signing::due_signing_step::told": "rust/crates/host/src/due_signing_step.rs",
         "rtdb_host::follower::follower_step::member_serves": "rust/crates/host/src/follower/follower_step.rs",
         "rtdb_host::follower::follower_step::still_names": "rust/crates/host/src/follower/follower_step.rs",
         "rtdb_host::follower::follower_step::told_cache": "rust/crates/host/src/follower/follower_step.rs",
@@ -62201,9 +62600,6 @@
         "rtdb_host::handle::handle_step::keeps_waiting": "rust/crates/host/src/handle/handle_step.rs",
         "rtdb_host::handle::handle_step::role_of": "rust/crates/host/src/handle/handle_step.rs",
         "rtdb_host::handle::handle_step::statement": "rust/crates/host/src/handle/handle_step.rs",
-        "rtdb_host::head_objects::head_objects_step::lies_below": "rust/crates/host/src/head_objects/head_objects_step.rs",
-        "rtdb_host::head_objects::head_objects_step::read_told": "rust/crates/host/src/head_objects/head_objects_step.rs",
-        "rtdb_host::head_objects::head_objects_step::write_told": "rust/crates/host/src/head_objects/head_objects_step.rs",
         "rtdb_host::health::checks::checks_step::alive_body": "rust/crates/host/src/health/checks_step.rs",
         "rtdb_host::health::checks::checks_step::body": "rust/crates/host/src/health/checks_step.rs",
         "rtdb_host::health::checks::checks_step::draining_body": "rust/crates/host/src/health/checks_step.rs",
@@ -62237,59 +62633,6 @@
         "rtdb_host::local_listener::local_listener_step::ordered": "rust/crates/host/src/local_listener_step.rs",
         "rtdb_host::local_listener::local_listener_step::services": "rust/crates/host/src/local_listener_step.rs",
         "rtdb_host::local_listener::local_listener_step::shared": "rust/crates/host/src/local_listener_step.rs",
-        "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::after_hold": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::is_handed_off": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::lands": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::next_flight": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::routed": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-        "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::answer": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::is_named": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::turn_of": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-        "rtdb_host::logkeeper_logs::give_up::GiveUp::on": "rust/crates/host/src/logkeeper_logs/give_up.rs",
-        "rtdb_host::logkeeper_logs::give_up::GiveUp::step": "rust/crates/host/src/logkeeper_logs/give_up.rs",
-        "rtdb_host::logkeeper_logs::give_up::begin": "rust/crates/host/src/logkeeper_logs/give_up.rs",
-        "rtdb_host::logkeeper_logs::leaving::leaving_step::exit_is_won": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_host::logkeeper_logs::leaving::leaving_step::is_same_break": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_host::logkeeper_logs::leaving::leaving_step::standing": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_host::logkeeper_logs::leaving::leaving_step::told_millis": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_host::logkeeper_logs::leaving::leaving_step::tries_again": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::claim_plan": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::hull_ends": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::issued": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::later_sequence": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::owner_name": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::range_continues": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::recovery_plan": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::route_taken": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::logkeeper_logs_step::settling_pause": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_host::logkeeper_logs::served_watch::served_watch_step::break_told": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_host::logkeeper_logs::served_watch::served_watch_step::gauge_bytes": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_host::logkeeper_logs::served_watch::served_watch_step::lasts": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_host::logkeeper_logs::served_watch::served_watch_step::owes_word": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_host::logkeeper_logs::served_watch::served_watch_step::same_break": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_host::logkeeper_logs::served_watch::served_watch_step::shown": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_host::logkeeper_logs::served_watch::served_watch_step::was_told": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-        "rtdb_host::logkeeper_logs::settle_node::SettleNode::on": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-        "rtdb_host::logkeeper_logs::settle_node::SettleNode::step": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-        "rtdb_host::logkeeper_logs::settle_node::ask": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-        "rtdb_host::logkeeper_logs::settle_node::begin": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-        "rtdb_host::logkeeper_logs::settle_node::begin_close": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-        "rtdb_host::logkeeper_logs::settle_node::end_served": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-        "rtdb_host::logkeeper_logs::settle_node::go_on": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-        "rtdb_host::logkeeper_logs::settle_node::pass_over": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-        "rtdb_host::logkeeper_logs::settling::Settling::turn": "rust/crates/host/src/logkeeper_logs/settling.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::a_place_names_one_source": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::a_retry_only_hides_what_is_owed": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::act": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::awaits_retry": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::hears": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::idle_posture": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::is_waiting": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::place": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::posture": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-        "rtdb_host::logkeeper_logs::settling::settling_step::rank": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
         "rtdb_host::maintenance::maintenance_step::missing_bytes": "rust/crates/host/src/maintenance/maintenance_step.rs",
         "rtdb_host::maintenance::maintenance_step::proved": "rust/crates/host/src/maintenance/maintenance_step.rs",
         "rtdb_host::maintenance::maintenance_step::without_chain": "rust/crates/host/src/maintenance/maintenance_step.rs",
@@ -62329,7 +62672,6 @@
         "rtdb_host::meters::row_dues::row_dues_step::waits_label": "rust/crates/host/src/meters/row_dues_step.rs",
         "rtdb_host::meters::untaken_jobs::untaken_jobs_step::counts": "rust/crates/host/src/meters/untaken_jobs_step.rs",
         "rtdb_host::meters::untaken_jobs::untaken_jobs_step::kinds": "rust/crates/host/src/meters/untaken_jobs_step.rs",
-        "rtdb_host::pool_kek::pool_kek_step::refusal": "rust/crates/host/src/pool_kek_step.rs",
         "rtdb_host::process::process_step::compaction_threads": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::compacts": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::endpoint_joins": "rust/crates/host/src/process/process_step.rs",
@@ -62382,16 +62724,6 @@
         "rtdb_host::runtime::runtime_step::keep_error": "rust/crates/host/src/runtime_step.rs",
         "rtdb_host::runtime::runtime_step::listen": "rust/crates/host/src/runtime_step.rs",
         "rtdb_host::runtime::runtime_step::task_result": "rust/crates/host/src/runtime_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::answers": "rust/crates/host/src/second_key_bucket_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::failure_count": "rust/crates/host/src/second_key_bucket_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::nanos_part": "rust/crates/host/src/second_key_bucket_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::observation": "rust/crates/host/src/second_key_bucket_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::opened": "rust/crates/host/src/second_key_bucket_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::probe_interval_seconds": "rust/crates/host/src/second_key_bucket_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::probe_limit_seconds": "rust/crates/host/src/second_key_bucket_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::refusal": "rust/crates/host/src/second_key_bucket_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::seconds_part": "rust/crates/host/src/second_key_bucket_step.rs",
-        "rtdb_host::second_key_bucket::second_key_bucket_step::timeout_observation": "rust/crates/host/src/second_key_bucket_step.rs",
         "rtdb_host::spec::listener_step::bound": "rust/crates/host/src/spec/listener_step.rs",
         "rtdb_host::spec::listener_step::earlier": "rust/crates/host/src/spec/listener_step.rs",
         "rtdb_host::spec::listener_step::faces_network": "rust/crates/host/src/spec/listener_step.rs",
@@ -62632,60 +62964,6 @@
           "find": "    length.checked_mul(32)",
           "replace": "    length.checked_mul(16)"
         },
-        "w14_c05_logkeeper_logs_claim_plan": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::claim_plan",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "ClaimPlan::Own,\n        (false",
-          "replace": "ClaimPlan::Pool,\n        (false"
-        },
-        "w14_c05_logkeeper_logs_hull_ends": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::hull_ends",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    left && right\n",
-          "replace": "    left || right\n"
-        },
-        "w14_c05_logkeeper_logs_issued": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::issued",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    sequence != 0",
-          "replace": "    sequence != 1"
-        },
-        "w14_c05_logkeeper_logs_later_sequence": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::later_sequence",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "if seen < held { held } else { seen }",
-          "replace": "if seen < held { seen } else { held }"
-        },
-        "w14_c05_logkeeper_logs_owner_name": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::owner_name",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    (owner % 0x1_0000_0000_0000_0000) as u64",
-          "replace": "    (owner % 0x1_0000_0000) as u64"
-        },
-        "w14_c05_logkeeper_logs_range_continues": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::range_continues",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    successors == 0\n",
-          "replace": "    successors != 0\n"
-        },
-        "w14_c05_logkeeper_logs_recovery_plan": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::recovery_plan",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    else { RecoveryPlan::Refused }",
-          "replace": "    else { RecoveryPlan::Ship }"
-        },
-        "w14_c05_logkeeper_logs_route_taken": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::route_taken",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    if active { selected } else { false }",
-          "replace": "    if active { selected } else { selected }"
-        },
-        "w14_c05_logkeeper_logs_settling_pause": {
-          "function": "rtdb_host::logkeeper_logs::logkeeper_logs_step::settling_pause",
-          "file": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
-          "find": "    if failed { retry } else { idle }\n",
-          "replace": "    if failed { idle } else { idle }\n"
-        },
         "w14_c07_process_compaction_threads": {
           "function": "rtdb_host::process::process_step::compaction_threads",
           "file": "rust/crates/host/src/process/process_step.rs",
@@ -62836,66 +63114,6 @@
           "find": "    stated\n}",
           "replace": "    Vec::new()\n}",
           "defect": "States nothing."
-        },
-        "w19_c18_second_key_bucket_answers": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::answers",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    match lost { None => true, Some(compared) => compared }\n}",
-          "replace": "    match lost { None => false, Some(compared) => compared }\n}"
-        },
-        "w19_c18_second_key_bucket_failure_count": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::failure_count",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    if answer { 0 } else { 1 }\n}",
-          "replace": "    if answer { 1 } else { 0 }\n}"
-        },
-        "w19_c18_second_key_bucket_nanos_part": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::nanos_part",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    (nanos % 1_000_000_000) as u32\n}",
-          "replace": "    0\n}"
-        },
-        "w19_c18_second_key_bucket_observation": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::observation",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    let count = failure_count(answer);\n    if count == 0 { Observation::Answered } else { Observation::Failed(count) }\n}",
-          "replace": "    let count = failure_count(answer);\n    if count != 0 { Observation::Answered } else { Observation::Failed(count) }\n}"
-        },
-        "w19_c18_second_key_bucket_opened": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::opened",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    (0, now)\n}",
-          "replace": "    (1, now)\n}"
-        },
-        "w19_c18_second_key_bucket_probe_interval_seconds": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::probe_interval_seconds",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    15\n}",
-          "replace": "    10\n}"
-        },
-        "w19_c18_second_key_bucket_probe_limit_seconds": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::probe_limit_seconds",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    10\n}",
-          "replace": "    15\n}"
-        },
-        "w19_c18_second_key_bucket_refusal": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::refusal",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    match reply { Ok(_) => None, Err(error) => Some(error) }\n}",
-          "replace": "    match reply { Ok(_) | Err(_) => None }\n}"
-        },
-        "w19_c18_second_key_bucket_seconds_part": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::seconds_part",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    (nanos / 1_000_000_000) as u64\n}",
-          "replace": "    0\n}"
-        },
-        "w19_c18_second_key_bucket_timeout_observation": {
-          "function": "rtdb_host::second_key_bucket::second_key_bucket_step::timeout_observation",
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
-          "find": "    observation(false)\n}",
-          "replace": "    observation(true)\n}"
         },
         "w20_c13_node_addressable": {
           "function": "rtdb_host::config::node::node_step::addressable",
@@ -63209,36 +63427,6 @@
           "find": "    (days as u64) * 86_400\n}",
           "replace": "    (days as u64) * 3_600\n}"
         },
-        "w23_c01_ended_answer": {
-          "function": "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::answer",
-          "file": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "    if done { yes } else { no }\n}\n",
-          "replace": "    yes\n}\n"
-        },
-        "w23_c01_ended_has_lasted": {
-          "function": "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted",
-          "file": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "    elapsed >= least\n}\n\n/// The turn",
-          "replace": "    true\n}\n\n/// The turn"
-        },
-        "w23_c01_ended_is_named": {
-          "function": "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::is_named",
-          "file": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "        Some(first) => first,\n        None => false,",
-          "replace": "        Some(first) => first,\n        None => true,"
-        },
-        "w23_c01_ended_tells_operator": {
-          "function": "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator",
-          "file": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "    !told && has_lasted(elapsed, least)\n",
-          "replace": "    has_lasted(elapsed, least)\n"
-        },
-        "w23_c01_ended_turn_of": {
-          "function": "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::turn_of",
-          "file": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
-          "find": "        -1 - ((-1 - now) as u64 / 14_400_000) as i64\n",
-          "replace": "        0\n"
-        },
         "w23_c01_firing_standing_version": {
           "function": "rtdb_host::admission_roots::admission_roots_step::standing_version",
           "file": "rust/crates/host/src/admission_roots_step.rs",
@@ -63322,113 +63510,6 @@
           "file": "rust/crates/host/src/read_demand_step.rs",
           "find": "    if asked == 0 { 1 } else { asked }\n",
           "replace": "    asked\n"
-        },
-        "w24_c02_served_break_told": {
-          "function": "rtdb_host::logkeeper_logs::served_watch::served_watch_step::break_told",
-          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "    if told { Some((number, lasted)) } else { None }\n}\n\n/// What the gauge",
-          "replace": "    if told { None } else { Some((number, lasted)) }\n}\n\n/// What the gauge"
-        },
-        "w24_c02_served_gauge_bytes": {
-          "function": "rtdb_host::logkeeper_logs::served_watch::served_watch_step::gauge_bytes",
-          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "fn gauge_bytes() -> usize { 1024 }",
-          "replace": "fn gauge_bytes() -> usize { 0 }"
-        },
-        "w24_c02_served_lasts": {
-          "function": "rtdb_host::logkeeper_logs::served_watch::served_watch_step::lasts",
-          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "-> bool { lasted >= after }\n\n/// Whether an operator is told now",
-          "replace": "-> bool { lasted > after }\n\n/// Whether an operator is told now"
-        },
-        "w24_c02_served_owes_word": {
-          "function": "rtdb_host::logkeeper_logs::served_watch::served_watch_step::owes_word",
-          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "-> bool { lasts(lasted, after) && !told }",
-          "replace": "-> bool { lasts(lasted, after) }"
-        },
-        "w24_c02_served_same_break": {
-          "function": "rtdb_host::logkeeper_logs::served_watch::served_watch_step::same_break",
-          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "-> bool { seen == number }",
-          "replace": "-> bool { seen <= number }"
-        },
-        "w24_c02_served_shown": {
-          "function": "rtdb_host::logkeeper_logs::served_watch::served_watch_step::shown",
-          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "        Some(lasted) => lasted,\n",
-          "replace": "        Some(_) => none,\n"
-        },
-        "w24_c02_served_was_told": {
-          "function": "rtdb_host::logkeeper_logs::served_watch::served_watch_step::was_told",
-          "file": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
-          "find": "same_break(seen, number) && told,",
-          "replace": "same_break(seen, number) || told,"
-        },
-        "w24_c03_leaving_exit_is_won": {
-          "function": "rtdb_host::logkeeper_logs::leaving::leaving_step::exit_is_won",
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => false }\n}",
-          "replace": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => true }\n}",
-          "defect": "Leaves the pool where nobody knows who won."
-        },
-        "w24_c03_leaving_is_same_break": {
-          "function": "rtdb_host::logkeeper_logs::leaving::leaving_step::is_same_break",
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked == now\n}",
-          "replace": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked <= now\n}",
-          "defect": "Takes a later break for the one that the node asks about."
-        },
-        "w24_c03_leaving_standing": {
-          "function": "rtdb_host::logkeeper_logs::leaving::leaving_step::standing",
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { Some(lasted) } else { None }, None => None }\n}",
-          "replace": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { None } else { Some(lasted) }, None => None }\n}",
-          "defect": "Tells how long another break has lasted."
-        },
-        "w24_c03_leaving_told_millis": {
-          "function": "rtdb_host::logkeeper_logs::leaving::leaving_step::told_millis",
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { u64::MAX }\n}",
-          "replace": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { 0 }\n}",
-          "defect": "Takes a time that no word holds for no time."
-        },
-        "w24_c03_leaving_tries_again": {
-          "function": "rtdb_host::logkeeper_logs::leaving::leaving_step::tries_again",
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-          "find": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => true }\n}",
-          "replace": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => false }\n}",
-          "defect": "Ends the watch where no break was told."
-        },
-        "w24_c04_advance_reads_after_hold": {
-          "function": "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::after_hold",
-          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "if advanced { AfterHold::Advanced } else { AfterHold::Elapsed }",
-          "replace": "AfterHold::Advanced"
-        },
-        "w24_c04_advance_reads_is_handed_off": {
-          "function": "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::is_handed_off",
-          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "    !(routed && owned)\n",
-          "replace": "    !routed\n"
-        },
-        "w24_c04_advance_reads_lands": {
-          "function": "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::lands",
-          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "        Some(id) => id == own,\n",
-          "replace": "        Some(_) => true,\n"
-        },
-        "w24_c04_advance_reads_next_flight": {
-          "function": "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::next_flight",
-          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "{ 0 } else { started + 1 }",
-          "replace": "{ 0 } else { started }"
-        },
-        "w24_c04_advance_reads_routed": {
-          "function": "rtdb_host::logkeeper_logs::advance_reads::advance_reads_step::routed",
-          "file": "rust/crates/host/src/logkeeper_logs/advance_reads_step.rs",
-          "find": "if again { Routed::Refused } else { Routed::Hold(held) }",
-          "replace": "Routed::Hold(held)"
         },
         "w24_c05_jobs_admitted": {
           "function": "rtdb_host::jobs::jobs_step::admitted",
@@ -63904,54 +63985,6 @@
           "find": "        None => if is_over(state) { Posture::Ended } else { Posture::Resting },\n",
           "replace": "        None => Posture::Resting,\n"
         },
-        "w27_c02_settling_act": {
-          "function": "rtdb_host::logkeeper_logs::settling::settling_step::act",
-          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        Settling::Reading => Some(SettlingAct::ReadHeads),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n",
-          "replace": "        Settling::Reading => Some(SettlingAct::Settle),\n        Settling::Waiting { .. } | Settling::Stopped => None,\n    }\n}\n"
-        },
-        "w27_c02_settling_awaits_retry": {
-          "function": "rtdb_host::logkeeper_logs::settling::settling_step::awaits_retry",
-          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "Settling::Waiting { retry } => retry,",
-          "replace": "Settling::Waiting { .. } => false,"
-        },
-        "w27_c02_settling_hears": {
-          "function": "rtdb_host::logkeeper_logs::settling::settling_step::hears",
-          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "SettlingSource::Owed => !awaits_retry(state),",
-          "replace": "SettlingSource::Owed => true,"
-        },
-        "w27_c02_settling_idle_posture": {
-          "function": "rtdb_host::logkeeper_logs::settling::settling_step::idle_posture",
-          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "    if is_waiting(state) { Posture::Resting } else { Posture::Ended }",
-          "replace": "    Posture::Resting"
-        },
-        "w27_c02_settling_is_waiting": {
-          "function": "rtdb_host::logkeeper_logs::settling::settling_step::is_waiting",
-          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        Settling::Waiting { .. } => true,\n        Settling::Pass | Settling::Reading | Settling::Stopped => false,",
-          "replace": "        Settling::Waiting { .. } | Settling::Stopped => true,\n        Settling::Pass | Settling::Reading => false,"
-        },
-        "w27_c02_settling_place": {
-          "function": "rtdb_host::logkeeper_logs::settling::settling_step::place",
-          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        SettlingSource::Stop => 0,\n        SettlingSource::Owed => 1,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#[",
-          "replace": "        SettlingSource::Stop => 1,\n        SettlingSource::Owed => 0,\n        SettlingSource::Timer => 2,\n    }\n}\n\n#["
-        },
-        "w27_c02_settling_posture": {
-          "function": "rtdb_host::logkeeper_logs::settling::settling_step::posture",
-          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "        Some(act) => Posture::Acting(act),",
-          "replace": "        Some(_) => Posture::Resting,"
-        },
-        "w27_c02_settling_rank": {
-          "function": "rtdb_host::logkeeper_logs::settling::settling_step::rank",
-          "file": "rust/crates/host/src/logkeeper_logs/settling/settling_step.rs",
-          "find": "    if hears(state, source) { Some(place(source)) } else { None }",
-          "replace": "    Some(place(source))"
-        },
         "w27_c05_awaited_births_measure": {
           "function": "rtdb_host::meters::awaited_births::awaited_births_step::measure",
           "file": "rust/crates/host/src/meters/awaited_births_step.rs",
@@ -64122,12 +64155,6 @@
           "find": "if faces_network(loopback) { Some(address) } else { None }",
           "replace": "if faces_network(loopback) { None } else { Some(address) }"
         },
-        "w28_c16_pool_kek_refusal": {
-          "function": "rtdb_host::pool_kek::pool_kek_step::refusal",
-          "file": "rust/crates/host/src/pool_kek_step.rs",
-          "find": "if unanswered { Refusal::AskAgain } else { Refusal::Definite }",
-          "replace": "Refusal::AskAgain"
-        },
         "w28_c18_host_effects_entry": {
           "function": "rtdb_host::host_effects::host_effects_step::entry",
           "file": "rust/crates/host/src/host_effects_step.rs",
@@ -64141,12 +64168,6 @@
           "find": "        Ok(text) => Some(text),\n        Err(_) => None,\n    }\n}\n",
           "replace": "        Ok(_) => None,\n        Err(_) => None,\n    }\n}\n",
           "defect": "Reads no text at all."
-        },
-        "w28_c19_due_signing_told": {
-          "function": "rtdb_host::due_signing::due_signing_step::told",
-          "file": "rust/crates/host/src/due_signing_step.rs",
-          "find": "        Some(denial) => Told::Denied(denial),\n        None => Told::Unavailable,\n",
-          "replace": "        Some(_) => Told::Unavailable,\n        None => Told::Unavailable,\n"
         },
         "w28_c20_control_exports": {
           "function": "rtdb_host::control::control_step::exports",
@@ -64254,27 +64275,6 @@
           "find": "!trusts || addressed\n",
           "replace": "trusts || addressed\n",
           "defect": "A trust rule without an address is taken."
-        },
-        "w39_c08_head_objects_lies_below": {
-          "function": "rtdb_host::head_objects::head_objects_step::lies_below",
-          "file": "rust/crates/host/src/head_objects/head_objects_step.rs",
-          "find": "    if key[folder.len()] != 47 {\n        return false;\n    }\n    let mut at",
-          "replace": "    if key[folder.len()] != 47 {\n        return true;\n    }\n    let mut at",
-          "defect": "Takes a name that only begins like the folder for one in it."
-        },
-        "w39_c08_head_objects_read_told": {
-          "function": "rtdb_host::head_objects::head_objects_step::read_told",
-          "file": "rust/crates/host/src/head_objects/head_objects_step.rs",
-          "find": "Failure::Unsent | Failure::Unknown => Told::Busy,\n    }\n}\n\n/// What a failed write",
-          "replace": "Failure::Unsent | Failure::Unknown => Told::Ambiguous,\n    }\n}\n\n/// What a failed write",
-          "defect": "Calls a failed read ambiguous."
-        },
-        "w39_c08_head_objects_write_told": {
-          "function": "rtdb_host::head_objects::head_objects_step::write_told",
-          "file": "rust/crates/host/src/head_objects/head_objects_step.rs",
-          "find": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Ambiguous,",
-          "replace": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Busy,",
-          "defect": "Says that nothing changed after a write that may have been served."
         }
       }
     },

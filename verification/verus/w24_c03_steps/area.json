@@ -4,7 +4,7 @@
     "rust/crates/typed-memory/src/memory/pending.rs",
     "rust/crates/blob/src/read_reservation.rs",
     "rust/crates/cell/src/head_access/floors.rs",
-    "rust/crates/host/src/logkeeper_logs/leaving.rs",
+    "rust/crates/cell/src/logkeeper_logs/leaving.rs",
     "rust/crates/plan/src/rewrite.rs",
     "rust/crates/cell-membership/src/membership/control.rs"
   ],
@@ -38,11 +38,11 @@
     "proof::head_access_step::floor_bound": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::incarnation_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::predecessor_descends": "rust/crates/cell/src/head_access/head_access_step.rs",
-    "proof::leaving_step::told_millis": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-    "proof::leaving_step::is_same_break": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-    "proof::leaving_step::standing": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-    "proof::leaving_step::exit_is_won": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-    "proof::leaving_step::tries_again": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+    "proof::leaving_step::told_millis": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+    "proof::leaving_step::is_same_break": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+    "proof::leaving_step::standing": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+    "proof::leaving_step::exit_is_won": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
+    "proof::leaving_step::tries_again": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
     "proof::rules_step::changed_child": "rust/crates/plan/src/rules_step.rs",
     "proof::rules_step::changed_pair": "rust/crates/plan/src/rules_step.rs",
     "proof::rules_step::highest_column": "rust/crates/plan/src/rules_step.rs",
@@ -406,14 +406,14 @@
       "defect": "Takes a time that no word holds for no time.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "find": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { u64::MAX }\n}",
           "replace": "fn told_millis(millis: u128) -> u64 {\n    if millis <= u64::MAX as u128 { millis as u64 } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "function": "told_millis",
           "category": "postcondition not satisfied"
         }
@@ -423,14 +423,14 @@
       "defect": "Takes a later break for the one that the node asks about.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "find": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked == now\n}",
           "replace": "fn is_same_break(now: u64, asked: u64) -> bool {\n    asked <= now\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "function": "is_same_break",
           "category": "postcondition not satisfied"
         }
@@ -440,14 +440,14 @@
       "defect": "Tells how long another break has lasted.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "find": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { Some(lasted) } else { None }, None => None }\n}",
           "replace": "fn standing<T>(told: Option<(u64, T)>, number: u64) -> Option<T> {\n    match told { Some((now, lasted)) => if is_same_break(now, number) { None } else { Some(lasted) }, None => None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "function": "standing",
           "category": "postcondition not satisfied"
         }
@@ -457,14 +457,14 @@
       "defect": "Leaves the pool where nobody knows who won.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "find": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => false }\n}",
           "replace": "fn exit_is_won(answer: Option<bool>) -> bool {\n    match answer { Some(won) => won, None => true }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "function": "exit_is_won",
           "category": "postcondition not satisfied"
         }
@@ -474,14 +474,14 @@
       "defect": "Ends the watch where no break was told.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "find": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => true }\n}",
           "replace": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => false }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/leaving_step.rs",
           "function": "tries_again",
           "category": "postcondition not satisfied"
         }

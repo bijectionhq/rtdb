@@ -8,13 +8,13 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/host/src/logkeeper_logs/ended_nodes.rs",
+    "rust/crates/cell/src/logkeeper_logs/ended_nodes.rs",
     "rust/crates/log/src/ended_node.rs"
   ],
   "required_functions": {
-    "proof::settle_node::begin": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-    "proof::settle_node::SettleNode::on": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
-    "proof::settle_node::SettleNode::step": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+    "proof::settle_node::begin": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+    "proof::settle_node::SettleNode::on": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
+    "proof::settle_node::SettleNode::step": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
     "proof::covered_end::covered_end": "rust/crates/log/src/ended_node/covered_end.rs",
     "proof::laws::no_end_before_every_claim_is_told": "verification/verus/ended_node/laws.rs",
     "proof::laws::the_row_goes_last": "verification/verus/ended_node/laws.rs",
@@ -154,14 +154,14 @@
       "defect": "The request to end the served log does not say that its claims were given up.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "    ask(Act::End { log: Which::Served, given_up }, Stage::Ending",
           "replace": "    ask(Act::End { log: Which::Served, given_up: false }, Stage::Ending"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "end_served",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +171,14 @@
       "defect": "The probe log is looked at before the log that served.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "pub fn begin(given_up: bool) -> Turn {\n    ask(Act::Look { log: Which::Served }, Stage::Looking { log: Which::Served }, given_up)",
           "replace": "pub fn begin(given_up: bool) -> Turn {\n    ask(Act::Look { log: Which::Probe }, Stage::Looking { log: Which::Probe }, given_up)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +188,14 @@
       "defect": "The stage after a request says that nothing was given up.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "\nfn ask(act: Act, stage: Stage, given_up: bool) -> Turn { Next::Ask(act, SettleNode { stage, given_up }) }",
           "replace": "\nfn ask(act: Act, stage: Stage, given_up: bool) -> Turn { Next::Ask(act, SettleNode { stage, given_up: false }) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "ask",
           "category": "postcondition not satisfied"
         }
@@ -205,14 +205,14 @@
       "defect": "A claim can't be decided, and the served log ends all the same.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "if given_up { end_served(true) } else { Next::Done(Err(Stays::Undecided)) }",
           "replace": "end_served(given_up)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -222,14 +222,14 @@
       "defect": "An open served log ends at once, and nobody settles or tells its claims.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "        Which::Served => ask(Act::Settle, Stage::Settling, given_up),",
           "replace": "        Which::Served => ask(Act::End { log, given_up }, Stage::Ending { log }, given_up),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "begin_close",
           "category": "postcondition not satisfied"
         }
@@ -239,14 +239,14 @@
       "defect": "A log without a head is passed over, and its birth can still land.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "(Stage::Looking { log }, Told::Unborn) => ask(Act::Spend { log }, Stage::Spending { log }, given_up),",
           "replace": "(Stage::Looking { log }, Told::Unborn) => go_on(log, given_up),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -256,14 +256,14 @@
       "defect": "The row is deleted once the served log is gone, and nobody finds the probe log any more.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "        Which::Served => ask(Act::Look { log: Which::Probe }, Stage::Looking { log: Which::Probe }, given_up),",
           "replace": "        Which::Served => ask(Act::Forget, Stage::Forgetting, given_up),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "go_on",
           "category": "postcondition not satisfied"
         }
@@ -273,14 +273,14 @@
       "defect": "Nobody knows whether the log ended, and its keys are deleted.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "(Stage::Ending { log }, Told::Not) => pass_over(log, given_up, Stays::NotDone),",
           "replace": "(Stage::Ending { log }, Told::Not) => ask(Act::Release { log }, Stage::Releasing { log }, given_up),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -290,14 +290,14 @@
       "defect": "The row goes although the ended log still has segments on the keepers.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "            (Stage::Looking { log } | Stage::Ending { log }, Told::Ended) =>\n                ask(Act::Release { log }, Stage::Releasing { log }, given_up),",
           "replace": "            (Stage::Looking { log } | Stage::Ending { log }, Told::Ended) => go_on(log, given_up),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "on",
           "category": "postcondition not satisfied"
         }
@@ -307,14 +307,14 @@
       "defect": "Without an operator's statement a log that can't be ended is left behind and its row deleted.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "find": "if given_up { go_on(log, given_up) } else { Next::Done(Err(why)) }",
           "replace": "go_on(log, given_up)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "file": "rust/crates/cell/src/logkeeper_logs/settle_node.rs",
           "function": "pass_over",
           "category": "postcondition not satisfied"
         }

@@ -1,4 +1,4 @@
-//! The host's signer custody adapter over the pool's wrapped key generations.
+//! The signer custody adapter over the pool's wrapped key generations.
 
 use rtdb_trust::capability::{PoolSigner, SignerCustody};
 use rtdb_keys::due_signing::DueSigningKeys;
@@ -16,7 +16,7 @@ pub struct DueSigningCustody {
 }
 
 impl DueSigningCustody {
-    pub(crate) fn new(keys: DueSigningKeys) -> Self {
+    pub fn new(keys: DueSigningKeys) -> Self {
         Self { keys }
     }
 }

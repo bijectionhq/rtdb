@@ -668,7 +668,7 @@ async fn a_follower_certificate_runs_only_a_follower() {
         }),
     };
     let refused = assemble(spec, as_worker).await.err().unwrap();
-    assert_eq!(refused.code, crate::errors::CERTIFICATE_ROLE);
+    assert_eq!(refused.code, rtdb_cell::errors::CERTIFICATE_ROLE);
     assert_eq!(refused.category(), AnomalyCategory::Forbidden);
 }
 
@@ -715,13 +715,13 @@ async fn an_ingress_refuses_a_node_identity_and_another_cells_identity_before_bi
     }) };
     let providers = media.ingress_providers(ingress_trust(&media)).await.unwrap();
     let refused = assemble(spec("other"), providers).await.err().unwrap();
-    assert_eq!(refused.code, crate::errors::CERTIFICATE_ROLE);
+    assert_eq!(refused.code, rtdb_cell::errors::CERTIFICATE_ROLE);
 
     let mut providers = media.ingress_providers(ingress_trust(&media)).await.unwrap();
     let Providers::Ingress(edge) = &mut providers else { unreachable!() };
     (edge.identity, edge.certification) = media.issue_identity("pool-a", rtdb_identity::PoolRole::Member).await.unwrap();
     let refused = assemble(spec(MEMORY_CELL), providers).await.err().unwrap();
-    assert_eq!(refused.code, crate::errors::CERTIFICATE_ROLE);
+    assert_eq!(refused.code, rtdb_cell::errors::CERTIFICATE_ROLE);
 }
 
 #[tokio::test]

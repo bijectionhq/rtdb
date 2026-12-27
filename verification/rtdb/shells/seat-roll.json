@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/logkeeper_logs.rs"
+        "rust/crates/cell/src/logkeeper_logs.rs"
       ],
       "require": {
         "keeper client metrics publish coherent acknowledgement totals in process scope": "\"rtdb\\.keeper\\.client\\.ack_groups\",\\s*\"rtdb\\.keeper\\.client\\.overlapping_ack_groups\",\\s*\"rtdb\\.keeper\\.client\\.submit_ack_groups\",\\s*\"rtdb\\.keeper\\.client\\.acked_submits\",\\s*\"rtdb\\.keeper\\.client\\.ack_elapsed_ns\",(?s:.*?)if let Some\\(totals\\) = capacity\\.try_totals\\(\\) \\{\\s*\\*sample = totals;\\s*\\}\\s*vec!\\[sample\\.groups, sample\\.overlapping_groups, sample\\.submit_groups, sample\\.submits,\\s*u64::try_from\\(sample\\.elapsed\\.as_nanos\\(\\)\\)\\.unwrap_or\\(u64::MAX\\)\\]\\s*\\}\\), rtdb_telemetry::metrics::MetricScope::Process\\)"
@@ -33,7 +33,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the hosted node registers metrics on its own log capacity": "own_log\\.append_capacity\\(\\)\\.map\\(\\|capacity\\| \\{\\s*crate::logkeeper_logs::register_append_metrics\\(metrics, &cell, &pool, Arc::clone\\(capacity\\)\\)\\s*\\}\\)\\.transpose\\(\\)\\?"
+        "the hosted node registers metrics on its own log capacity": "own_log\\.append_capacity\\(\\)\\.map\\(\\|capacity\\| \\{\\s*rtdb_cell::logkeeper_logs::register_append_metrics\\(metrics, &cell, &pool, Arc::clone\\(capacity\\)\\)\\s*\\}\\)\\.transpose\\(\\)\\?"
       }
     },
     {

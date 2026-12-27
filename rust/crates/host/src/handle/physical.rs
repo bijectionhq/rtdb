@@ -87,7 +87,7 @@ impl HostHandle {
         let version = log.head().await.map_err(rtdb_log::log_error)?.version;
         let ids = media.create_orphans(active.log_ref(), version).await?;
         let Some(&first) = ids.first() else {
-            return Err(Anomaly::from_code(crate::errors::KEY_HOME, "The media made no orphan key"));
+            return Err(Anomaly::from_code(rtdb_cell::errors::KEY_HOME, "The media made no orphan key"));
         };
         let reader = media.lease_orphan(active.log_ref(), first).await?;
         for &id in &ids {

@@ -4,7 +4,7 @@
     "rust/crates/keys/src/keyrings/leases.rs",
     "rust/crates/maintenance/src/jobs/dispatch.rs",
     "rust/crates/fold-persisted/src/sections/addresses.rs",
-    "rust/crates/host/src/second_key_bucket.rs",
+    "rust/crates/cell/src/second_key_bucket.rs",
     "rust/crates/cell-due/src/due_runner/late.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs"
   ],
@@ -45,16 +45,16 @@
     "proof::addresses_step::row_flags": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
     "proof::addresses_step::read_cell": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
     "proof::addresses_step::point_keys": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
-    "proof::second_key_bucket_step::opened": "rust/crates/host/src/second_key_bucket_step.rs",
-    "proof::second_key_bucket_step::refusal": "rust/crates/host/src/second_key_bucket_step.rs",
-    "proof::second_key_bucket_step::answers": "rust/crates/host/src/second_key_bucket_step.rs",
-    "proof::second_key_bucket_step::failure_count": "rust/crates/host/src/second_key_bucket_step.rs",
-    "proof::second_key_bucket_step::observation": "rust/crates/host/src/second_key_bucket_step.rs",
-    "proof::second_key_bucket_step::timeout_observation": "rust/crates/host/src/second_key_bucket_step.rs",
-    "proof::second_key_bucket_step::probe_limit_seconds": "rust/crates/host/src/second_key_bucket_step.rs",
-    "proof::second_key_bucket_step::probe_interval_seconds": "rust/crates/host/src/second_key_bucket_step.rs",
-    "proof::second_key_bucket_step::seconds_part": "rust/crates/host/src/second_key_bucket_step.rs",
-    "proof::second_key_bucket_step::nanos_part": "rust/crates/host/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::opened": "rust/crates/cell/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::refusal": "rust/crates/cell/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::answers": "rust/crates/cell/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::failure_count": "rust/crates/cell/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::observation": "rust/crates/cell/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::timeout_observation": "rust/crates/cell/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::probe_limit_seconds": "rust/crates/cell/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::probe_interval_seconds": "rust/crates/cell/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::seconds_part": "rust/crates/cell/src/second_key_bucket_step.rs",
+    "proof::second_key_bucket_step::nanos_part": "rust/crates/cell/src/second_key_bucket_step.rs",
     "proof::watch_step::row_due": "rust/crates/cell-due/src/due_runner/watch_step.rs",
     "proof::watch_step::ask_again": "rust/crates/cell-due/src/due_runner/watch_step.rs",
     "proof::watch_step::advances": "rust/crates/cell-due/src/due_runner/watch_step.rs",
@@ -699,14 +699,14 @@
       "defect": "Counts a failure before any call.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    (0, now)\n}",
           "replace": "    (1, now)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "opened",
           "category": "postcondition not satisfied"
         }
@@ -716,14 +716,14 @@
       "defect": "Discards every refusal.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    match reply { Ok(_) => None, Err(error) => Some(error) }\n}",
           "replace": "    match reply { Ok(_) | Err(_) => None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "refusal",
           "category": "postcondition not satisfied"
         }
@@ -733,14 +733,14 @@
       "defect": "Counts a successful request as silent.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    match lost { None => true, Some(compared) => compared }\n}",
           "replace": "    match lost { None => false, Some(compared) => compared }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "answers",
           "category": "postcondition not satisfied"
         }
@@ -750,14 +750,14 @@
       "defect": "Charges answers instead of failures.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    if answer { 0 } else { 1 }\n}",
           "replace": "    if answer { 1 } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "failure_count",
           "category": "postcondition not satisfied"
         }
@@ -767,14 +767,14 @@
       "defect": "Refreshes the answer time after a failure.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    let count = failure_count(answer);\n    if count == 0 { Observation::Answered } else { Observation::Failed(count) }\n}",
           "replace": "    let count = failure_count(answer);\n    if count != 0 { Observation::Answered } else { Observation::Failed(count) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "observation",
           "category": "postcondition not satisfied"
         }
@@ -784,14 +784,14 @@
       "defect": "Counts a timed out probe as an answer.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    observation(false)\n}",
           "replace": "    observation(true)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "timeout_observation",
           "category": "postcondition not satisfied"
         }
@@ -801,14 +801,14 @@
       "defect": "Waits a full quiet interval for a probe.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    10\n}",
           "replace": "    15\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "probe_limit_seconds",
           "category": "postcondition not satisfied"
         }
@@ -818,14 +818,14 @@
       "defect": "Starts another probe after only the timeout interval.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    15\n}",
           "replace": "    10\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "probe_interval_seconds",
           "category": "postcondition not satisfied"
         }
@@ -835,14 +835,14 @@
       "defect": "Drops whole seconds of silence.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    (nanos / 1_000_000_000) as u64\n}",
           "replace": "    0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "seconds_part",
           "category": "postcondition not satisfied"
         }
@@ -852,14 +852,14 @@
       "defect": "Rounds silence down to a whole second.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "find": "    (nanos % 1_000_000_000) as u32\n}",
           "replace": "    0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/second_key_bucket_step.rs",
+          "file": "rust/crates/cell/src/second_key_bucket_step.rs",
           "function": "nanos_part",
           "category": "postcondition not satisfied"
         }

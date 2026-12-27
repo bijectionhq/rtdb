@@ -8,7 +8,7 @@ mod admin_step;
 mod window_step;
 #[path = "../../../rust/crates/client/src/window/window_w39_step.rs"]
 mod window_w39_step;
-#[path = "../../../rust/crates/host/src/head_objects/head_objects_step.rs"]
+#[path = "../../../rust/crates/cell/src/head_objects/head_objects_step.rs"]
 mod head_objects_step;
 
 mod laws;

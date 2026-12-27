@@ -9,7 +9,7 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/host/src/logkeeper_logs/settle_node.rs"]
+#[path = "../../../rust/crates/cell/src/logkeeper_logs/settle_node.rs"]
 mod settle_node;
 
 #[path = "../../../rust/crates/log/src/ended_node/covered_end.rs"]

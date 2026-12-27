@@ -6,7 +6,7 @@ mod leases_step;
 mod dispatch_step;
 #[path = "../../../rust/crates/fold-persisted/src/sections/addresses_step.rs"]
 mod addresses_step;
-#[path = "../../../rust/crates/host/src/second_key_bucket_step.rs"]
+#[path = "../../../rust/crates/cell/src/second_key_bucket_step.rs"]
 mod second_key_bucket_step;
 #[path = "../../../rust/crates/cell-due/src/due_runner/watch_step.rs"]
 mod watch_step;

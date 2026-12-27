@@ -184,9 +184,9 @@ pub struct MemoryMedia {
     key_buckets: [Arc<keyhome::MemoryKeyBucket>; 2],
     /// The log's two key buckets, which the keepers read and whose writes a simulation fails.
     #[cfg(feature = "sim")]
-    recovery: Arc<crate::logkeeper_logs::RecoveryKeyBucket>,
+    recovery: Arc<rtdb_cell::recovery_key_bucket::RecoveryKeyBucket>,
     #[cfg(feature = "sim")]
-    primary: Arc<crate::logkeeper_logs::RecoveryKeyBucket>,
+    primary: Arc<rtdb_cell::recovery_key_bucket::RecoveryKeyBucket>,
 }
 
 /// RTDB's key home over `own` and that of the log over `log`. No key lies in both, and one KMS key wraps for the two.
@@ -244,13 +244,13 @@ impl MemoryMedia {
         let mut kms_key = [0; 32];
         effects.entropy().fill_bytes(&mut kms_key).map_err(rtdb_effects::entropy_failed)?;
         #[cfg(feature = "sim")]
-        let recovery = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
+        let recovery = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
             inner: keyhome::MemoryKeyBucket::new("log-secondary"), faults: Default::default(),
         });
         #[cfg(not(feature = "sim"))]
         let recovery = Arc::new(keyhome::MemoryKeyBucket::new("log-secondary"));
         #[cfg(feature = "sim")]
-        let primary = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
+        let primary = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
             inner: keyhome::MemoryKeyBucket::new("log-primary"), faults: Default::default(),
         });
         #[cfg(not(feature = "sim"))]
@@ -323,11 +323,11 @@ impl MemoryMedia {
         let (registers_opened, _) = registers_store.open_with_retirement(&StorageRoot::root())?;
         let objects = self.objects.fork_snapshot();
         let heads = Arc::new(clone_key_bucket(&self.heads));
-        let primary = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
+        let primary = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
             inner: clone_key_bucket(&self.primary.inner),
             faults: Default::default(),
         });
-        let recovery = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
+        let recovery = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
             inner: clone_key_bucket(&self.recovery.inner),
             faults: Default::default(),
         });
@@ -550,7 +550,7 @@ impl MemoryMedia {
             heads: self.heads.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
-            pool_keks: Arc::new(crate::pool_kek::KeyHomePoolKeks::new(Arc::clone(&segment_keys))),
+            pool_keks: Arc::new(rtdb_cell::pool_kek::key_home::KeyHomePoolKeks::new(Arc::clone(&segment_keys))),
             segment_keys,
             log_key_home: self.log_keys.node_home().await?,
             domain,
@@ -683,7 +683,7 @@ impl SimulatedKeyReader {
         match self.keys.leased_segment_key(self.log.owner.group.as_str(), self.log.log, self.segment).await {
             Ok((_, remaining)) => Ok(Some(remaining)),
             Err(keyhome::Error::Punctured) => Ok(None),
-            Err(error) => Err(Anomaly::from_code(crate::errors::KEY_HOME, format!("Lease read: {error:?}"))),
+            Err(error) => Err(Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("Lease read: {error:?}"))),
         }
     }
 }
@@ -695,7 +695,7 @@ impl MemoryMedia {
     ) -> Result<SimulatedKeyReader> {
         let reader = SimulatedKeyReader { keys: self.log_keys.segment_keys().await?, log: log.clone(), segment };
         if !reader.remaining().await?.is_some_and(|left| !left.is_zero() && left <= logkeeper_contract::L_KEY) {
-            return Err(Anomaly::from_code(crate::errors::KEY_HOME, "No live lease before primary retirement"));
+            return Err(Anomaly::from_code(rtdb_cell::errors::KEY_HOME, "No live lease before primary retirement"));
         }
         Ok(reader)
     }
@@ -717,7 +717,7 @@ impl MemoryMedia {
             let mut key = [0; 32];
             self.effects.entropy().fill_bytes(&mut key).map_err(rtdb_effects::entropy_failed)?;
             keys.create(log, segment, version, &keyhome::Key32::new(key)).await
-                .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
+                .map_err(|error| Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
             ids.push(segment);
         }
         Ok(ids)

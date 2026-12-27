@@ -75,7 +75,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/logkeeper_logs.rs"
+        "rust/crates/cell/src/logkeeper_logs.rs"
       ],
       "require": {
         "keeper replay validates the exact nested ceiling and source order before routing": "(?s)fn checked_replay_bounds\\b.*?if replay\\.as_ref\\(\\)\\.is_some_and\\(\\|resume\\| resume\\.through\\.as_slice\\(\\) != to_bytes\\) \\{\\s*return Err\\(ReadRangeError::MalformedFrame.*?if nested_replay\\.is_some\\(\\) \\{\\s*return Err\\(ReadRangeError::MalformedFrame.*?if after_vec\\.iter\\(\\)\\.any\\(\\|\\(source, &after\\)\\| through_vec\\.get\\(source\\)\\.copied\\(\\)\\.unwrap_or\\(0\\) < after\\)\\s*\\|\\| after\\.owner == through\\.owner && after\\.generation == through\\.generation && after\\.seq > through\\.seq\\s*\\{\\s*return Err\\(ReadRangeError::MalformedFrame.*?async fn replay\\b.*?checked_replay_bounds\\(&scope, &cursor\\.range_id, &cursor\\.at, to_bytes\\)\\?;.*?log\\s*\\.advance_routes\\(",

@@ -90,7 +90,7 @@ impl rustls::time_provider::TimeProvider for SimulationTime {
 }
 
 /// The certificate chain and private key of one process, which the keepers' transport presents
-/// (`logkeeper_logs::open_keepers` in the host).
+/// (`logkeeper_logs` of the cell).
 #[derive(Clone)]
 pub struct NodeIdentity {
     inner: Arc<Inner>,

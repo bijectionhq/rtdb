@@ -673,7 +673,7 @@ impl Cell {
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let (home, kms) = self.key_home().await?;
         let kept_keys = Arc::new(keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms));
-        let pool_keks = Arc::new(rtdb_host::pool_kek::KeyHomePoolKeks::new(Arc::clone(&kept_keys)));
+        let pool_keks = Arc::new(rtdb_cell::pool_kek::key_home::KeyHomePoolKeks::new(Arc::clone(&kept_keys)));
         let segment_keys = Arc::new(CreatedKeys {
             home: kept_keys,
             created: Arc::clone(&self.created_keys),
@@ -858,7 +858,7 @@ impl Cell {
     /// The heads, and beside them in the cell's registers what a node keeps of each, as a process of the host sees them.
     fn head_registers(&self) -> Arc<dyn Objects> {
         let heads = Arc::new(HeadRegisters { store: self.heads.clone(), cases: Arc::clone(&self.head_cases) });
-        Arc::new(rtdb_host::head_objects::HeadObjects::new(heads, self.register_store.space().clone()))
+        Arc::new(rtdb_cell::head_objects::HeadObjects::new(heads, self.register_store.space().clone()))
     }
 
     /// Every database and segment with an object under `keys/e2e/log/<log>/seg/` in the key home's primary bucket,

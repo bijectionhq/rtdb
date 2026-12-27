@@ -6,7 +6,7 @@ mod family_step;
 mod taint_step;
 #[path = "../../../rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs"]
 mod asked_passes_step;
-#[path = "../../../rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs"]
+#[path = "../../../rust/crates/cell/src/logkeeper_logs/served_watch/served_watch_step.rs"]
 mod served_watch_step;
 #[path = "../../../rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs"]
 mod request_codec_step;

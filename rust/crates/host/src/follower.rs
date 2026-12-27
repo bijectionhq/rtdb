@@ -33,7 +33,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::database_runtime;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
-use crate::logkeeper_logs::LogkeeperLogs;
+use rtdb_cell::logkeeper_logs::LogkeeperLogs;
 use crate::process::{PoolGrpc, PoolSeat, followed_attachment, follower_opener, staged_session_state_keyring};
 use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;

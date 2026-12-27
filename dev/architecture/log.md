@@ -299,9 +299,9 @@ Every follower of a pool may serve every database of that pool, so the pool is t
 The reader serves the position for 30 seconds from before it asked, and a replica asks again after 10.
 A lapsed replica withholds its head with `rtdb/follower-unavailable` until a node keeps its claim again.
 The claim itself does not lapse: the node that holds it settles it and raises its incident, and two nodes that each kept one raise one incident each.
-A served log belongs to one node ID, and a replaced ECS task has a new one, so another node of the pool settles the logs of a task that ended (`host/src/logkeeper_logs/ended_nodes.rs`).
+A served log belongs to one node ID, and a replaced ECS task has a new one, so another node of the pool settles the logs of a task that ended (`cell/src/logkeeper_logs/ended_nodes.rs`).
 It does so once it has seen the node without a lease for ten minutes. The membership names one node of the pool for each ended one, and the name changes every four hours.
-The plan is in `host/src/logkeeper_logs/settle_node.rs`. It opens the served log, which tells the incidents in it, and settles each open claim by the head and the lineage of its database.
+The plan is in `cell/src/logkeeper_logs/settle_node.rs`. It opens the served log, which tells the incidents in it, and settles each open claim by the head and the lineage of its database.
 While a claim is on a segment that is still written, the log stays open and the node looks again every minute.
 When no claim is open, it ends the log at the last position that it replayed, so an End never comes before the telling.
 A log that was never born is made impossible, because its birth can still be on its way. The register takes an end only for an ended node's log, and no birth for one.
@@ -315,7 +315,7 @@ A node has a second log of its own, the probe log (`rtdb_log::probe`), which sho
 A seal fences the old segment before it places the next one, so a node never probes with the served log.
 Each segment of the probe log ends before its first position, and the register takes no other for it (`own_log::admits`), so no keeper takes a record of it.
 No loss can be declared for a served log, so one that lost its keepers for good ends only with its ECS task.
-A node whose break lasted for a minute therefore tries once a minute to end itself (`host/src/logkeeper_logs/give_up.rs`).
+A node whose break lasted for a minute therefore tries once a minute to end itself (`cell/src/logkeeper_logs/give_up.rs`).
 It asks up to three other nodes of its pool whether the keepers take a new segment (`ProbeKeepers`), and counts only a probe that began after its own break.
 An asked node answers only while its own served log works. It rolls its probe log at most once a minute and gives everybody the same answer with its age, so a failed probe leaves it serving.
 Then the node has to win the row `served-exit` of its pool, which one node gets in ten minutes, by its own clock. If nobody knows who won, it stays.

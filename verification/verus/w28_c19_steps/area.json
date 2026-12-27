@@ -4,7 +4,7 @@
     "rust/crates/catalog/src/successors.rs",
     "rust/crates/cell/src/edge/front.rs",
     "rust/crates/history/src/row_deadline/role.rs",
-    "rust/crates/host/src/due_signing.rs"
+    "rust/crates/cell/src/due_signing.rs"
   ],
   "flags": [
     "--edition",
@@ -22,7 +22,7 @@
     "proof::role::role_step::is_letter": "rust/crates/history/src/row_deadline/role_step.rs",
     "proof::role::role_step::is_mark": "rust/crates/history/src/row_deadline/role_step.rs",
     "proof::role::role_step::is_role_byte": "rust/crates/history/src/row_deadline/role_step.rs",
-    "proof::due_signing_step::told": "rust/crates/host/src/due_signing_step.rs",
+    "proof::due_signing_step::told": "rust/crates/cell/src/due_signing_step.rs",
     "proof::role::valid_role": "rust/crates/history/src/row_deadline/role.rs",
     "proof::laws::another_pool_learns_no_protocol": "verification/verus/w28_c19_steps/laws.rs",
     "proof::laws::an_admitted_protocol_is_served": "verification/verus/w28_c19_steps/laws.rs",
@@ -170,14 +170,14 @@
       "defect": "Tells a denial as an outage.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/due_signing_step.rs",
+          "file": "rust/crates/cell/src/due_signing_step.rs",
           "find": "        Some(denial) => Told::Denied(denial),\n        None => Told::Unavailable,\n",
           "replace": "        Some(_) => Told::Unavailable,\n        None => Told::Unavailable,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/due_signing_step.rs",
+          "file": "rust/crates/cell/src/due_signing_step.rs",
           "function": "told",
           "category": "postcondition not satisfied"
         }

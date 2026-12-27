@@ -30,7 +30,7 @@ mod yearly_step;
 mod jwt_step;
 #[path = "../../../rust/crates/history/src/frame_header/idle/rounds_step.rs"]
 mod rounds_step;
-#[path = "../../../rust/crates/host/src/logkeeper_logs/settling.rs"]
+#[path = "../../../rust/crates/cell/src/logkeeper_logs/settling.rs"]
 mod settling;
 
 #[path = "../../../rust/crates/typed/src/submit/global_changes/page_cut.rs"]

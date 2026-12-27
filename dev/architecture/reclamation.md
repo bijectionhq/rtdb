@@ -381,7 +381,7 @@ Paths are relative to `rust/crates/`.
 | `cell/src/disposal.rs`, `log/src/terminal_register.rs`, `cell-records/src/{records,fences}.rs` and `records/*.rs` | Control records of a database, a pool or a node | The drop is proven, or the delete names the write that was judged (`Erase.JudgedDelete`) |
 | `cell-records/src/records.rs` `retire_membership`, `records/routes.rs` `trim_route_journal` | Old membership changes and route pages | A published summary or floor names what stays, and a reader starts there |
 
-`blob`, `store`, `unit-store`, `keys` and `host/src/logkeeper_logs.rs` hold the primitives. They decide nothing.
+`blob`, `store`, `unit-store`, `keys` and `cell/src/logkeeper_logs.rs` hold the primitives. They decide nothing.
 
 #### What a stale or a repeated deletion finds
 

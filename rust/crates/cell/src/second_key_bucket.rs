@@ -32,20 +32,20 @@ pub struct SecondKeyBucket {
 
 /// What the replies so far say.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct SecondBucketReading {
+pub struct SecondBucketReading {
     /// Requests that failed or got no answer, since the process started.
-    pub(crate) failures: u64,
+    pub failures: u64,
     /// The time since the last answer, or since the bucket was opened.
-    pub(crate) silent: Duration,
+    pub silent: Duration,
 }
 
 impl SecondKeyBucket {
-    pub(crate) fn new(bucket: Arc<dyn Bucket>, monotonic: Arc<dyn Monotonic>) -> Self {
+    pub fn new(bucket: Arc<dyn Bucket>, monotonic: Arc<dyn Monotonic>) -> Self {
         let (failures, answered) = second_key_bucket_step::opened(monotonic.now());
         Self { bucket, monotonic, failures: AtomicU64::new(failures), answered: Mutex::new(answered) }
     }
 
-    pub(crate) fn reading(&self) -> SecondBucketReading {
+    pub fn reading(&self) -> SecondBucketReading {
         let answered = *self.answered.lock();
         let failures = self.failures.load(Ordering::Relaxed);
         let nanos = self.monotonic.now().saturating_duration_since(answered).as_nanos();
@@ -85,7 +85,7 @@ fn answers(refused: Option<&RegisterError>) -> bool {
 
 /// Asks the bucket for its versioning at a steady pace until it is dropped. Each node may read that already, and it writes
 /// nothing.
-pub(crate) async fn probe(second: Arc<SecondKeyBucket>) {
+pub async fn probe(second: Arc<SecondKeyBucket>) {
     loop {
         tokio::select! {
             biased;
@@ -136,7 +136,7 @@ mod tests {
     use super::*;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
-    use crate::logkeeper_logs::{RecoveryKeyBucket, RecoveryWrites};
+    use crate::recovery_key_bucket::{RecoveryKeyBucket, RecoveryWrites};
 
     /// A region that takes requests and never replies.
     struct Unreachable;

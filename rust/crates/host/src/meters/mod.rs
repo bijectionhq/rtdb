@@ -21,8 +21,6 @@ mod unexplained;
 pub(crate) use unexplained::unexplained_changes;
 mod untaken_jobs;
 pub(crate) use untaken_jobs::register_untaken_jobs;
-mod writer_key;
-pub(crate) use writer_key::register_writer_key;
 
 /// The names under which the process of `identity` exports.
 pub(crate) fn process(role: Role, identity: &NodeIdentity) -> Process {

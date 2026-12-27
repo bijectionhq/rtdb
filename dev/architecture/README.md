@@ -492,6 +492,8 @@ Of RTDB it uses only `rtdb-log` and `rtdb-value`, so a program can link it witho
 Its directory continuations use the cell's bound on register-derived fields.
 The cell serves archived Home cuts and handles the idle time requests that let live owner feeds advance.
 The cell confirms database heads.
+`rtdb-cell::logkeeper_logs` binds a node to the logs of its pool: its served log, the settlement of nodes that ended, the keeper feed, and when a node without its log ends itself.
+Its `head_objects`, `second_key_bucket`, `due_signing` and `pool_kek::key_home` adapt the buckets and the key home of a process to the ports of Logkeeper, Trust and Control.
 `rtdb-pool-feed` owns the pool change feed's opaque positions, scheduling and continuity checks over Logkeeper's head-advance stream.
 `rtdb-cell::seat::Seat` owns the writer's job supervision, fencing, parking and administration.
 Every writer node registers `rtdb-cell::peer::idle_owner` on its authenticated peer listener.

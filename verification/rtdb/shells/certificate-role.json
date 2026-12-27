@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/logkeeper_logs.rs"
+        "rust/crates/cell/src/logkeeper_logs.rs"
       ],
       "require": {
         "without a member's certificate the log tier gets only the read-only ports": "match identity\\.member\\(\\) \\{\\s*Some\\(member\\) => \\(Self::Pool\\(member\\), keepers\\),\\s*None => \\(Self::Nothing, rtdb_log::keeper::read_only\\(keepers\\)\\),[\\s\\S]*?let \\(writes, keepers\\) = KeeperWrites::bound\\(identity, keepers\\);"

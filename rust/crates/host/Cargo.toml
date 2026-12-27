@@ -38,7 +38,7 @@ test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "r
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
 memory = ["rtdb-log/memory"]
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
-sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-index/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
+sim = ["memory", "rtdb-cell/sim", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-index/sim", "rtdb-log/sim", "rtdb-read-tiers/sim"]
 verus = [
     "rtdb-cell-bridge/verus",
     "logkeeper-contract/verus",
@@ -74,7 +74,6 @@ verus = [
     "rtdb-log/verus",
     "rtdb-maintenance/verus",
     "rtdb-native-api?/verus",
-    "rtdb-pool-feed/verus",
     "rtdb-reclaim-ledger/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-session/verus",
@@ -129,7 +128,6 @@ rtdb-cell-records.workspace = true
 rtdb-collection.workspace = true
 # The session node that a process serves.
 rtdb-engine.workspace = true
-rtdb-pool-feed.workspace = true
 rtdb-store.workspace = true
 rtdb-log.workspace = true
 rtdb-net.workspace = true

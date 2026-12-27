@@ -6,7 +6,7 @@ extern crate self as rtdb_effects;
 pub mod exclusive;
 pub mod actor { pub use crate::exclusive; }
 
-#[path = "../../../rust/crates/host/src/logkeeper_logs/settling.rs"]
+#[path = "../../../rust/crates/cell/src/logkeeper_logs/settling.rs"]
 mod settling;
 
 mod laws;

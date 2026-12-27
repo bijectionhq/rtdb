@@ -168,7 +168,7 @@ pub struct ServerDriver {
     #[cfg(feature = "flight-sql")]
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     registrations: Vec<rtdb_telemetry::metrics::MetricRegistration>,
-    second_key_buckets: Vec<Arc<crate::SecondKeyBucket>>,
+    second_key_buckets: Vec<Arc<rtdb_cell::second_key_bucket::SecondKeyBucket>>,
     exports: Exports,
     /// `None` once they run apart from the server.
     exporters: Option<Exporters>,
@@ -586,7 +586,7 @@ impl ServerDriver {
         exporters.spawn(self.export());
         let _registrations = self.registrations;
         let mut probes = JoinSet::new();
-        for second in self.second_key_buckets { probes.spawn(crate::second_key_bucket::probe(second)); }
+        for second in self.second_key_buckets { probes.spawn(rtdb_cell::second_key_bucket::probe(second)); }
         let mut node = tokio::spawn(self.node.run());
         let mut listeners: JoinSet<Result<()>> = JoinSet::new();
         #[cfg(feature = "pgwire")]

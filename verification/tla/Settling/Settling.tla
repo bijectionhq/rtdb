@@ -1,5 +1,5 @@
 ------------------------------ MODULE Settling ------------------------------
-\* The served-log settler of one node: LogkeeperLogs::run_served in rust/crates/host/src/logkeeper_logs.rs.
+\* The served-log settler of one node: LogkeeperLogs::run_served in rust/crates/cell/src/logkeeper_logs.rs.
 \* SettlingTransitions is written by the step that ships (logkeeper_logs/settling.rs).
 EXTENDS Naturals, SettlingTransitions
 

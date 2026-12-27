@@ -9,7 +9,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::error::Result;
 
-use crate::{NodeKeyHome, SecondKeyBucket};
+use crate::NodeKeyHome;
+use rtdb_cell::second_key_bucket::SecondKeyBucket;
 
 const SECONDARY_REPAIR_STUCK_TOTAL: &str = "keyhome_secondary_repair_stuck_total";
 /// `monitoring/rtdb-alerts.yml` names both series.

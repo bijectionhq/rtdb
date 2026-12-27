@@ -1,7 +1,9 @@
+//! The logs of a pool over its keepers, as a process of the cell reads and writes them ([`LogkeeperLogs`]).
+
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
-use rtdb_cell::PoolLogs;
-use rtdb_cell::lifecycle::LifecycleLogs;
+use crate::PoolLogs;
+use crate::lifecycle::LifecycleLogs;
 use rtdb_cell_records::feed_keys::BirthFeedKeys;
 use rtdb_pool_feed::{
     AdvanceWait, FeedStanding, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
@@ -40,91 +42,19 @@ mod leaving;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod logkeeper_logs_step;
 mod served_watch;
+mod writer_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settle_node;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settling;
 
-pub(crate) use ended_nodes::EndedNodes;
-pub(crate) use leaving::Leaving;
-pub(crate) use served_watch::ServedLogWatch;
+pub use ended_nodes::EndedNodes;
+pub use leaving::Leaving;
+pub use served_watch::ServedLogWatch;
+pub use writer_key::register_writer_key;
 
 #[cfg(test)]
 mod tests;
-
-/// Fail only selected secondary writes. Reads and unrelated key creation remain available.
-#[cfg(any(test, feature = "sim"))]
-pub(crate) struct RecoveryKeyBucket {
-    pub(crate) inner: keyhome::MemoryKeyBucket,
-    pub(crate) faults: parking_lot::Mutex<std::collections::BTreeMap<String, RecoveryWrites>>,
-}
-
-#[cfg(any(test, feature = "sim"))]
-#[derive(Default)]
-pub(crate) struct RecoveryWrites {
-    pub(crate) available: bool,
-    pub(crate) lose_reply: Option<tokio::sync::oneshot::Sender<()>>,
-    pub(crate) polled: u64,
-    pub(crate) busy: u64,
-    pub(crate) stored: u64,
-}
-
-#[cfg(any(test, feature = "sim"))]
-impl logkeeper_proto::Objects for RecoveryKeyBucket {
-    fn get<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, logkeeper_proto::Tag)>, logkeeper_proto::RegisterError>> {
-        self.inner.get(path)
-    }
-
-    fn put_if<'a>(
-        &'a self, path: &'a str, bytes: bytes::Bytes, condition: logkeeper_proto::Condition,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
-        Box::pin(async move {
-            if let Some(writes) = self.faults.lock().get_mut(path) {
-                writes.polled += 1;
-                if !writes.available {
-                    writes.busy += 1;
-                    return Err(logkeeper_proto::RegisterError::Busy);
-                }
-            }
-            let result = self.inner.put_if(path, bytes, condition).await;
-            if result.is_ok() && let Some(writes) = self.faults.lock().get_mut(path) {
-                writes.stored += 1;
-                if let Some(lost) = writes.lose_reply.take() {
-                    let _ = lost.send(());
-                    return Err(logkeeper_proto::RegisterError::Ambiguous);
-                }
-            }
-            result
-        })
-    }
-}
-
-#[cfg(any(test, feature = "sim"))]
-impl logkeeper_proto::Bucket for RecoveryKeyBucket {
-    fn name(&self) -> &str { self.inner.name() }
-
-    fn versioning(&self) -> logkeeper_contract::BoxFuture<'_, std::result::Result<logkeeper_proto::Versioning, logkeeper_proto::RegisterError>> {
-        self.inner.versioning()
-    }
-
-    fn list<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<String>, logkeeper_proto::RegisterError>> {
-        self.inner.list(path)
-    }
-
-    fn list_sizes_page<'a>(
-        &'a self, prefix: &'a str, after: Option<&'a str>, limit: usize,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::BucketListPage, logkeeper_proto::RegisterError>> {
-        self.inner.list_sizes_page(prefix, after, limit)
-    }
-
-    /// The marker's label reaches the bucket only through this call, so a keeper's read of it sees what a production key
-    /// bucket shows. Without it the keepers would keep every dropped segment's records.
-    fn put_retired<'a>(
-        &'a self, path: &'a str, condition: logkeeper_proto::Condition,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
-        self.inner.put_retired(path, condition)
-    }
-}
 
 /// What the process's certificate lets it write through its log tier (premise X-23).
 enum KeeperWrites {
@@ -161,7 +91,7 @@ impl KeeperWrites {
 /// points in each of the cell's zones, a segment's members are the better loaded of two rendezvous candidates per zone
 /// among their eligible hints, and the transport dials the address each hint names, learned by the cell's one
 /// [`logkeeper::KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
-pub(crate) struct LogkeeperLogs {
+pub struct LogkeeperLogs {
     tier: Arc<LogTier>,
     writes: KeeperWrites,
     cell_id: CellName,
@@ -193,7 +123,7 @@ pub(crate) struct LogkeeperLogs {
 /// How often a node re-reads the keeper hints.
 const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 
-pub(crate) fn register_append_metrics(
+pub fn register_append_metrics(
     metrics: &rtdb_telemetry::metrics::Registry, cell: &rtdb_store::register::Cell, pool: &Pool, capacity: Arc<AppendCapacity>,
 ) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
     let tags = std::collections::BTreeMap::from([
@@ -281,7 +211,7 @@ impl LogkeeperLogs {
     /// Restart: replays this node's served log (every incident it raised before is in the feed again) and settles every
     /// claim still open by its database's checked head, so a claim served before the process died is settled now
     /// (`RTDB.Log.Served.served_restart`). A head that cannot be read leaves its claims to the next checked read.
-    pub(crate) async fn recover_served(&self) -> Result<()> {
+    pub async fn recover_served(&self) -> Result<()> {
         let revocations = self.own_claims()?;
         revocations.open().await?;
         self.settle_open_claims(revocations).await
@@ -297,10 +227,10 @@ impl LogkeeperLogs {
     }
 
     /// Who tells an operator of a served log that does not come back.
-    pub(crate) fn served_watch(&self) -> Option<&Arc<ServedLogWatch>> { self.served_watch.as_ref() }
+    pub fn served_watch(&self) -> Option<&Arc<ServedLogWatch>> { self.served_watch.as_ref() }
 
     /// What other nodes of the pool ask when their served log is broken.
-    pub(crate) fn keeper_probe(&self) -> Option<&Arc<NodeProbe>> { self.keeper_probe.as_ref() }
+    pub fn keeper_probe(&self) -> Option<&Arc<NodeProbe>> { self.keeper_probe.as_ref() }
 
     /// A pool member's own served log. A reader that writes nothing has none to recover or settle.
     fn own_claims(&self) -> Result<&Arc<Revocations>> {
@@ -334,7 +264,7 @@ impl LogkeeperLogs {
     /// back to each served segment's end, and raises each incident once its record is in the log
     /// ([`rtdb_log::served::Revocations::settle_owed`]); when idle it reads the head of every database with a claim
     /// still open, so a database this node never reads again is still settled.
-    pub(crate) async fn run_served(&self, cancellation: tokio_util::sync::CancellationToken) -> Result<()> {
+    pub async fn run_served(&self, cancellation: tokio_util::sync::CancellationToken) -> Result<()> {
         let revocations = self.own_claims()?;
         let segments: Arc<dyn logkeeper_contract::SegmentReads> = self.client()?;
         let mut desk = SettlingDesk { logs: self, revocations: revocations.as_ref(), segments };
@@ -345,23 +275,23 @@ impl LogkeeperLogs {
     /// Re-reads the leaves of this node's hash points in the cell's keeper hints.
     /// The transport dials the learned addresses until their hints expire.
     /// Returns how many are eligible.
-    pub(crate) async fn refresh_keepers(&self) -> Result<usize> {
+    pub async fn refresh_keepers(&self) -> Result<usize> {
         self.tier.refresh_keepers().await.map_err(rtdb_log::log_error)
     }
 
     /// The one client of this process, which every pool log shares.
-    pub(crate) fn client(&self) -> Result<Arc<logkeeper::Log>> {
+    pub fn client(&self) -> Result<Arc<logkeeper::Log>> {
         self.tier.log().map_err(tier_error)
     }
 
-    pub(crate) fn start_retirements(&self) -> Result<()> {
+    pub fn start_retirements(&self) -> Result<()> {
         self.writes.member()?;
         self.tier.log().map_err(tier_error)?.start_retirements().map_err(rtdb_log::log_error)
     }
 
     /// Refreshes keeper hints until cancelled.
     /// A failed read keeps the last hints.
-    pub(crate) async fn run_keepers(&self, cancellation: tokio_util::sync::CancellationToken) {
+    pub async fn run_keepers(&self, cancellation: tokio_util::sync::CancellationToken) {
         loop {
             tokio::select! {
                 biased;
@@ -387,7 +317,7 @@ impl LogkeeperLogs {
     /// its own and has none.
     /// `limits.quiet_ms()` must be the keepers' own `q`; `verifier` verifies the keepers' identities.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn over(
+    pub fn over(
         identity: &NodeIdentity,
         storage_domain: &rtdb_domain::storage_domain::StorageDomain,
         keepers: KeeperBoundary,
@@ -570,13 +500,13 @@ impl PoolLogs for LogkeeperLogs {
 
 impl LogkeeperLogs {
     /// What this process measured of its wall clock, over the keepers of every pool that it addresses.
-    pub(crate) fn wall_gap(&self) -> &Arc<rtdb_log::wall_gap::WallGap> { &self.wall_gap }
+    pub fn wall_gap(&self) -> &Arc<rtdb_log::wall_gap::WallGap> { &self.wall_gap }
 
-    pub(crate) fn pool_feed(self: &Arc<Self>) -> Arc<rtdb_pool_feed::PoolFeed> {
+    pub fn pool_feed(self: &Arc<Self>) -> Arc<rtdb_pool_feed::PoolFeed> {
         Arc::new(rtdb_pool_feed::PoolFeed::new(Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
     }
 
-    pub(crate) fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs {
+    pub fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs {
         LifecycleLogs {
             pools: self.clone(),
             parent_roots: Some(Arc::clone(&self.parent_roots)),
@@ -813,12 +743,12 @@ impl LogkeeperLogs {
         })?;
         let birth = observed.birth(&db).map_err(rtdb_log::log_error)
             .and_then(|birth| birth.map(|birth| birth.encode().map(bytes::Bytes::from)).transpose());
-        let standing = match rtdb_cell::head_evidence::feed_end(&observed.head) {
+        let standing = match crate::head_evidence::feed_end(&observed.head) {
             Ok(Some(end)) => Ok(FeedStanding::Ended(end)),
             Ok(None) => {
                 let bytes = HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)
                     .and_then(|annex| annex.control_body(ControlKind::Standing)).map_err(ReadRangeError::KeeperRefused)?;
-                rtdb_cell::head_access::decode_feed_standing(&bytes)
+                crate::head_access::decode_feed_standing(&bytes)
             }
             Err(error) => Err(error),
         };

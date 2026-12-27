@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/value/src/order/matching.rs",
     "rust/crates/cell-records/src/standing/mod.rs",
-    "rust/crates/host/src/pool_kek.rs"
+    "rust/crates/cell/src/pool_kek/key_home.rs"
   ],
   "flags": [
     "--edition",
@@ -21,7 +21,7 @@
     "proof::next_step::selection": "rust/crates/cell-records/src/standing/next_step.rs",
     "proof::next_step::verified_through": "rust/crates/cell-records/src/standing/next_step.rs",
     "proof::next_step::one_suspension": "rust/crates/cell-records/src/standing/next_step.rs",
-    "proof::pool_kek_step::refusal": "rust/crates/host/src/pool_kek_step.rs",
+    "proof::pool_kek_step::refusal": "rust/crates/cell/src/pool_kek/key_home_step.rs",
     "proof::laws::every_member_has_a_place": "verification/verus/w28_c16_steps/laws.rs",
     "proof::laws::no_place_stands_twice": "verification/verus/w28_c16_steps/laws.rs",
     "proof::laws::a_selected_resume_is_not_passed_over": "verification/verus/w28_c16_steps/laws.rs",
@@ -169,14 +169,14 @@
       "defect": "A definite refusal is asked again.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/pool_kek_step.rs",
+          "file": "rust/crates/cell/src/pool_kek/key_home_step.rs",
           "find": "if unanswered { Refusal::AskAgain } else { Refusal::Definite }",
           "replace": "Refusal::AskAgain"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/pool_kek_step.rs",
+          "file": "rust/crates/cell/src/pool_kek/key_home_step.rs",
           "function": "refusal",
           "category": "postcondition not satisfied"
         }

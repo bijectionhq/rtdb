@@ -635,7 +635,7 @@ async fn a_node_exports_the_rival_batches_of_its_writer_key() {
     let registry = rtdb_telemetry::metrics::Registry::new(
         "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
     ).unwrap();
-    let _registration = crate::meters::register_writer_key(&registry, logs.client().unwrap()).unwrap();
+    let _registration = super::register_writer_key(&registry, logs.client().unwrap()).unwrap();
     let rows = registry.metrics().unwrap();
     // monitoring/rtdb-alerts.yml names this series.
     assert!(rows.rows().iter().any(|row| row.name() == "rtdb_writer_key_rival_batches_total"));
@@ -812,7 +812,7 @@ async fn the_own_logs_of_an_ended_node_end_only_without_an_open_claim() {
     assert!(gone.keeper_probe().unwrap().ask().await.is_err(), "a birth that comes late is refused");
 
     assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Open);
-    let pool = rtdb_cell::PoolLogs::of(stays.as_ref(), &Pool::new("pool")).await.unwrap();
+    let pool = crate::PoolLogs::of(stays.as_ref(), &Pool::new("pool")).await.unwrap();
     let claims = logs.claims();
     assert_eq!(logs.settle(&claims, &pool).await.unwrap(), Claims::Undecided);
     assert!(!logs.end_served(&claims, false).await.unwrap());

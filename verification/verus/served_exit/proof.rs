@@ -9,7 +9,7 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
-#[path = "../../../rust/crates/host/src/logkeeper_logs/give_up.rs"]
+#[path = "../../../rust/crates/cell/src/logkeeper_logs/give_up.rs"]
 mod give_up;
 
 #[path = "../../../rust/crates/cell-records/src/records/exit_limit.rs"]

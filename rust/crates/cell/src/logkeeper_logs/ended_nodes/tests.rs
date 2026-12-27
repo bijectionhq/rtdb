@@ -6,7 +6,7 @@ use bytes::Bytes;
 use logkeeper_contract::{LossEvidence, Lsn};
 use rtdb_log::{RootBasis, succession::Successor, terminal::LogEnding};
 use rtdb_log::served::ServedClaim;
-use rtdb_cell::PoolLogs as _;
+use crate::PoolLogs as _;
 use rtdb_cell_membership::membership::PoolView;
 use rtdb_cell_records::records::{MemberRecord, MemberRole};
 use logkeeper_contract::RetirementInventory as _;
@@ -30,7 +30,7 @@ async fn key_home(keepers: &logkeeper_testkit::MemoryKeepers) -> Arc<keyhome::Ke
 }
 
 async fn release_pass(job: &EndedNodes) -> usize {
-    let releases = rtdb_cell::keeper_releases::KeeperReleases::new(
+    let releases = crate::keeper_releases::KeeperReleases::new(
         job.cell.clone(), job.pool.clone(), job.own_log.clone(), job.store.clone(), job.records.clone(),
     );
     releases.pass(None).await.unwrap().visited

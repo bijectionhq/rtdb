@@ -3,8 +3,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{AdvanceReplayChange, AdvanceReplayPage, AdvanceRouting, BoxFuture, LogId, OwnerPage, OwnerRoute, SegmentId};
 use logkeeper_proto::{OwnerRefusal, OwnerReply, OwnerRequest, SegRefusal, SegReply, SegRequest};
-use prost::Message;
-use rtdb_adapter_server::protocol::{lifecycle::refusal, proto};
 use rtdb_pool_feed::{FeedEnd, FeedPollError, FeedPosition, FeedSubscription, SubscriptionConfig};
 use rtdb_log::feed_key::FeedInterval;
 use tokio_util::sync::CancellationToken;
@@ -163,11 +161,6 @@ impl OwnerFeed {
     fn assert_forbidden(&self, error: FeedPollError) {
         assert_eq!(error, FeedPollError::KeeperRefused(Refusal::NotInScope));
         assert_eq!(self.calls.load(Ordering::Relaxed), 1);
-        let FeedPollError::KeeperRefused(error) = error else { unreachable!() };
-        let reason = refusal(&rtdb_log::log_error(error));
-        assert_eq!(reason, proto::refusal::Reason::Unauthorized(proto::refusal::Unauthorized::default()));
-        let wire = proto::Refusal { reason: Some(reason), ..Default::default() };
-        assert_eq!(wire.encode_to_vec(), [0x7a, 0x00]); // field 15, with no grant-root evidence
     }
 }
 

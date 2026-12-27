@@ -105,7 +105,7 @@ These bytes have no version of their own. The object that holds them has one, an
 | Catalog page bodies | root object |
 | Sealed birth, sealed frame, record payload | head, log record |
 | Fork wire, staging parts | root object, log record |
-| Keeper cursor token (`host` `logkeeper_logs.rs`) | pool feed position |
+| Keeper cursor token (`cell` `logkeeper_logs.rs`) | pool feed position |
 
 ## Connections
 

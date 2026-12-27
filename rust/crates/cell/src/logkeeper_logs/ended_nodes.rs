@@ -60,23 +60,23 @@ struct Assignment {
 }
 
 /// Active Object: this node's part in settling the logs of ended ones.
-pub(crate) struct EndedNodes {
-    pub(crate) logs: Arc<LogkeeperLogs>,
+pub struct EndedNodes {
+    pub logs: Arc<LogkeeperLogs>,
     /// The log of the node's own pool, with its keepers.
-    pub(crate) own_log: PoolLog,
-    pub(crate) store: Arc<UnitStore>,
-    pub(crate) records: ControlRecords,
-    pub(crate) membership: Arc<Membership>,
-    pub(crate) cell: Cell,
-    pub(crate) pool: Pool,
-    pub(crate) node: NodeId,
-    pub(crate) wall: Arc<dyn WallClock>,
-    pub(crate) clock: Arc<dyn logkeeper_effects::Monotonic>,
+    pub own_log: PoolLog,
+    pub store: Arc<UnitStore>,
+    pub records: ControlRecords,
+    pub membership: Arc<Membership>,
+    pub cell: Cell,
+    pub pool: Pool,
+    pub node: NodeId,
+    pub wall: Arc<dyn WallClock>,
+    pub clock: Arc<dyn logkeeper_effects::Monotonic>,
 }
 
 impl EndedNodes {
     /// Looks until `cancellation`. An act that is dropped is done again by a later pass, here or on another node.
-    pub(crate) async fn run(self, cancellation: CancellationToken) {
+    pub async fn run(self, cancellation: CancellationToken) {
         tokio::select! {
             biased;
             () = cancellation.cancelled() => {}

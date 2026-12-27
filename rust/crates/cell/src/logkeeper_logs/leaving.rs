@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use logkeeper_effects::WallClock;
-use rtdb_cell::peer::keeper_probes::{KeeperProbes, Word};
+use crate::peer::keeper_probes::{KeeperProbes, Word};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_effects::plan::drive;
 use rtdb_store::register::{NodeId, Pool};
@@ -25,20 +25,20 @@ use leaving_step as step;
 const TRY_EVERY: Duration = Duration::from_secs(60);
 
 /// What a node needs to end itself.
-pub(crate) struct Leaving {
-    pub(crate) watch: Arc<ServedLogWatch>,
-    pub(crate) probes: KeeperProbes,
-    pub(crate) records: ControlRecords,
-    pub(crate) pool: Pool,
-    pub(crate) node: NodeId,
-    pub(crate) wall: Arc<dyn WallClock>,
+pub struct Leaving {
+    pub watch: Arc<ServedLogWatch>,
+    pub probes: KeeperProbes,
+    pub records: ControlRecords,
+    pub pool: Pool,
+    pub node: NodeId,
+    pub wall: Arc<dyn WallClock>,
     /// The normal stop: every database is handed over, and then the process ends.
-    pub(crate) stop: Box<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>,
+    pub stop: Box<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>,
 }
 
 impl Leaving {
     /// Tries until this node leaves or `cancellation` fires. The hand-over itself is never cut off here.
-    pub(crate) async fn run(&self, cancellation: CancellationToken) {
+    pub async fn run(&self, cancellation: CancellationToken) {
         loop {
             tokio::select! {
                 biased;

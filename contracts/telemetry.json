@@ -1778,7 +1778,7 @@
         "segment": []
       },
       "sources": [
-        "rust/crates/host/src/logkeeper_logs/served_watch.rs"
+        "rust/crates/cell/src/logkeeper_logs/served_watch.rs"
       ]
     },
     {
@@ -1992,7 +1992,7 @@
       "otlp_unit": "",
       "labels": {},
       "sources": [
-        "rust/crates/host/src/meters/writer_key.rs"
+        "rust/crates/cell/src/logkeeper_logs/writer_key.rs"
       ]
     },
     {

@@ -4,10 +4,8 @@ use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, Uns
 
 pub(crate) const ADAPTER_STARTING: Code = Code::new("rtdb.multi/adapter-starting", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const ATTACH_ROLE: Code = Code::new("rtdb.host/attach-role", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const CELL: Code = Code::new("rtdb.multi/cell", Kind::Incorrect(IncorrectKind::Invalid));
 /// A serving node outside any cell: its configured access and capability chains have no grant-root stream to hold under.
 pub(crate) const CELL_TRUST: Code = Code::new("rtdb.host/cell-trust", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub(crate) const CERTIFICATE_ROLE: Code = Code::new("rtdb.host/certificate-role", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const COMPONENT: Code = Code::new("rtdb.host/component", Kind::Fault(FaultKind::Internal));
 pub(crate) const COMPONENT_STOPPED: Code = Code::new("rtdb.server/component-stopped", Kind::Fault(FaultKind::Internal));
 pub(crate) const DATABASE_ADMIN_PRINCIPAL: Code = Code::new("rtdb/database-admin-principal", Kind::Forbidden(ForbiddenKind::PermissionDenied));
@@ -22,11 +20,8 @@ pub(crate) const INVALID_MEMORY_BUDGET: Code = Code::new("rtdb.server/invalid-me
 /// A node's configuration cannot be applied.
 pub const INVALID_NODE_CONFIG: Code = Code::new("rtdb.host/invalid-node-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const KEEPER_HINTS: Code = Code::new("rtdb.multi/keeper-hints", Kind::Unavailable(UnavailableKind::Unavailable));
-pub(crate) const KEY_HOME: Code = Code::new("rtdb.server/key-home", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The process's `Keys` arm does not match its role (cross-pass X13-p).
 pub const KEY_RETIREMENT_ROLE: Code = Code::new("rtdb.host/key-retirement-role", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const LOG_TIER: Code = Code::new("rtdb.multi/log-tier", Kind::Unavailable(UnavailableKind::Unavailable));
-pub(crate) const LOG_TIER_INPUT: Code = Code::new("rtdb.multi/log-tier-input", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const MEMORY_MEDIA: Code = Code::new("rtdb.host/memory-media", Kind::Fault(FaultKind::Internal));
 pub(crate) const MEMORY_POOL_NAME: Code = Code::new("rtdb.host/memory-pool-name", Kind::Incorrect(IncorrectKind::Invalid));
 /// The cell lets another node write the database.
@@ -38,5 +33,3 @@ pub(crate) const SERVER_TASK: Code = Code::new("rtdb.server/task", Kind::Fault(F
 /// The cell's store admission lists other builds than this one.
 pub(crate) const STORE_NOT_ADMITTED: Code = Code::new("rtdb.host/store-not-admitted", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const TRACING_TASK: Code = Code::new("rtdb.tracing/task", Kind::Fault(FaultKind::Internal));
-/// The node's keeper port and its certificate name different keys (`LogkeeperLogs::over`).
-pub(crate) const WRITER_KEY_MISMATCH: Code = Code::new("rtdb.multi/writer-key-mismatch", Kind::Fault(FaultKind::Internal));

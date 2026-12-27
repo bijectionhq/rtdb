@@ -22,7 +22,7 @@ use crate::database_runtime::{self, Installation};
 #[cfg(feature = "servers")]
 use crate::spec::IngressSections;
 use crate::spec::NodeSections;
-use crate::logkeeper_logs::LogkeeperLogs;
+use rtdb_cell::logkeeper_logs::LogkeeperLogs;
 #[cfg(feature = "servers")]
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
@@ -114,7 +114,7 @@ pub struct NodeDomain {
 
 /// The one resolver of the process, which [`LogkeeperLogs::over`] makes with the verifier of its log.
 pub(crate) fn root_resolver(logs: &rtdb_cell::lifecycle::LifecycleLogs) -> Result<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>> {
-    logs.parent_roots.clone().ok_or_else(|| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, "The logs of the process name no resolver of roots"))
+    logs.parent_roots.clone().ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::LOG_TIER_INPUT, "The logs of the process name no resolver of roots"))
 }
 
 /// The storage domain over `media`, with `configuration`'s `domainStorage` engine settings, for a node (which disposes
@@ -416,7 +416,7 @@ struct NodeSettings {
     /// Reaches the own logs of nodes of the pool that ended.
     node_logs: Arc<LogkeeperLogs>,
     /// Watches this node's served log. `None` in a process that keeps none.
-    served_watch: Option<Arc<crate::logkeeper_logs::ServedLogWatch>>,
+    served_watch: Option<Arc<rtdb_cell::logkeeper_logs::ServedLogWatch>>,
     /// Shows other nodes of the pool that its keepers take a new segment.
     keeper_probe: Option<Arc<rtdb_log::probe::NodeProbe>>,
     access: rtdb_cell::head_access::HeadAccess,
@@ -924,7 +924,7 @@ const SESSION_STATE_KEY: u32 = 1;
 pub(crate) async fn session_state_keyring(
     keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
-    let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The pool's session-state key does not open: {error}")))?;
+    let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("The pool's session-state key does not open: {error}")))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
         rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
     ))
@@ -936,7 +936,7 @@ pub(crate) async fn session_state_keyring(
 pub(crate) async fn staged_session_state_keyring(
     keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
-    let key = keys.open(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The pool's session-state key is not staged yet: {error}")))?;
+    let key = keys.open(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("The pool's session-state key is not staged yet: {error}")))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
         rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
     ))
@@ -1061,9 +1061,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let demand_registration = (
                     read_demand,
                     own_log.append_capacity().map(|capacity| {
-                        crate::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
+                        rtdb_cell::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
                     }).transpose()?,
-                    crate::meters::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
+                    rtdb_cell::logkeeper_logs::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
                     settings.served_watch.as_ref().map(|watch| watch.register(metrics)).transpose()?,
                     crate::meters::register_destroyed_store_answers(metrics)?,
                     crate::meters::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
@@ -1374,7 +1374,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         });
     }
     {
-        let ended = crate::logkeeper_logs::EndedNodes {
+        let ended = rtdb_cell::logkeeper_logs::EndedNodes {
             logs: Arc::clone(&settings.node_logs), own_log: settings.own_log.clone(), store: unit_store,
             records: registers.control_records(), membership: Arc::clone(&membership),
             cell: agent.seats().cell().clone(), pool: pool.clone(), node: rtdb_store::register::NodeId::new(agent.node_id()),
@@ -1388,7 +1388,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let node = rtdb_store::register::NodeId::new(agent.node_id());
         let dialer = Dialer::new(settings.network.clone(), settings.identity.clone(), ASK_WITHIN, Arc::clone(effects.wall()))?;
         let stopping = Arc::clone(&agent);
-        let leaving = crate::logkeeper_logs::Leaving {
+        let leaving = rtdb_cell::logkeeper_logs::Leaving {
             watch,
             probes: KeeperProbes::new(
                 dialer, registers.control_records(), agent.seats().cell().clone(), pool.clone(), node.clone(),
@@ -1918,7 +1918,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let IngressSections { cell, listen, options } = sections;
     let IngressProviders { effects, identity, certification, clients, registers: store, network } = providers;
     if identity.scope().cell.as_str() != cell.as_str() {
-        return Err(Anomaly::from_code(crate::errors::CERTIFICATE_ROLE, "The edge needs the identity of this cell's ingress"));
+        return Err(Anomaly::from_code(rtdb_cell::errors::CERTIFICATE_ROLE, "The edge needs the identity of this cell's ingress"));
     }
     let tls = identity.ingress_listener_config(&clients)?;
     let wall = Arc::clone(effects.wall());
@@ -2113,7 +2113,7 @@ mod tests {
         let as_member = node_spec_from_yaml(&media, reader_cache.path(), reader_yaml);
         assert_eq!(
             assemble(as_member, media.providers("analytics").await.unwrap()).await.err().map(|error| error.code),
-            Some(crate::errors::CERTIFICATE_ROLE),
+            Some(rtdb_cell::errors::CERTIFICATE_ROLE),
             "a member certificate cannot start a stateless analytical node",
         );
         let reader_providers = media.analytical_providers("analytics").await.unwrap();

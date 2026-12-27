@@ -281,8 +281,8 @@ A row can name several functions that ask one question.
 | `session/src/serving/held_query_delivery.rs` | `delivering` | `.is_ok()` | Is this still the attachment? | safe | Delivery stops. |
 | `session/src/statement_read.rs` | `plain`, `plain_scalar`, `can_bind_only_byte_runs` | `.is_ok_and` | May the plain path serve it? | safe | The ordinary path serves it. |
 | `session/src/connection/control.rs` | `arrow_contains_regclass` | `let Ok else false` | Does the result hold a `regclass`? | safe | Changes only how a value is displayed. |
-| `host/src/logkeeper_logs.rs` | `reconcile` | `Err(_) => Pending` | Is the key gone? | safe | `Pending` is its own answer. |
-| `host/src/logkeeper_logs.rs` | `admits_replay_bounds`, `await_advance` | `.is_ok()`, `Elapsed` | Is the replay admitted, and did the log advance? | safe | Refused, or the wait ends without a claim. |
+| `cell/src/logkeeper_logs.rs` | `reconcile` | `Err(_) => Pending` | Is the key gone? | safe | `Pending` is its own answer. |
+| `cell/src/logkeeper_logs.rs` | `admits_replay_bounds`, `await_advance` | `.is_ok()`, `Elapsed` | Is the replay admitted, and did the log advance? | safe | Refused, or the wait ends without a claim. |
 | `host/src/maintenance.rs` | `authenticate` | `.ok()?` | Who is the caller? | safe | No one. The call is denied. |
 | `host/src/config/*`, `logging/*`, `metrics/*`, `otlp.rs`, `process.rs` | settings and telemetry | `.ok()`, `unwrap_or` | none | safe | On none of these paths. |
 

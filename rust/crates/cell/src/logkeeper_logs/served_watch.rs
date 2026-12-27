@@ -37,7 +37,7 @@ struct Seen {
 }
 
 /// Active Object: the breaks of this node's served log, by its own clock.
-pub(crate) struct ServedLogWatch {
+pub struct ServedLogWatch {
     node: String,
     revocations: Arc<Revocations>,
     clock: Arc<dyn Monotonic>,
@@ -45,7 +45,7 @@ pub(crate) struct ServedLogWatch {
 }
 
 impl ServedLogWatch {
-    pub(crate) fn new(node: String, revocations: Arc<Revocations>, clock: Arc<dyn Monotonic>) -> Self {
+    pub fn new(node: String, revocations: Arc<Revocations>, clock: Arc<dyn Monotonic>) -> Self {
         Self { node, revocations, clock, seen: parking_lot::Mutex::new(None) }
     }
 
@@ -118,7 +118,7 @@ impl ServedLogWatch {
     }
 
     /// Looks until cancelled.
-    pub(crate) async fn run(&self, cancellation: tokio_util::sync::CancellationToken) {
+    pub async fn run(&self, cancellation: tokio_util::sync::CancellationToken) {
         loop {
             tokio::select! {
                 biased;
@@ -131,7 +131,7 @@ impl ServedLogWatch {
 
     /// The gauge of this watch: the seconds that the break lasts, 0 where none stands. Once an operator was told, the label
     /// `segment` names the served segment.
-    pub(crate) fn register(self: &Arc<Self>, metrics: &rtdb_telemetry::metrics::Registry) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
+    pub fn register(self: &Arc<Self>, metrics: &rtdb_telemetry::metrics::Registry) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
         let gauge = Failing { watch: Arc::clone(self), memory: Arc::clone(metrics.memory()) };
         metrics.register_provider(Arc::new(gauge), rtdb_telemetry::metrics::MetricScope::Process)
     }

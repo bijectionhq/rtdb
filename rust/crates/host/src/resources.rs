@@ -9,7 +9,8 @@ use rtdb_telemetry::metrics::Registry;
 use rtdb_value::error::Result;
 use rtdb_read_tiers::DiskCache;
 
-use crate::{config::NodeConfiguration, second_key_bucket::SecondKeyBucket};
+use crate::config::NodeConfiguration;
+use rtdb_cell::second_key_bucket::SecondKeyBucket;
 
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
@@ -232,7 +233,7 @@ impl KeyHomeMedia {
     pub async fn node_home(&self) -> Result<NodeKeyHome> { self.buckets.node_home().await }
 
     /// The due-ticket signing keys of `cell`'s `pool`, kept in this key home.
-    pub fn due_signing_keys(&self, cell: &str, pool: &str) -> Result<crate::due_signing::DueSigningCustody> {
+    pub fn due_signing_keys(&self, cell: &str, pool: &str) -> Result<rtdb_cell::due_signing::DueSigningCustody> {
         let domain = rtdb_domain::names::DomainName::try_from(self.domain().as_str().to_owned())?;
         let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
@@ -240,7 +241,7 @@ impl KeyHomeMedia {
             &domain, &cell, &pool, Arc::clone(&self.buckets.primary), self.buckets.secondary(), Arc::clone(&self.kms),
             self.buckets.runtime.clone(),
         );
-        Ok(crate::due_signing::DueSigningCustody::new(keys))
+        Ok(rtdb_cell::due_signing::DueSigningCustody::new(keys))
     }
 
     /// The session-state keys of `cell`'s `pool`, kept in this key home.
@@ -270,7 +271,7 @@ fn key_home_error(error: keyhome::Error) -> rtdb_value::error::Anomaly {
         return Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             format!("The key home denied {operation} of {object}"));
     }
-    rtdb_value::error::Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
+    rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 
 fn disk_error(error: std::io::Error) -> rtdb_value::error::Anomaly {

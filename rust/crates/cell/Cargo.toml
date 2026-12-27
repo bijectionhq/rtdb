@@ -11,6 +11,8 @@ description = "RTDB cell lifecycle, control, residency and peer orchestration"
 verify = true
 
 [features]
+# The key bucket whose writes a simulation makes fail.
+sim = []
 test-support = ["rtdb-collection/test-support", "rtdb-writer/test-support"]
 verus = [
     "rtdb-cell-bridge/verus",
@@ -34,6 +36,7 @@ verus = [
     "rtdb-reclaim/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-store/verus",
+    "rtdb-telemetry/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
     "rtdb-typed/verus",
@@ -43,6 +46,7 @@ verus = [
 
 [dependencies]
 rtdb-cell-bridge.workspace = true
+rtdb-telemetry.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
@@ -78,6 +82,8 @@ rtdb-unit-store.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-durable.workspace = true
+logkeeper-proto.workspace = true
+keyhome.workspace = true
 rtdb-writer.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-wire.workspace = true
@@ -123,7 +129,7 @@ rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
 rtdb-dr-recovery = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-logkeeper-proto.workspace = true
+logkeeper-net = { workspace = true, features = ["sim-wire"] }
 logkeeper-testkit.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }

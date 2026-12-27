@@ -1,15 +1,15 @@
-//! The host's adapter from Control's pool KEK requests to the key home that this node seals its segments with.
+//! The adapter from Control's pool KEK requests to the key home that this node seals its segments with.
 
-#[path = "pool_kek_step.rs"]
+#[path = "key_home_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod pool_kek_step;
+mod key_home_step;
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use keyhome::Rotation;
-use pool_kek_step::{Refusal, refusal};
-use rtdb_cell::pool_kek::{PoolKekAnswer, PoolKekRequest, PoolKeks};
+use key_home_step::{Refusal, refusal};
+use super::{PoolKekAnswer, PoolKekRequest, PoolKeks};
 use rtdb_store::register::Pool;
 use rtdb_value::error::{Anomaly, Result};
 
