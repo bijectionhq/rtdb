@@ -86234,10 +86234,12 @@
         "rtdb_reclaim_ledger::collection::log_retirement_step::given_up_through": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::held": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::is_owed": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::is_unreadable": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::key_is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::uncovered_cut_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::valid_row": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::awaits_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::corroborates": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::pin_write_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
@@ -86684,6 +86686,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
           "find": "Edit::Unchanged | Edit::CompareAndSet(true) => Some(next),",
           "replace": "Edit::Unchanged | Edit::CompareAndSet(true) => None,"
+        },
+        "log_retirement_wrong_is_owed": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::is_owed",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "None => trimmed < through || copies != 0,",
+          "replace": "None => trimmed <= through || copies != 0,"
+        },
+        "log_retirement_wrong_valid_row": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::valid_row",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "    gone <= through && trimmed <= through\n}",
+          "replace": "    gone <= through\n}"
         },
         "log_retirement_forgets_existing_tag": {
           "function": "rtdb_reclaim_ledger::collection::log_retirement_step::observation_step",

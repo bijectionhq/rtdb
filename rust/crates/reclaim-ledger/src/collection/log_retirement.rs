@@ -21,12 +21,9 @@ use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::log_retirement_step as step;
+use super::log_retirement_step::{self as step, MAX_KEY_LEASES};
 pub use step::Held;
 use super::{COLLECTION_FORMAT, CollectionKey, CollectionRecords, Completion, ObjectKey, Tag, is_past, key_step, malformed_retirement};
-
-/// More running key leases than this become fewer: the newest takes over the one before it.
-const MAX_KEY_LEASES: usize = 16;
 
 /// Windows of the recovery history that one pass deletes.
 const COPY_WINDOWS_PER_PASS: usize = 16;
@@ -77,10 +74,7 @@ impl LogRetirement {
 
     /// Whether a pass still has something to do for what was given up.
     pub fn is_owed(&self) -> bool {
-        match &self.ended {
-            Some(_) => !self.is_gone(),
-            None => self.trimmed < self.through || !self.copies.is_empty(),
-        }
+        step::is_owed(self.ended.map(|end| end.disposed), self.copies.len(), self.trimmed, self.through)
     }
 
     /// Whether the log was given up as a whole and nothing of it is left.
@@ -167,9 +161,10 @@ impl LogRetirement {
     fn decode(bytes: &[u8]) -> Result<Self> {
         let row: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
         let ascends = row.keys.is_sorted_by(|a, b| a.through < b.through);
-        if !key_step::format_matches(row.format, COLLECTION_FORMAT) || !ascends || row.trimmed > row.through
-            || row.keys_gone_through() > row.through || row.keys.len() > MAX_KEY_LEASES
-        {
+        if !step::valid_row(
+            key_step::format_matches(row.format, COLLECTION_FORMAT), ascends, row.keys.len(),
+            row.keys_gone_through(), row.trimmed, row.through,
+        ) {
             return Err(malformed_retirement());
         }
         Ok(row)
@@ -428,6 +423,30 @@ mod tests {
         row.end_at(12, &[span(4, 1, 9)]).unwrap();
         row.give_up(&[span(4, 1, 9)], true);
         assert_eq!(row, ended);
+    }
+
+    #[test]
+    fn a_whole_log_owes_disposal_instead_of_the_previous_live_trim() {
+        let mut row = LogRetirement { through: 9, ..LogRetirement::default() };
+        assert!(row.is_owed());
+        row.trimmed = 9;
+        assert!(!row.is_owed());
+        row.owe_copies(&[span(1, 1, 9)]);
+        assert!(row.is_owed());
+        row.ended = Some(EndedLog { end: 12, keys_until: Some(until(2)), disposed: true });
+        assert!(row.is_owed());
+        row.copies.clear();
+        row.trimmed = 4;
+        assert!(!row.is_owed());
+    }
+
+    #[test]
+    fn a_full_lease_list_is_valid_but_one_more_is_not() {
+        let mut row = LogRetirement { through: 17, trimmed: 17, ..LogRetirement::default() };
+        row.keys = (1..=16).map(|through| KeysGone { through, until: until(1) }).collect();
+        assert_eq!(LogRetirement::decode(&row.encode().unwrap()).unwrap(), row);
+        row.keys.push(KeysGone { through: 17, until: until(2) });
+        assert!(LogRetirement::decode(&row.encode().unwrap()).is_err());
     }
 
     #[test]

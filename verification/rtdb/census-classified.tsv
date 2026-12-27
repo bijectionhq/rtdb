@@ -29584,7 +29584,7 @@ rust/crates/reclaim-ledger/src/collection/late_writes.rs	record_cut	shell	Projec
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	regions	shell	exhaustively maps each key home answer to its matching Regions variant
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	unless_family_gone	shell	ask only on KeyPunctured for the same lineage, propagate lookup errors and pass the original refusal with the optional reply to after_failed_cut
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	unsettled	shell	formats the unavailable anomaly for an unsettled upload key
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	decode	shell	Decodes the row and checks its format, ordered lease frontiers, coverage and lease count.
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	decode	shell	Decodes JSON and supplies format_matches, strict lease order, count and frontiers to step::valid_row.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	default	shell	Builds the empty retirement row at the current collection format with both frontiers at zero.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	edit_ended_log	shell	Applies the edit through edit_log_retirement and refuses an absent ending.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	edit_log_retirement	shell	Edits the row paired with its tag by observation_step and retries when finish_edit discards the proposal.
@@ -29596,7 +29596,7 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	give_up_through	shel
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	held_at	shell	Asks held_where about the supplied position using the witnessed clock.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	held_where	shell	Checks step::is_unreadable and passes give-up coverage and the covering lease to step::held.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	is_gone	shell	Passes the disposal receipt and remaining copy count to step::is_gone.
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	is_owed	shell	Checks is_gone for a whole log and otherwise reports any untrimmed prefix or remaining copy.
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	is_owed	shell	Passes the optional disposal status, copy count and live frontiers to step::is_owed.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	keys_gone_through	shell	Reads the last lease frontier or zero for an empty row.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	log_is_gone	shell	Treats an absent log as gone and otherwise asks the retirement row for its disposal status.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	log_retirement	shell	Projects the row of tagged_log_retirement.

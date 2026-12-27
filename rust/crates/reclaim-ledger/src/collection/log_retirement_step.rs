@@ -8,6 +8,18 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// At capacity the newest lease takes over the one before it.
+pub(super) const MAX_KEY_LEASES: usize = 16;
+
+/// In an ascending lease list the last frontier bounds every earlier one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (format_ok && ascends && count <= MAX_KEY_LEASES && gone <= through && trimmed <= through),
+))]
+pub(super) fn valid_row(format_ok: bool, ascends: bool, count: usize, gone: u64, trimmed: u64, through: u64) -> bool {
+    if !format_ok || !ascends || count > MAX_KEY_LEASES { return false; }
+    gone <= through && trimmed <= through
+}
+
 /// An absent row starts from the empty retirement and must be created.
 /// A replacement must compare against the tag that supplied the edited row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -80,6 +92,7 @@ pub(super) fn given_up_through(recorded: u64, newest_end: Option<u64>) -> u64 {
     ensures
         out <= keys,
         copy matches Some(first) ==> out < first || out == 0,
+        copy matches Some(first) ==> out == keys || out + 1 == first || (first == 0 && out == 0),
         copy is None ==> out == keys,
 ))]
 pub(super) fn frontier(keys: u64, copy: Option<u64>) -> u64 {
@@ -129,6 +142,17 @@ pub(super) fn held(given_up: bool, lease_over: Option<bool>) -> Held {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (disposed && copies == 0)))]
 pub(super) fn is_gone(disposed: bool, copies: usize) -> bool { disposed && copies == 0 }
 
+/// An ended log owes disposal in place of its live trim. Both kinds of log owe every remaining copy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (copies > 0 || ended == Some(false) || (ended is None && trimmed < through)),
+))]
+pub(super) fn is_owed(ended: Option<bool>, copies: usize, trimmed: u64, through: u64) -> bool {
+    match ended {
+        Some(disposed) => !is_gone(disposed, copies),
+        None => trimmed < through || copies != 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,6 +199,8 @@ mod tests {
         assert_eq!(frontier(9, Some(10)), 9);
         assert_eq!(frontier(9, Some(4)), 3);
         assert_eq!(frontier(9, Some(1)), 0);
+        assert_eq!(frontier(9, Some(0)), 0);
+        assert_eq!(frontier(u64::MAX, Some(u64::MAX)), u64::MAX - 1);
     }
 
     #[test]

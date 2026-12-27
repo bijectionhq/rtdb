@@ -26,7 +26,9 @@
     "proof::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::completed_trim": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::laws::changed_trim_requires_both_receipts": "verification/verus/log_retirement_row/laws.rs",
-    "proof::laws::recorded_keys_cover_the_confirmed_trim": "verification/verus/log_retirement_row/laws.rs"
+    "proof::laws::recorded_keys_cover_the_confirmed_trim": "verification/verus/log_retirement_row/laws.rs",
+    "proof::log_retirement_step::is_owed": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::valid_row": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
   },
   "controls": {
     "a_lower_cut_replaces_a_higher_one": {
@@ -280,6 +282,57 @@
         {
           "file": "verification/verus/log_retirement_row/laws.rs",
           "function": "recorded_keys_cover_the_confirmed_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_outstanding_copies": {
+      "defect": "A live log whose trim is complete forgets outstanding recovery copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "None => trimmed < through || copies != 0,",
+          "replace": "None => trimmed < through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "is_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_a_key_cut_beyond_give_up": {
+      "defect": "A row claims key retirement beyond the prefix given up.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "    gone <= through && trimmed <= through\n}",
+          "replace": "    trimmed <= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "valid_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_the_prefix_before_a_copy": {
+      "defect": "A remaining copy suppresses records strictly before its first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "first.saturating_sub(1)",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "frontier",
           "category": "postcondition not satisfied"
         }
       ]
