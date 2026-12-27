@@ -3751,7 +3751,6 @@ rust/crates/cell-due/src/due_queue.rs	arm_indexed	shell	Reads and guards each su
 rust/crates/cell-due/src/due_queue.rs	arm_named	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	arm_unbound	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	armed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell-due/src/due_queue.rs	armed_occurrence	shell	Looks up the exact index entry or scans decoded keys for a match under answers and due_step::signals_owed_work.
 rust/crates/cell-due/src/due_queue.rs	armed_occurrence	shell	Reads the exact key first and passes the identity, deadline and signals_owed_work result to answers to find a retimed entry.
 rust/crates/cell-due/src/due_queue.rs	bring_back	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	brought_back_body	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
@@ -3846,8 +3845,8 @@ rust/crates/cell-due/src/due_queue.rs	removable_key	shell	thin due-queue orchest
 rust/crates/cell-due/src/due_queue.rs	removable_subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	remove_invitation	shell	one delete of the invitation and then its notice; open callees: emit (cell-due/src/due_runner.rs)
 rust/crates/cell-due/src/due_queue.rs	replace_occurrence	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell-due/src/due_queue.rs	retime	shell	passes the call to retime_occurrence without a generation; open callees: retime_occurrence (this file)
-rust/crates/cell-due/src/due_queue.rs	retime_fire	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell-due/src/due_queue.rs	retime	shell	Passes the current generation to retime_occurrence without ending a fire.
+rust/crates/cell-due/src/due_queue.rs	retime_fire	shell	Passes the claimed generation to retime_occurrence at the end of a fire.
 rust/crates/cell-due/src/due_queue.rs	retime_occurrence	shell	Reads the matching generation and publishes the prepared successor through replace_occurrence, repeating on a lost CAS.
 rust/crates/cell-due/src/due_queue.rs	retimed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	retimed_body	shell	Assembles the successor from fires_again_now, retime_target_instant, tries_after, claim, meant_wait and retime_updates_deadline.
