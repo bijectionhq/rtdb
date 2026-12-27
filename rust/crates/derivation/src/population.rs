@@ -13,7 +13,7 @@ use rtdb_typed::replication::{
 use rtdb_value::coord::TimedCut;
 use sha2::{Digest as _, Sha256};
 
-use rtdb_effects::journal::CommitError;
+use rtdb_journal::CommitError;
 use rtdb_history::archive::{Refusal, Relation, SourceTip};
 use rtdb_typed::{
     model::TableDef,

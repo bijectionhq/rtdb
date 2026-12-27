@@ -4,7 +4,7 @@ use std::{io, sync::Arc};
 #[cfg(test)]
 use std::fs;
 
-use rtdb_effects::journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
+use rtdb_journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
 use {rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip}, frame_header::DecisionKind}, rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor}};
 use rtdb_typed::{
     changes::ChangeCursor, generation_floor::GenerationLease, query::Query, read::{ReadRefusal, WorkClock},
@@ -496,7 +496,7 @@ impl LocalDatabase {
 
     /// Keep the returned guard through live answer delivery. Memory-only
     /// observations need no file lock. Drop before writing or reopening.
-    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<super::AnswerGuard>)> {
+    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<rtdb_journal::AnswerGuard>)> {
         let guard = self.answer_guard()?;
         Ok((self.database().cut(), guard))
     }
@@ -815,7 +815,7 @@ mod tests {
 
     #[test]
     fn exact_decisions_settle_across_reopen_and_expire_only_through_the_checkpoint() -> io::Result<()> {
-        use rtdb_effects::journal::{CommitError, Held, JournalDirectory, Kind, Position, Settlement, Write};
+        use rtdb_journal::{CommitError, Held, JournalDirectory, Kind, Position, Settlement, Write};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dir = || rtdb_local_log::Directory::new(&path);
         let mut keeper = JournalDirectory::create(dir(), Kind::Installation, ID, KEY, b"initial")?;
@@ -890,7 +890,7 @@ mod tests {
 
     #[test]
     fn interrupted_group_discloses_only_each_turn_and_reopens_the_uncertain_decision() -> io::Result<()> {
-        use rtdb_effects::journal::{JournalDirectory, Kind, Settlement};
+        use rtdb_journal::{JournalDirectory, Kind, Settlement};
 
         struct LoseSecond(KeeperMedium);
         impl Medium for LoseSecond {

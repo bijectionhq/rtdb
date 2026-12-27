@@ -31,7 +31,6 @@ pub mod transitions;
 pub mod derivation;
 pub mod decisions;
 pub use checkpoint::{AnswerEpoch, Installation, InstalledSession, ReceiptFailure, Rotation, RotationError};
-pub use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Position, Settlement};
 use checkpoint::{Opening, Restored};
 mod writer;
 pub use writer::{

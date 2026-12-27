@@ -13,11 +13,11 @@ sim = ["rtdb-local-log/sim"]
 test-support = ["rtdb-local-log/test-support", "rtdb-typed-memory/test-support"]
 
 [dependencies]
+rtdb-journal.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
 rtdb-client-api.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-local-log.workspace = true
@@ -29,6 +29,7 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-effects.workspace = true
 arrow-array.workspace = true
 futures.workspace = true
 logkeeper-contract.workspace = true

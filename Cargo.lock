@@ -4117,10 +4117,10 @@ dependencies = [
  "futures",
  "rtdb-derivation",
  "rtdb-domain",
- "rtdb-effects",
  "rtdb-frame-evidence",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-journal",
  "rtdb-typed",
  "rtdb-value",
  "serde",
@@ -4382,8 +4382,8 @@ name = "rtdb-derivation"
 version = "0.1.0"
 dependencies = [
  "bincode",
- "rtdb-effects",
  "rtdb-history",
+ "rtdb-journal",
  "rtdb-typed",
  "rtdb-value",
  "serde",
@@ -4478,6 +4478,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-frame-evidence",
  "rtdb-history",
+ "rtdb-journal",
  "rtdb-local-log",
  "rtdb-typed",
  "rtdb-typed-memory",
@@ -5295,6 +5296,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-journal"
+version = "0.1.0"
+dependencies = [
+ "rtdb-value",
+]
+
+[[package]]
 name = "rtdb-keys"
 version = "0.1.0"
 dependencies = [
@@ -5393,6 +5401,7 @@ dependencies = [
  "parking_lot",
  "rtdb-effects",
  "rtdb-frame-evidence",
+ "rtdb-journal",
  "rtdb-value",
  "sha2 0.10.9",
  "tempfile",
@@ -6460,6 +6469,7 @@ dependencies = [
  "rtdb-history",
  "rtdb-index",
  "rtdb-index-witness",
+ "rtdb-journal",
  "rtdb-local-log",
  "rtdb-read-token",
  "rtdb-scalar",

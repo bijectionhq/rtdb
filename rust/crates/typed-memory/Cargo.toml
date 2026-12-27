@@ -12,6 +12,7 @@ verify = true
 [features]
 test-support = []
 verus = [
+    "rtdb-journal/verus",
     "rtdb-budget/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
@@ -28,6 +29,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-journal.workspace = true
 rtdb-buggify.workspace = true
 bincode = "1"
 imbl.workspace = true

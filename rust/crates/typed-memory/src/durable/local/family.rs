@@ -15,7 +15,7 @@ use rtdb_typed::{purge::ErasureState, submit::Submit};
 use {rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 use super::invalid;
-use rtdb_effects::journal::{CommitError, Expectation, JournalDirectory, Settlement};
+use rtdb_journal::{CommitError, Expectation, JournalDirectory, Settlement};
 use crate::memory::family::{Preparation, transition::{Discard, ForkClosure, ForkOrder, ForkReservation, Retirement, SealError, SplitTarget, TerminalRetention}};
 use rtdb_domain::lapse::WitnessedLower;
 use crate::memory::{
@@ -718,7 +718,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     pub fn scope(&self) -> Id { self.journal.scope() }
     pub fn sequence(&self) -> u64 { self.journal.sequence() }
 
-    pub fn settle(&self, expected: crate::durable::Expectation) -> io::Result<crate::durable::Settlement> {
+    pub fn settle(&self, expected: rtdb_journal::Expectation) -> io::Result<rtdb_journal::Settlement> {
         if !family_step::may_go_on(self.stopped) { return Err(uncertain()); }
         self.journal.settle(expected)
     }
@@ -729,11 +729,11 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     /// Hold until the host has copied the answer out of its live directory.
     /// Release before publication, checkpoint or another open. After a
     /// mutation, reacquire before returning data to the caller.
-    pub fn answer_guard(&self) -> io::Result<rtdb_effects::journal::AnswerGuard> {
+    pub fn answer_guard(&self) -> io::Result<rtdb_journal::AnswerGuard> {
         if family_step::may_go_on(self.stopped) { self.journal.answer_guard() } else { Err(uncertain()) }
     }
 
-    fn delivery_guard(&mut self, commit: Option<FamilyCommit>) -> Result<rtdb_effects::journal::AnswerGuard, FamilyError> {
+    fn delivery_guard(&mut self, commit: Option<FamilyCommit>) -> Result<rtdb_journal::AnswerGuard, FamilyError> {
         self.answer_guard().map_err(|error| {
             self.stop();
             let held = commit.map(|commit| (commit.sequence, commit.append));
@@ -916,7 +916,7 @@ impl LocalFamily {
         self.transaction(now, |state| state.expire_reservations(lower, limit))
     }
 
-    pub fn settle(&self, expected: crate::durable::Expectation) -> io::Result<crate::durable::Settlement> {
+    pub fn settle(&self, expected: rtdb_journal::Expectation) -> io::Result<rtdb_journal::Settlement> {
         self.owner.settle(expected)
     }
 
@@ -1240,7 +1240,7 @@ mod tests {
 
     #[test]
     fn settlement_precedes_retirement_and_discloses_the_held_family_turn() -> io::Result<()> {
-        use rtdb_effects::journal::{Held, Position};
+        use rtdb_journal::{Held, Position};
         for lost in [Position::Decision(2), Position::Checkpoint(2)] {
             let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
             let (scope, key) = ([1; 16], [2; 32]);

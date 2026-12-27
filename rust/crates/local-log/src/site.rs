@@ -20,7 +20,7 @@ use std::{fmt, fs::{self, DirBuilder, DirEntry, File, OpenOptions, TryLockError}
 use logkeeper_durable::{Disk, SyncPolicy, sync_directory};
 #[cfg(feature = "sim")]
 use logkeeper_local::LocalMemory;
-use rtdb_effects::journal::Kind;
+use rtdb_journal::Kind;
 
 mod site_step;
 use site_step::Part;

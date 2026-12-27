@@ -14,6 +14,7 @@ sim = ["logkeeper-local/sim"]
 test-support = ["logkeeper-local/test-support"]
 
 [dependencies]
+rtdb-journal.workspace = true
 bytes.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true

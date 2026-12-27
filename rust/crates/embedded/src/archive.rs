@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use rtdb_client_api::archive::{
     ArchiveError, ArchiveJournal, ArchiveRequest, ArchiveSource, CheckpointReceipt, Delivery, JournalError, provider,
 };
-use rtdb_effects::journal::{CommitError, Expectation, Position};
+use rtdb_journal::{CommitError, Expectation, Position};
 use rtdb_typed::replication::observation::PublicationSource;
 use rtdb_typed_memory::durable::decisions::AttachmentJournal;
 use rtdb_domain::scope::ScopeFilter;

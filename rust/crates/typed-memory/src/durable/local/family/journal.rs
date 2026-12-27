@@ -8,7 +8,7 @@ mod journal_w40_step;
 
 use std::io;
 use bincode::Options;
-use rtdb_effects::journal::{CommitError, Expectation, Held, Journal as Storage, JournalDirectory, Kind, Position, Write};
+use rtdb_journal::{CommitError, Expectation, Held, Journal as Storage, JournalDirectory, Kind, Position, Write};
 use journal_w40_step::{Place, Record, record_tag, tagged_record};
 use super::{FamilyCommit, FamilyError, FamilyMaintenance, Id, family_step, invalid, manifest::Image};
 
@@ -141,8 +141,8 @@ impl Journal {
         Ok(journal)
     }
 
-    pub(super) fn answer_guard(&self) -> io::Result<rtdb_effects::journal::AnswerGuard> { self.storage.answer_guard() }
-    pub(super) fn settle(&self, expected: crate::durable::Expectation) -> io::Result<crate::durable::Settlement> {
+    pub(super) fn answer_guard(&self) -> io::Result<rtdb_journal::AnswerGuard> { self.storage.answer_guard() }
+    pub(super) fn settle(&self, expected: rtdb_journal::Expectation) -> io::Result<rtdb_journal::Settlement> {
         self.storage.settle(expected)
     }
 

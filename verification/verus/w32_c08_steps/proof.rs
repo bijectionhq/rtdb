@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/effects/src/journal_step.rs"]
+#[path = "../../../rust/crates/journal/src/journal_step.rs"]
 mod journal_step;
 #[path = "../../../rust/crates/erasure/src/passes/collection/collection_w32_step.rs"]
 mod collection_w32_step;

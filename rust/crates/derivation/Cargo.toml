@@ -10,11 +10,11 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-effects/verus", "rtdb-history/verus", "rtdb-typed/verus", "rtdb-value/verus"]
+verus = ["rtdb-journal/verus", "rtdb-history/verus", "rtdb-typed/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-journal.workspace = true
 bincode = "1"
-rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-typed.workspace = true
 rtdb-value.workspace = true

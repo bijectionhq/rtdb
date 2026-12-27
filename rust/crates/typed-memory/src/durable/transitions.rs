@@ -10,7 +10,8 @@ pub use rtdb_history::archive::{Relation, SourceTip};
 pub use rtdb_typed::model::{Row as TypedRow, TableDef, TableName};
 
 use rtdb_derivation::archive::{MAX_BYTES, Refusal};
-use super::{AnswerGuard, LocalDatabase};
+use rtdb_journal::AnswerGuard;
+use super::LocalDatabase;
 use crate::memory::MemoryDatabase;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

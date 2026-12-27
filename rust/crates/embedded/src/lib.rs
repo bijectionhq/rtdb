@@ -31,7 +31,6 @@ pub use archive::DirectoryJournal;
 pub use database::{Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, Standalone, SubmitError, WhenAbsent};
 pub use inline::{Suspended, run_inline};
 pub use registered::{Linked, Registered, RegisteredOpening};
-pub use rtdb_effects::journal::JournalDirectory;
 pub use rtdb_local_log::{AlreadyOpen, ClockReading, Directory, Disk, InstallationId, NodePorts, SimFile, Simulated, sim_fs};
 #[cfg(feature = "sim")]
 pub use rtdb_local_log::{Idle, LocalMemory, Simulation};

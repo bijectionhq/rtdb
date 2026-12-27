@@ -64,6 +64,7 @@ default-members = [
     "rust/crates/index",
     "rust/crates/index-witness",
     "rust/crates/ipc",
+    "rust/crates/journal",
     "rust/crates/keys",
     "rust/crates/lang",
     "rust/crates/lineage",
@@ -178,6 +179,7 @@ rtdb-store = { path = "rust/crates/store" }
 rtdb-store-fs = { path = "rust/crates/store-fs" }
 rtdb-schema-vocab = { path = "rust/crates/schema-vocab" }
 rtdb-scratch = { path = "rust/crates/scratch" }
+rtdb-journal = { path = "rust/crates/journal" }
 rtdb-keys = { path = "rust/crates/keys" }
 rtdb-dr-recovery = { path = "rust/crates/dr-recovery" }
 rtdb-recovery-proof = { path = "rust/crates/recovery-proof" }

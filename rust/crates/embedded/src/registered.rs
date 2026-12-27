@@ -7,9 +7,9 @@ use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{purge::ErasureState, query::Query, read::{ReadRefusal, WorkClock}};
 use rtdb_typed_memory::{
     durable::{
-        AnswerEpoch, AnswerGuard, Expectation, FamilyCommit, FamilyError, FamilyMetadata, FamilyState,
+        AnswerEpoch, FamilyCommit, FamilyError, FamilyMetadata, FamilyState,
         GroupCompletion, GroupFailure, Installation, InstalledSession, LocalSubmission, ManagedFamilyDirectory,
-        PendingReply, Projection, Published, Recovery, ReplyTurn, Rotation, RotationError, Settlement,
+        PendingReply, Projection, Published, Recovery, ReplyTurn, Rotation, RotationError,
         Submission, Transition, transitions::Source,
     },
     memory::{
@@ -19,7 +19,8 @@ use rtdb_typed_memory::{
 };
 use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::VersionRefusal, lapse::WitnessedLower}};
 
-use crate::{EmbeddedDatabase, JournalDirectory, run_inline};
+use rtdb_journal::{AnswerGuard, Expectation, JournalDirectory, Settlement};
+use crate::{EmbeddedDatabase, run_inline};
 use self::registered_step::ClockWork;
 
 mod registered_step;

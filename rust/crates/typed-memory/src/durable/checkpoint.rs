@@ -1,6 +1,6 @@
 //! A checkpoint owns the sequence it covers. A host may attach installation metadata
 //! and copy the retained history without blocking subsequent decisions.
-use rtdb_effects::journal::{CommitError, Expectation, Held, Journal, JournalDirectory, Kind, Position, Settlement, Write};
+use rtdb_journal::{CommitError, Expectation, Held, Journal, JournalDirectory, Kind, Position, Settlement, Write};
 use std::{io, num::NonZeroU64, sync::Arc};
 use crate::memory::{MemoryDatabase, RetentionPolicy, family::{WriterImage, WriterMode}};
 use rtdb_value::{codec::CanonicalCodec, coord::TimedCut, timestamp::Timestamp};
@@ -274,7 +274,7 @@ impl Rotation {
 }
 
 impl<D> DurableSession<KeeperMedium, D> {
-    pub fn settle_commit(&self, expected: super::Expectation) -> io::Result<super::Settlement> {
+    pub fn settle_commit(&self, expected: rtdb_journal::Expectation) -> io::Result<rtdb_journal::Settlement> {
         self.log.file.0.settle(expected)
     }
 
@@ -342,7 +342,7 @@ impl DurableSession<local::LogMedium> {
 impl DurableSession<KeeperMedium, Destination> {
     /// Keep the session borrowed or serialized until copy-out completes.
     /// A publication takes the same keeper lock exclusively.
-    pub fn answer_guard(&self) -> io::Result<super::AnswerGuard> {
+    pub fn answer_guard(&self) -> io::Result<rtdb_journal::AnswerGuard> {
         require!(!self.stopped(), "cannot answer from a stopped installation");
         self.log.file.0.answer_guard()
     }

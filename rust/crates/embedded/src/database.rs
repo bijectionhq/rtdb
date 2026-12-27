@@ -9,9 +9,10 @@ use rtdb_typed::{
     read::{ReadRefusal, WorkClock},
     submit::{Evidence, Refusal, Submit},
 };
+use rtdb_journal::AnswerGuard;
 use rtdb_typed_memory::{
     durable::{
-        AnswerGuard, DEFAULT_IMAGE_LIMIT, LocalDatabase, MAX_IMAGE_LIMIT, SubmissionFailure, SweepFailure, Swept,
+        DEFAULT_IMAGE_LIMIT, LocalDatabase, MAX_IMAGE_LIMIT, SubmissionFailure, SweepFailure, Swept,
         WitnessedSubmission,
     },
     memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, RetentionPolicy},

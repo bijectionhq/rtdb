@@ -35782,11 +35782,11 @@
         "rtdb_guidance::guidance_step::is_json_value_delimiter": "rust/crates/guidance/src/guidance_step.rs",
         "rtdb_guidance::guidance_step::is_json_whitespace": "rust/crates/guidance/src/guidance_step.rs",
         "rtdb_guidance::guidance_step::merge_edge_slot": "rust/crates/guidance/src/guidance_step.rs",
-        "rtdb_effects::journal::journal_step::ends_with": "rust/crates/effects/src/journal_step.rs",
-        "rtdb_effects::journal::journal_step::holds_checkpoint": "rust/crates/effects/src/journal_step.rs",
-        "rtdb_effects::journal::journal_step::is_root": "rust/crates/effects/src/journal_step.rs",
-        "rtdb_effects::journal::journal_step::names_write": "rust/crates/effects/src/journal_step.rs",
-        "rtdb_effects::journal::journal_step::next_decision": "rust/crates/effects/src/journal_step.rs",
+        "rtdb_journal::journal_step::ends_with": "rust/crates/journal/src/journal_step.rs",
+        "rtdb_journal::journal_step::holds_checkpoint": "rust/crates/journal/src/journal_step.rs",
+        "rtdb_journal::journal_step::is_root": "rust/crates/journal/src/journal_step.rs",
+        "rtdb_journal::journal_step::names_write": "rust/crates/journal/src/journal_step.rs",
+        "rtdb_journal::journal_step::next_decision": "rust/crates/journal/src/journal_step.rs",
         "rtdb_effects::plaintext_hold::fits_nanos": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plaintext_hold::owner_fits": "rust/crates/effects/src/plaintext_hold.rs",
@@ -36258,36 +36258,36 @@
           "replace": "    waits\n"
         },
         "w32_c08_journal_ends_with": {
-          "function": "rtdb_effects::journal::journal_step::ends_with",
-          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "rtdb_journal::journal_step::ends_with",
+          "file": "rust/crates/journal/src/journal_step.rs",
           "find": "    end == appended\n",
           "replace": "    end >= appended\n",
           "defect": "A journal that went past the appended decision counts as ending with it."
         },
         "w32_c08_journal_holds_checkpoint": {
-          "function": "rtdb_effects::journal::journal_step::holds_checkpoint",
-          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "rtdb_journal::journal_step::holds_checkpoint",
+          "file": "rust/crates/journal/src/journal_step.rs",
           "find": "is_root(root, through, same_image) && ends_with(after, before)",
           "replace": "is_root(root, through, same_image)",
           "defect": "A checkpoint that dropped decisions counts as held."
         },
         "w32_c08_journal_is_root": {
-          "function": "rtdb_effects::journal::journal_step::is_root",
-          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "rtdb_journal::journal_step::is_root",
+          "file": "rust/crates/journal/src/journal_step.rs",
           "find": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root == through && same_image",
           "replace": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root >= through && same_image",
           "defect": "A root for another prefix counts as the checkpoint."
         },
         "w32_c08_journal_names_write": {
-          "function": "rtdb_effects::journal::journal_step::names_write",
-          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "rtdb_journal::journal_step::names_write",
+          "file": "rust/crates/journal/src/journal_step.rs",
           "find": "    receipt.0 == sent.0 && receipt.1 == sent.1\n",
           "replace": "    receipt.1 == sent.1\n",
           "defect": "The receipt of a decision counts for the checkpoint at its position."
         },
         "w32_c08_journal_next_decision": {
-          "function": "rtdb_effects::journal::journal_step::next_decision",
-          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "rtdb_journal::journal_step::next_decision",
+          "file": "rust/crates/journal/src/journal_step.rs",
           "find": "{ Some(end + 1) } else",
           "replace": "{ Some(end) } else",
           "defect": "An append takes the position of the decision before it."

@@ -3,7 +3,7 @@
 use std::io;
 
 use bincode::Options;
-use rtdb_effects::journal::{CommitError, Expectation};
+use rtdb_journal::{CommitError, Expectation};
 use rtdb_history::archive::{Refusal, SourceTip};
 use rtdb_typed::replication::observation::{Captured, PublicationSource, Request};
 use crate::{archive::{codec, MAX_BYTES}, closure, lifecycle::Destination};
@@ -161,7 +161,7 @@ impl<S: JournalSource + ?Sized> JournalWindow<'_, S> {
         let observed = Destination::attachment(self.journal).map_err(|error| CommitError::Unknown(held, error))?;
         let seen = Landed {
             same_birth: held.incarnation == self.journal.incarnation(),
-            at_checkpoint: matches!(held.position, rtdb_effects::journal::Position::Checkpoint(_)),
+            at_checkpoint: matches!(held.position, rtdb_journal::Position::Checkpoint(_)),
             same_destination: observed.id() == prior.id(),
             same_image: observed.predecessor() == Some(next),
             generation: observed.generation(),
@@ -358,7 +358,7 @@ pub async fn reconcile_observed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_effects::journal::Position;
+    use rtdb_journal::Position;
     use rtdb_history::archive::Relation;
     use sha2::{Digest as _, Sha256};
 

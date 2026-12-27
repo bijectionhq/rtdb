@@ -5,7 +5,7 @@ use rtdb_derivation::{
     checkpoint::{self, JournalPermit, JournalSource, PublicationJournal, Registration, Retirement},
     lifecycle::Destination,
 };
-use rtdb_effects::journal::{CommitError, Expectation, Position};
+use rtdb_journal::{CommitError, Expectation, Position};
 use rtdb_history::archive::Refusal;
 use rtdb_typed::replication::observation::{Captured, PublicationSource, Request};
 use rtdb_value::coord::Version;

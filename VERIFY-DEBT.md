@@ -11322,3 +11322,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(guidance): keep coverage callbacks in a simulation support crate (unverified)**
   Owes guidance unit tests, host and sim DST callback linkage with sancov, vopr_tree, production graph checks, unsafe inventory and proof ownership refresh. Also verify the wire base64 lock entry with a locked build.
+
+- **refactor(journal): separate local writer contracts from runtime effects (unverified)**
+  Owes locked journal, derivation, local-log, typed-memory and embedded settlement, recovery, rotation and guard tests, plus architecture and proof ownership checks.

@@ -11619,12 +11619,12 @@ rust/crates/guidance/src/lib.rs	write_bool	shell	thin guidance wrapper delegatin
 rust/crates/guidance/src/lib.rs	write_record_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	write_step_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	write_u64	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
-rust/crates/effects/src/journal.rs	append	shell	next_decision and ends_with decide around the publication
-rust/crates/effects/src/journal.rs	checkpoint	shell	holds_checkpoint decides after the publication
-rust/crates/effects/src/journal.rs	fmt	shell	words the failure of a commit
-rust/crates/effects/src/journal.rs	place	shell	maps a position to its kind and number
-rust/crates/effects/src/journal.rs	publish	shell	names_write decides over the receipt
-rust/crates/effects/src/journal.rs	source	shell	gives the cause of a failed commit
+rust/crates/journal/src/lib.rs	append	shell	next_decision and ends_with decide around the publication
+rust/crates/journal/src/lib.rs	checkpoint	shell	holds_checkpoint decides after the publication
+rust/crates/journal/src/lib.rs	fmt	shell	words the failure of a commit
+rust/crates/journal/src/lib.rs	place	shell	maps a position to its kind and number
+rust/crates/journal/src/lib.rs	publish	shell	names_write decides over the receipt
+rust/crates/journal/src/lib.rs	source	shell	gives the cause of a failed commit
 rust/crates/effects/src/lib.rs	certificate_cutoff	shell	host-effects checks the checked subtraction of the host lag and the minimum supplied to expiry
 rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runtime
 rust/crates/effects/src/lib.rs	deadline_tick	shell	the deadline uses the wall and monotonic ports of the same host

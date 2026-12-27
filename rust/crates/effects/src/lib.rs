@@ -24,7 +24,6 @@ mod certificate_end_step;
 pub mod core_dumps;
 pub mod cpu;
 pub mod deterministic;
-pub mod journal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deterministic_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

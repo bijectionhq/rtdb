@@ -4,7 +4,7 @@
 //! Checkpoints never consume a logical turn.
 use std::io;
 
-use rtdb_effects::journal::{
+use rtdb_journal::{
     AnswerGuard, CommitError, Expectation, Held, Journal, JournalDirectory, Kind, Position, Settlement,
     Write,
 };

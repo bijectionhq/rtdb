@@ -12,7 +12,8 @@ pub use rtdb_derivation::custody::{Obligation, Phase, RegistrationId, Rejection}
 use rtdb_derivation::custody::{Coverage, Locator, SourceIdentity};
 use sha2::{Digest as _, Sha256};
 
-use super::{CommitError, Expectation, decisions::AttachmentJournal, transitions::Source};
+use rtdb_journal::{CommitError, Expectation};
+use super::{decisions::AttachmentJournal, transitions::Source};
 use derivation_w40_step as step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -152,7 +153,7 @@ impl Registry {
 
     fn index(&self) -> io::Result<Option<State>> { Ok(self.held()?.cloned()) }
 
-    fn frame(&self, source: &dyn Source) -> io::Result<(State, u64, Option<super::AnswerGuard>)> {
+    fn frame(&self, source: &dyn Source) -> io::Result<(State, u64, Option<rtdb_journal::AnswerGuard>)> {
         let (snapshot, writer, revision) = source.custody_stamp()?;
         let (cut, guard) = source.guard_cut()?;
         if cut != snapshot { return Err(invalid()); }
@@ -165,7 +166,7 @@ impl Registry {
         Ok((State::new(identity, coverage), at, guard))
     }
 
-    fn admitted(&self, source: &dyn Source) -> io::Result<(State, u64, Option<super::AnswerGuard>)> {
+    fn admitted(&self, source: &dyn Source) -> io::Result<(State, u64, Option<rtdb_journal::AnswerGuard>)> {
         let (now, at, guard) = self.frame(source)?;
         let mut index = match self.index()? {
             Some(held) => held,
@@ -351,7 +352,8 @@ impl Publisher<'_> {
 #[test]
 fn lost_checkpoint_reply_resolves_from_the_reopened_destination() -> io::Result<()> {
     use rtdb_local_log::Directory;
-    use super::{LocalDatabase, Position};
+    use rtdb_journal::Position;
+    use super::LocalDatabase;
     let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     std::fs::create_dir(&root)?;
     let inventory = || Directory::new(root.join("inventory"));

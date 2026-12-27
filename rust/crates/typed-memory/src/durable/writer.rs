@@ -393,8 +393,8 @@ pub struct PendingReply<T> {
 /// whose decisions all happen to be held.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DecisionOutcome {
-    Held(super::Expectation),
-    Unknown(super::Expectation),
+    Held(rtdb_journal::Expectation),
+    Unknown(rtdb_journal::Expectation),
     Refused(u64),
     Unattempted(u64),
 }

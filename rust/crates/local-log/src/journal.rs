@@ -6,11 +6,11 @@ use logkeeper_effects::WallTime;
 use logkeeper_contract::Key32;
 use logkeeper_local::{Journal as LocalLog, PublicationError, simulation};
 pub use logkeeper_local::simulation::{Disk, File as SimFile};
-use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Held, Position, RekeyError, Settlement, Write};
+use rtdb_journal::{AnswerGuard, CommitError, Expectation, Held, Position, RekeyError, Settlement, Write};
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};
 
-use rtdb_effects::journal::{Journal, JournalDirectory, Kind, Replay};
+use rtdb_journal::{Journal, JournalDirectory, Kind, Replay};
 
 use crate::{Directory, site};
 use self::journal_step::{Registration, Standing};
@@ -241,7 +241,7 @@ mod tests {
 
     use super::{Disk, JournalDirectory, LocalLog, SimFile, Simulated, installation, registered};
     use crate::{Directory, site};
-    use rtdb_effects::journal::{CommitError, Held, Kind, Position, RekeyError, Settlement, Write};
+    use rtdb_journal::{CommitError, Held, Kind, Position, RekeyError, Settlement, Write};
     use rtdb_value::timestamp::Timestamp;
 
     #[derive(Default)]

@@ -2,7 +2,7 @@
 
 [RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds databases to Logkeeper's local client, keeper and register, in one of two ways.
 A standalone database keeps its decisions in log segments with signed frames, through the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs).
-A registered installation or a family keeps opaque images in the [journal](../../rust/crates/effects/src/journal.rs), which the [storage chapter](storage.md) describes.
+A registered installation or a family keeps opaque images in the [journal](../../rust/crates/journal/src/lib.rs), which the [storage chapter](storage.md) describes.
 The sections below hold for the standalone database unless they name an installation.
 The installed family profile admits 128 MiB images. The opaque journal limits each stored object to 256 MiB.
 
@@ -312,7 +312,7 @@ An administrator confirms the clock, or the host does with a time that an author
 A requested erase never waits for the clock.
 The replica compares local time to the authority's signed issue time at synchronization.
 The wrapping key stays outside the directory.
-An opaque journal reports its clock, confirms it and replaces its wrapping key through the [journal port](../../rust/crates/effects/src/journal.rs). The simulated journal has neither a clock nor a key and refuses all three as unsupported.
+An opaque journal reports its clock, confirms it and replaces its wrapping key through the [journal port](../../rust/crates/journal/src/lib.rs). The simulated journal has neither a clock nor a key and refuses all three as unsupported.
 The configuration and the open log clear their copies of the key and of the plain checkpoint image when they are dropped.
 
 ## Ledger ownership

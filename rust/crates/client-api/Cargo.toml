@@ -7,12 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-journal.workspace = true
 arrow-array.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 rtdb-derivation.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
