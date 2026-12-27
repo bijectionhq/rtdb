@@ -3,7 +3,7 @@ use std::{net::SocketAddr, sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::D
 
 use async_trait::async_trait;
 use bijection_effects::{Entropy, Monotonic};
-use rtdb_adapter_api::{AdminClient, CellClient, DataClient, RegionAdminClient};
+use rtdb_adapter_api::{AdminClient, RtdbClient, RegionAdminClient};
 use rtdb_client_api::schema::{Awaited, SchemaHost};
 use rtdb_net::Network;
 use rtdb_outbound::{TransportSecurity, grpc::GrpcOrigin};
@@ -148,7 +148,7 @@ impl Connections {
 
     pub(crate) fn turn(&self) -> Lane { self.channels.calls.turn() }
 
-    pub(crate) fn call(&self, lane: Lane) -> DataClient<Channel> { DataClient::new(self.channels.calls.channel(lane)) }
+    pub(crate) fn call(&self, lane: Lane) -> RtdbClient<Channel> { RtdbClient::new(self.channels.calls.channel(lane)) }
 
     pub(crate) fn operator(&self) -> rtdb_adapter_api::OperatorClient<Channel> {
         rtdb_adapter_api::OperatorClient::new(self.channels.calls.channel(self.turn()))
@@ -156,11 +156,10 @@ impl Connections {
 
     pub(crate) fn admin(&self, lane: Lane) -> AdminCalls { AdminClient::new(self.channels.calls.channel(lane)) }
 
-    pub(crate) fn cell(&self, lane: Lane) -> CellClient<Channel> { CellClient::new(self.channels.calls.channel(lane)) }
 
     pub(crate) fn region_admin(&self, lane: Lane) -> RegionAdminClient<Channel> { RegionAdminClient::new(self.channels.calls.channel(lane)) }
 
-    pub(crate) fn feed(&self) -> DataClient<Channel> { DataClient::new(self.channels.feed()) }
+    pub(crate) fn feed(&self) -> RtdbClient<Channel> { RtdbClient::new(self.channels.feed()) }
 }
 
 #[cfg(test)]

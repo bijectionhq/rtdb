@@ -8,7 +8,7 @@ use crate::cell::heads::route::{refused, test_fixtures::{
     Fixture, address, configured_reader, evidence_record, evidence_record_at, footprint_query, footprint_reader,
     query, reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 }};
-use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{TotalsQuery, DecodedSealedChanges}}, proto::{self, Empty, refusal::Reason}};
+use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{TotalsQuery, DecodedSealedChanges}}, proto::{self, Empty, Reason}};
 use crate::protocol::seal_evidence::seal_evidence;
 use rtdb_auth::{AuthConfig, Authenticator, LabelCoverage};
 use rtdb_budget::memory::MemoryBudget;
@@ -96,7 +96,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(checked.is_none());
     assert!(matches!(
         heads_reply[0].head.as_ref(),
-        Some(proto::head_evidence::Head::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))
+        Some(proto::head_evidence::Head::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::Unauthorized(_)), .. }))
     ));
     let open = proto::ChangesOpen { database_id: query(allowed).database_id, limit_groups: 10, ..Default::default() };
     let range = proto::SealedRange {
@@ -117,8 +117,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert_eq!(answer[1].database_id, malformed);
     assert_eq!(answer[2].database_id, query(denied).database_id);
     assert!(matches!(answer[0].outcome.as_ref(), Some(Outcome::Footprint(_))));
-    assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::InvalidRequest(_)), .. }))));
-    assert!(matches!(answer[2].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::InvalidRequest(_)), .. }))));
+    assert!(matches!(answer[2].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::Unauthorized(_)), .. }))));
     let current = fixture.log.head(&rtdb_log::log_address::log_ref(&address(allowed))).await.unwrap().unwrap().version.0;
     let lookup = |db, expected_head_version| TotalsQuery {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
@@ -139,7 +139,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         panic!("expected exact totals: {:?}", totals.contents);
     };
     assert!(tables.tables.is_empty(), "no table has a live row");
-    assert!(matches!(entries[1].outcome.as_ref(), Some(TotalsOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    assert!(matches!(entries[1].outcome.as_ref(), Some(TotalsOutcome::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::Unauthorized(_)), .. }))));
 
     let (entries, checked) = bound.table_storage_totals(vec![lookup(allowed, current + 1)]).await.into_parts();
     assert!(checked.is_some());
@@ -239,7 +239,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 
     let public = configured_reader(&["sealed"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await;
     let public = fixture.heads.bind(public, None);
-    let restricted = Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() });
+    let restricted = Reason::Unsupported(proto::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() });
     assert_eq!(public.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await.err(), Some(restricted.clone()));
     let unrestricted = fixture.heads.bind(reader(&["sealed"]).await, None);
     assert_eq!(unrestricted.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));

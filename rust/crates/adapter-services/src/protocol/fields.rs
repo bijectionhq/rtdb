@@ -388,7 +388,7 @@ mod tests {
         assert!(require_at_most(4, 4, kind, "size").is_ok());
         let refused = require_at_most(5, 4, kind, "size").unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&refused).unwrap();
-        let Some(proto::refusal::Reason::LimitExceeded(exceeded)) = refusal.reason else { panic!("a typed limit") };
+        let Some(proto::Reason::LimitExceeded(exceeded)) = refusal.reason() else { panic!("a typed limit") };
         assert_eq!((exceeded.kind(), exceeded.limit), (kind, Some(4)));
         let token = bytes::Bytes::from_static(b"next");
         assert!(require_token(None, 4, "token").is_ok());

@@ -17,7 +17,7 @@ mod in_place_w40_step;
 
 use super::{Done, Ordered, Request};
 use crate::protocol::decode::{admin::{DecodedDatabaseRestore, DecodedDatabaseSuspend}, cell::{DecodedRestore, DecodedResume}};
-use crate::protocol::proto::{self, refusal::Reason};
+use crate::protocol::proto::{self, Reason};
 use crate::protocol::{Outcome as Reply, lifecycle::unavailable, status::Refused};
 
 /// How often one attempt follows the head. Only an erase moves the head of a suspended database.
@@ -95,7 +95,7 @@ impl<'a> Stopped<'a> {
             database_id: Bytes::copy_from_slice(self.scope.database_id.0.as_bytes()),
             position: Some(self.fence.position), time_micros: self.fence.time_micros,
         };
-        Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(head), head_version: self.head_version, held: None })
+        Reason::HeadMoved(proto::HeadMoved { head: Some(head), head_version: self.head_version, held: None })
     }
 
     fn restore(&self) -> DecodedRestore {
@@ -258,7 +258,7 @@ mod tests {
     }
 
     fn head_moved(position: u64) -> Ordered<Done> {
-        Err(Refused::settled(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(wire(position)), ..Default::default() })))
+        Err(Refused::settled(Reason::HeadMoved(proto::HeadMoved { head: Some(wire(position)), ..Default::default() })))
     }
 
     async fn run(order: &DecodedDatabaseRestore, answers: impl IntoIterator<Item = Ordered<Done>>) -> (Ordered<proto::RestoreDone>, Vec<Request>) {

@@ -14,7 +14,7 @@ use rtdb_typed_model::{
 use rtdb_value::coord::{Cut, Version};
 use rtdb_wire::status::Status;
 
-use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}};
+use crate::{v1::tables as proto, status::{field_refused, invalid_request_status}};
 use changes_step::{Kind, Statement, Taken};
 
 /// Register a credential on a feed before registering interests under its handle.

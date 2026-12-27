@@ -112,7 +112,7 @@ fn the_same_request_again_has_the_same_decision() {
     let first = commit(&session, 1, vec![define()]);
     assert_eq!(commit(&session, 1, vec![define()]), first);
     let other = wait(session.submit(&request(1, vec![put(1, "other")])));
-    assert!(matches!(other, Ok(Decision::Refused { refusal: Refusal::KeyConflict, .. })));
+    assert!(matches!(other, Ok(Decision::Refused { refusal, .. }) if refusal.key_occupied()));
 }
 
 #[test]
@@ -344,7 +344,7 @@ fn a_request_that_was_never_sent_is_excluded_for_good() {
     let lost = request(2, vec![put(1, "a")]);
     assert_eq!(wait(session.settle(&lost)), Ok(Settlement::Excluded));
     assert_eq!(wait(session.settle(&lost)), Ok(Settlement::Excluded));
-    assert!(matches!(wait(session.submit(&lost)), Ok(Decision::Refused { refusal: Refusal::KeyConflict, .. })));
+    assert!(matches!(wait(session.submit(&lost)), Ok(Decision::Refused { refusal, .. }) if refusal.key_occupied()));
     assert_eq!(count(&session, ReadAt::Head), 0);
 }
 

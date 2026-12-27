@@ -1,5 +1,4 @@
-use futures::stream;
-use rtdb_adapter_api::{data::v1 as wire, typed};
+use rtdb_adapter_api::{v1::tables as wire, typed};
 use rtdb_typed_model::{
     model::Defined,
     submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Key, Mutation, Refusal, Submit, WindowSide},
@@ -26,42 +25,18 @@ impl Adapter {
         &mut self,
         body: wire::SubmitRequest,
     ) -> Result<SubmitTerminal> {
-        use wire::submit_reply::Outcome;
-
-        let request = self.request(stream::iter([body]));
-        let mut replies = match self.data.submit(request).await {
+        let request = self.request(body);
+        let receipt = match self.data.transact(request).await {
             Ok(reply) => reply.into_inner(),
             Err(status) => return Ok(SubmitTerminal::RefusalStatus(status)),
         };
-        let mut decided = None;
-        let reply = loop {
-            let reply = match replies.message().await {
-                Ok(reply) => {
-                    reply.ok_or("adapter submit stream ended before its terminal reply")?
-                }
-                Err(status) => return Ok(SubmitTerminal::RefusalStatus(status)),
-            };
-            if reply.database_id.as_ref() != self.target.id {
-                return Err("submit replied for another database".into());
-            }
-            match &reply.outcome {
-                Some(Outcome::Decided(progress)) => {
-                    typed::speculative_generation(
-                        progress
-                            .generation
-                            .as_ref()
-                            .ok_or("Decided lacks its generation")?,
-                    )?;
-                    if progress.position == 0 || decided.replace(progress.position).is_some() {
-                        return Err("invalid Decided progress".into());
-                    }
-                }
-                _ => break reply,
-            }
-        };
-        if replies.message().await?.is_some() {
-            return Err("extra submit reply after the terminal outcome".into());
-        }
+        let decided = receipt.publication.map(|progress| -> Result<u64> {
+            typed::speculative_generation(progress.generation.as_ref().ok_or("publication lacks its generation")?)?;
+            if progress.position == 0 { return Err("invalid publication position".into()); }
+            Ok(progress.position)
+        }).transpose()?;
+        let reply = receipt.terminal.ok_or("missing terminal decision")?;
+        if reply.database_id.as_ref() != self.target.id { return Err("receipt for another database".into()); }
         Ok(SubmitTerminal::Reply(reply, decided))
     }
 
@@ -105,9 +80,9 @@ impl Adapter {
                     let time = cut.time_micros.map(Timestamp);
                     // The writer signs one batch again as its commit advances. The span, chain and root never change.
                     let [id, genesis, batch] = seal.batch_fields().ok_or("malformed commit proof")?;
-                    let batch = batch.get(..SEAL_ORIGINAL_BYTES).ok_or("truncated batch")?;
+                    let sealed_batch = batch.get(..SEAL_ORIGINAL_BYTES).ok_or("truncated batch")?;
                     let original = wire::SealEvidence {
-                        proof: Some(wire::CommitProof::batch(id, genesis, batch)), kind: seal.kind,
+                        proof: Some(wire::CommitProof::batch(id, genesis, sealed_batch)), kind: seal.kind,
                     };
                     if let Some(previous) =
                         self.receipts.insert(position, (cut.clone(), original.clone()))
@@ -142,10 +117,9 @@ impl Adapter {
                     position: Version(answer.cut.and_then(|cut| cut.position).ok_or("an erased answer lacks its position")?),
                 }),
                 Outcome::ErasedLate(_) => return Err("the erase was not acknowledged by its in-flight deadline".into()),
-                Outcome::Decided(_) => return Err("Decided is not a terminal reply".into()),
                 Outcome::Validated(_) => Decision::Validated,
                 Outcome::Refusal(refusal) => {
-                    let reason = refusal.reason.ok_or("submit refusal lacks its reason")?;
+                    let reason = refusal.reason().ok_or("submit refusal lacks its reason")?;
                     refused(reason)?
                 }
             },

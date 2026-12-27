@@ -2,7 +2,7 @@ use bytes::Bytes;
 use rtdb_value::coord::DatabaseId;
 use rtdb_wire::admission_rule::{identifier_bytes, route_identifier};
 
-use crate::protocol::proto::refusal::{Gone, GoneCause, Reason, Rescope};
+use crate::protocol::proto::{Reason, refusal::{Gone, GoneCause, Rescope}};
 
 pub fn to_wire(database: DatabaseId) -> Bytes {
     Bytes::copy_from_slice(identifier_bytes(&database.0))

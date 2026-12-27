@@ -22,7 +22,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use crate::{carried::{self, RegionLossForm}, cell::v1 as wire};
+use crate::{carried::{self, RegionLossForm}, admin::observation::v1 as wire};
 use super::{
     observation::{Asked, Stale},
     recovery_certificate_step::{self, HeldRowsTag, StaleCause},
@@ -848,7 +848,7 @@ pub(crate) mod tests {
         let other = PoolSigner::new(1, &[20; 32]);
         let mut head = wire::HeadEvidence {
             version: 3,
-            scope: Some(crate::data::v1::ServingScope { cell: "partner".into(), pool: "p".into(), ..Default::default() }),
+            scope: Some(crate::v1::tables::ServingScope { cell: "partner".into(), pool: "p".into(), ..Default::default() }),
             ..Default::default()
         };
         let asked = Asked { challenge: [5; 32], now: Timestamp(1_000), max_age_micros: 100, max_ahead_micros: 10 };
@@ -868,7 +868,7 @@ pub(crate) mod tests {
         let sealed = |observation| {
             let mut head = wire::HeadEvidence {
                 version: 3,
-                scope: Some(crate::data::v1::ServingScope { cell: "partner".into(), pool: "p".into(), ..Default::default() }),
+                scope: Some(crate::v1::tables::ServingScope { cell: "partner".into(), pool: "p".into(), ..Default::default() }),
                 ..Default::default()
             };
             seal_regional_head(&mut head, observation, &pool).unwrap();

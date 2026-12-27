@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_cell::head_evidence::{BindingRefusal, ConfirmedHead, ConfirmedKind, NameGone, ParkedEvidence};
 use rtdb_cell::floor_evidence::FloorEvidence;
 
-use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
+use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, Moved, Reason, refusal::{Gone, GoneCause, Rescope}}};
 use address_step::{Unbound, tells};
 use crate::protocol::seal_evidence::{birth_evidence, exact_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
 
@@ -31,7 +31,7 @@ pub fn confirmed(
             }), restorable_floor)
         }
         ConfirmedKind::Moved { pool, route_generation } => return Err(moved(pool, route_generation)),
-        ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
+        ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::CutRetired { cut: Some(cut) })),
     };
     let scope = proto::ServingScope::placed(
         proto::ScopeRef { database_id: database_id.clone(), writer_epoch: head.writer_epoch.0 }, pool, cell,

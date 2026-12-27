@@ -12,8 +12,9 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Verb {
-    Read,
-    Submit,
+    Query,
+    Transact,
+    TxStatus,
     Changes,
     AdvanceRetentionFloor,
     Capabilities,
@@ -63,12 +64,12 @@ pub(crate) enum Work {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns work(verb)))]
 pub(crate) fn work(verb: Verb) -> Work {
     match verb {
-        Verb::Submit => Work::ChangesUnderKey,
+        Verb::Transact | Verb::TxStatus => Work::ChangesUnderKey,
         Verb::AdvanceRetentionFloor => Work::Changes,
         Verb::RetirePool | Verb::Drop | Verb::Restore
         | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
-        Verb::Read
+        Verb::Query
         | Verb::Changes
         | Verb::Capabilities | Verb::WatchSession
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain

@@ -1,5 +1,5 @@
 use prost::{Message, bytes::Bytes};
-use rtdb_adapter_api::{cell::v1::HeadsRequest, data::v1::HeadQuery};
+use rtdb_adapter_api::{admin::observation::v1::HeadsRequest, v1::tables::HeadQuery};
 
 #[test]
 fn cell_heads_uses_the_data_contract_and_preserves_wire_bytes() {
@@ -22,7 +22,7 @@ fn cell_heads_uses_the_data_contract_and_preserves_wire_bytes() {
 #[test]
 fn query_work_plan_receipt_round_trips_over_protobuf_wire_bytes() {
     use rtdb_adapter_api::{
-        data::v1::{QueryWork, query_work},
+        v1::tables::{QueryWork, query_work},
         typed::work::{plan_receipt_from_wire, plan_receipt_to_wire},
     };
     use rtdb_typed_model::planning::{

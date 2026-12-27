@@ -33,7 +33,7 @@ use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, WitnessHeaders}
 mod ingress_call_step;
 
 const MAX_STREAMS_PER_CLIENT: u32 = 128;
-const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
+const WATCH_SESSION: &str = "/rtdb.admin.v1.Admin/WatchSession";
 
 /// A passive RPC router. Backend channels are shared by all clients of this ingress.
 pub struct RoutedIngress {
@@ -129,7 +129,7 @@ impl RoutedIngress {
             let pool = admit_route(&mut request, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;
             let bounded = Verb::from_path(request.uri().path()).is_some_and(ingress_step::needs_witness);
-            let route = ingress_step::forward(request.uri().path() == rtdb_wire::data_paths::CHANGES);
+            let route = ingress_step::forward(request.uri().path() == rtdb_wire::rtdb_paths::CHANGES);
             let WitnessHeaders { ask_pool, report_deadline } = ingress_step::witness_headers(
                 watch, request.headers().get(DELEGATION_HEADER).map(|value| value == "forward"),
             );
@@ -191,7 +191,7 @@ impl RoutedIngress {
         use crate::protocol::{decode::data::checked_codec, proto};
         use futures::StreamExt as _;
         let monotonic = Arc::clone(self.effects.monotonic());
-        let call = move |request: tonic::Request<tonic::Streaming<proto::ChangesCommand>>| async move {
+        let call = move |request: tonic::Request<tonic::Streaming<rtdb_adapter_api::v1::ChangesRequest>>| async move {
             let (metadata, _, commands) = request.into_parts();
             let (forwarded, mut failed) = forwarded_commands(commands);
             let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
@@ -332,7 +332,7 @@ mod tests {
     use prost::Message;
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_domain::names::CellName;
-    use rtdb_wire::{data_paths::READ as DATA_READ, pool_relay::OWNER_RELAY_FEATURE};
+    use rtdb_wire::{rtdb_paths::QUERY as DATA_READ, pool_relay::OWNER_RELAY_FEATURE};
     use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{DATABASE_TARGET_HEADER, DatabaseTarget, POOL_TARGET_HEADER, target_database, target_owner_feed}};
     use rtdb_cell_records::routing::Candidate;
     use rtdb_value::coord::DatabaseId;
@@ -340,29 +340,29 @@ mod tests {
 
     #[test]
     fn a_lost_forwarded_exchange_keeps_its_transport_code_and_typed_effect() {
-        use rtdb_adapter_api::data::v1::refusal::{Effect, Reason};
+        use rtdb_adapter_api::v1::tables::{Reason, refusal::{Effect}};
 
-        use rtdb_wire::data_paths;
-        use rtdb_adapter_api::{admin_paths, cell_paths};
+        use rtdb_wire::rtdb_paths;
+        use rtdb_adapter_api::{admin_paths};
 
         for (path, expected) in [
             (DATA_READ, Effect::NotApplied),
             (WATCH_SESSION, Effect::NotApplied),
-            (cell_paths::SERVING_SCOPE, Effect::NotApplied),
-            (data_paths::SUBMIT, Effect::MayHaveApplied),
+            (admin_paths::SERVING_SCOPE, Effect::NotApplied),
+            (rtdb_paths::TRANSACT, Effect::MayHaveApplied),
             (admin_paths::CREATE_DATABASE, Effect::MayHaveApplied),
         ] {
             let status = unknown_transport_status("lost exchange", forwarded_effect(path));
             assert_eq!(status.code(), tonic::Code::Unknown);
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert_eq!(refusal.effect, expected as i32);
-            assert!(matches!(refusal.reason, Some(Reason::Unavailable(_))));
+            assert!(matches!(refusal.reason(), Some(Reason::Unavailable(_))));
         }
     }
 
     #[test]
     fn a_forwarded_call_that_reaches_its_deadline_says_so_and_keeps_its_effect() {
-        use rtdb_adapter_api::data::v1::refusal::Effect;
+        use rtdb_adapter_api::v1::tables::refusal::Effect;
 
         #[derive(Debug)]
         struct Wrapped(tonic::TimeoutExpired);
@@ -372,7 +372,7 @@ mod tests {
         impl std::error::Error for Wrapped {
             fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.0) }
         }
-        for (path, effect) in [(DATA_READ, Effect::NotApplied), (rtdb_wire::data_paths::SUBMIT, Effect::MayHaveApplied)] {
+        for (path, effect) in [(DATA_READ, Effect::NotApplied), (rtdb_wire::rtdb_paths::TRANSACT, Effect::MayHaveApplied)] {
             let status = lost_call(&Wrapped(tonic::TimeoutExpired(())), forwarded_effect(path));
             assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{path}");
             assert_eq!(crate::protocol::status::decode_status_refusal(&status).unwrap().effect(), effect, "{path}");
@@ -386,27 +386,27 @@ mod tests {
 
     #[test]
     fn a_recovery_certificate_read_needs_a_witness_like_every_writer_port_read() {
-        use rtdb_wire::data_paths;
+        use rtdb_wire::rtdb_paths;
 
         for path in [DATA_READ] {
             assert!(Verb::from_path(path).is_some_and(ingress_step::needs_witness), "{path}");
         }
-        for path in [data_paths::SUBMIT, data_paths::CHANGES, "/rtdb.data.v1.Data/Unknown"] {
+        for path in [rtdb_paths::TRANSACT, rtdb_paths::CHANGES, "/rtdb.v1.Rtdb/Unknown"] {
             assert!(!Verb::from_path(path).is_some_and(ingress_step::needs_witness), "{path}");
         }
     }
 
     #[test]
     fn an_ingress_refusal_leaves_only_a_keyed_write_or_an_order_unsettled() {
-        use rtdb_wire::data_paths;
-        use rtdb_adapter_api::{admin_paths, cell_paths, data::v1::refusal::{Effect, Reason}};
+        use rtdb_wire::rtdb_paths;
+        use rtdb_adapter_api::{admin_paths, v1::tables::{Reason, refusal::{Effect}}};
 
         for (path, expected) in [
-            (data_paths::SUBMIT, Effect::MayHaveApplied),
+            (rtdb_paths::TRANSACT, Effect::MayHaveApplied),
             (DATA_READ, Effect::NotApplied),
             (admin_paths::CREATE_DATABASE, Effect::MayHaveApplied),
             (admin_paths::DELETE_DATABASE, Effect::MayHaveApplied),
-            (cell_paths::HEADS, Effect::NotApplied),
+            (admin_paths::HEADS, Effect::NotApplied),
         ] {
             for sent in [false, true] {
                 let status = ingress_refusal(Verb::from_path(path), forbidden_status("another pool"), sent);
@@ -414,7 +414,7 @@ mod tests {
                 let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
                 assert_eq!(refusal.effect(), expected, "{path}");
                 assert_eq!(refusal.appended_nothing, expected == Effect::MayHaveApplied && !sent, "{path}");
-                assert!(matches!(refusal.reason, Some(Reason::Forbidden(_))));
+                assert!(matches!(refusal.reason(), Some(Reason::Forbidden(_))));
             }
         }
     }
@@ -459,7 +459,7 @@ mod tests {
         };
 
         {
-            let (path, feature) = ("/rtdb.data.v1.Data/Changes", OWNER_RELAY_FEATURE);
+            let (path, feature) = ("/rtdb.v1.Rtdb/Changes", OWNER_RELAY_FEATURE);
             let mut routed = request(path, &owner, Some(&home));
             assert_eq!(admit_route(&mut routed, &client, now, None).unwrap(), owner);
             let metadata = MetadataMap::from_headers(routed.into_parts().0.headers);
@@ -482,7 +482,7 @@ mod tests {
                 tonic::Code::PermissionDenied,
             );
         }
-        for path in [DATA_READ, "/rtdb.data.v1.Data/Submit", WATCH_SESSION, "/rtdb.data.v1.Data/ChangesOther"] {
+        for path in [DATA_READ, "/rtdb.v1.Rtdb/Transact", WATCH_SESSION, "/rtdb.v1.Rtdb/ChangesOther"] {
             let mut refused = request(path, &owner, Some(&home));
             assert_eq!(admit_route(&mut refused, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
             let mut direct = request(path, &home, None);
@@ -491,7 +491,7 @@ mod tests {
         }
 
         // The ingress adds no name to a Cell call and removes none, so the serving node judges what the caller named.
-        for path in [WATCH_SESSION, rtdb_adapter_api::cell_paths::HEADS, rtdb_adapter_api::admin_paths::CREATE_DATABASE] {
+        for path in [WATCH_SESSION, rtdb_adapter_api::admin_paths::HEADS, rtdb_adapter_api::admin_paths::CREATE_DATABASE] {
             let mut relayed = request(path, &home, None);
             admit_route(&mut relayed, &client, now, None).unwrap();
             assert_eq!(relayed.headers().get_all("x-rtdb-require").iter().collect::<Vec<_>>(), ["typed.positioned-witness-events"], "{path}");
@@ -502,22 +502,22 @@ mod tests {
             admit_route(&mut unknown, &client, now, None).unwrap();
             let refused = crate::protocol::requirement::require_known_features(unknown.headers()).unwrap_err();
             let detail = crate::protocol::status::decode_status_refusal(&refused).unwrap();
-            assert!(matches!(detail.reason,
-                Some(rtdb_adapter_api::data::v1::refusal::Reason::Unsupported(feature)) if feature.feature == "typed.future"), "{path}");
+            assert!(matches!(detail.reason(),
+                Some(rtdb_adapter_api::v1::tables::Reason::Unsupported(feature)) if feature.feature == "typed.future"), "{path}");
         }
     }
 
     #[test]
     fn ingress_rejects_all_private_directory() {
-        use rtdb_wire::data_paths;
+        use rtdb_wire::rtdb_paths;
 
         for path in rtdb_wire::peer_paths::DIRECTORY {
             let status = refuse_private_exchange(path).unwrap_err();
             assert_eq!(status.code(), tonic::Code::PermissionDenied, "{path}");
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-            assert_eq!(refusal.effect, rtdb_adapter_api::data::v1::refusal::Effect::NotApplied as i32);
+            assert_eq!(refusal.effect, rtdb_adapter_api::v1::tables::refusal::Effect::NotApplied as i32);
         }
-        for path in [DATA_READ, data_paths::CHANGES, data_paths::SUBMIT, WATCH_SESSION] {
+        for path in [DATA_READ, rtdb_paths::CHANGES, rtdb_paths::TRANSACT, WATCH_SESSION] {
             refuse_private_exchange(path).unwrap();
         }
     }

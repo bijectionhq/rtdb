@@ -8,7 +8,7 @@ use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version}, timestamp::Timesta
 use rtdb_wire::status::Status;
 
 use super::invalid;
-use crate::{data::v1 as proto, status::field_refused};
+use crate::{v1::tables as proto, status::field_refused};
 
 /// Reads the outcome back. A part that the evidence cannot express is refused, so nothing in the reply escapes the commitment.
 pub fn applied(database: DatabaseId, wire: &proto::Applied) -> Result<Evidence, Status> {

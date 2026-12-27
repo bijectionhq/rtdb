@@ -11,7 +11,7 @@ use rtdb_value::timestamp::Timestamp;
 use super::{BoundHeads, covers, reach_step::CellRead};
 use crate::cell::heads::address_step::end_micros;
 use crate::protocol::{Outcome as Reply, decode::cell::DecodedDatabaseEnd, gone, lifecycle::refusal};
-use crate::protocol::proto::{self, Empty, refusal::{GoneCause, Reason}};
+use crate::protocol::proto::{self, Empty, Reason, refusal::{GoneCause}};
 
 /// How a database ended: the envelope that the pool signed, and beside it, unsigned, what a loss lost.
 #[derive(Clone, Debug, PartialEq)]

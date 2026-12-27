@@ -6,18 +6,16 @@ use rtdb_grpc::{admission::AdmittedService, router::GrpcPathRouter};
 pub mod codec;
 pub mod dispatch;
 
-/// The data and cell APIs each have a companion peer service.
-/// Install all five admitted surfaces together on the shared listener.
+/// One Rtdb service, one Admin service and the authenticated peer directory.
 pub struct AdapterServer {
-    pub data: AdmittedService,
+    pub rtdb: AdmittedService,
     pub directory: AdmittedService,
-    pub cell: AdmittedService,
     pub admin: AdmittedService,
 }
 
 impl AdapterServer {
     pub fn register(self, router: &mut GrpcPathRouter) {
-        for service in [self.data, self.directory, self.cell, self.admin] {
+        for service in [self.rtdb, self.directory, self.admin] {
             router.register_admitted(service);
         }
     }

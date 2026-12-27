@@ -294,7 +294,7 @@ fn codec_round_trips_membership_interval_sets_and_refuses_unordered_or_overlappi
         edit(&mut union.selectors[0].interval_set.as_mut().unwrap().intervals);
         let status = predicate(Some(&malformed)).unwrap_err();
         let refusal = proto::Refusal::decode(status.details()).unwrap();
-        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidPredicate(_))));
+        assert!(matches!(refusal.reason(), Some(proto::Reason::InvalidPredicate(_))));
     };
     invalid(|ranges| ranges.reverse());
     invalid(|ranges| {
@@ -1320,7 +1320,7 @@ fn instant_valid_mode_round_trips_and_unknown_modes_refuse() {
 
 #[test]
 fn a_value_keeps_the_sign_of_its_zeros_and_no_field_is_dropped() {
-    use crate::data::v1::typed_value::{self as wire, Value as Wire};
+    use crate::v1::tables::typed_value::{self as wire, Value as Wire};
     let point = Value::Point { lon: F64(-0.0), lat: F64(0.0) };
     let sent = value_to_wire(&point);
     assert_ne!(sent.encode_to_vec(), value_to_wire(&Value::Point { lon: F64(0.0), lat: F64(0.0) }).encode_to_vec());

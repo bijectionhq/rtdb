@@ -26,7 +26,7 @@ impl Announced {
     }
 }
 
-impl DataService {
+impl RtdbService {
     pub(super) async fn announce(&self, admitted: &Admitted, call: &ReadCall) -> Result<Announced, Status> {
         let witness = if admitted.routed_delivery() {
             Some(origin_witness(call.database().serving()).await?)

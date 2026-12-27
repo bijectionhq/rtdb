@@ -22,8 +22,7 @@ pub fn foreign_anomaly(status: &Status) -> Anomaly {
 }
 
 pub fn as_status(kind: &Kind, detail: Error) -> Status {
-    let cause = u8::try_from(detail.kind).ok().and_then(public::detail);
-    let status = Status::new(grpc_code(kind, cause), &detail.message);
+    let status = Status::new(grpc_code(kind, None), &detail.message);
     with_error_detail(status, detail)
 }
 
@@ -36,8 +35,9 @@ pub fn with_error_detail(mut status: Status, detail: Error) -> Status {
 }
 
 pub fn anomaly(native: Anomaly) -> Status {
-    let kind = native.kind.clone();
-    as_status(&kind, detail(native))
+    let code = grpc_code(&native.kind, native.code.detail);
+    let error = detail(native);
+    with_error_detail(Status::new(code, &error.message), error)
 }
 
 /// The status of `error` that also carries `details`, the encoded refusal of the protocol that answers it.

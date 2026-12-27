@@ -57,7 +57,7 @@ holds_read_after_quarantine, owed_counters_abandoned), fork\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool), settle_member (pool, node, instance, because),\n\
 read_pool_kek (pool) or rotate_pool_kek (pool, replaces); see `admin::Request`.\n\
-drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.cell.v1. Then decide\n\
+drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.admin.observation.v1. Then decide\n\
 whether anything obliges you to keep the data. Then send drop with writer_epoch, the epoch in the suspension receipt, and\n\
 statement, which names dropped, listed, restore (the hidden restore digest or null), and coverage. A family coverage carries\n\
 statement, 32 bytes that name your own record of the decision, and fence_version, the fence version in the same receipt, or\n\
@@ -103,7 +103,7 @@ silent for up to its hint_ttl_secs (30 s) plus the time of its start, and the ca
 before you name a silent keeper, and name only one whose instance is terminated for good. The successor holds nothing\n\
 that was written after the surviving point. The declaration also ends the lost log for good. The\n\
 last part of the lost log and its keys are destroyed once RTDB recorded what was lost: the version up to which the successor\n\
-goes on, and the ids of the retention pins that ended with the database. DatabaseEnd of rtdb.cell.v1 answers both. RTDB asks\n\
+goes on, and the ids of the retention pins that ended with the database. DatabaseEnd of rtdb.admin.observation.v1 answers both. RTDB asks\n\
 nobody before that. No RTDB command reads the lost commits back, and a copy of the bucket or of a keeper's disk is encrypted.\n\
 So if somebody needs the last commits, save them as readable data before you declare the loss.\n\
 If the keepers of the segment before are lost for good as well, and no checkpoint covers its end, the call is refused. Then\n\
@@ -207,7 +207,7 @@ nothing. 10 the database lives, 11 the id was retired before any birth, 12 it en
 13 the head could not be read, which says nothing, also for a missing object, 1 the command itself failed. It needs only\n\
 s3:GetObject on that key.\n\
 birth-look reads the same object with the same credentials and right, and prints the birth of the database as its first\n\
-writer signed it, and nothing else of the head: birth_evidence is the message rtdb.cell.v1.BirthEvidence in hexadecimal. It\n\
+writer signed it, and nothing else of the head: birth_evidence is the message rtdb.admin.observation.v1.BirthEvidence in hexadecimal. It\n\
 names the parent of a fork with its cut and time, the feed key and the statement of the creator, and is meant for the operator\n\
 only: don't hand it on. It holds a salted digest of the audience and not the salt, so no guess can be tested with it. It\n\
 serves an operator of the storage domain who doesn't own the database. Check the signing keys before you rely on it. It exits\n\

@@ -1,9 +1,9 @@
 use rtdb_value::error::public;
 use bytes::Bytes;
 use prost::Message;
-use rtdb_adapter_api::data::v1::{
+use rtdb_adapter_api::v1::tables::{
     self as wire, answer::{Answer, Rows}, read_reply::Outcome,
-    refusal::{LimitKind, Reason},
+    Reason, refusal::{LimitKind},
 };
 use rtdb_typed_model::model::Value;
 use rtdb_value::coord::{DatabaseId, Version};
@@ -60,11 +60,7 @@ fn a_foreign_reply_cannot_report_a_refusal_or_a_missing_outcome() {
         let reply = wire::ReadReply { database_id: vec![id; 16].into(), outcome };
         judge(&read, reply)
     };
-    let refusal = Some(Outcome::Refusal(wire::Refusal {
-        reason: Some(Reason::ReadOvertaken(wire::Empty {})),
-        effect: wire::refusal::Effect::NotApplied as i32,
-        ..Default::default()
-    }));
+    let refusal = Some(Outcome::Refusal(wire::Refusal::from_reason(Reason::ReadOvertaken(wire::Empty {}), wire::refusal::Effect::NotApplied as i32)));
     assert_eq!(deliver(8, refusal.clone()), Err(ReadError::SelectionUnavailable));
     assert_eq!(deliver(8, None), Err(ReadError::SelectionUnavailable));
     assert_eq!(deliver(7, refusal), Err(ReadError::ErasedSinceBasis));
@@ -194,9 +190,7 @@ fn a_zero_byte_extends_a_cursor_even_when_valid_time_goes_backwards() {
 
 #[test]
 fn primary_rows_separates_lost_selections_from_retryable_routes() {
-    let read = |reason| ReadError::from(wire::Refusal {
-        reason: Some(reason), effect: wire::refusal::Effect::NotApplied as i32, ..Default::default()
-    });
+    let read = |reason| ReadError::from(wire::Refusal::from_reason(reason, wire::refusal::Effect::NotApplied as i32));
     for reason in [
         Reason::BasisRetired(Default::default()), Reason::HistoryTruncated(Default::default()),
         Reason::IncompleteHistory(Default::default()), Reason::Gone(Default::default()),
@@ -212,12 +206,12 @@ fn primary_rows_separates_lost_selections_from_retryable_routes() {
         (Reason::WriterEpochStale(Default::default()), "unavailable"),
         (Reason::Fenced(Default::default()), "unavailable"),
         (Reason::NotWriter(Default::default()), "unavailable"),
-        (Reason::Redirect(Default::default()), "redirect"),
-        (Reason::SealUnavailable(Default::default()), "seal_unavailable"),
-        (Reason::Suspended(Default::default()), "suspended"),
+        (Reason::Redirect(Default::default()), "unavailable"),
+        (Reason::SealUnavailable(Default::default()), "unavailable"),
+        (Reason::Suspended(Default::default()), "unavailable"),
         (Reason::NotResident(Default::default()), "unavailable"),
-        (Reason::Moved(Default::default()), "moved"),
-        (Reason::SpanBusy(Default::default()), "span_busy"),
+        (Reason::Moved(Default::default()), "unavailable"),
+        (Reason::SpanBusy(Default::default()), "overloaded"),
     ] {
         assert_eq!(read(reason), ReadError::Transient(name));
     }
@@ -232,13 +226,11 @@ fn primary_rows_separates_lost_selections_from_retryable_routes() {
 
 #[test]
 fn primary_rows_preserves_selection_and_route_diagnostics() {
-    let refusal = |reason| ReadError::from(wire::Refusal {
-        reason: Some(reason), effect: wire::refusal::Effect::NotApplied as i32, ..Default::default()
-    });
+    let refusal = |reason| ReadError::from(wire::Refusal::from_reason(reason, wire::refusal::Effect::NotApplied as i32));
     assert_eq!(refusal(Reason::UnknownTable(Default::default())), ReadError::SelectionUnavailable);
     assert_eq!(refusal(Reason::Undone(Default::default())), ReadError::SelectionUnavailable);
-    assert_eq!(refusal(Reason::Redirect(Default::default())), ReadError::Transient("redirect"));
-    assert_eq!(refusal(Reason::Moved(Default::default())), ReadError::Transient("moved"));
+    assert_eq!(refusal(Reason::Redirect(Default::default())), ReadError::Transient("unavailable"));
+    assert_eq!(refusal(Reason::Moved(Default::default())), ReadError::Transient("unavailable"));
 }
 
 #[test]
@@ -246,13 +238,9 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
     use wire::refusal::{Effect, LimitExceeded};
 
     let admit = |refusal| judge(&request(), reply(Outcome::Refusal(refusal))).unwrap_err();
-    let valid = wire::Refusal {
-        reason: Some(Reason::LimitExceeded(LimitExceeded {
+    let valid = wire::Refusal::from_reason(Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::PageBytes as i32, limit: Some(11), ..Default::default()
-        })),
-        effect: Effect::NotApplied as i32,
-        ..Default::default()
-    };
+        }), Effect::NotApplied as i32);
     assert!(admit(valid.clone()).page_size_exceeded());
     for kind in [i32::MIN, 0, LimitKind::PageSize as i32, i32::MAX] {
         assert!(!(ReadError::LimitExceeded { kind, limit: Some(11) }).page_size_exceeded());
@@ -270,11 +258,9 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
 
 #[test]
 fn erasure_and_byte_limits_survive_refusal_admission() {
-    let refusal = |reason| judge(&request(), reply(Outcome::Refusal(wire::Refusal {
-        reason: Some(reason), effect: wire::refusal::Effect::NotApplied as i32, ..Default::default()
-    }))).unwrap_err();
+    let refusal = |reason| judge(&request(), reply(Outcome::Refusal(wire::Refusal::from_reason(reason, wire::refusal::Effect::NotApplied as i32)))).unwrap_err();
     assert_eq!(refusal(Reason::ReadOvertaken(wire::Empty {})), ReadError::ErasedSinceBasis);
-    let busy = |code: &str| refusal(Reason::Busy(wire::refusal::Busy { code: code.into(), ..Default::default() }));
+    let busy = |code: &str| refusal(Reason::Busy(wire::Busy { code: code.into(), ..Default::default() }));
     let erased = ERASED_SINCE_BASIS;
     assert_eq!(busy(erased), ReadError::ErasedSinceBasis);
     let extended = format!("{erased}-other");
@@ -311,11 +297,7 @@ fn erasure_and_byte_limits_survive_refusal_admission() {
 fn both_transports_keep_the_exact_busy_name_separate_from_the_message() {
     let erased = ERASED_SINCE_BASIS;
     for code in [format!("{erased}é"), format!("x{erased}"), erased.to_uppercase()] {
-        let refusal = wire::Refusal {
-            reason: Some(Reason::Busy(wire::refusal::Busy { code: code.clone(), ..Default::default() })),
-            effect: wire::refusal::Effect::NotApplied as i32,
-            ..Default::default()
-        };
+        let refusal = wire::Refusal::from_reason(Reason::Busy(wire::Busy { code: code.clone(), ..Default::default() }), wire::refusal::Effect::NotApplied as i32);
         let direct = judge(&request(), reply(Outcome::Refusal(refusal)));
         assert_eq!(direct, Err(ReadError::Busy(code.clone())));
         let status = ReadStatus::encode_busy(&code, erased);

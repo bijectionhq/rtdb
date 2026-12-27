@@ -1,9 +1,5 @@
-//! What each number of a refusal on the wire means, in both directions: the kind of an error, its effect, its limit, the
-//! overloaded dimension, the stock, the cause of a move and the remedy.
-//!
-//! The public code registry refines plain rows while this table determines their behavioral kind.
-//! Unknown numbers have no row.
-//! `verification/verus/error_table` mounts this file.
+//! Effect, limits, diagnostic payloads and remedies for the shared error envelope.
+//! The caller action comes from Anomaly::class.
 
 #![allow(unexpected_cfgs)]
 // The prover reads a match, and no combinator of Option.
@@ -89,7 +85,7 @@ pub fn limit_of(number: i32) -> Option<LimitKind> {
     }
 }
 
-/// The number of `rtdb.data.v1.Refusal.LimitKind` that names `limit`.
+/// The number of `rtdb.v1.tables.Refusal.LimitKind` that names `limit`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures refused_limit_of(out) == Some(limit)))]
 pub fn refused_limit_number(limit: LimitKind) -> i32 {
     match limit {
@@ -199,25 +195,6 @@ pub fn move_cause_of(number: i32) -> Option<PublicationMoveCause> {
     }
 }
 
-/// What the number of an error's kind says: the kind, or which detail names the rest of it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Row {
-    Plain(Kind),
-    Limit,
-    Overload,
-    MoveCause,
-    Receipt,
-    Abandoned,
-    StagedErased,
-    StagedRestored,
-    Unit,
-    Moved,
-    NotHere,
-    /// No kind, or one that this build does not know.
-    Unknown,
-}
-
 /// How a staged publication ended, as an error carries it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -228,31 +205,16 @@ pub struct Release {
     pub released_bytes: Option<u64>,
 }
 
-/// Where the route of an error points.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum RouteForm {
-    Gone,
-    Moved { pool: String, route_generation: u64 },
-    /// An empty redirect names no node.
-    NotHere { redirect: String },
-    WriterClosing,
-    NoWriter,
-    NotSeat,
-}
-
 /// The fields of an error that say its kind.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct KindForm {
-    pub number: i32,
     pub limit: Option<i32>,
     pub overload: Option<i32>,
     pub move_cause: Option<i32>,
     pub receipt_position: Option<u64>,
     pub release: Option<Release>,
     pub erased_unit: Option<Vec<u8>>,
-    pub route: Option<RouteForm>,
 }
 
 /// The fields of a remedy.
@@ -281,230 +243,6 @@ pub open spec fn no_spare_values(form: RemedyForm) -> bool {
     &&& (form.cause != 13 ==> form.restore_id is None)
 }
 
-/// `row` is the row of `kind`.
-pub open spec fn names(row: Row, kind: Kind) -> bool {
-    match row {
-        Row::Plain(plain) => plain == kind,
-        Row::Limit => kind matches Kind::Incorrect(leaf) && leaf is LimitExceeded,
-        Row::Overload => kind matches Kind::Busy(leaf) && leaf is Overloaded,
-        Row::MoveCause => kind matches Kind::Conflict(leaf) && leaf is PublicationMoved,
-        Row::Receipt => kind matches Kind::Conflict(leaf) && leaf is RetryUnverifiable,
-        Row::Abandoned => kind matches Kind::Conflict(leaf) && leaf is PublicationAbandoned,
-        Row::StagedErased => kind matches Kind::Conflict(leaf) && leaf is StagedErased,
-        Row::StagedRestored => kind matches Kind::Conflict(leaf) && leaf is StagedRestored,
-        Row::Unit => kind matches Kind::Conflict(leaf) && leaf is Erased,
-        Row::Moved => kind matches Kind::Route(leaf) && leaf is Moved,
-        Row::NotHere => kind matches Kind::Route(leaf) && leaf is NotHere,
-        Row::Unknown => false,
-    }
-}
-
-/// Both are one kind, where a list or a text is compared by its items.
-pub open spec fn one_kind(left: Kind, right: Kind) -> bool {
-    match (left, right) {
-        (Kind::Conflict(ConflictKind::Erased { unit: a }), Kind::Conflict(ConflictKind::Erased { unit: b })) => a@ == b@,
-        (Kind::Route(RouteRefusal::Moved { pool: a, generation: m }), Kind::Route(RouteRefusal::Moved { pool: b, generation: n })) =>
-            a@ == b@ && m == n,
-        (Kind::Route(RouteRefusal::NotHere { redirect: Some(a) }), Kind::Route(RouteRefusal::NotHere { redirect: Some(b) })) =>
-            a@ == b@,
-        _ => left == right,
-    }
-}
-
-/// The values of a kind that a node can have found: a position of the log, bytes that were released, a named node.
-pub open spec fn tellable(kind: Kind) -> bool {
-    match kind {
-        Kind::Conflict(ConflictKind::RetryUnverifiable { position }) => position > 0,
-        Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }) => position > 0 && released_bytes > 0,
-        Kind::Conflict(ConflictKind::StagedErased { position, released_bytes }) => position > 0 && released_bytes != Some(0u64),
-        Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }) => cap < position && released_bytes > 0,
-        Kind::Route(RouteRefusal::Moved { pool, .. }) => pool@.len() > 0,
-        Kind::Route(RouteRefusal::NotHere { redirect: Some(node) }) => node@.len() > 0,
-        _ => true,
-    }
-}
-
-impl KindForm {
-    /// The fields say `kind`, with every value of it.
-    pub open spec fn says(self, kind: Kind) -> bool {
-        &&& names(row_of(self.number), kind)
-        &&& match kind {
-            Kind::Incorrect(IncorrectKind::LimitExceeded(limit)) => self.limit matches Some(number) && limit_of(number) == Some(limit),
-            Kind::Busy(BusyKind::Overloaded(dimension)) => self.overload matches Some(number) && overload_of(number) == Some(dimension),
-            Kind::Conflict(ConflictKind::PublicationMoved { cause }) => self.move_cause matches Some(number) && move_cause_of(number) == Some(cause),
-            Kind::Conflict(ConflictKind::RetryUnverifiable { position }) => self.receipt_position == Some(position),
-            Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }) =>
-                self.release == Some(Release { position, cap: None, released_bytes: Some(released_bytes) }),
-            Kind::Conflict(ConflictKind::StagedErased { position, released_bytes }) =>
-                self.release == Some(Release { position, cap: None, released_bytes }),
-            Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }) =>
-                self.release == Some(Release { position, cap: Some(cap), released_bytes: Some(released_bytes) }),
-            Kind::Conflict(ConflictKind::Erased { unit }) => self.erased_unit matches Some(told) && told@ == unit@,
-            Kind::Route(RouteRefusal::Moved { pool, generation }) =>
-                self.route matches Some(RouteForm::Moved { pool: told, route_generation }) && told@ == pool@ && route_generation == generation,
-            Kind::Route(RouteRefusal::NotHere { redirect }) =>
-                self.route matches Some(RouteForm::NotHere { redirect: told }) && match redirect {
-                    Some(node) => told@ == node@,
-                    None => told@.len() == 0,
-                },
-            _ => true,
-        }
-    }
-}
-
-}
-
-/// The number of `rtdb.error.v1.ErrorKind` for `kind`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures names(row_of(out), *kind)))]
-pub fn kind_number(kind: &Kind) -> i32 {
-    match kind {
-        Kind::Incorrect(leaf) => match leaf {
-            IncorrectKind::Invalid => 1,
-            IncorrectKind::NumericValueOutOfRange => 4,
-            IncorrectKind::LimitExceeded(_) => 12,
-            IncorrectKind::RowPageUnbounded => 204,
-        },
-        Kind::NotFound(leaf) => match leaf {
-            NotFoundKind::NotFound => 14,
-            NotFoundKind::Database => 15,
-            NotFoundKind::KeyExpired => 54,
-            NotFoundKind::NotRetained => 194,
-        },
-        Kind::Unsupported(leaf) => match leaf {
-            UnsupportedKind::Unsupported => 13,
-            UnsupportedKind::BehindSchema => 95,
-        },
-        Kind::Forbidden(leaf) => match leaf {
-            ForbiddenKind::PermissionDenied => 18,
-            ForbiddenKind::AuthenticationFailed => 19,
-            ForbiddenKind::NoMatchingRule => 20,
-        },
-        Kind::Conflict(leaf) => match leaf {
-            ConflictKind::Conflict => 21,
-            ConflictKind::OptimisticConflict => 22,
-            ConflictKind::SerializationFailure => 23,
-            ConflictKind::RankedContinuationStale => 155,
-            ConflictKind::ReadExpired => 26,
-            ConflictKind::CutUndone => 30,
-            ConflictKind::Fenced => 60,
-            ConflictKind::BirthPoolUncovered => 201,
-            ConflictKind::Erased { .. } => 94,
-            ConflictKind::EraseRetired => 143,
-            ConflictKind::IncarnationChanged => 148,
-            ConflictKind::PublicationMoved { .. } => 133,
-            ConflictKind::PublicationAbandoned { .. } => 175,
-            ConflictKind::StagedErased { .. } => 176,
-            ConflictKind::StagedRestored { .. } => 177,
-            ConflictKind::RetryUnverifiable { .. } => 178,
-            ConflictKind::RetryHistoryLost => 193,
-            ConflictKind::RetryAnotherPlace => 195,
-        },
-        Kind::Busy(leaf) => match leaf {
-            BusyKind::Busy => 31,
-            BusyKind::Overloaded(_) => 32,
-            BusyKind::ResourceExhausted => 33,
-        },
-        Kind::Unavailable(leaf) => match leaf {
-            UnavailableKind::Unavailable => 36,
-            UnavailableKind::VectorUncalibrated => 128,
-            UnavailableKind::Stopping => 37,
-            UnavailableKind::PeerIo => 38,
-            UnavailableKind::TerminalUnsealed => 39,
-            UnavailableKind::KeyMissing => 71,
-            UnavailableKind::ReplicationDiffers => 203,
-        },
-        Kind::Interrupted(leaf) => match leaf {
-            InterruptedKind::Cancelled => 41,
-            InterruptedKind::Withdrawn => 135,
-            InterruptedKind::DeadlineExceeded => 42,
-            InterruptedKind::CompletionUnknown => 43,
-            InterruptedKind::Equivocated => 70,
-        },
-        Kind::Fault(leaf) => match leaf {
-            FaultKind::Internal => 44,
-            FaultKind::UnrecordableDecision => 200,
-        },
-        Kind::Route(leaf) => match leaf {
-            RouteRefusal::Gone => 46,
-            RouteRefusal::Moved { .. } => 73,
-            RouteRefusal::NotHere { .. } => 47,
-            RouteRefusal::WriterClosing => 48,
-            RouteRefusal::NotSeat => 131,
-            RouteRefusal::NoWriter => 49,
-        },
-    }
-}
-
-/// What the number of an error's kind says.
-#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns row_of(number)))]
-pub fn row_of(number: i32) -> Row {
-    match number {
-        1 => Row::Plain(Kind::Incorrect(IncorrectKind::Invalid)),
-        2 | 3 | 5 | 7 | 8 | 9 | 10 | 11 | 51 | 52 | 53 | 74 | 75 | 126 | 127 | 144 | 167 | 173 | 174 | 179 | 180 | 183 | 185 | 186 => Row::Plain(Kind::Incorrect(IncorrectKind::Invalid)),
-        4 => Row::Plain(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange)),
-        // No node writes 6 any more. The grammar rejected a text, which is an invalid request.
-        6 => Row::Plain(Kind::Incorrect(IncorrectKind::Invalid)),
-        12 => Row::Limit,
-        13 => Row::Plain(Kind::Unsupported(UnsupportedKind::Unsupported)),
-        14 => Row::Plain(Kind::NotFound(NotFoundKind::NotFound)),
-        15 => Row::Plain(Kind::NotFound(NotFoundKind::Database)),
-        16 | 17 | 55 | 56 | 57 | 76 | 184 | 191 => Row::Plain(Kind::NotFound(NotFoundKind::NotFound)),
-        18 => Row::Plain(Kind::Forbidden(ForbiddenKind::PermissionDenied)),
-        19 => Row::Plain(Kind::Forbidden(ForbiddenKind::AuthenticationFailed)),
-        20 => Row::Plain(Kind::Forbidden(ForbiddenKind::NoMatchingRule)),
-        21 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
-        22 => Row::Plain(Kind::Conflict(ConflictKind::OptimisticConflict)),
-        23 => Row::Plain(Kind::Conflict(ConflictKind::SerializationFailure)),
-        24 | 25 | 27 | 28 | 29 | 61 | 62 | 63 | 78 | 79 | 80 | 81 | 82 | 96 | 98 | 102 | 121 | 122 | 123 | 129 | 132 | 136 | 137 | 142 | 145 | 146 | 149 | 166 | 168 | 181 | 192 | 196 | 197 | 199 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
-        26 => Row::Plain(Kind::Conflict(ConflictKind::ReadExpired)),
-        30 => Row::Plain(Kind::Conflict(ConflictKind::CutUndone)),
-        31 => Row::Plain(Kind::Busy(BusyKind::Busy)),
-        32 => Row::Overload,
-        33 => Row::Plain(Kind::Busy(BusyKind::ResourceExhausted)),
-        34 | 35 | 83 | 84 | 85 | 86 | 87 | 134 | 138 | 139 | 147 | 150 | 151 | 152 | 154 | 157 | 190 | 202 => Row::Plain(Kind::Busy(BusyKind::Busy)),
-        36 => Row::Plain(Kind::Unavailable(UnavailableKind::Unavailable)),
-        37 => Row::Plain(Kind::Unavailable(UnavailableKind::Stopping)),
-        38 => Row::Plain(Kind::Unavailable(UnavailableKind::PeerIo)),
-        39 => Row::Plain(Kind::Unavailable(UnavailableKind::TerminalUnsealed)),
-        40 | 72 | 88 | 89 => Row::Plain(Kind::Unavailable(UnavailableKind::Unavailable)),
-        41 => Row::Plain(Kind::Interrupted(InterruptedKind::Cancelled)),
-        42 => Row::Plain(Kind::Interrupted(InterruptedKind::DeadlineExceeded)),
-        43 => Row::Plain(Kind::Interrupted(InterruptedKind::CompletionUnknown)),
-        44 => Row::Plain(Kind::Fault(FaultKind::Internal)),
-        45 | 68 | 69 | 90 | 91 | 92 | 93 => Row::Plain(Kind::Fault(FaultKind::Internal)),
-        46 => Row::Plain(Kind::Route(RouteRefusal::Gone)),
-        47 => Row::NotHere,
-        48 => Row::Plain(Kind::Route(RouteRefusal::WriterClosing)),
-        49 => Row::Plain(Kind::Route(RouteRefusal::NoWriter)),
-        54 => Row::Plain(Kind::NotFound(NotFoundKind::KeyExpired)),
-        58 | 100 | 124 | 125 | 130 | 153 | 188 | 189 | 198 => Row::Plain(Kind::Forbidden(ForbiddenKind::PermissionDenied)),
-        60 => Row::Plain(Kind::Conflict(ConflictKind::Fenced)),
-        70 => Row::Plain(Kind::Interrupted(InterruptedKind::Equivocated)),
-        71 => Row::Plain(Kind::Unavailable(UnavailableKind::KeyMissing)),
-        73 => Row::Moved,
-        94 => Row::Unit,
-        95 => Row::Plain(Kind::Unsupported(UnsupportedKind::BehindSchema)),
-        128 => Row::Plain(Kind::Unavailable(UnavailableKind::VectorUncalibrated)),
-        131 => Row::Plain(Kind::Route(RouteRefusal::NotSeat)),
-        133 => Row::MoveCause,
-        135 => Row::Plain(Kind::Interrupted(InterruptedKind::Withdrawn)),
-        143 => Row::Plain(Kind::Conflict(ConflictKind::EraseRetired)),
-        148 => Row::Plain(Kind::Conflict(ConflictKind::IncarnationChanged)),
-        155 => Row::Plain(Kind::Conflict(ConflictKind::RankedContinuationStale)),
-        156 => Row::Plain(Kind::Unsupported(UnsupportedKind::Unsupported)),
-        175 => Row::Abandoned,
-        176 => Row::StagedErased,
-        177 => Row::StagedRestored,
-        178 => Row::Receipt,
-        193 => Row::Plain(Kind::Conflict(ConflictKind::RetryHistoryLost)),
-        194 => Row::Plain(Kind::NotFound(NotFoundKind::NotRetained)),
-        195 => Row::Plain(Kind::Conflict(ConflictKind::RetryAnotherPlace)),
-        200 => Row::Plain(Kind::Fault(FaultKind::UnrecordableDecision)),
-        201 => Row::Plain(Kind::Conflict(ConflictKind::BirthPoolUncovered)),
-        203 => Row::Plain(Kind::Unavailable(UnavailableKind::ReplicationDiffers)),
-        204 => Row::Plain(Kind::Incorrect(IncorrectKind::RowPageUnbounded)),
-        _ => Row::Unknown,
-    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
@@ -516,8 +254,7 @@ fn copied(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// How an error says `kind`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.says(*kind)))]
+/// Optional diagnostics carry no placement hints or alternate error discriminant.
 pub fn kind_form(kind: &Kind) -> KindForm {
     let limit = match kind.limit() {
         Some(limit) => Some(limit_number(limit)),
@@ -548,107 +285,7 @@ pub fn kind_form(kind: &Kind) -> KindForm {
         Kind::Conflict(ConflictKind::Erased { unit }) => Some(copied(unit.as_slice())),
         _ => None,
     };
-    let route = match kind {
-        Kind::Route(route) => Some(route_form(route)),
-        _ => None,
-    };
-    KindForm { number: kind_number(kind), limit, overload, move_cause, receipt_position, release, erased_unit, route }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    *route matches RouteRefusal::Moved { pool, generation } ==>
-        (out matches RouteForm::Moved { pool: told, route_generation } && told@ == pool@ && route_generation == generation),
-    *route matches RouteRefusal::NotHere { redirect } ==> (out matches RouteForm::NotHere { redirect: told } && match redirect {
-        Some(node) => told@ == node@,
-        None => told@.len() == 0,
-    }),
-))]
-fn route_form(route: &RouteRefusal) -> RouteForm {
-    match route {
-        RouteRefusal::Gone => RouteForm::Gone,
-        RouteRefusal::Moved { pool, generation } => RouteForm::Moved { pool: pool.clone(), route_generation: *generation },
-        RouteRefusal::NotHere { redirect } => match redirect {
-            Some(node) => RouteForm::NotHere { redirect: node.clone() },
-            None => RouteForm::NotHere { redirect: String::new() },
-        },
-        RouteRefusal::WriterClosing => RouteForm::WriterClosing,
-        RouteRefusal::NoWriter => RouteForm::NoWriter,
-        RouteRefusal::NotSeat => RouteForm::NotSeat,
-    }
-}
-
-/// The kind that an error says. `None` for no kind, for one that this build does not know, and for one without the value
-/// that belongs to it, or with a value that no node can have found.
-///
-/// An overload whose dimension is missing or unknown is a plain Busy, and a refusal that names no other node redirects
-/// nowhere: neither says that a write was made.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    forall|kind: Kind| #[trigger] form.says(kind) && tellable(kind) ==> (out matches Some(read) && one_kind(read, kind)),
-    out matches Some(kind) ==> tellable(kind),
-    out matches Some(kind) ==> {
-        ||| form.says(kind)
-        ||| row_of(form.number) is Overload && kind == Kind::Busy(BusyKind::Busy)
-        ||| row_of(form.number) is NotHere && kind == Kind::Route(RouteRefusal::NotHere { redirect: None })
-    },
-))]
-pub fn kind_of(form: KindForm) -> Option<Kind> {
-    let KindForm { number, limit, overload, move_cause, receipt_position, release, erased_unit, route } = form;
-    match row_of(number) {
-        Row::Plain(kind) => Some(kind),
-        Row::Limit => Some(Kind::Incorrect(IncorrectKind::LimitExceeded(limit_of(limit?)?))),
-        Row::Overload => match overload {
-            Some(number) => match overload_of(number) {
-                Some(dimension) => Some(Kind::Busy(BusyKind::Overloaded(dimension))),
-                None => Some(Kind::Busy(BusyKind::Busy)),
-            },
-            None => Some(Kind::Busy(BusyKind::Busy)),
-        },
-        Row::MoveCause => {
-            let cause = move_cause_of(move_cause?)?;
-            Some(Kind::Conflict(ConflictKind::PublicationMoved { cause }))
-        }
-        Row::Receipt => {
-            let position = receipt_position?;
-            if position == 0 { return None; }
-            Some(Kind::Conflict(ConflictKind::RetryUnverifiable { position }))
-        }
-        Row::Abandoned => {
-            let Release { position, cap, released_bytes } = release?;
-            let released_bytes = released_bytes?;
-            if let Some(_) = cap { return None; }
-            if position == 0 || released_bytes == 0 { return None; }
-            Some(Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }))
-        }
-        Row::StagedErased => {
-            let Release { position, cap, released_bytes } = release?;
-            if let Some(_) = cap { return None; }
-            if let Some(0) = released_bytes { return None; }
-            if position == 0 { return None; }
-            Some(Kind::Conflict(ConflictKind::StagedErased { position, released_bytes }))
-        }
-        Row::StagedRestored => {
-            let Release { position, cap, released_bytes } = release?;
-            let cap = cap?;
-            let released_bytes = released_bytes?;
-            if cap >= position || released_bytes == 0 { return None; }
-            Some(Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }))
-        }
-        Row::Unit => Some(Kind::Conflict(ConflictKind::Erased { unit: erased_unit? })),
-        Row::Moved => match route {
-            Some(RouteForm::Moved { pool, route_generation }) => {
-                if pool.is_empty() { return None; }
-                Some(Kind::Route(RouteRefusal::Moved { pool, generation: route_generation }))
-            }
-            _ => None,
-        },
-        Row::NotHere => match route {
-            Some(RouteForm::NotHere { redirect }) =>
-                if redirect.is_empty() { Some(Kind::Route(RouteRefusal::NotHere { redirect: None })) }
-                else { Some(Kind::Route(RouteRefusal::NotHere { redirect: Some(redirect) })) },
-            _ => Some(Kind::Route(RouteRefusal::NotHere { redirect: None })),
-        },
-        Row::Unknown => None,
-    }
+    KindForm { limit, overload, move_cause, receipt_position, release, erased_unit }
 }
 
 /// How an error and a refusal say `remedy`.
@@ -859,24 +496,6 @@ pub fn optional_exact32(bytes: Option<&[u8]>) -> Option<Option<[u8; 32]>> {
             proof! { assert(arr@ =~= slice@); }
             Some(Some(arr))
         }
-    }
-}
-
-/// Decodes `form` into a `Kind`; an unreadable kind falls back to `FaultKind::Internal`, which never says NotApplied.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    forall|kind: Kind| #[trigger] form.says(kind) && tellable(kind) ==> one_kind(out, kind),
-    tellable(out),
-    {
-        ||| form.says(out)
-        ||| row_of(form.number) is Overload && out == Kind::Busy(BusyKind::Busy)
-        ||| row_of(form.number) is NotHere && out == Kind::Route(RouteRefusal::NotHere { redirect: None })
-        ||| out == Kind::Fault(FaultKind::Internal)
-    },
-))]
-pub fn decoded_kind(form: KindForm) -> Kind {
-    match kind_of(form) {
-        Some(kind) => kind,
-        None => Kind::Fault(FaultKind::Internal),
     }
 }
 

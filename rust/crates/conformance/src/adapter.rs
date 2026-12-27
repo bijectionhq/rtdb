@@ -13,9 +13,9 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_adapter_api::{
-    AdminClient, CellClient, DataClient,
-    cell::v1 as cell,
-    data::v1::{self as wire, refusal::Reason},
+    AdminClient, RtdbClient,
+    admin::observation::v1 as cell,
+    v1::tables::{self as wire, Reason},
     typed,
 };
 use rtdb_typed_model::{interest::Selection, model::{Defined, TableName}, query::{Answer, Query}};
@@ -44,8 +44,8 @@ pub struct Metadata {
 
 pub struct Adapter {
     route: family::Route,
-    data: DataClient<Channel>,
-    cell: CellClient<Channel>,
+    data: RtdbClient<Channel>,
+    cell: AdminClient<Channel>,
     admin: AdminClient<Channel>,
     metadata: Metadata,
     target: Target,
@@ -66,9 +66,9 @@ impl Adapter {
     ) -> Result<Self> {
         Ok(Self {
             route: family::Route::Direct,
-            data: DataClient::new(channel.clone()),
+            data: RtdbClient::new(channel.clone()),
             admin: AdminClient::new(channel.clone()),
-            cell: CellClient::new(channel),
+            cell: AdminClient::new(channel),
             metadata,
             target,
             child: None,
@@ -80,7 +80,7 @@ impl Adapter {
     }
 
     pub async fn require_revision(&mut self, expected: &str) -> Result<()> {
-        let request = self.request(wire::Empty {});
+        let request = self.request(rtdb_adapter_api::v1::CapabilitiesRequest {});
         let actual = self.data.capabilities(request).await?.into_inner().revision;
         if actual != expected {
             return Err(
@@ -309,7 +309,7 @@ impl Runner for Adapter {
             database: target.name.clone(),
             identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&target.id))),
             writer_epoch: target.writer_epoch,
-            selector: at.map(rtdb_adapter_api::data::v1::read_request::Selector::At),
+            selector: at.map(rtdb_adapter_api::v1::tables::read_request::Selector::At),
             queries: vec![typed::query_to_wire(query, None)?],
             require_cut_evidence: false,
             signed_cut: None,
@@ -341,7 +341,7 @@ impl Runner for Adapter {
             wire::read_reply::Outcome::Page(page) => page,
             wire::read_reply::Outcome::Refusal(refusal) => {
                 return refused_read(
-                    refusal.reason.ok_or("read refusal lacks its reason")?,
+                    refusal.reason().ok_or("read refusal lacks its reason")?,
                     query,
                     at,
                 );
@@ -508,7 +508,7 @@ fn refused_read(reason: Reason, query: &Query, at: Option<u64>) -> Result<Read> 
 
 fn status_reason(status: &Status) -> Result<Reason> {
     rtdb_adapter_api::status::decode_refusal(status)?
-        .and_then(|details| details.reason)
+        .and_then(|details| details.reason())
         .ok_or_else(|| status.clone().into())
 }
 

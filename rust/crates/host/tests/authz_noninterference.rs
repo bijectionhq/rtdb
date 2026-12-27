@@ -22,7 +22,7 @@ use arrow_array::{ArrayRef, BinaryArray, Float64Array, Int64Array, RecordBatch, 
 use arrow_flight::sql::{CommandGetCatalogs, CommandGetTables, CommandStatementQuery};
 use flight_support::{Grpc, Native, Running, database_id, pool_sessions};
 use observations::{Flight, Refusal, authenticated, data_read, native_query, pg_query};
-use rtdb_adapter_api::{DataClient, data::v1 as data, typed};
+use rtdb_adapter_api::{RtdbClient, v1::tables as data, typed};
 use rtdb_adapter_services::data::service::DataRoutes;
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 use rtdb_cell::seat::Seat;
@@ -33,7 +33,7 @@ use rtdb_plan::SystemCatalog;
 use rtdb_session::serving::Attachment;
 use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
 use rtdb_domain::scope::ScopeGrant;
-use rtdb_wire::v1 as native;
+use rtdb_wire::v1::sql as native;
 use tokio::task::JoinHandle;
 use tonic::transport::Channel;
 
@@ -331,18 +331,10 @@ impl World {
     }
 
     async fn commit_data(&self, user: &str, body: data::SubmitRequest) {
-        let mut client = DataClient::new(self.grpc.clone());
-        let request = authenticated(user, futures::stream::iter([body]));
-        let mut replies = client.submit(request).await.unwrap().into_inner();
-        loop {
-            let reply = replies.message().await.unwrap().expect("Data seeding returns a decision");
-            match reply.outcome {
-                Some(data::submit_reply::Outcome::Applied(_)) => break,
-                Some(data::submit_reply::Outcome::Decided(_)) => {}
-                _ => panic!("Data seeding refused: {reply:?}"),
-            }
-        }
-        assert!(replies.message().await.unwrap().is_none());
+        let mut client = RtdbClient::new(self.grpc.clone());
+        let request = authenticated(user, body);
+        let receipt = client.transact(request).await.unwrap().into_inner();
+        assert!(matches!(receipt.terminal.unwrap().outcome, Some(data::submit_reply::Outcome::Applied(_))));
     }
 
     async fn sealed_ranked_page(&self, queries: Vec<data::Query>) -> data::ReadPage {

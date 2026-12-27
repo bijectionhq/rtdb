@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package rtdb.operator.v1;
 
-import "data/refusal.proto";
+import "v1/outcome.proto";
 
 // Control alone serves these calls under mutually authenticated operator TLS.
 service Operator {
@@ -68,7 +68,7 @@ message PoolDraining {
 message RetirePoolReply {
   oneof outcome {
     PoolRetired retired = 1;
-    rtdb.data.v1.Refusal refusal = 2;
+    rtdb.v1.tables.Refusal refusal = 2;
     PoolDraining draining = 3;
   }
 }

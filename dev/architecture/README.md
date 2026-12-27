@@ -213,9 +213,9 @@ Its `transit` module owns the passive Transit codec of the XTDB drivers, which o
 Both read a period or a duration through `rtdb_value::temporal_text::iso_interval`, and each gives its refusal a kind of its own wire.
 `rtdb-tx-contract` owns what a caller states of a transaction and what it is told: requests and submissions, valid time, adapter submit options, the premises of a fresh decision, retry keys, receipts, outcomes and refusals.
 It reads no stored row and decides nothing. `rtdb-tx` decides over its values, and session and the protocol servers take them without the write path.
-`rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1` and `rtdb.peer.v1`.
+`rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1.sql`, `rtdb.admin.v1` and `rtdb.peer.v1`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
-A refusal that its caller can cure carries a typed `rtdb_value::error::Remedy`, which this codec and `InvalidRequest` of `rtdb.data.v1` both send.
+A refusal that its caller can cure carries a typed `rtdb_value::error::Remedy`, which this codec and `InvalidRequest` of `rtdb.v1` both send.
 The table of codes, reasons and remedies is the module documentation of `rtdb-adapter-api::status`.
 
 **Forbidden knowledge.** Keep runtimes, clocks, transports, storage and serving out of a contract.
@@ -592,7 +592,7 @@ It also owns the client half of gRPC over one connected `NetStream` (`client::ch
 `rtdb-grpc-flight` owns funded Arrow Flight carriage for the native and Flight SQL services.
 `rtdb-wire::whole_stream` owns the check of the end of a gRPC stream, for every answer that is sent or read and for every request that is received.
 That listener accepts connections from its own socket, a pool member's relay or the cell ingress, fences each one's answer egress, and dispatches every call through the router.
-The host assembles the router from the services it serves: `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and, when configured, Flight SQL. `rtdb.admin.v1.RegionAdmin` is not among them: Control serves it to operators.
+The host assembles the router from the services it serves: `rtdb.v1.Rtdb`, `rtdb.admin.v1.Admin` and, when configured, Flight SQL. `rtdb.admin.v1.RegionAdmin` is not among them: Control serves it to operators.
 `rtdb-flight-sql` is a protocol service (its `FlightService`, sessions and tickets) that registers itself on that router and owns no listener.
 Request origin and the per-connection answer-egress fence travel as separate request extensions.
 Data, Native and Flight SQL require the fence before dispatch.
@@ -602,13 +602,13 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server` depends only on `rtdb-grpc` and `rtdb-wire` within the workspace.
 It registers the five admitted adapter services together and owns charged tonic dispatch.
 Its request codec takes a decoding function from the service that owns the request policy.
-`rtdb-adapter-services::data` serves `rtdb.data.v1` through placed database ports and pool routing.
-`rtdb-adapter-services::cell::service` and `rtdb-adapter-services::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
+`rtdb-adapter-services::data` serves `rtdb.v1` through placed database ports and pool routing.
+`rtdb-adapter-services::cell::service` and `rtdb-adapter-services::admin` serve `rtdb.admin.v1.Admin` through cell ports with constructor-injected collaborators.
 `rtdb-adapter-services::cell` owns the cell routes that the verbs drive and the host constructs.
 `rtdb-adapter-services::ingress::RoutedIngress` is the cell ingress: it finds the pool of the database that a client RPC names, authorizes that pool, or the one that the RPC names itself, against the client certificate and forwards the RPC over a connection of `rtdb-cell-ingress::pool_connections`, which picks the member and dials it.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
-`rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
-`rtdb-client` answers `rtdb-client-api::Database` over `rtdb.data.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds, the interests that share one, retries, Arrow scans and the orders of `rtdb.admin.v1`.
+`rtdb-adapter-api` generates and owns the `rtdb.v1`, `rtdb.admin.observation.v1`, `rtdb.peer.directory.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
+`rtdb-client` answers `rtdb-client-api::Database` over `rtdb.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds, the interests that share one, retries, Arrow scans and the orders of `rtdb.admin.v1`.
 It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, from `rtdb-trust` the capability header, the narrowing of a chain and the names of rights and orders, and from `rtdb-identity` the authority that certifies the writers of a cell.
 It opens its channels with `rtdb-outbound::grpc` over the `rtdb-net` network that its host gives it, so a simulated network carries it as a socket does.
 Its module `evidence` is the one judge of a cell's evidence for another repository, which names neither `rtdb-history` nor `rtdb-identity`.
@@ -619,7 +619,7 @@ Its client-side row codec writes self-contained Arrow IPC streams directly with 
 The adapter server reuses the same codec for typed row pages.
 `rtdb-adapter-api` owns the gRPC clients and their path tables behind its feature `grpc`, which every server and client of the adapter enables and `rtdb-ffi` does not, and its `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
 `rtdb-adapter-api::evidence` signs and verifies floor and purge receipts with the caller's pool signer or verification slot.
-`rtdb-native-api` owns RPC translation for `rtdb.v1` over tonic.
+`rtdb-native-api` executes SQL requests for the shared Rtdb dispatcher.
 It checks the fields of every request with `rtdb-adapter-api::evidence::retired_wire`, which reads the schemas of `rtdb-wire` too, and its client checks every answer with it.
 The walk itself is `rtdb-wire::fields`. The two ends of the peer call `Mark` use it as well.
 It uses `rtdb-session` for admission, SQL and transaction serving, and `rtdb-database` serving contracts for change feeds, file reads and read delivery.

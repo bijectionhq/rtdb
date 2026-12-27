@@ -1,4 +1,4 @@
-//! `rtdb.data.v1.Submit` over typed tables, resolved in the ordered transaction pipeline (`dev/doc/typed-tables.adoc`).
+//! `rtdb.v1.tables.Submit` over typed tables, resolved in the ordered transaction pipeline (`dev/doc/typed-tables.adoc`).
 //!
 //! A typed table is an ordinary table: each row's entity id is its `_id` bytes under the keyed iid, stored as
 //! [`cells`] describes, with its definition a row of the registry [`cells::definitions`].

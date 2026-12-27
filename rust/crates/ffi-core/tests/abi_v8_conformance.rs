@@ -284,7 +284,7 @@ fn a_write_is_decided_once_and_settled_by_its_request_after_a_reopen() {
     assert_eq!((status, none), (REFUSED, 0));
     let reason = told(status, error);
     assert_eq!(reason.code, "rtdb.ffi/write-refused");
-    assert!(reason.refusal.unwrap().reason.is_some());
+    assert!(reason.refusal.unwrap().error.is_some());
     release(another);
 
     let never = write(second, 10);
@@ -325,7 +325,7 @@ fn a_refused_change_leaves_the_write_as_it_was() {
 
 #[test]
 fn an_erased_unit_is_gone_for_every_later_read() {
-    use rtdb_adapter_api::data::v1 as data;
+    use rtdb_adapter_api::v1::tables as data;
 
     let parent = tempfile::tempdir().unwrap();
     let database = open(&parent.path().join("notes"));

@@ -1,4 +1,4 @@
-//! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.cell.v1` requests (I09-54).
+//! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.admin.observation.v1` requests (I09-54).
 
 use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 
@@ -577,7 +577,7 @@ mod tests {
         assert_eq!(proto::RouteSnapshotCursor::decode(decoded.continuation.unwrap()).unwrap(), cursor);
     }
 
-    use rtdb_adapter_api::data::v1::HeadQuery;
+    use rtdb_adapter_api::v1::tables::HeadQuery;
 
     #[test]
     fn legacy_drop_without_a_scope_is_refused() {

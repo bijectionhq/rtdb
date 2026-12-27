@@ -11,7 +11,7 @@ use rtdb_value::coord::{DatabaseId, LogId};
 
 use super::{Adapter, Result, submit::SubmitTerminal, typed, wire};
 use crate::{Batch, Decision};
-use wire::{query_work::AccessPath, refusal::Reason};
+use wire::{query_work::AccessPath, Reason};
 
 const PLACE: &[u8] = b"tenant\0work";
 
@@ -52,7 +52,7 @@ impl Adapter {
         let missing = TableName::new("app", &format!("work_missing_{}", self.scope.simple())).ok_or("an invalid table name")?;
         for report_work in [true, false] {
             let refusal = self.read_refusal(read(vec![count(&table)?, count(&missing)?], report_work)).await?;
-            if !matches!(&refusal.reason, Some(Reason::UnknownTable(unknown)) if unknown.table == Some(typed::table_to_wire(&missing))) {
+            if !matches!(&refusal.reason(), Some(Reason::UnknownTable(unknown)) if unknown.table == Some(typed::table_to_wire(&missing))) {
                 return Err(format!("expected the missing table's refusal, received {refusal:?}").into());
             }
             let expected = if report_work { 2 } else { 0 };
@@ -107,7 +107,7 @@ impl Adapter {
                 matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))) == unwitnessed));
         }
         let refusal = self.read_refusal(wire::ReadRequest { unwitnessed: true, record_answers: true, ..named }).await?;
-        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))), "received {refusal:?}");
+        assert!(matches!(refusal.reason(), Some(Reason::InvalidRequest(_))), "received {refusal:?}");
         Ok(())
     }
 
@@ -151,7 +151,7 @@ impl Adapter {
         assert_eq!(groups.rows.iter().map(|row| &row[1]).collect::<Vec<_>>(), [&Value::Int64(2), &Value::Int64(2)]);
 
         let refusal = self.read_refusal(wire::ReadRequest { record_answers: true, unwitnessed: false, ..named.clone() }).await?;
-        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))), "received {refusal:?}");
+        assert!(matches!(refusal.reason(), Some(Reason::InvalidRequest(_))), "received {refusal:?}");
         Ok(())
     }
 
@@ -191,7 +191,7 @@ impl Adapter {
             let Some(wire::submit_reply::Outcome::Refusal(refusal)) = reply.outcome else {
                 return Err(format!("expected the guard's refusal, received {reply:?}").into());
             };
-            if !matches!(&refusal.reason, Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0)) {
+            if !matches!(&refusal.reason(), Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0)) {
                 return Err(format!("expected the absent guard to fail, received {refusal:?}").into());
             }
             match (report_work, refusal.work.as_slice()) {
@@ -267,12 +267,12 @@ impl Adapter {
             }
         };
         let admitted = self.submit_refusal(body(20, vec![guard(per_operation + 1)])).await?;
-        if matches!(admitted.reason, Some(Reason::AppendEnvelopeExceeded(_) | Reason::LimitExceeded(_))) {
+        if matches!(admitted.reason(), Some(Reason::AppendEnvelopeExceeded(_) | Reason::LimitExceeded(_))) {
             return Err(format!("a recipe beyond the operation budget but within the read envelope was refused for size: {admitted:?}").into());
         }
         let shared = READ_ENVELOPE_BYTES / 2 + 1;
         let exceeded = self.submit_refusal(body(21, vec![guard(shared), guard(shared)])).await?;
-        if !matches!(exceeded.reason, Some(Reason::AppendEnvelopeExceeded(_))) {
+        if !matches!(exceeded.reason(), Some(Reason::AppendEnvelopeExceeded(_))) {
             return Err(format!("two recipes past the shared read envelope were not refused by it: {exceeded:?}").into());
         }
         Ok(())

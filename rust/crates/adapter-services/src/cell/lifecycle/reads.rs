@@ -19,7 +19,7 @@ use super::hosted::{render_standing_read, told_end, wire};
 use super::reach_step::{Born, Wants, reaches};
 use super::{Verb, admit};
 use crate::protocol::decode::cell::{DecodedReadSuspension};
-use crate::protocol::proto::refusal::{GoneCause, Reason};
+use crate::protocol::proto::{Reason, refusal::{GoneCause}};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, gone, lifecycle::{refusal, unavailable}};
 

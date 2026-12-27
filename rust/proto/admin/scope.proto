@@ -1,0 +1,186 @@
+syntax = "proto3";
+
+package rtdb.admin.observation.v1;
+
+import "admin/administration.proto";
+import "admin/heads.proto";
+import "admin/lifecycle.proto";
+import "v1/outcome.proto";
+import "v1/types.proto";
+// ServingScope.
+// It requires read access to the named database and returns the scope from its directory head register.
+// It works on a parked database without waking it and never reads the log history.
+
+message ServingScopeRequest {
+  bytes database_id = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
+}
+
+message ServingScopeReply {
+  bytes database_id = 100;
+  oneof outcome {
+    rtdb.v1.tables.ServingScope scope = 1;
+    rtdb.v1.tables.Refusal refusal = 2;
+  }
+  // Latest independently certified position for this database, when available.
+  CoveredCut recovery_coverage = 3;
+  // The signed birth and audience commitment, omitted when confirming a scope.
+  BirthEvidence birth = 5;
+  // The 32-byte salt under which that birth signs the digest of its audience, present exactly with the birth. The
+  // birth signs SHA-256("rtdb-birth-audience-salted-v1\0" || salt || the digest of audience.rs). Whoever has the salt
+  // can test guesses of the audience, so keep it from anybody who does not open the database.
+  optional bytes audience_salt = 6;
+}
+
+// WriterContinuation: whether the writer that serves a database now continues the one that the caller knew.
+// A wake or a failover seats a later writer over the same commits, and the caller may go on under it. A resume or an
+// in-place restore breaks that.
+// One observation of the head answers it. It wakes no database, reads no log, and requires read access to the database.
+// A suspended, resuming, quarantined, moved or ended database is refused as ServingScope refuses it. An epoch above the
+// one that serves is refused WriterEpochStale. Broken never means that it could not be decided.
+
+message WriterContinuationRequest {
+  // The database and the writer epoch that the caller knew. The read is bound to no epoch.
+  rtdb.v1.tables.ScopeRef scope = 1;
+  // The log position (home LSN) of the marker of the in-place restore that opened the incarnation the caller knew, as
+  // Incarnation.restored_at names it. It is not the marker version. Absent: the database's birth.
+  optional uint64 restored_at = 2;
+}
+
+message WriterContinuationReply {
+  message Broken {
+    enum Cause {
+      CAUSE_UNSPECIFIED = 0;
+      // The named restore still opened the live incarnation, and the asked epoch is retired: by a later resume, or by that
+      // restore itself where it ended a suspension.
+      CAUSE_RETIRED = 1;
+      // Another in-place restore than the named one opened the live incarnation, whether or not the epoch was retired: a
+      // restore that ends a suspension retires it too. An awake restore keeps the epoch, so this also answers for the
+      // epoch that serves.
+      CAUSE_RESTORED = 2;
+    }
+    Cause cause = 1;
+  }
+
+  bytes database_id = 100;
+  oneof outcome {
+    // The asked epoch still serves.
+    rtdb.v1.tables.ServingScope current = 1;
+    // This later writer serves the same incarnation, and no epoch from the asked one on was retired.
+    rtdb.v1.tables.ServingScope continued = 2;
+    Broken broken = 3;
+    rtdb.v1.tables.Refusal refusal = 4;
+  }
+}
+
+// DatabaseEnd: what the pool that answers states of how a database ended, under
+// its own signature. It says no more than Route, to the same callers: a
+// capability of the cell with Read on the database, which names the id and the
+// birth key once the database was disposed of. A configured principal has no
+// pool key to check it with and is refused Unauthorized. So is a caller that
+// Route would not tell, and an id that never existed.
+//
+// The statement is no permission to delete. Before a system deletes anything
+// because a database ended, it MUST also read the End on the head of that
+// database itself, in the register bucket, with credentials of its own and
+// without asking a pool or a node. It deletes only if the head holds an End at
+// the head version and the position that the statement names. That look finds a
+// false statement under a leaked pool key, a node that reads wrongly, and a
+// wrong decision, which no signature shows. The node that signs reads the head
+// as well. That does not replace the look of the caller.
+//
+// No signed answer exists for "unknown", "not found" or "not yet": a caller
+// without a statement knows nothing.
+
+message DatabaseEndRequest {
+  bytes database_id = 1;
+  // The feed key that the database was born with. Empty means the 16 bytes of
+  // its id, as at the birth. It is no secret and admits nobody.
+  bytes birth_key = 2;
+  // Exactly 32 fresh random bytes, for this request alone. Any other length is
+  // refused.
+  bytes challenge = 3;
+}
+
+message DatabaseEndReply {
+  bytes database_id = 100;
+  oneof outcome {
+    // A COSE_Sign1 envelope (EdDSA) with the content type
+    // the DatabaseEnd signing domain, signed by the pool signer of the pool
+    // that answers. Its payload is a deterministic CBOR array of 16 fields,
+    // null where a fact is not known:
+    //    0 cell, text
+    //    1 the pool that answers, text
+    //    2 version of its signer
+    //    3 database id, 16 bytes
+    //    4 birth key: SHA-256 of the database birth-key domain,
+    //      one zero byte, the database id and the birth key
+    //    5 kind: 1 dropped, 2 ended (others carry the data on), 3 lost
+    //    6 version of the head that holds the End
+    //    7 last position of the database
+    //    8 by when the data of a drop is unreadable
+    //    9 a lower bound for the time of a drop
+    //   10 false if nobody ordered the drop. Otherwise the order that made this End, 32 bytes. The head shows the same bytes. They are a digest
+    //      that tells nothing by itself: whoever has the signed release of legal
+    //      holds that an order stood on computes it from that release
+    //   11 when the end was recorded, null before the disposal
+    //   12 successor of a lost database, 16 bytes
+    //   13 what both share: array of the position and the time of the last
+    //      batch, or null
+    //   14 the challenge, 32 bytes
+    //   15 the clock of the node, read before anything of the database
+    // Every time is in microseconds since the Unix epoch. The published vectors
+    // are rust/crates/adapter-api/testdata/database-end-v1.json.
+    bytes statement = 1;
+    // The database lives. This is not signed.
+    rtdb.v1.tables.Empty not_ended = 2;
+    // Unavailable: the head could not be read, or it contradicts a record of
+    // the cell, which the operator of the cell is told of. Ask again.
+    // Gone without a cause: the head has an End and names no kind.
+    rtdb.v1.tables.Refusal refusal = 3;
+  }
+  // What a declared loss lost, beside a statement of kind 3 only. It is not
+  // signed. Absent until RTDB recorded it, which it does before it destroys
+  // anything of the lost database, and then the same for ever, except that an
+  // id can still be added to the pins. Ask again until it is present.
+  LostCut lost_cut = 4;
+}
+
+// The cut up to which the successor of a lost database continues its history,
+// and what ended with the rest.
+message LostCut {
+  // The successor that the End of the lost database names. It stays this one
+  // when the successor is lost too.
+  bytes successor_database_id = 1;
+  // Always present: the successor shares every version up to it with the lost
+  // database, and its own first commit lies above it.
+  optional uint64 end_version = 2;
+  // No commit above end_version was ever acknowledged. If false, such commits
+  // can have been acknowledged, and they are lost.
+  bool sealed_at_end = 3;
+  PinsLost pins_lost = 4;
+}
+
+// The retention pins that ended with a lost database. RTDB does not know why a
+// caller placed one, and asks nobody before it destroys what they kept.
+message PinsLost {
+  // The 32-byte ids that the callers gave them, in ascending order.
+  repeated bytes pin_ids = 1;
+  // If false, there can be more, and every pin on the database is lost.
+  bool complete = 2;
+}
+
+// Confirm up to 1024 distinct serving scopes without opening any database.
+
+message ConfirmScopesRequest {
+  repeated bytes database_ids = 1;
+  // The writer epoch the read is bound to; absent under the database's own authority.
+  optional uint64 writer_epoch = 2;
+}
+
+// One result, with its database_id, per input id in input order.
+
+message ConfirmScopesReply {
+  repeated ServingScopeReply scopes = 1;
+}

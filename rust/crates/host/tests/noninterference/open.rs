@@ -399,7 +399,7 @@ async fn scoped_feed_refusals(world: &World) -> (Refusal, Refusal) {
     assert_eq!(native.code(), tonic::Code::Unimplemented);
     assert_eq!(error.context.get("feature").and_then(serde_json::Value::as_str), Some(rtdb_trust::principal::ROW_VISIBILITY));
 
-    let mut data = DataClient::new(world.grpc.clone());
+    let mut data = RtdbClient::new(world.grpc.clone());
     let open = data::ChangesCommand {
         command: Some(data::changes_command::Command::Open(data::ChangesOpen {
             database: MAIN.into(),

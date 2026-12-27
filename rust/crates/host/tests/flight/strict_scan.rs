@@ -22,7 +22,7 @@ pub(super) struct ScanFixture {
     running: Running,
     _cell: crate::fixtures::hosted_cell::HostedCell,
     pub(super) seat: Seat,
-    pub(super) data: DataClient<Channel>,
+    pub(super) data: RtdbClient<Channel>,
     chain: tonic::metadata::AsciiMetadataValue,
     writer_time: Arc<AtomicI64>,
     grant_expiry: Timestamp,
@@ -132,7 +132,7 @@ impl ScanFixture {
             .secure_client(HOST.try_into().unwrap(), Arc::new(client_tls), Duration::from_secs(5)).await.unwrap();
         let channel = rtdb_grpc::client::channel(Channel::from_static("http://strict-scan.test"), stream).await.unwrap();
         Self {
-            running, _cell: cell, seat, data: DataClient::new(channel), chain: format!("Bearer {chain}").parse().unwrap(),
+            running, _cell: cell, seat, data: RtdbClient::new(channel), chain: format!("Bearer {chain}").parse().unwrap(),
             writer_time, grant_expiry, definition, signer: slot,
         }
     }

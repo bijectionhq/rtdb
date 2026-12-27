@@ -11,7 +11,7 @@ verify = true
 
 [features]
 # The gRPC clients, and the statuses of gRPC as the refusals of the codecs. Every crate that serves or calls the adapter takes it.
-grpc = ["dep:http-body", "dep:tonic", "dep:tonic-prost", "rtdb-wire/grpc"]
+grpc = ["dep:futures", "dep:http-body", "dep:tonic", "dep:tonic-prost", "rtdb-wire/grpc"]
 verus = [
     "grpc",
     "rtdb-budget/verus",
@@ -29,6 +29,7 @@ verus = [
 ]
 
 [dependencies]
+futures = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-index.workspace = true
@@ -63,7 +64,6 @@ rtdb-wire-build.workspace = true
 [dev-dependencies]
 rtdb-adapter-api = { path = ".", features = ["grpc"] }
 base64.workspace = true
-futures.workspace = true
 http.workspace = true
 tokio.workspace = true
 tower = { version = "=0.5.3", features = ["util"] }

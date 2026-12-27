@@ -19,7 +19,7 @@ pub const ARROW_ORIGIN: &str = "_origin";
 pub const ARROW_ORIGIN_DATABASE: &str = "_origin_database";
 pub const ARROW_SYSTEM_FROM: &str = "_system_from";
 
-/// A zero-copy columnar Arrow row page matching the `rtdb.data.v1` `Rows.arrow_ipc` wire schema:
+/// A zero-copy columnar Arrow row page matching the `rtdb.v1.tables` `Rows.arrow_ipc` wire schema:
 /// `_id`, `_key_prefix`, `_units`, `_valid_from`, `_valid_to`, `_expires`, all declared columns of `TableDef`,
 /// `_origin`, and `_origin_database`.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,7 +58,7 @@ fn arrow_complex_type(ty: &ColumnType) -> DataType {
     }
 }
 
-/// The Arrow data type corresponding to a declared RTDB column type on the `rtdb.data.v1` wire.
+/// The Arrow data type corresponding to a declared RTDB column type on the `rtdb.v1.tables` wire.
 pub fn arrow_data_type(ty: &ColumnType) -> DataType {
     match ty {
         ColumnType::Bool => DataType::Boolean,
@@ -92,7 +92,7 @@ pub fn arrow_field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
     }
 }
 
-/// Canonical `rtdb.data.v1` `Answer.Rows.arrow_ipc` schema for `def`.
+/// Canonical `rtdb.v1.tables` `Answer.Rows.arrow_ipc` schema for `def`.
 pub fn arrow_read_schema(def: &TableDef) -> Arc<Schema> {
     let mut fields = Vec::with_capacity(5 + def.columns.len() + 2);
     fields.push(Field::new(ID, DataType::Binary, false));
@@ -112,7 +112,7 @@ pub fn arrow_read_schema(def: &TableDef) -> Arc<Schema> {
     Arc::new(Schema::new(fields))
 }
 
-/// Canonical `rtdb.data.v1` `Answer.Rows.arrow_ipc` schema for `def` with `_system_from` appended
+/// Canonical `rtdb.v1.tables` `Answer.Rows.arrow_ipc` schema for `def` with `_system_from` appended
 /// when `PrimaryRows.include_system_from` is true.
 pub fn arrow_read_schema_with_system_from(def: &TableDef) -> Arc<Schema> {
     let base = arrow_read_schema(def);

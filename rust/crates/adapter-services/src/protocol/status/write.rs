@@ -147,11 +147,11 @@ mod tests {
         let forgotten = || Status::invalid_argument("no effect");
         assert!(WriteStatus::of_handler(Verb::AdvanceRetentionFloor, forgotten()).leaves_open());
         assert_eq!(effect(WriteStatus::of_handler(Verb::AdvanceRetentionFloor, forgotten())), Effect::MayHaveApplied);
-        assert!(decode_status_refusal(&WriteStatus::of_handler(Verb::Read, forgotten()).into_status()).is_none());
+        assert!(decode_status_refusal(&WriteStatus::of_handler(Verb::Query, forgotten()).into_status()).is_none());
         let settled = WriteStatus::before(Verb::AdvanceRetentionFloor, forgotten());
         assert!(!settled.leaves_open());
         assert!(!WriteStatus::of_handler(Verb::AdvanceRetentionFloor, settled.into_status()).leaves_open());
-        assert!(WriteStatus::before(Verb::Submit, forgotten()).leaves_open(), "an earlier call under the key can have written");
+        assert!(WriteStatus::before(Verb::Transact, forgotten()).leaves_open(), "an earlier call under the key can have written");
     }
 
     #[test]

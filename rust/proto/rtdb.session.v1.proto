@@ -90,7 +90,7 @@ message EffectiveCapabilities {
     // The key ranges of the capability, and so the feeds of them. It covers no database as such.
     google.protobuf.Empty key_ranges = 5;
   }
-  // The orders of rtdb.cell.v1 that the caller may give about what it reaches, each once. An account may give none.
+  // The orders of rtdb.admin.observation.v1 that the caller may give about what it reaches, each once. An account may give none.
   repeated DatabaseOrder orders = 6;
 }
 

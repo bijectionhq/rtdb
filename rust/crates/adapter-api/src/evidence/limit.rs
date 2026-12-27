@@ -1,7 +1,7 @@
 //! A delivery coordinate can only accompany a positive page byte ceiling.
 use rtdb_wire::admission_rule::{DeliveryLimit, LimitClass, cell_delivery, delivery_limit, row_delivery};
 pub use rtdb_wire::admission_rule::{Delivery, Malformed};
-use crate::data::v1::refusal::{LimitExceeded, LimitKind, feed_item_position::Position};
+use crate::v1::tables::refusal::{LimitExceeded, LimitKind, feed_item_position::Position};
 
 #[derive(Debug, PartialEq)]
 pub enum Bound {
@@ -45,7 +45,7 @@ impl LimitExceeded {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::v1::refusal::{FeedItemPosition, feed_item_position::Cell};
+    use crate::v1::tables::refusal::{FeedItemPosition, feed_item_position::Cell};
 
     #[test]
     fn row_delivery_preserves_refusal_order_and_event_identity() {
@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn feed_coordinates_survive_protobuf_without_crossing_their_fields() {
-        use crate::data::v1::{ChangeEventPosition, Cut, refusal::feed_item_position::Row};
+        use crate::v1::tables::{ChangeEventPosition, Cut, refusal::feed_item_position::Row};
         use prost::Message;
 
         let read = |position| {

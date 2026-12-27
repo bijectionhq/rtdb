@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bijection_effects::{Monotonic, Tick};
 use futures::{FutureExt, StreamExt, channel::mpsc, future::BoxFuture};
-use rtdb_adapter_api::data::v1::{self as proto, changes_reply::Outcome};
+use rtdb_adapter_api::v1::tables::{self as proto, changes_reply::Outcome};
 use rtdb_client_api::{COMMANDS_IN_FLIGHT, CursorEnd, Feed, InterestEvent, InterestPage, InterestStream, Notice};
 use rtdb_typed_model::{changes::ChangeGroup, interest::{ChangeProjection, Selection}};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
@@ -177,7 +177,7 @@ impl SharedCursor {
     fn interest_ended(&mut self, over: proto::InterestEnded) -> Result<Notice, Anomaly> {
         let proto::InterestEnded { id, refusal } = over;
         let refusal = refusal.ok_or_else(malformed)?;
-        let lapsed = matches!(refusal.reason, Some(proto::refusal::Reason::Unauthorized(_)));
+        let lapsed = matches!(refusal.reason(), Some(proto::Reason::Unauthorized(_)));
         match shared_step::ended(lapsed, self.followed.contains_key(&id)) {
             Ends::Feed => Ok(Notice::Broken(ended())),
             Ends::Unknown => Err(malformed()),
@@ -222,7 +222,7 @@ impl SharedCursor {
 
 #[cfg(test)]
 mod tests {
-    use proto::{RefusalEffect, refusal::Reason, row_change_page::LeftOut as Left};
+    use proto::{RefusalEffect, Reason, row_change_page::LeftOut as Left};
     use rtdb_typed_model::changes::LastRestore;
 
     use super::*;

@@ -2,7 +2,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_adapter_api::{
-    data::v1::{RaisedFloor, RestorableFloors, RetainedFloor},
+    v1::tables::{RaisedFloor, RestorableFloors, RetainedFloor},
     evidence::floors,
 };
 use rtdb_trust::capability::PoolSigner;

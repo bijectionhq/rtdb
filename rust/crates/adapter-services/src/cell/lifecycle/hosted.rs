@@ -35,7 +35,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result};
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use super::{Done, ForkedChild, Ordered, Request, custody_seal, hosted_step, reads::LifecycleReads};
 use super::suspension_step::{ScopeAnswer, Stands, scope_answer};
-use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
+use crate::protocol::proto::{Reason, Unsupported, refusal::{GoneCause}};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}, status::Refused};
 

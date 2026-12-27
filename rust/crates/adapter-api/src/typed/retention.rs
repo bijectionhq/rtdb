@@ -7,7 +7,7 @@ use rtdb_history::history_pin::HoldingPins;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_wire::status::Status;
 use crate::{
-    data::v1::HoldingPins as WireHoldingPins,
+    v1::tables::HoldingPins as WireHoldingPins,
     status::{field_refused, invalid_request_status},
     told::field::{Lack, Refused},
 };

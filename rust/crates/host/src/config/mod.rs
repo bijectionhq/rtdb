@@ -30,12 +30,12 @@ pub struct PgwireSettings { pub connections: usize }
 impl Default for PgwireSettings { fn default() -> Self { Self { connections: 42 } } }
 
 /// The gRPC services' settings: `paging.pageTokenTtl` bounds the continuation tokens they issue, Native and Flight SQL
-/// alike, and `flightSql` mounts Flight SQL beside `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1` unless
-/// it is null. `typedReadTimeout` ends one read of `rtdb.data.v1`. The engine binds no socket: a node's client front, its
+/// alike, and `flightSql` mounts Flight SQL beside `rtdb.v1`, `rtdb.v1.tables`, `rtdb.admin.observation.v1` and `rtdb.admin.v1` unless
+/// it is null. `typedReadTimeout` ends one read of `rtdb.v1.tables`. The engine binds no socket: a node's client front, its
 /// peer relay, the cell ingress and a local deployment's loopback listener hand the services their connections.
 #[derive(Clone, Debug)]
 pub struct GrpcSettings { pub page_token_ttl: Duration, pub typed_read_time: Duration, pub flight_sql: Option<FlightSettings> }
-/// How long one read of `rtdb.data.v1` may take where the configuration does not say.
+/// How long one read of `rtdb.v1.tables` may take where the configuration does not say.
 const TYPED_READ_SECONDS: u64 = 300;
 impl Default for GrpcSettings {
     fn default() -> Self { Self { page_token_ttl: Duration::from_secs(900), typed_read_time: Duration::from_secs(TYPED_READ_SECONDS), flight_sql: Some(FlightSettings::default()) } }

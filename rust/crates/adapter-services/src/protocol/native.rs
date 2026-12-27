@@ -22,7 +22,7 @@ use {rtdb_value::{error::Anomaly, id::TableRef, timestamp::Timestamp}};
 use tonic::Status;
 
 use crate::protocol::{
-    Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, database::to_wire, proto::{self, refusal::Reason},
+    Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, database::to_wire, proto::{self, Reason},
     decode::data as decode, fields::retry_identity,
     status::{RefusalVerbExt as _, WriteRefused, reason_for_anomaly, status_from_anomaly},
 };
@@ -63,11 +63,11 @@ impl DataSubmitError {
     /// What a caller is told of a submission that cannot be lowered. A malformed one keeps the reason that its reader gave.
     pub(crate) fn reason(self) -> Reason {
         match self {
-            Self::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
+            Self::RequiresOrderedControl => Reason::Unsupported(proto::Unsupported { feature: "ordered-control".into() }),
             Self::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             Self::OverMemory(error) => reason_for_anomaly(&error),
             Self::Malformed(status) => super::status::decode_status_refusal(&status)
-                .and_then(|refusal| refusal.reason)
+                .and_then(|refusal| refusal.reason())
                 .unwrap_or(Reason::InvalidRequest(Default::default())),
         }
     }
@@ -125,7 +125,7 @@ pub fn receipt_submit(
 ) -> Outcome<SubmitResult> {
     use rtdb_value::coord::LogCut;
 
-    let unavailable = || proto::refusal::Reason::Unavailable(proto::Empty {});
+    let unavailable = || proto::Reason::Unavailable(proto::Empty {});
     let evidence = native_step::receipt(database.0, receipt.basis.database_id(), receipt.adapter.as_ref())
         .ok_or_else(unavailable)?;
     let db_log = rtdb_value::coord::LogId::of(database);
@@ -167,7 +167,7 @@ fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal
     let reason = submit_refusal_to_wire(database, refusal);
     // The writer decided the submit, and it says where an earlier one under the key can stand.
     let refused = if native_step::refusal_settled(prior_use_unknown) { WriteRefused::settled(reason) } else { WriteRefused::open(reason) };
-    let effect = refused.effect(Verb::Submit);
+    let effect = refused.effect(Verb::Transact);
     SubmitResult::Refused { recorded_at, reason: refused.into_reason(), effect, evidence: None, appended_nothing: false }
 }
 

@@ -236,7 +236,7 @@ pub fn birth_evidence(
     Ok(proto::BirthEvidence { birth: Some(birth) })
 }
 
-/// `birth` as the bytes of the message `rtdb.cell.v1.BirthEvidence`, which a client of `Heads` verifies.
+/// `birth` as the bytes of the message `rtdb.admin.observation.v1.BirthEvidence`, which a client of `Heads` verifies.
 pub fn birth_evidence_bytes(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<Vec<u8>> {
     Ok(prost::Message::encode_to_vec(&birth_evidence(birth)?))
 }

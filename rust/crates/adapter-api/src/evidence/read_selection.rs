@@ -17,7 +17,7 @@ use rtdb_domain::cell::CellRange;
 use sha2::{Digest as _, Sha256};
 
 use super::{pool_step, seal_step};
-use crate::{data::v1 as proto, typed};
+use crate::{v1::tables as proto, typed};
 
 struct ReadSelectionSeal {
     activation: u64,

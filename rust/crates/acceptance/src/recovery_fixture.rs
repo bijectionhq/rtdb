@@ -12,7 +12,7 @@ use rcgen::{
     BasicConstraints, Certificate, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer,
     KeyPair, KeyUsagePurpose, PKCS_ED25519, SanType,
 };
-use rtdb_adapter_api::{DataClient, data::v1::{ReadRequest, read_request}};
+use rtdb_adapter_api::{RtdbClient, v1::tables::{ReadRequest, read_request}};
 use tokio::{
     process::{Child, Command},
     time::{Instant, sleep, timeout},
@@ -193,7 +193,7 @@ impl RecoveryFixture {
             .map_err(|error| error.to_string())?
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(4));
-        let mut client = DataClient::new(connector.connect_lazy());
+        let mut client = RtdbClient::new(connector.connect_lazy());
         let authorization = format!(
             "Basic {}",
             STANDARD.encode(format!("{USER}:{}", self.tls.password))

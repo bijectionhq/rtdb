@@ -1,4 +1,4 @@
-//! The total typed outcome model for `rtdb.data.v1.Refusal` and pre-acceptance `tonic::Status`.
+//! The total typed outcome model for `rtdb.v1.tables.Refusal` and pre-acceptance `tonic::Status`.
 //!
 //! Every `Refusal` constructed in `adapter-server` flows through the constructors here, which require a
 //! non-unspecified [`RefusalEffect`] so `EFFECT_UNSPECIFIED` is structurally impossible to emit.
@@ -16,13 +16,11 @@ use crate::protocol::{
     Verb,
     proto::{
         Empty, Refusal,
-        refusal::{
-            Effect, LimitExceeded, LimitKind, Reason, Unsupported,
-        },
+        Reason, Unsupported, refusal::{Effect, LimitExceeded, LimitKind},
     },
 };
 
-pub use rtdb_adapter_api::data::v1::RefusalEffect;
+pub use rtdb_adapter_api::v1::tables::RefusalEffect;
 pub use rtdb_adapter_api::status::reason_for_anomaly;
 use rtdb_adapter_api::status::busy_refusal;
 
@@ -109,7 +107,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
 
 /// [`effect_for`] where `open` says whether the write can stand, beside what the reason and the verb say.
 fn effect_behind(verb: Verb, reason: &Reason, after_handoff: bool, open: bool) -> RefusalEffect {
-    let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
+    let ended_submit = verb == Verb::Transact && matches!(reason, Reason::GenerationEnded(_));
     let unknown = outcome_unknown(reason);
     let write = effect::write_behind(ended_submit, verb.order_is_open(false), verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown);
     told_of(effect::behind_error(open, told_of(write) == RefusalEffect::MayHaveApplied))
@@ -204,8 +202,8 @@ fn outcome_unknown(reason: &Reason) -> bool { class::outcome_unknown(class(reaso
 /// Whether a submit session ends after `refusal`: its writer binding serves no later request, or the refused request can
 /// still apply on a retry, which a later request of the session must not overtake.
 pub(crate) fn ends_submit_session(refusal: &Refusal) -> bool {
-    if status_step::ends_submit_missing_reason(refusal.reason.is_some()) { return true; }
-    let Some(reason) = &refusal.reason else { return true };
+    if status_step::ends_submit_missing_reason(refusal.reason().is_some()) { return true; }
+    let Some(reason) = &refusal.reason() else { return true };
     let class = class(reason);
     effect::ends_session(class::unbinds(class), refusal.effect() != Effect::NotApplied, class::retry_is_final(class))
 }
@@ -217,7 +215,7 @@ pub fn status_code(reason: &Reason) -> Code {
 
 /// Build a `tonic::Status` carrying `refusal` encoded in its binary status details.
 pub fn status_from_refusal(refusal: Refusal, message: impl Into<String>) -> Status {
-    let code = refusal.reason.as_ref().map_or(Code::Internal, status_code);
+    let code = refusal.reason().as_ref().map_or(Code::Internal, status_code);
     status_with_metadata(code, message, refusal, MetadataMap::new())
 }
 
@@ -234,13 +232,18 @@ pub fn status_with_metadata(
     refusal: Refusal,
     metadata: MetadataMap,
 ) -> Status {
-    debug_assert!(refusal.reason.is_some(), "every refusal status carries a reason");
+    debug_assert!(refusal.reason().is_some(), "every refusal status carries a reason");
     debug_assert_ne!(
         refusal.effect(),
         Effect::Unspecified,
         "every refusal status carries a non-unspecified effect"
     );
-    Status::with_details_and_metadata(code, message, Bytes::from(refusal.encode_to_vec()), metadata)
+    let status = Status::with_details_and_metadata(code, message, Bytes::from(refusal.encode_to_vec()), metadata);
+    match refusal.error {
+        Some(error) if status.metadata().get_bin(rtdb_wire::error_codec::ERROR_HEADER).is_none() =>
+            rtdb_wire::grpc::with_error_detail(status, error),
+        _ => status,
+    }
 }
 
 /// Decode the typed `Refusal` carried in a `tonic::Status`'s binary details, returning `None`
@@ -250,7 +253,7 @@ pub fn decode_status_refusal(status: &Status) -> Option<Refusal> {
         return None;
     }
     let refusal = rtdb_adapter_api::evidence::retired_wire::decode_refusal(status.details()).ok()?;
-    status_step::decode_refusal_valid(false, refusal.reason.is_some(), refusal.effect() == Effect::Unspecified).then_some(refusal)
+    status_step::decode_refusal_valid(false, refusal.reason().is_some(), refusal.effect() == Effect::Unspecified).then_some(refusal)
 }
 
 pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult { unsettled_submit(reason, false) }
@@ -325,7 +328,7 @@ fn with_refusal(error: Status, effect: RefusalEffect) -> (Status, Refusal) {
 /// Marks an unsettled write's effect without losing its typed reason or details.
 pub fn unsettled_write_status(error: Status) -> Status {
     let (error, mut refusal) = with_refusal(error, RefusalEffect::MayHaveApplied);
-    refusal.effect = Effect::MayHaveApplied as i32;
+    refusal.mark_effect(Effect::MayHaveApplied);
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
     let status = status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone());
     match anomaly {
@@ -365,7 +368,7 @@ pub(crate) fn write_of(path: &str) -> WriteState {
 
 fn after_handoff_reason(refusal: Option<Refusal>, anomaly: Option<&Anomaly>, code: Code) -> Reason {
     match status_step::after_handoff_reason_source(refusal.is_some(), anomaly.is_some()) {
-        status_step::ReasonSource::FromRefusal => refusal.and_then(|r| r.reason).unwrap_or(Reason::Internal(Empty {})),
+        status_step::ReasonSource::FromRefusal => refusal.and_then(|r| r.reason()).unwrap_or(Reason::Internal(Empty {})),
         status_step::ReasonSource::FromAnomaly => anomaly.map_or(Reason::Internal(Empty {}), reason_for_anomaly),
         status_step::ReasonSource::FromCode => reason_for_code(code),
     }
@@ -449,7 +452,7 @@ pub(crate) fn unmet_requirement_status(feature: &str, message: String) -> Status
     let refusal = Refusal::new(Reason::Unsupported(Unsupported { feature: feature.into() }), RefusalEffect::NotApplied);
     let status = status_with_metadata(Code::FailedPrecondition, message.clone(), refusal, MetadataMap::new());
     rtdb_wire::grpc::with_error_detail(status, Error {
-        kind: ErrorKind::Unsupported.into(),
+        kind: ErrorKind::InvalidRequest.into(),
         message,
         feature: Some(feature.into()),
         diagnostics: Some(ErrorDiagnostics { effect: OutcomeEffect::NotApplied.into(), ..Default::default() }),

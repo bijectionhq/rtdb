@@ -3,7 +3,7 @@
 //! Deterministic in-process wire-framing, fragmentation, backpressure, and fail-closed DST for RTDB's
 //! production wire servers:
 //! - PostgreSQL wire server (`rtdb-pgwire::ServerDriver::without_listener`)
-//! - Production gRPC/HTTP2 adapter & Flight SQL server (`rtdb-adapter-server::DataService` +
+//! - Production gRPC/HTTP2 adapter & Flight SQL server (`rtdb-adapter-server::RtdbService` +
 //!   `rtdb-flight-sql::ServerDriver` behind `rtdb-grpc::AdmissionLayer` + `GrpcPathRouter` over Hyper)
 //!
 //! Runs 100% single-threaded on `DeterministicEffects` (`start_paused(true)`) over in-memory
@@ -1310,7 +1310,7 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
 }
 
 // =================================================================================================
-// Production gRPC/HTTP2 wire DST: `rtdb-adapter-server` (`DataService`) + `rtdb-flight-sql`
+// Production gRPC/HTTP2 wire DST: `rtdb-adapter-server` (`RtdbService`) + `rtdb-flight-sql`
 // over `rtdb-grpc::{AdmissionLayer, GrpcPathRouter}` and `logkeeper_wire_sim::SimWire`.
 // =================================================================================================
 
@@ -1392,7 +1392,7 @@ impl SimGrpcServer {
             cancel.child_token(),
             64,
         );
-        let data = rtdb_adapter_services::data::service::DataService::new(
+        let data = rtdb_adapter_services::data::service::RtdbService::new(
             node.serving_catalog(),
             Arc::clone(&monotonic),
             Arc::clone(&clock) as Arc<dyn WallClock>,
@@ -1593,7 +1593,7 @@ fn adapter_db_id() -> rtdb_value::coord::DatabaseId {
 fn adapter_submit_body(
     retry_key_num: u64,
     ops: Vec<rtdb_typed_model::submit::Mutation>,
-) -> rtdb_adapter_api::data::v1::SubmitRequest {
+) -> rtdb_adapter_api::v1::tables::SubmitRequest {
     let mut key = [0u8; 16];
     key[..8].copy_from_slice(&retry_key_num.max(1).to_be_bytes());
     key[8..].copy_from_slice(&0xAD4F_5749_5245_0001u64.to_be_bytes());
@@ -1640,28 +1640,15 @@ fn adapter_put_op(
 }
 
 async fn adapter_submit_ok(
-    client: &mut rtdb_adapter_api::DataClient<tonic::transport::Channel>,
-    body: rtdb_adapter_api::data::v1::SubmitRequest,
+    client: &mut rtdb_adapter_api::RtdbClient<tonic::transport::Channel>,
+    body: rtdb_adapter_api::v1::tables::SubmitRequest,
 ) {
-    let mut req = tonic::Request::new(futures::stream::once(std::future::ready(body)));
+    let mut req = tonic::Request::new(body);
     req.metadata_mut()
         .insert("authorization", "Basic cnRkYjo=".parse().unwrap());
-    let mut replies = client
-        .submit(req)
-        .await
-        .unwrap()
-        .into_inner();
-    let mut applied = false;
-    while let Some(reply) = replies.message().await.unwrap() {
-        match reply.outcome {
-            Some(rtdb_adapter_api::data::v1::submit_reply::Outcome::Applied(_)) => applied = true,
-            Some(rtdb_adapter_api::data::v1::submit_reply::Outcome::Refusal(r)) => {
-                panic!("adapter Submit unexpectedly refused: {r:?}");
-            }
-            _ => {}
-        }
-    }
-    assert!(applied, "adapter Submit stream closed without Applied outcome");
+    let receipt = client.transact(req).await.unwrap().into_inner();
+    assert!(matches!(receipt.terminal.unwrap().outcome, Some(rtdb_adapter_api::v1::tables::submit_reply::Outcome::Applied(_))));
+
 }
 
 fn decode_adapter_rows(arrow_ipc: &[u8]) -> BTreeMap<String, String> {
@@ -1694,7 +1681,7 @@ fn decode_adapter_rows(arrow_ipc: &[u8]) -> BTreeMap<String, String> {
 }
 
 async fn adapter_read_all(
-    client: &mut rtdb_adapter_api::DataClient<tonic::transport::Channel>,
+    client: &mut rtdb_adapter_api::RtdbClient<tonic::transport::Channel>,
     table: &rtdb_typed_model::model::TableName,
     limit: u32,
     slow_drain: bool,
@@ -1717,9 +1704,9 @@ async fn adapter_read_all(
         section_after: None,
     };
     let wire_query = rtdb_adapter_api::typed::query_to_wire(&query, None).unwrap();
-    let mut req = tonic::Request::new(rtdb_adapter_api::data::v1::ReadRequest {
+    let mut req = tonic::Request::new(rtdb_adapter_api::v1::tables::ReadRequest {
         database: "rtdb".into(),
-        identity: Some(rtdb_adapter_api::data::v1::read_request::Identity::DatabaseId(bytes::Bytes::copy_from_slice(&adapter_db_id().0))),
+        identity: Some(rtdb_adapter_api::v1::tables::read_request::Identity::DatabaseId(bytes::Bytes::copy_from_slice(&adapter_db_id().0))),
         queries: vec![wire_query],
         ..Default::default()
     });
@@ -1735,9 +1722,9 @@ async fn adapter_read_all(
         if slow_drain {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
-        if let Some(rtdb_adapter_api::data::v1::read_reply::Outcome::Page(page)) = reply.outcome {
+        if let Some(rtdb_adapter_api::v1::tables::read_reply::Outcome::Page(page)) = reply.outcome {
             for answer in page.answers {
-                if let Some(rtdb_adapter_api::data::v1::answer::Answer::Rows(rows)) = answer.answer {
+                if let Some(rtdb_adapter_api::v1::tables::answer::Answer::Rows(rows)) = answer.answer {
                     out.extend(decode_adapter_rows(&rows.arrow_ipc));
                 }
             }
@@ -1801,7 +1788,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             })
         };
 
-        // 1. 1-byte fragmented `DataClient::submit` (DDL + Put) + `DataClient::read` over a 64-byte duplex buffer.
+        // 1. 1-byte fragmented `RtdbClient::submit` (DDL + Put) + `RtdbClient::read` over a 64-byte duplex buffer.
         {
             let ch = server
                 .connect_channel(
@@ -1812,7 +1799,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                     Arc::clone(&stats),
                 )
                 .await;
-            let mut client = rtdb_adapter_api::DataClient::new(ch);
+            let mut client = rtdb_adapter_api::RtdbClient::new(ch);
             // The schema is a prerequisite even for a trace with no retained puts.
             let mut ops = vec![define_table(&docs_table), define_table(&bp_table)];
             for (i, key) in ["k01", "k02"].into_iter().enumerate() {
@@ -1843,7 +1830,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                     Arc::clone(&stats),
                 )
                 .await;
-            let mut client = rtdb_adapter_api::DataClient::new(ch);
+            let mut client = rtdb_adapter_api::RtdbClient::new(ch);
             let pad = "w".repeat(120);
             for batch_idx in 0..4usize {
                 let ops: Vec<_> = plan.wide_rows()
@@ -1953,7 +1940,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             sometimes_hits.insert("adapter_wire_bad_preface_rejected".to_owned());
         }
 
-        // 4b. Oversized gRPC length-prefixed frame on `/rtdb.data.v1.Data/Submit` (> 64 MiB MAX_MESSAGE_BYTES) ->
+        // 4b. Oversized gRPC length-prefixed frame on `/rtdb.v1.Rtdb/Transact` (> 64 MiB MAX_MESSAGE_BYTES) ->
         // server fails closed with non-zero grpc-status / stream error without allocating 64 MiB or panicking.
         if oversized {
             use http_body_util::BodyExt as _;
@@ -1981,7 +1968,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             framed.extend_from_slice(&[0x08; 16]);
             let req = http::Request::builder()
                 .method(http::Method::POST)
-                .uri("http://grpc.test/rtdb.data.v1.Data/Submit")
+                .uri("http://grpc.test/rtdb.v1.Rtdb/Transact")
                 .header("content-type", "application/grpc")
                 .header("te", "trailers")
                 .header("authorization", "Basic cnRkYjo=")
@@ -2041,7 +2028,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
             drop(raw);
         }
         if submit_reset {
-            // Reset an active tonic DataClient mid-Submit (client writes oversized payload that triggers SimWire Reset mid-flight).
+            // Reset an active tonic RtdbClient mid-Submit (client writes oversized payload that triggers SimWire Reset mid-flight).
             let ch = server
                 .connect_channel(
                     64,
@@ -2054,26 +2041,20 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                     Arc::clone(&stats),
                 )
                 .await;
-            let mut client = rtdb_adapter_api::DataClient::new(ch);
+            let mut client = rtdb_adapter_api::RtdbClient::new(ch);
             let body = adapter_submit_body(
                 302,
                 vec![adapter_put_op(&docs_table, "aborted-reset", &"r".repeat(512))],
             );
-            let mut req = tonic::Request::new(futures::stream::once(std::future::ready(body)));
+            let mut req = tonic::Request::new(body);
             req.metadata_mut()
                 .insert("authorization", "Basic cnRkYjo=".parse().unwrap());
-            let submit_res = match client
-                .submit(req)
-                .await
-            {
-                Err(_) => false,
-                Ok(resp) => resp.into_inner().message().await.is_ok(),
-            };
+            let submit_res = client.transact(req).await.is_ok();
             assert!(!submit_res, "seed {seed}: reset-injected Submit unexpectedly succeeded");
             sometimes_hits.insert("adapter_wire_mid_frame_reset_clean".to_owned());
         }
 
-        // 5. Concurrent fragmented `DataClient` sessions racing disruptive resetting peers.
+        // 5. Concurrent fragmented `RtdbClient` sessions racing disruptive resetting peers.
         let mut tasks = tokio::task::JoinSet::new();
         for (worker_id, ops) in plan.workers.into_iter().enumerate() {
             if !ops.contains(&true) {
@@ -2098,7 +2079,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                 .await;
             let docs_table = docs_table.clone();
             tasks.spawn(async move {
-                let mut client = rtdb_adapter_api::DataClient::new(ch);
+                let mut client = rtdb_adapter_api::RtdbClient::new(ch);
                 for (seq, keep) in ops.into_iter().enumerate() {
                     if !keep {
                         continue;
@@ -2161,7 +2142,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                     Arc::clone(&stats),
                 )
                 .await;
-            let mut client = rtdb_adapter_api::DataClient::new(ch);
+            let mut client = rtdb_adapter_api::RtdbClient::new(ch);
             adapter_read_all(&mut client, &docs_table, 64, false).await
         };
 

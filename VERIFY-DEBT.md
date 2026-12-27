@@ -897,6 +897,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `refactor(wire): unify data RPCs and caller errors (unverified)`
+  From `rust/`, run `cargo test --locked -p rtdb-wire error_codec`, `cargo test --locked -p rtdb-adapter-api --features grpc`, `cargo test --locked -p rtdb-adapter-services`, `cargo test --locked -p rtdb-native-api grpc`, `cargo test --locked -p rtdb-client-api`, `cargo test --locked -p rtdb-client` and `cargo test --locked -p rtdb-host --test flight`.
+  Regenerate and inspect descriptors during qualification, then exercise SQL and typed frames, wrong-arm and unread-field admission, guarded writes, AtomicAdd, Retract, proof verification, interrupted receipts, scoped feed renewal and internal peer failover.
+  Check FFI and conformance consumers, reconcile proof inventories and qualify admission, status and retry proofs against the unified envelopes.
+  Implementation-only work deferred all builds, tests, static checks and proofs.
+
 - `fix(verification): align the contract with registered proof areas (unverified)`
   By hand, qualify all newly listed Lean modules, Link areas and Verus areas in the final proof sweep. Their status remains `unproved` until the corresponding proof runs.
 

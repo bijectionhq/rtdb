@@ -18,7 +18,48 @@ mod decision_w41_step;
 use decision_step::{Recovered, Told};
 use decision_w41_step::receipt_after;
 
-use crate::CommitReceipt;
+use crate::{CommitReceipt, ErrorClass};
+
+/// A rejected transaction. The judge's evidence stays private to settlement and schema management.
+#[derive(Clone, Eq, PartialEq)]
+pub struct Rejection(pub(crate) Refusal);
+
+impl std::fmt::Debug for Rejection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { std::fmt::Debug::fmt(&self.class(), f) }
+}
+
+impl From<Refusal> for Rejection {
+    fn from(reason: Refusal) -> Self { Self(reason) }
+}
+
+impl Rejection {
+    pub fn key_occupied(&self) -> bool { matches!(self.0, Refusal::KeyConflict) }
+
+    pub fn class(&self) -> ErrorClass {
+        use ErrorClass as Class;
+        match &self.0 {
+            Refusal::AssertFailed { .. } | Refusal::InvalidReadWitness { .. } => Class::GuardFailed,
+            Refusal::Duplicate { .. } => Class::UniqueViolation,
+            Refusal::CounterBound { .. } | Refusal::CapacityExceeded(_) => Class::CounterBound,
+            Refusal::Unauthorized | Refusal::ProtectedRowUnreadable | Refusal::ConstraintAboveWriter => Class::Unauthorized,
+            Refusal::UnknownTable { .. } => Class::NotFound,
+            Refusal::InvalidKey | Refusal::InvalidMutation { .. } | Refusal::CounterType { .. }
+            | Refusal::ZeroVector { .. } | Refusal::IncompatibleDefinition { .. } | Refusal::InvalidPredicate { .. }
+            | Refusal::ErasedAggregateField | Refusal::Unsupported { .. } => Class::InvalidRequest,
+            Refusal::BasisRetired { .. } => Class::RetainedFloorViolated,
+            Refusal::Erased { .. } => Class::Erased,
+            Refusal::ReservationDeferred { .. } => Class::Overloaded,
+            Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } | Refusal::EvidenceUnavailable
+            | Refusal::BoundUnread { .. }
+            | Refusal::UniqueUnread(_) => Class::Unavailable,
+            Refusal::KeyExpired | Refusal::RetryUnverifiable { .. } => Class::UnknownOutcome,
+            Refusal::OutsideWindow(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. }
+            | Refusal::LeadsTooFar | Refusal::ClockExhausted | Refusal::BasisAfterPredecessor { .. }
+            | Refusal::Expired { .. } | Refusal::IndexBuilding { .. } | Refusal::KeyConflict
+            | Refusal::Fence(_) | Refusal::IncarnationChanged => Class::Conflict,
+        }
+    }
+}
 
 /// A durable batch.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -43,7 +84,7 @@ pub enum Decision {
     Validated { head: Head },
     /// Nothing was applied. A `recorded` refusal is durable and answers every later send. Another one speaks of this send only,
     /// so an earlier send whose answer was lost can still be applied. Only a recorded one can have a `receipt`.
-    Refused { refusal: Refusal, recorded: bool, receipt: Option<CommitReceipt> },
+    Refused { refusal: Rejection, recorded: bool, receipt: Option<CommitReceipt> },
 }
 
 /// Why a submission has no decision.
@@ -82,6 +123,13 @@ impl std::fmt::Display for SubmitError {
 impl std::error::Error for SubmitError {}
 
 impl SubmitError {
+    pub fn class(&self) -> ErrorClass {
+        match self {
+            Self::Unknown(_) | Self::Forgotten(_) => ErrorClass::UnknownOutcome,
+            Self::NotApplied(error) => error.class(),
+        }
+    }
+
     pub fn anomaly(&self) -> &Anomaly {
         match self { Self::NotApplied(anomaly) | Self::Unknown(anomaly) | Self::Forgotten(anomaly) => anomaly }
     }
@@ -98,10 +146,10 @@ impl Decision {
                 receipt: None,
             }),
             Ok(Evidence::Validated { head, .. }) => Self::Validated { head },
-            Ok(Evidence::Refused(refusal)) => Self::Refused { refusal, recorded: true, receipt: None },
+            Ok(Evidence::Refused(refusal)) => Self::Refused { refusal: refusal.into(), recorded: true, receipt: None },
             Ok(Evidence::Unrecorded(refusal)) | Err(refusal) => match undecided(&refusal) {
                 Some(error) => return Err(error),
-                None => Self::Refused { refusal, recorded: false, receipt: None },
+                None => Self::Refused { refusal: refusal.into(), recorded: false, receipt: None },
             },
         })
     }
@@ -144,7 +192,7 @@ impl Decision {
 
     fn cause(&self) -> Option<&Refusal> {
         match self {
-            Self::Refused { refusal, .. } => Some(refusal),
+            Self::Refused { refusal, .. } => Some(&refusal.0),
             Self::Applied(_) | Self::Validated { .. } => None,
         }
     }
@@ -221,7 +269,7 @@ pub(crate) fn recovered(answer: Result<Decision, SubmitError>) -> Result<Settlem
         Err(error) => return unanswered(error),
     };
     // Only an earlier settlement can have closed the key.
-    let closed = matches!(decision, Decision::Refused { refusal: Refusal::KeyConflict, .. });
+    let closed = matches!(decision.cause(), Some(Refusal::KeyConflict));
     match decision_step::recovery(closed, decision.settles_the_key()) {
         Recovered::Excluded => Ok(Settlement::Excluded),
         Recovered::Decided => Ok(Settlement::Decided(decision)),

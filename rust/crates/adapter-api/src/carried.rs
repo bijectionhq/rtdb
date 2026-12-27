@@ -19,8 +19,8 @@ use rtdb_wire::{
 };
 
 use crate::{
-    cell::v1::{RegionLoss, RestoreRequest},
-    data::v1::{
+    admin::observation::v1::{RegionLoss, RestoreRequest},
+    v1::tables::{
         changes_open, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
         ChangesOpen, ChangesRestored, Cut, Empty, AtomicAdd, HistoryWindow, NamedCut,
         AdvanceRetentionFloorRequest, ReadFootprint, Retract, SealedRange, ValidTimeBound,

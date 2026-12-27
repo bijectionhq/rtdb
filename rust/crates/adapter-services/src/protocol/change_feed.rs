@@ -23,7 +23,7 @@ pub fn require_every_row(scope: &rtdb_domain::scope::ScopeFilter) -> Outcome<()>
     match scope {
         ScopeFilter::Unrestricted => Ok(()),
         ScopeFilter::PublicOnly | ScopeFilter::Scoped { .. } => {
-            Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }))
+            Err(proto::Reason::Unsupported(proto::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }))
         }
     }
 }
@@ -37,8 +37,8 @@ const _: () = assert!(change_feed_step::message_limit() == MAX_GRPC_MESSAGE_BYTE
 
 pub fn feed_item_bytes_refusal(
     position: proto::refusal::feed_item_position::Position, limit: usize,
-) -> proto::refusal::Reason {
-    proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
+) -> proto::Reason {
+    proto::Reason::LimitExceeded(proto::refusal::LimitExceeded {
         kind: proto::refusal::LimitKind::PageBytes.into(),
         limit: change_feed_step::wire_limit(limit),
         feed_item: Some(proto::refusal::FeedItemPosition { position: change_feed_step::offending_position(position) }),
@@ -51,9 +51,9 @@ pub fn change_feed_memory(memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Ar
 }
 
 /// The refusal of a registration past [`CHANGE_FEED_BYTES`].
-pub fn change_feed_bytes_refusal() -> proto::refusal::Reason {
-    proto::refusal::Reason::Overloaded(proto::refusal::Overloaded {
-        dimension: proto::refusal::OverloadDimension::ChangeFeedBytes as i32,
+pub fn change_feed_bytes_refusal() -> proto::Reason {
+    proto::Reason::Overloaded(proto::Overloaded {
+        dimension: rtdb_wire::error::v1::OverloadDimension::ChangeFeedBytes as i32,
     })
 }
 
@@ -80,11 +80,11 @@ pub enum FeedPage {
     /// No new owner cut is yet certified. Keep the cursor and poll again on an advance.
     Waiting,
     Lapsed(Vec<(InterestId, proto::Refusal)>),
-    AuthorityLapsed(Vec<(AuthorityHandle, proto::refusal::Reason)>),
+    AuthorityLapsed(Vec<(AuthorityHandle, proto::Reason)>),
 }
 
 impl FeedPage {
-    pub fn lapsed(interests: Vec<(InterestId, proto::refusal::Reason)>) -> Self {
+    pub fn lapsed(interests: Vec<(InterestId, proto::Reason)>) -> Self {
         let mut replies = Vec::with_capacity(interests.len());
         for (id, reason) in interests {
             let (id, reason, handed_off) = change_feed_step::lapse(id, reason);
@@ -96,7 +96,7 @@ impl FeedPage {
 }
 
 pub fn changes_read_refusal(
-    reason: proto::refusal::Reason, _report: &ReadReport,
+    reason: proto::Reason, _report: &ReadReport,
 ) -> proto::Refusal {
     proto::Refusal::for_verb(Verb::Changes, reason, true)
 }
@@ -166,7 +166,7 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     async fn admit_keyed(
         &self, _admission: &Admission<Self::Authority>, _keyed: &rtdb_typed_model::changes::KeyedSelection,
     ) -> Outcome<()> {
-        Err(proto::refusal::Reason::Unindexed(proto::Empty {}))
+        Err(proto::Reason::Unindexed(proto::Empty {}))
     }
 
     async fn admit_witness(
@@ -230,7 +230,7 @@ mod tests {
     fn only_a_database_wide_reader_can_observe_feed_positions() {
         assert!(require_every_row(&ScopeFilter::Unrestricted).is_ok());
         for scope in [ScopeFilter::PublicOnly, ScopeFilter::Scoped { labels: Default::default() }] {
-            assert!(matches!(require_every_row(&scope), Err(proto::refusal::Reason::Unsupported(_))));
+            assert!(matches!(require_every_row(&scope), Err(proto::Reason::Unsupported(_))));
         }
     }
 

@@ -25,7 +25,7 @@ use rtdb_value::{
 };
 use tonic::{Response, Status};
 
-use rtdb_wire::v1 as proto;
+use rtdb_wire::v1::sql as proto;
 
 use crate::{
     native_fields::{restored_message, RestoredForm},

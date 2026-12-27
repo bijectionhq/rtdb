@@ -35,7 +35,7 @@ The client finds the key of that pool through the cell's grant roots, as for eve
 No signer speaks for a whole cell, and the pool of the ended database may itself be retired.
 The statement therefore names the answering pool, and it claims only what the head and the registers of the cell say.
 
-The signature has its own domain, `rtdb.cell.v1/database-end/v1`, so no other statement of RTDB can be read as an end.
+The signature has its own domain, `rtdb.admin.v1/database-end/v1`, so no other statement of RTDB can be read as an end.
 
 | Field | Meaning |
 |---|---|
@@ -85,7 +85,7 @@ What it does not stop: whoever may write that bucket and is a node of the pool c
 - RTDB is to ship the reader, because a second reader of the format would drift, and a wrong reading deletes for good. Its answers are "ended", "living", "never born" and "unreadable", and nothing unreadable is ever told as ended.
 - `rtdb head-look` makes this look, and `rtdb_head_look::look` is the same function for a program that has a client of its own. It reads the one key once with the caller's own credentials, needs no right to list, and decodes and checks the object as a node does. It takes the version and the position of the statement. Exit code 0 means that the database ended exactly there, and every other code means: delete nothing. A missing object, a refused read, a format that it does not know and a restore under way are "unreadable" and never an end.
 - The tool runs the same code as a node, so it does not protect against a mistake in that code. It protects against a leaked key, a node with another state or build, and a wrong record.
-- `rtdb birth-look` reads the same object with the same right and prints the signed birth alone, as the message `rtdb.cell.v1.BirthEvidence`. An operator of the storage domain who does not own a database shows with it whose database an id is. The output names the parent of a fork with its cut and time, the feed key and the statement of the creator, so it is for that operator only.
+- `rtdb birth-look` reads the same object with the same right and prints the signed birth alone, as the message `rtdb.admin.v1.BirthEvidence`. An operator of the storage domain who does not own a database shows with it whose database an id is. The output names the parent of a fork with its cut and time, the feed key and the statement of the creator, so it is for that operator only.
 - A head tells the kind of its End, and for an ordered drop which order made it. It does not tell when a drop was admitted.
 - Head slots are never deleted today, so the look is possible at any later time. If RTDB ever deletes them, this half ends with them, and the kept record is the only source left.
 

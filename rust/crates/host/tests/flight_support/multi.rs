@@ -14,8 +14,8 @@ use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Pol
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_adapter_feeds::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightPorts, FlightTransport};
-use rtdb_adapter_services::cell::service::{CellRoutes, CellService};
-use rtdb_adapter_services::data::service::{DataRoutes, DataService};
+use rtdb_adapter_services::cell::service::{CellRoutes, Observations};
+use rtdb_adapter_services::data::service::{DataRoutes, RtdbService};
 use rtdb_native_api::grpc::{ExactReplicaResolver, NativeService};
 use rtdb_grpc::admission::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
@@ -67,9 +67,9 @@ struct Setup {
 pub struct Grpc {
     /// `rtdb.v1.Rtdb`; absent, the service is not served.
     pub native: Option<Native>,
-    /// The routes `rtdb.data.v1.Data` serves; absent, the service is not served.
+    /// The routes `rtdb.v1.Rtdb` serves; absent, the service is not served.
     pub data: Option<DataRoutes>,
-    /// The routes `rtdb.cell.v1.Cell` serves; absent, the service is not served.
+    /// The routes `rtdb.admin.v1.Admin` serves; absent, the service is not served.
     pub cell: Option<CellRoutes>,
     /// What `rtdb.admin.v1.Admin` administers databases through; absent, the service is not served.
     pub admin: Option<rtdb_adapter_services::admin::AdminRoutes>,
@@ -136,7 +136,7 @@ impl Running {
         let grpc = Some(Grpc { native: Some(Native::default()), ..Grpc::default() });
         Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, grpc, side_indexes: None, effects: None }, placements, std::convert::identity)
     }
-    /// Also serves `rtdb.data.v1.Data` over `data` on the listener, behind its gRPC admission, as the host runtime does.
+    /// Also serves `rtdb.v1.Rtdb` over `data` on the listener, behind its gRPC admission, as the host runtime does.
     pub fn start_with_data<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, data: DataRoutes, placements: &'a [&'a str]) -> StartFuture<'a> {
         Self::start_with_grpc(password, transport, ports, Grpc { data: Some(data), ..Grpc::default() }, placements)
     }
@@ -250,7 +250,7 @@ impl Running {
         }.unwrap();
         server.memory_network = memory_network;
         server.fixture_tls = fixture_tls;
-        // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the gRPC listener
+        // `rtdb.v1.Rtdb`, `rtdb.v1.Rtdb`, `rtdb.admin.v1.Admin` and `rtdb.admin.v1.Admin` share the gRPC listener
         // with Flight SQL, routed by path, behind the shared gRPC admission.
         let mut router = rtdb_grpc::router::GrpcPathRouter::new(node.monotonic());
         if let Some(grpc) = setup.grpc.clone() {
@@ -258,24 +258,30 @@ impl Running {
                 auth, grpc.trust_roots, node.memory(), node.monotonic(), Arc::clone(node.clock()),
                 node.cancellation().child_token(), maximum_concurrent_calls,
             );
-            let data = grpc.data.map(|routes| DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), routes, admission.bearers().cloned(), std::time::Duration::from_secs(300)));
-            let family = data.as_ref().map(|data| admission.admit(data.family()));
-            let admin = grpc.admin.or_else(|| data.as_ref().map(|_| Default::default())).map(|mut routes| {
+            let data = if grpc.data.is_some() || grpc.native.is_some() {
+                let routes = grpc.data.unwrap_or(rtdb_adapter_services::data::service::DataRoutes::Catalog);
+                let service = RtdbService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), routes,
+                    admission.bearers().cloned(), std::time::Duration::from_secs(300));
+                Some(if let Some(native) = grpc.native {
+                    let sql = NativeService::new(sessions.clone(), page_token_ttl);
+                    service.with_statements(match native.exact_replicas {
+                        Some(resolver) => sql.with_exact_replicas(resolver),
+                        None => sql,
+                    })
+                } else { service })
+            } else { None };
+            let observations = grpc.cell.map(Observations::new);
+            let directory = observations.as_ref().map(|calls| admission.admit(calls.peer_directory()));
+            let admin = grpc.admin.or_else(|| (data.is_some() || observations.is_some()).then(Default::default)).map(|mut routes| {
                 routes.retention = data.clone();
-                admission.admit(rtdb_adapter_services::admin::AdminService::new(routes))
-            });
-            let data = data.map(|data| admission.admit(data));
-            let cell = grpc.cell.map(|routes| {
-                admission.admit(CellService::new(routes))
-            });
-            let native = grpc.native.map(|native| {
-                let service = NativeService::new(sessions.clone(), page_token_ttl);
-                admission.admit(match native.exact_replicas {
-                    Some(resolver) => service.with_exact_replicas(resolver),
-                    None => service,
+                let admin = rtdb_adapter_services::admin::AdminService::new(routes);
+                admission.admit(match observations {
+                    Some(calls) => admin.with_observations(calls),
+                    None => admin,
                 })
             });
-            for service in [native, data, family, cell, admin].into_iter().flatten() {
+            let data = data.map(|data| admission.admit(data));
+            for service in [data, directory, admin].into_iter().flatten() {
                 router.register_admitted(service);
             }
         }
@@ -553,18 +559,18 @@ pub async fn run_flight(server: FlightServer, driver: FlightDriver, listener: rt
 
 /// A window without a limit at either end, which every request states.
 #[allow(dead_code)]
-pub fn any_time() -> Option<rtdb_wire::v1::Window> {
-    use rtdb_wire::v1::window::{End, Start};
-    Some(rtdb_wire::v1::Window { start: Some(Start::FromAny(())), end: Some(End::ToAny(())) })
+pub fn any_time() -> Option<rtdb_wire::v1::sql::Window> {
+    use rtdb_wire::v1::sql::window::{End, Start};
+    Some(rtdb_wire::v1::sql::Window { start: Some(Start::FromAny(())), end: Some(End::ToAny(())) })
 }
 
 /// A native retry key that names the same request for the whole run of this test process. Its horizon lies half an hour ahead.
 #[allow(dead_code)]
-pub fn native_retry_key(byte: u8) -> Option<rtdb_wire::v1::RetryKey> {
+pub fn native_retry_key(byte: u8) -> Option<rtdb_wire::v1::sql::RetryKey> {
     use bijection_effects::WallClock as _;
     static HORIZON: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
     let horizon_micros = *HORIZON.get_or_init(|| rtdb_effects::system::wall().now().as_micros() + 1_800_000_000);
-    Some(rtdb_wire::v1::RetryKey { kind: Some(rtdb_wire::v1::retry_key::Kind::Bounded(rtdb_wire::v1::BoundedRetryKey {
+    Some(rtdb_wire::v1::sql::RetryKey { kind: Some(rtdb_wire::v1::sql::retry_key::Kind::Bounded(rtdb_wire::v1::sql::BoundedRetryKey {
         horizon_micros, nonce: vec![byte; 16],
     })) })
 }

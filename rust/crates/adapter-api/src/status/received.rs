@@ -7,7 +7,7 @@ use rtdb_value::{error::{
 }, timestamp::Timestamp};
 use rtdb_wire::error_codec::table::{self, RemedyForm};
 
-use crate::data::v1::{Refusal, refusal::{self, Reason}};
+use crate::v1::tables::{Refusal, Reason, refusal::{self}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod received_step;
@@ -16,9 +16,9 @@ mod received_w42_step;
 
 /// Reads a refusal with its effect. One without an effect may have applied, because nothing says that it did not.
 pub fn refused(refusal: &Refusal) -> Anomaly {
-    let anomaly = refusal.reason.as_ref().map_or_else(
+    let anomaly = refusal.error.as_ref().map_or_else(
         || told(Kind::Unsupported(UnsupportedKind::BehindSchema).code(), "The server refused for a reason that this build does not know"),
-        anomaly_of_reason,
+        rtdb_wire::error_codec::decode_anomaly,
     );
     if received_step::may_have_applied(refusal.effect() == refusal::Effect::NotApplied) {
         anomaly.with_prior_use_unknown()
@@ -41,7 +41,7 @@ fn routed(reason: &Reason) -> Option<Anomaly> {
         Reason::Moved(moved) => Anomaly::moved(moved.pool.clone(), moved.route_generation),
         Reason::Gone(gone) => gone_told(gone),
         Reason::Terminal(_) => Anomaly::gone("The database is gone"),
-        Reason::Redirect(hint) | Reason::NotResident(refusal::NotResident { hint: Some(hint) }) => {
+        Reason::Redirect(hint) | Reason::NotResident(crate::v1::tables::NotResident { hint: Some(hint) }) => {
             Anomaly::route(RouteRefusal::NotHere { redirect: hint.addr.clone() }, "Another node serves the database")
         }
         Reason::NotResident(_) => Anomaly::route(RouteRefusal::NotHere { redirect: None }, "Another node serves the database"),
@@ -89,7 +89,7 @@ fn stated(reason: &Reason) -> Option<Anomaly> {
         Reason::Undone(undone) => undone_told(undone),
         Reason::OutOfWindow(window) => Some(window_told(reason, window)),
         Reason::InvalidRequest(request) => request_told(reason, request),
-        Reason::Fenced(refusal::Fenced { epoch: Some(epoch) }) => {
+        Reason::Fenced(crate::v1::tables::Fenced { epoch: Some(epoch) }) => {
             Some(told(leaf(reason), "A later writer has fenced this one").with_epoch_in_force(*epoch))
         }
         _ => named(reason).or_else(|| bounded(reason)),
@@ -101,7 +101,7 @@ fn undone_told(undone: &refusal::Undone) -> Option<Anomaly> {
     Some(Anomaly::cut_undone(marker.database_id.as_ref().try_into().ok()?, marker.position?, cap.position?, cap.time_micros))
 }
 
-fn window_told(reason: &Reason, window: &refusal::OutOfWindow) -> Anomaly {
+fn window_told(reason: &Reason, window: &crate::v1::tables::OutOfWindow) -> Anomaly {
     let anomaly = told(leaf(reason), "The end of the pin is outside the window that the server gives");
     let anomaly = match window.latest_until_micros {
         Some(latest) => rtdb_history::history_pin::with_latest_until(anomaly, Timestamp(latest)),
@@ -328,7 +328,7 @@ mod tests {
     use rtdb_value::error::{Anomaly, AnomalyCategory, OutcomeEffect, Overload};
 
     use super::*;
-    use crate::{data::v1::RefusalEffect, status::reason_for_anomaly};
+    use crate::{v1::tables::RefusalEffect, status::reason_for_anomaly};
 
     #[test]
     fn a_refusal_keeps_the_leaf_of_the_anomaly_that_it_was_made_from() {
@@ -356,10 +356,10 @@ mod tests {
 
     #[test]
     fn only_a_stated_effect_says_that_nothing_was_applied() {
-        let busy = || Reason::Busy(refusal::Busy::default());
+        let busy = || Reason::Busy(crate::v1::tables::Busy::default());
         assert_eq!(refused(&Refusal::new(busy(), RefusalEffect::NotApplied)).effect(), OutcomeEffect::NotApplied);
         assert_eq!(refused(&Refusal::new(busy(), RefusalEffect::MayHaveApplied)).effect(), OutcomeEffect::MayHaveApplied);
-        assert_eq!(refused(&Refusal { reason: Some(busy()), ..Default::default() }).effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(refused(&Refusal::from_reason(busy(), 0)).effect(), OutcomeEffect::MayHaveApplied);
         assert_eq!(refused(&Refusal::default()).category(), AnomalyCategory::Unsupported);
     }
 }

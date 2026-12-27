@@ -1,5 +1,5 @@
-//! Typed rows on the `rtdb.data.v1` wire: one self-describing Arrow IPC stream per table (`TableRows.arrow_ipc`),
-//! read and written under the table's definition, as `rtdb.data.v1.proto` lays the columns out.
+//! Typed rows on the `rtdb.v1.tables` wire: one self-describing Arrow IPC stream per table (`TableRows.arrow_ipc`),
+//! read and written under the table's definition, as `v1/submit.proto` lays the columns out.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_step;

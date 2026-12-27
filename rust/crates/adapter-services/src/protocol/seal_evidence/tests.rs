@@ -499,7 +499,7 @@ fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
 
 #[test]
 fn a_recorded_refusal_settles_only_the_request_it_answers() {
-    use proto::refusal::{self, Reason, outside_window::Side};
+    use proto::{Reason, refusal::{self, outside_window::Side}};
     use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
     use rtdb_typed_model::submit::{self as tx, decision};
     use {rtdb_value::coord::DatabaseId, rtdb_domain::retry_identity::RetryIdentity};
@@ -598,7 +598,7 @@ fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
 
 #[test]
 fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_not() {
-    use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
+    use proto::{Reason, refusal::{Effect}, submit_reply::Outcome};
     use rtdb_adapter_api::evidence::reply::{ReplyVerifier, UnrecordedAnswer};
 
     let database = [7; 16];
@@ -609,13 +609,13 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
         database_id: Bytes::copy_from_slice(&database), outcome: Some(outcome), ..Default::default()
     };
     let refusal = |effect: Effect, appended_nothing| proto::Refusal {
-        reason: Some(Reason::Unauthorized(Default::default())), effect: effect as i32, appended_nothing, ..Default::default()
+        appended_nothing, ..proto::Refusal::from_reason(Reason::Unauthorized(Default::default()), effect as i32)
     };
     let applied = proto::Applied { cut: Some(cut.clone()), ..Default::default() };
     let validated = proto::Validated { cut: Some(cut.clone()) };
     for (outcome, expected) in [
         (Outcome::Refusal(proto::Refusal {
-            reason: Some(Reason::AssertFailed(Default::default())), ..refusal(Effect::NotApplied, false)
+            ..proto::Refusal::from_reason(Reason::AssertFailed(Default::default()), Effect::NotApplied.into())
         }), UnrecordedAnswer::RtdbSaysNotApplied),
         (Outcome::Refusal(refusal(Effect::NotApplied, false)), UnrecordedAnswer::MayHaveApplied),
         (Outcome::Refusal(refusal(Effect::MayHaveApplied, true)), UnrecordedAnswer::RtdbSaysNothingAppended),
@@ -1688,7 +1688,7 @@ mod single_log_recovery {
             sealed: Some(exact_evidence(&sealed.witness).unwrap()), frame: Some(frame_evidence(&sealed.frame).unwrap()),
             ..Default::default()
         };
-        RecoveryCertificateEnvelope::single_log(&proto::SingleLogRecoveryProof { frame: Some(frame), commit: None })
+        RecoveryCertificateEnvelope::single_log(frame, None)
     }
 
     #[test]
@@ -1712,7 +1712,7 @@ mod single_log_recovery {
     #[test]
     fn a_single_log_never_stands_in_for_a_quorum() {
         let single = envelope(LOCAL_CELL, DecisionKind::Submit, 0, 1);
-        let view = rtdb_adapter_api::cell::v1::CellRecoveryView::default();
+        let view = rtdb_adapter_api::admin::observation::v1::CellRecoveryView::default();
         let refused = verify_recovery_certificate(&single, RecoveryTrustRoots::HostedQuorum { cell: LOCAL_CELL, view: &view }).unwrap_err();
         assert!(refused.to_string().contains("Downgrade"));
         assert!(single.open_hosted_quorum().is_err());

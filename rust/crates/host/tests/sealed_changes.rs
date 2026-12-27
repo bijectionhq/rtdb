@@ -15,7 +15,7 @@ use rtdb_adapter_services::protocol::{
     decode::data::{DecodedRead, DecodedSealedChanges},
     proto::{
         self, Empty,
-        refusal::{BasisRetired, Reason, RetiredCause},
+        Reason, refusal::{BasisRetired, RetiredCause},
         row_event::Event,
     },
     seal_evidence::decode,
@@ -88,14 +88,14 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for UnplacedIngress {
 
 async fn serve_directory(
     heads: Arc<NodeHeads>, grants: &[(&str, rtdb_auth::PolicyGrant)],
-) -> (serving_fixture::Running, rtdb_adapter_api::DataClient<tonic::transport::Channel>) {
+) -> (serving_fixture::Running, rtdb_adapter_api::RtdbClient<tonic::transport::Channel>) {
     serve_pool(Arc::new(DirectoryIngress), heads, grants).await
 }
 
 async fn serve_pool(
     ingress: Arc<dyn rtdb_adapter_services::data::adapter::AdapterIngress>, heads: Arc<NodeHeads>,
     grants: &[(&str, rtdb_auth::PolicyGrant)],
-) -> (serving_fixture::Running, rtdb_adapter_api::DataClient<tonic::transport::Channel>) {
+) -> (serving_fixture::Running, rtdb_adapter_api::RtdbClient<tonic::transport::Channel>) {
     use rtdb_adapter_services::data::service::{DataRoutes, PoolData};
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
 
@@ -111,7 +111,7 @@ async fn serve_pool(
         serving_fixture::Grpc { data: Some(data), auth: Some(auth), ..Default::default() }, &[],
     ).await;
     let channel = running.server.channel().await;
-    (running, rtdb_adapter_api::DataClient::new(channel))
+    (running, rtdb_adapter_api::RtdbClient::new(channel))
 }
 
 fn directory_request<T>(user: &str, message: T) -> tonic::Request<T> {
@@ -211,7 +211,7 @@ async fn sealed_changes(
     match verbs::sealed_page(heads, page).await.unwrap().reply().unwrap().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
         Outcome::Lookup(_) => panic!("unexpected lookup result"),
-        Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
+        Outcome::Refusal(refusal) => Err(refusal.reason().unwrap()),
         other => panic!("expected a sealed changes page or refusal, got {other:?}"),
     }
 }
@@ -225,7 +225,7 @@ async fn sealed_read(
     match verbs::sealed_read(heads, request).await.unwrap().expect("the caller has the archive").reply().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
         Outcome::Lookup(_) => panic!("unexpected lookup result"),
-        Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
+        Outcome::Refusal(refusal) => Err(refusal.reason().unwrap()),
     }
 }
 
@@ -1336,9 +1336,9 @@ async fn an_exact_read_of_a_sealed_database_is_refused_to_a_reader_of_one_place(
     assert_eq!(counted(&page), 1);
     assert!(page.evidence.is_some(), "a page of the archive carries the evidence of its cut");
 
-    let refused = |status: tonic::Status| decode_status_refusal(&status).unwrap().reason.unwrap();
+    let refused = |status: tonic::Status| decode_status_refusal(&status).unwrap().reason().unwrap();
     let witnessed = client.read(directory_request("home", exact.clone())).await.err().expect("a witnessed read is refused");
-    assert_eq!(refused(witnessed), Reason::Unsupported(proto::refusal::Unsupported {
+    assert_eq!(refused(witnessed), Reason::Unsupported(proto::Unsupported {
         feature: rtdb_trust::principal::ROW_VISIBILITY.into(),
     }));
     // The request that this reader may ask of a live database finds no placement, and the archive adds nothing to that.
@@ -1463,7 +1463,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
 
     request.0.after = changed;
     let Outcome::Refusal(refusal) = reply(request.clone()).await else { panic!("the old pin cannot reopen") };
-    assert!(matches!(refusal.reason, Some(Reason::InvalidReadWitness(_))));
+    assert!(matches!(refusal.reason(), Some(Reason::InvalidReadWitness(_))));
     request.1.expected_registry_digest = Some(pin.digest);
     request.1.until = Some(proto::sealed_range::Until::of(Some(tail)));
     let Outcome::IndexedPage(page) = reply(request).await else { panic!("expected a replacement page") };

@@ -1,10 +1,10 @@
 syntax = "proto3";
 
-package rtdb.data.v1;
+package rtdb.v1.tables;
 
-import "data/evidence.proto";
-import "data/refusal.proto";
-import "data/types.proto";
+import "v1/evidence.proto";
+import "v1/outcome.proto";
+import "v1/types.proto";
 
 // Erase every row version carrying any of units, in every typed table, in all
 // history and in every database forked from this one. A reached row whose
@@ -117,7 +117,7 @@ message RecoveryCertificateRead {
   RecoveryFamilyHead checked_family_head = 3;
   sint64 witnessed_now_micros = 4;
   uint64 route_generation = 5;
-  // COSE_Sign1 by the current pool slot under rtdb.data.v1/recovery-certificate-read/v2.
+  // COSE_Sign1 by the current pool slot under the RecoveryCertificateRead domain.
   bytes seal = 6;
 }
 
@@ -301,7 +301,7 @@ message RestorableFloors {
   // floors, ascending; the database itself is not listed.
   repeated bytes targets = 4;
   // The pool signer's COSE_Sign1 seal, domain
-  // "rtdb.data.v1/restorable-floors/v1", over CBOR
+  // RestorableFloors, over CBOR
   // [activation, cell, pool, digest], where digest is the SHA-256 of the
   // floors' canonical content: every field but this one, in field order
   // (rtdb_adapter_api::evidence::floors::restorable_floors_digest). Empty when the
@@ -395,7 +395,7 @@ message RaisedFloor {
   Cut floor = 3;
   // Absent when nothing held the raise below requested.
   FloorClamp clamp = 4;
-  // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/raised-floor/v1",
+  // The pool signer's COSE_Sign1 seal, domain RaisedFloor,
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256
   // of the raise's canonical content: the database id, then every field but
   // this one, in field order (rtdb_adapter_api::evidence::floors::raised_floor_digest).
@@ -424,7 +424,7 @@ message RetainedFloor {
   // and settled in every region. Zero means no prefix has been certified.
   // Collection of the floor in force is pending while this is below floor.
   uint64 collected_before = 2;
-  // Pool signer's COSE_Sign1 under "rtdb.data.v1/retained-floor/v1".
+  // Pool signer's COSE_Sign1 under RetainedFloor.
   // Empty for a configured principal without a pool signer.
   bytes seal = 3;
 }

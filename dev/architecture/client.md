@@ -2,7 +2,7 @@
 
 `rtdb-client-api` declares `Database`, what a caller can ask of one RTDB database.
 `rtdb-embedded` answers it with `EmbeddedDatabase`, directly from a directory of the process.
-`rtdb-client` answers it with `HostedDatabase`, from a cell over `rtdb.data.v1`.
+`rtdb-client` answers it with `HostedDatabase`, from a cell over `rtdb.v1`.
 An application is written against the interface and chooses the database when it starts.
 
 Spec: [transaction.allium](../../spec/transaction.allium).
@@ -188,13 +188,13 @@ The hosted and embedded handles both implement `CommitProver`.
 A saved proof is data until the verifier checks its kind, database, version and writer.
 `submit_hedged` holds one pipeline turn across both sends of the keyed order and charges a separate copy budget.
 Only an answer that settles the key can win while another send is outstanding.
-Of a `Moved` the client keeps only the highest route generation, and sends it with each later request, so that the router passes over a route that it cached before the move.
+The router refreshes stale placements internally and the client retries transient failures under the original key.
 A database that the cell does not have, and one in a pool that the client's certificate does not grant, are refused alike.
 
 ### Administration
 
 `AdminClient` gives the orders of `rtdb.admin.v1` for one account: create, fork, suspend, resume, restore and delete.
-The SDK keeps `rtdb.cell.v1` private.
+The same Admin service handles scope, heads and lifecycle observations.
 `AdminClient::apply_assignment` sends capability-authorized placement orders to a named pool and checks birth, discard and terminal evidence.
 `AdminClient::grant_roots` uses operator connections to read and publish typed rules, rotate roots and fetch a pool key.
 `grants` signs root leaves, delegations, narrowed leaves and root rotations.
@@ -298,10 +298,11 @@ The adapter uses `typed::append::limits(expects_versions)` for the whole request
 takes the smaller indivisible envelope. The meter also checks erases across both arms
 against that envelope and charges the reserved lease and framing before the first send.
 
-Every handle and every adapter sends a batch as one `Submit`. No call stages a part of one.
+Every handle and every adapter sends a batch as one `Transact`.
+No call stages a part of one.
 
 For one hosted request, [`typed::submit_stream::Exchange`](../../rust/crates/adapter-api/src/typed/submit_stream.rs) admits at most one advisory decision and exactly one terminal reply.
-It waits for a clean end before exposing that reply.
+The receipt carries the optional publication and the terminal answer together.
 A progress notice must advance the supplied floor in the requested generation.
 The terminal position must agree, except for a definite withdrawal or end of generation.
 A refusal can settle a prior send only with a positive, timed cut of the same database, a recordable reason and the evidence envelope.
@@ -437,7 +438,7 @@ No call names a frame, a segment, a seal or a certificate authority of RTDB or L
 
 ## External copies
 
-A consumer reads one consistent snapshot through Read and follows its cursor through Changes.
+A consumer reads one consistent snapshot through Query and follows its cursor through Changes.
 The consumer owns the lifecycle and publication of any copy it keeps.
 Admin provides database backup and restore.
 

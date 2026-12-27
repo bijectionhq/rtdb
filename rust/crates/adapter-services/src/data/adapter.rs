@@ -1,4 +1,4 @@
-//! The data calls the service `rtdb.data.v1.Data` binds (Pass N §3.3: decode, then port): an admitted call bound to the
+//! The data calls the service `rtdb.v1.Rtdb` binds (Pass N §3.3: decode, then port): an admitted call bound to the
 //! database its request names, driving that database's session attachment directly.
 //!
 //! A read call binds a catalog attachment or, through pool ingress and only for a read bounded by its own cut, a
@@ -41,7 +41,7 @@ use crate::verbs;
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriteOutcome, WriterBinding, anomaly_refusal,
-    proto::{self, refusal::Reason},
+    proto::{self, Reason},
     receipt_submit,
     interests::{Admission, InterestId, InterestIndex},
     change_feed::WitnessAdvances,
@@ -411,7 +411,7 @@ pub(crate) struct AdapterRead {
     pub(crate) delivery: Arc<dyn AdapterReadDelivery>,
 }
 
-/// Failure of a checked read, distinguishing pre-scan version refusals (which `DataService::read`
+/// Failure of a checked read, distinguishing pre-scan version refusals (which `RtdbService::read`
 /// surfaces as gRPC statuses with typed refusal details) from in-stream `ReadReply::Refusal` reasons.
 pub(crate) enum CheckedReadFailure {
     Reason(Reason),
@@ -565,7 +565,7 @@ impl ReadCall {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
                 let queries = queries.into_queries()
-                    .ok_or_else(|| Reason::Unsupported(proto::refusal::Unsupported { feature: JOIN_FEATURE.into() }))?;
+                    .ok_or_else(|| Reason::Unsupported(proto::Unsupported { feature: JOIN_FEATURE.into() }))?;
                 let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar_bounded(
                     queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
                     scope, &self.cancellation, request.work.clone(), request.max_page_bytes,
@@ -642,7 +642,7 @@ impl ReadCall {
         let unwitnessed = request.witness == AnswerWitness::Unasked;
         let tokens = &request.tokens;
         if adapter_step::speculative_cursor_refused(speculative.is_some(), read.answers.iter().any(answer_has_retained_cursor)) {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
+            return Err(Reason::Unsupported(proto::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
         }
         let mut page = typed_read_page(cut, &read, evidence, (!unwitnessed).then_some(witnesses.as_slice()), tokens).await?;
         if adapter_step::confirm_records(speculative.is_some(), unwitnessed, read.recorded_answers.len(), page.answers.len())
@@ -696,7 +696,7 @@ impl ReadCall {
         if let Some(certificate) = evidence.as_mut().and_then(|evidence| evidence.certificate.as_mut())
             && !read.read_bindings.is_empty()
         {
-            let required = || Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(cut.clone()) });
+            let required = || Reason::CertificateRequired(proto::CertificateRequired { cut: Some(cut.clone()) });
             let capability = self.principal.capability().ok_or_else(required)?;
             let signer = capability.pool_signer().ok_or_else(required)?;
             rtdb_adapter_api::evidence::read_selection::seal(
@@ -926,7 +926,7 @@ impl ReadCall {
 
     /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
     /// its snapshot: a page whose scope a successor fenced or a suspension narrowed after its capture is refused, never
-    /// delivered. Preserves pre-scan version refusal kinds for `DataService::read`.
+    /// delivered. Preserves pre-scan version refusal kinds for `RtdbService::read`.
     pub(crate) async fn checked_read_outcome(
         self: Arc<Self>, request: DecodedRead,
     ) -> std::result::Result<AdapterRead, CheckedReadFailure> {
@@ -974,7 +974,7 @@ impl ReadCall {
             CheckedReadFailure::VersionMismatch(mismatch) => Reason::VersionMismatch(mismatch),
             CheckedReadFailure::VersionRefused { cut, refusal } => {
                 if refusal.has_detail(public::CUT_RETIRED) {
-                    Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })
+                    Reason::CutRetired(proto::CutRetired { cut: Some(cut) })
                 } else {
                     refusal_of(&refusal)
                 }
@@ -1102,7 +1102,7 @@ impl WriteCall {
         match (outcome, retry_key) {
             (Err(refused), Some(retry_key)) => {
                 let key = rtdb_typed_model::submit::receipt_key(&self.receipt_principal(), &retry_key);
-                if refused.leaves_open(crate::protocol::Verb::Submit) || self.key_applied(&change, &key).await {
+                if refused.leaves_open(crate::protocol::Verb::Transact) || self.key_applied(&change, &key).await {
                     Ok(unsettled_submit(refused.into_reason(), nothing_appended))
                 } else {
                     Err(refused)
@@ -1317,7 +1317,7 @@ impl WriteCall {
         use rtdb_database::serving::{EraseStatusAnswer, EraseStatusRead};
         let EraseStatusRead { state, births, .. } = match answered {
             EraseStatusAnswer::Recorded(read) => read,
-            EraseStatusAnswer::IssuedByAncestor(issuer) => return Err(Reason::ErasureIssuedByAncestor(proto::refusal::ErasureIssuedByAncestor {
+            EraseStatusAnswer::IssuedByAncestor(issuer) => return Err(Reason::ErasureIssuedByAncestor(proto::ErasureIssuedByAncestor {
                 issuer_database_id: issuer.map(to_wire),
             })),
         };
@@ -1553,7 +1553,7 @@ async fn signed_cut(attachment: &HostedDatabase, covers: u64, cancellation: &Can
 }
 
 fn unsealable_cut(cut: proto::Cut, inherited_through: Option<u64>) -> Reason {
-    Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut), inherited_through })
+    Reason::CutUnsealable(proto::CutUnsealable { cut: Some(cut), inherited_through })
 }
 
 fn erased_frame_time(
@@ -1589,7 +1589,7 @@ fn unsettled_write_reason(database: DatabaseId, error: &Anomaly) -> Reason {
         && let Some(position) = error.context.get("position").and_then(|value| value.as_u64())
     {
         let time_micros = error.context.get("system-time").and_then(|value| value.as_i64());
-        return Reason::CutRetired(proto::refusal::CutRetired {
+        return Reason::CutRetired(proto::CutRetired {
             cut: Some(proto::Cut { database_id: to_wire(database), position: Some(position), time_micros }),
         });
     }
@@ -1608,13 +1608,13 @@ fn cut_refusal_for_kind(
     match kind {
         ReadCutRefusalKind::CertificateRequired => {
             let position = error.context.get("cut").and_then(|value| value.as_u64()).or(at);
-            Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: position.map(cut) })
+            Reason::CertificateRequired(proto::CertificateRequired { cut: position.map(cut) })
         }
         ReadCutRefusalKind::SealUnavailable => {
-            Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: seal_pos.map(cut) })
+            Reason::SealUnavailable(proto::SealUnavailable { cut: seal_pos.map(cut) })
         }
         ReadCutRefusalKind::CutRetired => match refused.or(at) {
-            Some(position) => Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) }),
+            Some(position) => Reason::CutRetired(proto::CutRetired { cut: Some(cut(position)) }),
             None => refusal_of(error),
         },
         ReadCutRefusalKind::CutUnsealable => match at.or(refused) {
@@ -1729,7 +1729,7 @@ mod tests {
         let database = DatabaseId([2; 16]);
         let refused = Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The requested cut is retired")
             .with_context("position", 7u64.into());
-        assert_eq!(read_cut_refusal(database, None, &refused), Reason::CutRetired(proto::refusal::CutRetired {
+        assert_eq!(read_cut_refusal(database, None, &refused), Reason::CutRetired(proto::CutRetired {
             cut: Some(proto::Cut { database_id: to_wire(database), position: Some(7), time_micros: None }),
         }));
     }
@@ -1739,7 +1739,7 @@ mod tests {
         let database = DatabaseId([2; 16]);
         let retired = Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cut is below the history floor")
             .with_context("position", 7u64.into()).with_context("system-time", 9i64.into()).with_prior_use_unknown();
-        assert_eq!(unsettled_write_reason(database, &retired), Reason::CutRetired(proto::refusal::CutRetired {
+        assert_eq!(unsettled_write_reason(database, &retired), Reason::CutRetired(proto::CutRetired {
             cut: Some(proto::Cut { database_id: to_wire(database), position: Some(7), time_micros: Some(9) }),
         }));
         let other = Anomaly::from_code(rtdb_database::errors::UNAVAILABLE, "stopped").with_prior_use_unknown();
@@ -1815,7 +1815,7 @@ mod tests {
         use std::time::Duration;
 
         use prost::Message as _;
-        use crate::protocol::proto::refusal::WriterEpochStale;
+        use crate::protocol::proto::WriterEpochStale;
         use rtdb_cell::maintenance::due_store::DueStore;
         use rtdb_cell::seat::Seat;
         use rtdb_typed_model::submit::AdapterReceipt;
@@ -1859,7 +1859,7 @@ mod tests {
         fn writer_reading(writer: &Arc<HostedDatabase>) -> Reading {
             replica(Arc::clone(writer), &ReadRequest {
                 database: "orders".into(),
-                selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)),
+                selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut(0)),
                 ..read()
             })
         }
@@ -1956,7 +1956,7 @@ mod tests {
         }
 
         fn basis_ahead_refusal() -> Option<Reason> {
-            Some(Reason::Busy(proto::refusal::Busy {
+            Some(Reason::Busy(proto::Busy {
                 code: rtdb_value::errors::BASIS_AHEAD.name.into(), class: proto::refusal::StorageRefusal::BasisAhead.into(),
             }))
         }
@@ -3002,7 +3002,7 @@ mod tests {
             let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
             let place = bytes::Bytes::from_static(b"home");
             let request = ReadRequest {
-                database: "orders".into(), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(at)), wait_millis: 10_000,
+                database: "orders".into(), selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(at)), wait_millis: 10_000,
                 queries: vec![proto::Query {
                     predicate: Some(proto::Predicate { table: Some(wire_table.clone()), places: vec![place.clone()], ..Default::default() }),
                     shape: Some(proto::query::Shape::Count(proto::Empty {})),
@@ -3033,7 +3033,7 @@ mod tests {
                 let port = FeedPort::new(bound, None);
                 let admission = port.admit_authority(&proto::InterestAuthority::default()).await;
                 if count == 0 {
-                    assert_eq!(admission.err(), Some(Reason::Unsupported(proto::refusal::Unsupported {
+                    assert_eq!(admission.err(), Some(Reason::Unsupported(proto::Unsupported {
                         feature: "row-visibility".into(),
                     })));
                     continue;
@@ -3071,13 +3071,13 @@ mod tests {
                 async move { Arc::new(call(None).await.bind_read(reading).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
             };
 
-            let at_least = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(defined)), wait_millis: 10_000, ..typed_read() };
+            let at_least = ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut(defined)), wait_millis: 10_000, ..typed_read() };
             let mut chunks = read_on(&at_least).await.unwrap().chunks;
             let page = chunks.next().await.expect("the follower answers").unwrap();
             let answered = page.cut.unwrap().position.unwrap();
             assert!(answered >= defined, "answered at {answered}, below the min cut {defined}");
 
-            let ahead = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(answered + 1)), wait_millis: 0, ..typed_read() };
+            let ahead = ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut(answered + 1)), wait_millis: 0, ..typed_read() };
             assert_eq!(read_on(&ahead).await.err(), basis_ahead_refusal());
         }
 
@@ -3099,13 +3099,13 @@ mod tests {
                 async move { Arc::new(call(None).await.bind_read(reading).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
             };
 
-            let exact = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(defined)), wait_millis: 10_000, ..typed_read() };
+            let exact = ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(defined)), wait_millis: 10_000, ..typed_read() };
             let mut chunks = read_on(&exact).await.unwrap().chunks;
             let page = chunks.next().await.expect("the replica answers once it applied the position").unwrap();
             assert_eq!(page.cut.unwrap().position.unwrap(), defined);
 
             let applied = follower.handle().follower_progress().await.unwrap().position;
-            let ahead = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(applied + 1)), wait_millis: 0, ..typed_read() };
+            let ahead = ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(applied + 1)), wait_millis: 0, ..typed_read() };
             assert_eq!(read_on(&ahead).await.err(), basis_ahead_refusal());
         }
 

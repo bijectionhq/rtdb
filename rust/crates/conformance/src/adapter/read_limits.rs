@@ -4,7 +4,7 @@ use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_typed_model::model::MAX_KEY_BYTES;
 
 use super::{Adapter, Result, wire};
-use wire::{Refusal, refusal::{Effect, LimitKind, Reason}};
+use wire::{Refusal, Reason, refusal::{Effect, LimitKind}};
 
 impl Adapter {
     pub(super) async fn read_request_bytes(&mut self) -> Result<()> {
@@ -18,7 +18,7 @@ impl Adapter {
         assert!(oversized.encoded_len() > READ_ENVELOPE_BYTES);
         let refusal = self.read_refusal(oversized).await?;
         assert_eq!(refusal.effect(), Effect::NotApplied);
-        assert!(matches!(refusal.reason, Some(Reason::LimitExceeded(limit))
+        assert!(matches!(refusal.reason(), Some(Reason::LimitExceeded(limit))
             if limit.kind() == LimitKind::ReadRequestBytes && limit.limit == Some(READ_ENVELOPE_BYTES as u64)));
         Ok(())
     }
@@ -32,7 +32,7 @@ impl Adapter {
         };
         assert!(request.encoded_len() < READ_ENVELOPE_BYTES);
         let refusal = self.read_refusal(request).await?;
-        assert!(matches!(refusal.reason, Some(Reason::UnknownTable(unknown)) if unknown.table == Some(table)));
+        assert!(matches!(refusal.reason(), Some(Reason::UnknownTable(unknown)) if unknown.table == Some(table)));
         Ok(())
     }
 

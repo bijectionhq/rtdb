@@ -19,7 +19,7 @@ use rtdb_value::error::Result;
 use sha2::{Digest as _, Sha256};
 
 use super::cut::judge::{AnswerClaim, answers};
-use crate::{cell::v1 as cell, data::v1 as proto};
+use crate::{admin::observation::v1 as cell, v1::tables as proto};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
@@ -113,8 +113,8 @@ pub(super) fn selection(intervals: &[proto::FeedKeyInterval]) -> [u8; 32] {
     digest(encoded.iter().map(Vec::as_slice))
 }
 
-fn pool_watch(page: &cell::PoolWatchPage, registered: &[proto::FeedKeyInterval]) -> Stated {
-    let answer = cell::PoolWatchPage { seal: Bytes::new(), ..page.clone() };
+fn pool_watch(page: &crate::peer::directory::v1::PoolWatchPage, registered: &[proto::FeedKeyInterval]) -> Stated {
+    let answer = crate::peer::directory::v1::PoolWatchPage { seal: Bytes::new(), ..page.clone() };
     Stated {
         kind: Kind::PoolWatch,
         subject: digest([selection(registered).as_slice()]),
@@ -124,14 +124,14 @@ fn pool_watch(page: &cell::PoolWatchPage, registered: &[proto::FeedKeyInterval])
 
 /// Signs `page` as the changes of the `registered` intervals after its start and through its position.
 pub fn seal_pool_page(
-    page: &mut cell::PoolWatchPage, registered: &[proto::FeedKeyInterval], origin: Origin<'_>, signer: &PoolSigner,
+    page: &mut crate::peer::directory::v1::PoolWatchPage, registered: &[proto::FeedKeyInterval], origin: Origin<'_>, signer: &PoolSigner,
 ) -> Result<()> {
     page.seal = pool_watch(page, registered).sign(origin, signer)?;
     Ok(())
 }
 
 pub(super) fn verify_pool_page(
-    page: &cell::PoolWatchPage, registered: &cell::PoolWatchRequest, origin: Origin<'_>, slot: &PoolSignerSlot,
+    page: &crate::peer::directory::v1::PoolWatchPage, registered: &crate::peer::directory::v1::PoolWatchRequest, origin: Origin<'_>, slot: &PoolSignerSlot,
 ) -> Result<()> {
     pool_watch(page, &registered.intervals).verify(&page.seal, origin, slot)
 }

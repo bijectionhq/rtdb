@@ -7,7 +7,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// A call of `rtdb.cell.v1.Cell`.
+/// A call of `rtdb.admin.v1.Admin`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

@@ -8,7 +8,7 @@ use {rtdb_frame_evidence::{certificate::{Invalid, SealedFrame}, frame_facts::{Al
 use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
 
 use super::{certificate::{required, sealed_frame}, reply::ReplyVerifier};
-use crate::cell::v1 as cell;
+use crate::admin::observation::v1 as cell;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_w41_step;

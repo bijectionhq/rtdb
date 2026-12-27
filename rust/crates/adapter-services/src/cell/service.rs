@@ -11,17 +11,16 @@ use std::{
 
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
-use rtdb_adapter_api::cell_paths;
+use rtdb_adapter_api::admin_paths;
 use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
 use rtdb_auth::{Principal, Right};
 use rtdb_grpc::{
-    admission::{Admitted, AdmittedRoutes, Route},
+    admission::{Admitted, Route},
 };
 use rtdb_value::ending::{Stop, WriteState};
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
-    server::NamedService,
 };
 
 use crate::verbs::{self, WatchFrame, WatchSubscription};
@@ -61,39 +60,35 @@ struct Inner {
     routes: CellRoutes,
 }
 
-/// The passive tonic service of `rtdb.cell.v1.Cell`. The listener serves it only behind its admission
+/// The passive tonic service of `rtdb.admin.v1.Admin`. The listener serves it only behind its admission
 /// ([`rtdb_grpc::admission::AdmissionLayer::admit`]).
 #[derive(Clone)]
-pub struct CellService(Arc<Inner>);
+pub struct Observations(Arc<Inner>);
 
-impl CellService {
+impl Observations {
     pub fn new(routes: CellRoutes) -> Self {
         Self(Arc::new(Inner { routes }))
     }
 }
 
-impl NamedService for CellService {
-    const NAME: &'static str = cell_paths::SERVICE;
-}
-
 const CELL_CALLS: &[(&str, CellCall)] = &[
-    (cell_paths::WATCH_SESSION, CellCall::WatchSession),
-    (cell_paths::HEADS, CellCall::Heads),
-    (cell_paths::SEALS_AFTER, CellCall::SealsAfter),
-    (cell_paths::RESTORE_CHAIN, CellCall::RestoreChain),
-    (cell_paths::SERVING_SCOPE, CellCall::ServingScope),
-    (cell_paths::WRITER_CONTINUATION, CellCall::WriterContinuation),
-    (cell_paths::DATABASE_END, CellCall::DatabaseEnd),
-    (cell_paths::CONFIRM_SCOPES, CellCall::ConfirmScopes),
-    (cell_paths::READ_SUSPENSION, CellCall::ReadSuspension),
+    (admin_paths::WATCH_SESSION, CellCall::WatchSession),
+    (admin_paths::HEADS, CellCall::Heads),
+    (admin_paths::SEALS_AFTER, CellCall::SealsAfter),
+    (admin_paths::RESTORE_CHAIN, CellCall::RestoreChain),
+    (admin_paths::SERVING_SCOPE, CellCall::ServingScope),
+    (admin_paths::WRITER_CONTINUATION, CellCall::WriterContinuation),
+    (admin_paths::DATABASE_END, CellCall::DatabaseEnd),
+    (admin_paths::CONFIRM_SCOPES, CellCall::ConfirmScopes),
+    (admin_paths::READ_SUSPENSION, CellCall::ReadSuspension),
 ];
 
 fn cell_call(path: &str) -> Option<CellCall> {
     CELL_CALLS.iter().find_map(|&(known, call)| (known == path).then_some(call))
 }
 
-impl AdmittedRoutes for CellService {
-    fn route(path: &str) -> Option<Route> {
+impl Observations {
+    pub(crate) fn route(path: &str) -> Option<Route> {
         Some(match carriage(cell_call(path)?) {
             Carriage::Watch => Route::Watch,
             Carriage::Ordinary => Route::Ordinary,
@@ -157,7 +152,7 @@ macro_rules! lifecycle_read {
     };
 }
 
-impl CellService {
+impl Observations {
     /// The directory backend bound to the call's principal and writer epoch.
     fn directory(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Result<BoundHeads, Status> {
         let route = self.0.routes.heads.as_ref()
@@ -301,7 +296,7 @@ async fn open_watch_subscription(
     principal: Arc<Principal>,
     request: proto::SubscribeRequest,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
-) -> Result<WatchSubscription, proto::refusal::Reason> {
+) -> Result<WatchSubscription, proto::Reason> {
     let backend = route.bind(principal, None);
     let database_id = request.database_id.clone();
     let events = backend.subscribe(request, memory).await.map_err(|error| watch_subscription_refusal(&error))?;
@@ -321,13 +316,12 @@ pub(crate) fn watch_reply(subscription_id: u64, frame: WatchFrame) -> proto::Wat
 
 /// The answer to a path this service does not serve.
 fn unimplemented() -> http::Response<Body> {
-    unsupported_status("cell.method", "Unknown rtdb.cell.v1.Cell method").into_http()
+    unsupported_status("cell.method", "Unknown rtdb.admin.v1.Admin method").into_http()
 }
 
-rtdb_adapter_server::http_service!(CellService);
 
-impl CellService {
-    fn dispatch(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
+impl Observations {
+    pub(crate) fn dispatch(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
         if let Err(status) = require_known_features(request.headers()) {
             return Box::pin(async move { Ok(status.into_http()) });
         }
@@ -360,37 +354,37 @@ mod tests {
     use super::*;
 
     const DIRECTORY: [&str; 8] = [
-        cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
-        cell_paths::SERVING_SCOPE,
-        cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END, cell_paths::READ_SUSPENSION,
+        admin_paths::HEADS, admin_paths::SEALS_AFTER, admin_paths::RESTORE_CHAIN,
+        admin_paths::SERVING_SCOPE,
+        admin_paths::CONFIRM_SCOPES, admin_paths::WRITER_CONTINUATION, admin_paths::DATABASE_END, admin_paths::READ_SUSPENSION,
     ];
 
     #[test]
-    fn only_observations_and_watch_remain_on_cell() {
+    fn admin_observations_exclude_pool_directory_methods() {
         assert_eq!(CELL_CALLS.len(), DIRECTORY.len() + 1);
-        assert_eq!(CellService::route(cell_paths::WATCH_SESSION), Some(Route::Watch));
+        assert_eq!(Observations::route(admin_paths::WATCH_SESSION), Some(Route::Watch));
         for removed in [
             "Create", "Drop", "Fork", "DiscardFork", "Attach", "Restore", "SealTerminal", "Suspend", "Resume",
             "PoolWatch", "FeedPosition", "Route", "RouteChanges", "RouteSnapshot", "PoolEnvelope",
         ] {
-            assert_eq!(CellService::route(&format!("/{}/{removed}", cell_paths::SERVICE)), None);
+            assert_eq!(Observations::route(&format!("/{}/{removed}", admin_paths::SERVICE)), None);
         }
         for path in DIRECTORY.into_iter() {
-            assert_eq!(CellService::route(path), Some(Route::Ordinary), "{path}");
+            assert_eq!(Observations::route(path), Some(Route::Ordinary), "{path}");
         }
-        assert_eq!(CellService::route("/rtdb.cell.v1.Cell/Capabilities"), None);
-        assert_eq!(CellService::route("/rtdb.cell.v1.Cell/NoSuchMethod"), None);
-        assert_eq!(CellService::route("/rtdb.data.v1.Data/Read"), None);
+        assert_eq!(Observations::route("/rtdb.admin.v1.Admin/Capabilities"), None);
+        assert_eq!(Observations::route("/rtdb.admin.v1.Admin/NoSuchMethod"), None);
+        assert_eq!(Observations::route("/rtdb.v1.Rtdb/Query"), None);
     }
 
     #[tokio::test]
     async fn every_cell_call_that_requires_an_unknown_feature_is_refused_before_it_is_read() {
         use rtdb_adapter_api::requirement::REQUIRE_HEADER;
 
-        let service = CellService::new(
+        let service = Observations::new(
             CellRoutes::default(),
         );
-        let paths = [cell_paths::WATCH_SESSION];
+        let paths = [admin_paths::WATCH_SESSION];
         for path in DIRECTORY.into_iter().chain(paths) {
             let request = http::Request::post(path)
                 .header(REQUIRE_HEADER, "typed.describe, typed.future")
@@ -400,8 +394,8 @@ mod tests {
             assert_eq!(status.code(), tonic::Code::FailedPrecondition, "{path}");
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert!(matches!(
-                &refusal.reason,
-                Some(proto::refusal::Reason::Unsupported(feature)) if feature.feature == "typed.future"
+                &refusal.reason(),
+                Some(proto::Reason::Unsupported(feature)) if feature.feature == "typed.future"
             ));
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
         }
@@ -409,10 +403,10 @@ mod tests {
 
     #[tokio::test]
     async fn every_routed_cell_call_has_a_handler() {
-        let service = CellService::new(
+        let service = Observations::new(
             CellRoutes::default(),
         );
-        let paths = [cell_paths::WATCH_SESSION];
+        let paths = [admin_paths::WATCH_SESSION];
         for path in DIRECTORY.into_iter().chain(paths) {
             let response = service.dispatch(http::Request::post(path).body(Body::empty()).unwrap()).await.unwrap();
             let status = Status::from_header_map(response.headers()).expect("a call without an admission is refused in the headers");

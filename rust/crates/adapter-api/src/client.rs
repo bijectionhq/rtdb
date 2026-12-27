@@ -1,16 +1,18 @@
-//! The client-facing gRPC contract of `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`'s database administration
+//! The client-facing gRPC contract of `rtdb.v1.tables`, `rtdb.admin.observation.v1` and `rtdb.admin.v1`'s database administration
 //! (Pass N §3.3, DEVIATIONS item 10).
 //!
 //! Pool services share an HTTP/2 connection per pool.
 //! [`PeerPortClient`] requires the authenticated ingress connection.
 //! [`OperatorClient`] uses a separate mutual TLS connection to Control for `rtdb.operator.v1`.
-//! [`DataClient`] and [`CellClient`] are the clients Bijection depends on: hand-written over
+//! [`RtdbClient`] and [`AdminClient`] are the clients Bijection depends on: hand-written over
 //! `tonic::client::Grpc` with the prost codec, one method per RPC, over any `GrpcService` (a `tonic` channel,
 //! or an in-process service in tests).
 //! `authorization` stays request metadata; the current
 //! database name and the writer epoch are typed request fields.
 //! An answer that ends without its gRPC status is an error here (`whole_stream`), never the end of a whole one.
 
+use futures::StreamExt;
+use crate::{rpc::{self, Projection}, v1};
 use tonic::{
     IntoRequest, IntoStreamingRequest, Response, Status,
     client::{Grpc, GrpcService},
@@ -21,26 +23,21 @@ use crate::evidence::retired_wire::{Affordable, CheckedReplyCodec};
 
 use rtdb_wire::admin::v1 as admin;
 
-use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator};
-use rtdb_wire::{data_paths, peer_paths, whole_stream::WholeAnswers};
-
-/// gRPC paths of `rtdb.cell.v1.Cell`.
-pub mod cell_paths {
-    pub const SERVICE: &str = "rtdb.cell.v1.Cell";
-    pub const HEADS: &str = "/rtdb.cell.v1.Cell/Heads";
-    pub const SEALS_AFTER: &str = "/rtdb.cell.v1.Cell/SealsAfter";
-    pub const RESTORE_CHAIN: &str = "/rtdb.cell.v1.Cell/RestoreChain";
-    pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
-    pub const WRITER_CONTINUATION: &str = "/rtdb.cell.v1.Cell/WriterContinuation";
-    pub const DATABASE_END: &str = "/rtdb.cell.v1.Cell/DatabaseEnd";
-    pub const CONFIRM_SCOPES: &str = "/rtdb.cell.v1.Cell/ConfirmScopes";
-    pub const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
-    pub const READ_SUSPENSION: &str = "/rtdb.cell.v1.Cell/ReadSuspension";
-}
+use crate::{admin::observation::v1 as cell, v1::tables as data, operator::v1 as operator};
+use rtdb_wire::{rtdb_paths, peer_paths, whole_stream::WholeAnswers};
 
 /// gRPC paths of `rtdb.admin.v1.Admin`.
 pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
+    pub const HEADS: &str = "/rtdb.admin.v1.Admin/Heads";
+    pub const SEALS_AFTER: &str = "/rtdb.admin.v1.Admin/SealsAfter";
+    pub const RESTORE_CHAIN: &str = "/rtdb.admin.v1.Admin/RestoreChain";
+    pub const SERVING_SCOPE: &str = "/rtdb.admin.v1.Admin/ServingScope";
+    pub const WRITER_CONTINUATION: &str = "/rtdb.admin.v1.Admin/WriterContinuation";
+    pub const DATABASE_END: &str = "/rtdb.admin.v1.Admin/DatabaseEnd";
+    pub const CONFIRM_SCOPES: &str = "/rtdb.admin.v1.Admin/ConfirmScopes";
+    pub const WATCH_SESSION: &str = "/rtdb.admin.v1.Admin/WatchSession";
+    pub const READ_SUSPENSION: &str = "/rtdb.admin.v1.Admin/ReadSuspension";
     pub const ADVANCE_RETENTION_FLOOR: &str = "/rtdb.admin.v1.Admin/AdvanceRetentionFloor";
     pub const CREATE_DATABASE: &str = "/rtdb.admin.v1.Admin/CreateDatabase";
     pub const DELETE_DATABASE: &str = "/rtdb.admin.v1.Admin/DeleteDatabase";
@@ -175,10 +172,10 @@ system_tables! {
 
 client!(
     /// The client of the transactional data service.
-    DataClient, CheckedReplyCodec, CheckedReplyCodec::new
+    RtdbClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
 
-impl<T> DataClient<T>
+impl<T> RtdbClient<T>
 where
     T: GrpcService<tonic::body::Body>,
     T::Error: Into<StdError>,
@@ -195,47 +192,19 @@ where
         &mut self, request: impl IntoRequest<data::ReadRequest>, affordable: Affordable,
     ) -> Result<Response<Streaming<data::ReadReply>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), CheckedReplyCodec::within(affordable)).await
+        let request = request.into_request().map(|tables| v1::QueryRequest {
+            query: Some(v1::query_request::Query::Tables(tables)),
+        });
+        self.inner.server_streaming(request, PathAndQuery::from_static(rtdb_paths::QUERY), Projection::within(rpc::rows, affordable)).await
     }
 
-    /// One submit session in request order. Each request may first emit advisory `Decided` progress.
-    /// A subsequent speculative read in that generation observes the decision at its position or later.
-    /// A terminal `Applied`, `Validated` or `Refusal` completes the request, and a session-ending refusal closes the stream.
-    ///
-    /// # After an answer that was lost
-    ///
-    /// Send the same request again under the same retry key until an answer settles it. An `Applied` or a refusal with a
-    /// `recorded_cut` does. A refusal without one speaks for the retry only: the first send can still be on its way and be
-    /// applied later. A caller that does not want to repeat the request for ever closes the key with another request:
-    ///
-    /// ```no_run
-    /// use rtdb_adapter_api::data::v1::{HistoryWindow, SubmitRequest};
-    ///
-    /// /// The request that closes the key of `original`. Its window ended long ago, so it changes nothing.
-    /// fn closing(original: &SubmitRequest) -> SubmitRequest {
-    ///     SubmitRequest {
-    ///         within: Some(HistoryWindow::between(None, Some(0))),
-    ///         guards: Vec::new(),
-    ///
-    ///         expect_versions: None,
-    ///         basis_generation: None,
-    ///         ..original.clone()
-    ///     }
-    /// }
-    /// ```
-    ///
-    /// It keeps the retry key, the principal, the database and at least one mutation.
-    ///
-    /// - `OutsideWindow` with `SIDE_LATE` and a `recorded_cut`: the key is closed. The original was not applied and never
-    ///   will be, because it now gets `KeyConflict`.
-    /// - `KeyConflict`: the original was decided first. Send it once more, unchanged, and its recorded answer comes back.
-    /// - Anything else settles nothing: send the closing request again.
-    pub async fn submit(
-        &mut self,
-        requests: impl IntoStreamingRequest<Message = data::SubmitRequest>,
-    ) -> Result<Response<Streaming<data::SubmitReply>>, Status> {
+    /// One atomic batch. Losing the receipt leaves its original retry identity open.
+    pub async fn transact(&mut self, request: impl IntoRequest<data::SubmitRequest>) -> Result<Response<v1::BatchReceipt>, Status> {
         self.ready().await?;
-        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), CheckedReplyCodec::new()).await
+        let request = request.into_request().map(|batch| v1::TransactRequest {
+            transaction: Some(v1::transact_request::Transaction::Batch(batch)),
+        });
+        self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), Projection::new(rpc::batch)).await
     }
 
     /// One typed change feed: its first command opens it, each later one registers, renews or unregisters one interest
@@ -246,7 +215,8 @@ where
         commands: impl IntoStreamingRequest<Message = data::ChangesCommand>,
     ) -> Result<Response<Streaming<data::ChangesReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), CheckedReplyCodec::new()).await
+        let request = commands.into_streaming_request().map(|commands| commands.map(rpc::interest));
+        self.inner.streaming(request, PathAndQuery::from_static(rtdb_paths::CHANGES), Projection::new(rpc::changes)).await
     }
 
     /// Consume exactly one keyed answer and its final status. Preserve relay evidence on the response.
@@ -264,15 +234,14 @@ where
     /// Switch the same authenticated relay to the administrative service.
     pub fn into_admin(self) -> AdminClient<T> { AdminClient { inner: self.inner } }
 
-    unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
+    pub async fn capabilities(&mut self, request: impl IntoRequest<v1::CapabilitiesRequest>) -> Result<Response<data::Capabilities>, Status> {
+        self.ready().await?;
+        self.inner.unary(request.into_request(), PathAndQuery::from_static(rtdb_paths::CAPABILITIES),
+            Projection::new(|reply: v1::Capabilities| reply.tables)).await
+    }
 }
 
-client!(
-    /// Database observations and watch sessions on the client listener.
-    CellClient, CheckedReplyCodec, CheckedReplyCodec::new
-);
-
-impl<T> CellClient<T>
+impl<T> AdminClient<T>
 where
     T: GrpcService<tonic::body::Body>,
     T::Error: Into<StdError>,
@@ -285,24 +254,24 @@ where
         requests: impl IntoStreamingRequest<Message = cell::WatchSessionRequest>,
     ) -> Result<Response<Streaming<cell::WatchSessionReply>>, Status> {
         self.ready().await?;
-        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(cell_paths::WATCH_SESSION), CheckedReplyCodec::new()).await
+        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(admin_paths::WATCH_SESSION), CheckedReplyCodec::new()).await
     }
 
-    unary!(heads, cell_paths::HEADS, cell::HeadsRequest, cell::HeadsReply);
-    unary!(seals_after, cell_paths::SEALS_AFTER, cell::SealsAfterRequest, cell::SealsAfterReply);
-    unary!(restore_chain, cell_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
-    unary!(serving_scope, cell_paths::SERVING_SCOPE, cell::ServingScopeRequest, cell::ServingScopeReply);
+    unary!(heads, admin_paths::HEADS, cell::HeadsRequest, cell::HeadsReply);
+    unary!(seals_after, admin_paths::SEALS_AFTER, cell::SealsAfterRequest, cell::SealsAfterReply);
+    unary!(restore_chain, admin_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
+    unary!(serving_scope, admin_paths::SERVING_SCOPE, cell::ServingScopeRequest, cell::ServingScopeReply);
     unary!(
         /// Whether the writer that serves a database continues the one that the caller knew.
-        writer_continuation, cell_paths::WRITER_CONTINUATION, cell::WriterContinuationRequest, cell::WriterContinuationReply
+        writer_continuation, admin_paths::WRITER_CONTINUATION, cell::WriterContinuationRequest, cell::WriterContinuationReply
     );
     unary!(
         /// What the pool that answers states of how a database ended. Check it with
         /// [`crate::evidence::database_end::verify_end_stated_by_pool`]. It is no permission to delete.
-        database_end, cell_paths::DATABASE_END, cell::DatabaseEndRequest, cell::DatabaseEndReply
+        database_end, admin_paths::DATABASE_END, cell::DatabaseEndRequest, cell::DatabaseEndReply
     );
-    unary!(confirm_scopes, cell_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
-    unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
+    unary!(confirm_scopes, admin_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
+    unary!(read_suspension, admin_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
 }
 
 client!(
@@ -317,26 +286,26 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
-    unary!(feed_position, peer_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
+    unary!(feed_position, peer_paths::FEED_POSITION, crate::peer::directory::v1::FeedPositionRequest, crate::peer::directory::v1::FeedPositionReply);
     unary!(
         /// One poll of the pool feed.
-        pool_watch, peer_paths::POOL_WATCH, cell::PoolWatchRequest, cell::PoolWatchReply
+        pool_watch, peer_paths::POOL_WATCH, crate::peer::directory::v1::PoolWatchRequest, crate::peer::directory::v1::PoolWatchReply
     );
     unary!(
         /// Where a database lives: its pool and RTDB's route generation, answered by any node of the cell.
-        database_route, peer_paths::ROUTE, cell::RouteRequest, cell::RouteReply
+        database_route, peer_paths::ROUTE, crate::peer::directory::v1::RouteRequest, crate::peer::directory::v1::RouteReply
     );
     unary!(
         /// One pool's route changes after an exclusive pool-local cursor, under Read on the cell.
-        route_changes, peer_paths::ROUTE_CHANGES, cell::RouteChangesRequest, cell::RouteChangesReply
+        route_changes, peer_paths::ROUTE_CHANGES, crate::peer::directory::v1::RouteChangesRequest, crate::peer::directory::v1::RouteChangesReply
     );
     unary!(
         /// One page of routes in the selected pool, under Read on the cell.
-        route_snapshot, peer_paths::ROUTE_SNAPSHOT, cell::RouteSnapshotRequest, cell::RouteSnapshotReply
+        route_snapshot, peer_paths::ROUTE_SNAPSHOT, crate::peer::directory::v1::RouteSnapshotRequest, crate::peer::directory::v1::RouteSnapshotReply
     );
     unary!(
         /// The addressed pool's limits and headroom.
-        pool_envelope, peer_paths::POOL_ENVELOPE, cell::PoolEnvelopeRequest, cell::PoolEnvelopeReply
+        pool_envelope, peer_paths::POOL_ENVELOPE, crate::peer::directory::v1::PoolEnvelopeRequest, crate::peer::directory::v1::PoolEnvelopeReply
     );
 }
 
@@ -428,24 +397,24 @@ mod tests {
     #[tokio::test]
     async fn every_data_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
-        let mut client = DataClient::new(service);
+        let mut client = RtdbClient::new(service);
         assert_eq!(
             client.changes(futures::stream::iter([data::ChangesCommand::default()])).await.unwrap_err().code(),
             tonic::Code::Unimplemented,
         );
         client.read(data::ReadRequest::default()).await.unwrap_err();
-        client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
-        client.capabilities(data::Empty::default()).await.unwrap_err();
+        client.transact(data::SubmitRequest::default()).await.unwrap_err();
+        client.capabilities(v1::CapabilitiesRequest {}).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
-            data_paths::CAPABILITIES,
+            rtdb_paths::CHANGES, rtdb_paths::QUERY, rtdb_paths::TRANSACT,
+            rtdb_paths::CAPABILITIES,
         ]);
     }
 
     #[tokio::test]
     async fn indexed_and_system_queries_share_the_read_stream() {
         let (paths, service) = recording();
-        let mut client = DataClient::new(service);
+        let mut client = RtdbClient::new(service);
         macro_rules! read {
             ($query:ident) => {
                 client.read_lookup(tonic::Request::new(data::$query::default())).await.unwrap_err()
@@ -458,13 +427,13 @@ mod tests {
         read!(RestorableFloorsRequest);
         read!(RetainedFloorRequest);
         read!(TableStorageTotalsRequest);
-        assert_eq!(*paths.lock().unwrap(), [data_paths::READ; 7]);
+        assert_eq!(*paths.lock().unwrap(), [rtdb_paths::QUERY; 7]);
     }
 
     #[tokio::test]
     async fn every_cell_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
-        let mut client = CellClient::new(service);
+        let mut client = AdminClient::new(service);
         client.watch_session(futures::stream::iter([cell::WatchSessionRequest::default()])).await.unwrap_err();
         client.heads(cell::HeadsRequest::default()).await.unwrap_err();
         client.seals_after(cell::SealsAfterRequest::default()).await.unwrap_err();
@@ -475,8 +444,8 @@ mod tests {
         client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
         client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
-            cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
+            admin_paths::WATCH_SESSION, admin_paths::HEADS, admin_paths::SEALS_AFTER, admin_paths::RESTORE_CHAIN,
+            admin_paths::SERVING_SCOPE, admin_paths::WRITER_CONTINUATION, admin_paths::DATABASE_END,
         ]);
     }
 
@@ -484,12 +453,12 @@ mod tests {
     async fn router_calls_use_the_peer_port() {
         let (paths, service) = recording();
         let mut client = PeerPortClient::new(service);
-        client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
-        client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
-        client.database_route(cell::RouteRequest::default()).await.unwrap_err();
-        client.route_changes(cell::RouteChangesRequest::default()).await.unwrap_err();
-        client.route_snapshot(cell::RouteSnapshotRequest::default()).await.unwrap_err();
-        client.pool_envelope(cell::PoolEnvelopeRequest::default()).await.unwrap_err();
+        client.feed_position(crate::peer::directory::v1::FeedPositionRequest::default()).await.unwrap_err();
+        client.pool_watch(crate::peer::directory::v1::PoolWatchRequest::default()).await.unwrap_err();
+        client.database_route(crate::peer::directory::v1::RouteRequest::default()).await.unwrap_err();
+        client.route_changes(crate::peer::directory::v1::RouteChangesRequest::default()).await.unwrap_err();
+        client.route_snapshot(crate::peer::directory::v1::RouteSnapshotRequest::default()).await.unwrap_err();
+        client.pool_envelope(crate::peer::directory::v1::PoolEnvelopeRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             peer_paths::FEED_POSITION, peer_paths::POOL_WATCH, peer_paths::ROUTE,
             peer_paths::ROUTE_CHANGES, peer_paths::ROUTE_SNAPSHOT, peer_paths::POOL_ENVELOPE,
@@ -547,11 +516,11 @@ mod tests {
 
     #[test]
     fn each_path_names_its_service() {
-        for path in [data_paths::READ, data_paths::SUBMIT, data_paths::CAPABILITIES] {
-            assert!(path.starts_with(&format!("/{}/", data_paths::SERVICE)));
+        for path in [rtdb_paths::QUERY, rtdb_paths::TRANSACT, rtdb_paths::CAPABILITIES] {
+            assert!(path.starts_with(&format!("/{}/", rtdb_paths::SERVICE)));
         }
-        for path in [cell_paths::HEADS, cell_paths::WATCH_SESSION, cell_paths::READ_SUSPENSION] {
-            assert!(path.starts_with(&format!("/{}/", cell_paths::SERVICE)));
+        for path in [admin_paths::HEADS, admin_paths::WATCH_SESSION, admin_paths::READ_SUSPENSION] {
+            assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));
         }
         for path in peer_paths::DIRECTORY {
             assert!(path.starts_with(&format!("/{}/", peer_paths::SERVICE)));

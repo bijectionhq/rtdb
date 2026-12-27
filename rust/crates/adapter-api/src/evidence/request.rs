@@ -12,7 +12,7 @@ use prost::Message;
 use rtdb_frame_evidence::{certificate::Invalid, commit_proof::CommitRequirement};
 use {rtdb_value::{error::Result, hash::Digest}, rtdb_domain::retry_identity::RetryIdentity};
 
-use crate::data::v1 as proto;
+use crate::v1::tables as proto;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod request_step;

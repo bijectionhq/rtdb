@@ -26,8 +26,9 @@ macro_rules! verbs {
 }
 
 verbs! {
-    Read,
-    Submit,
+    Query,
+    Transact,
+    TxStatus,
     Changes,
     AdvanceRetentionFloor,
     Capabilities,
@@ -93,6 +94,6 @@ mod tests {
             assert_eq!(Verb::from_path(&format!("/{method}.extra")), None);
         }
         assert_eq!(Verb::from_path(""), None);
-        assert_eq!(Verb::from_path("/Submit/Read"), Some(Verb::Read));
+        assert_eq!(Verb::from_path("/Transact/Query"), Some(Verb::Query));
     }
 }

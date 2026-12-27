@@ -19,7 +19,16 @@ use uuid::Uuid;
 
 use self::recovery_envelope_step::LogStanding;
 use super::{certificate, commit, recovery_certificate};
-use crate::{cell::v1 as cell, data::v1 as proto};
+use crate::{admin::observation::v1 as cell, v1::tables as proto};
+
+// Embedded evidence never enters the public descriptor.
+#[derive(Clone, PartialEq, prost::Message)]
+struct EmbeddedEvidence {
+    #[prost(message, optional, tag = "1")]
+    frame: Option<proto::owner_frame::Sealed>,
+    #[prost(message, optional, tag = "2")]
+    commit: Option<proto::CommitProof>,
+}
 
 /// How the bytes of an envelope prove what they say. A changed encoding takes a new kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +89,8 @@ impl RecoveryCertificateEnvelope {
         Self { kind: RecoveryProofKind::HostedQuorum, bytes }
     }
 
-    pub fn single_log(proof: &proto::SingleLogRecoveryProof) -> Self {
+    pub fn single_log(frame: proto::owner_frame::Sealed, commit: Option<proto::CommitProof>) -> Self {
+        let proof = EmbeddedEvidence { frame: Some(frame), commit };
         Self { kind: RecoveryProofKind::SingleLog, bytes: proof.encode_to_vec().into() }
     }
 
@@ -126,7 +136,7 @@ pub fn verify_recovery_certificate(
             verify_hosted_quorum(&envelope.open_hosted_quorum()?, cell, view)
         }
         (RecoveryProofKind::SingleLog, RecoveryTrustRoots::SingleLog { database, writers }) => {
-            let proof = proto::SingleLogRecoveryProof::decode(envelope.bytes.clone()).map_err(|_| Invalid::Malformed.anomaly())?;
+            let proof = EmbeddedEvidence::decode(envelope.bytes.clone()).map_err(|_| Invalid::Malformed.anomaly())?;
             verify_single_log(&proof, database, writers)
         }
         (RecoveryProofKind::HostedQuorum, RecoveryTrustRoots::SingleLog { .. })
@@ -152,7 +162,7 @@ fn verify_hosted_quorum(certificate: &CellCertificate, cell: &str, view: &cell::
 }
 
 fn verify_single_log(
-    proof: &proto::SingleLogRecoveryProof, database: Uuid, writers: &dyn EvidenceVerifier,
+    proof: &EmbeddedEvidence, database: Uuid, writers: &dyn EvidenceVerifier,
 ) -> Result<VerifiedRecovery> {
     let sealed = certificate::required(&proof.frame)?;
     let frame = certificate::sealed_frame(certificate::required(&sealed.sealed)?, certificate::required(&sealed.frame)?)?;

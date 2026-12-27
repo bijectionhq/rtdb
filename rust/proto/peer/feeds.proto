@@ -1,27 +1,26 @@
 syntax = "proto3";
 
-package rtdb.cell.v1;
+package rtdb.peer.directory.v1;
 
-import "cell/heads.proto";
-import "cell/lifecycle.proto";
-import "data/evidence.proto";
-import "data/refusal.proto";
-import "data/types.proto";
-
+import "admin/heads.proto";
+import "admin/lifecycle.proto";
+import "v1/evidence.proto";
+import "v1/outcome.proto";
+import "v1/types.proto";
 // FeedPosition. Served by a node of pool. A writer epoch is refused Forbidden.
 
 message FeedPositionRequest {
   reserved 3, 4;
   reserved "row_selections", "database_id";
   string pool = 1;
-  repeated rtdb.data.v1.FeedKeyInterval intervals = 2;
+  repeated rtdb.v1.tables.FeedKeyInterval intervals = 2;
   optional uint64 writer_epoch = 5;
 }
 
 message FeedPositionReply {
   oneof outcome {
     PoolWatchPosition position = 1;
-    rtdb.data.v1.Refusal refusal = 2;
+    rtdb.v1.tables.Refusal refusal = 2;
   }
 }
 
@@ -36,7 +35,7 @@ message PoolWatchRequest {
   PoolWatchPosition position = 4;
   // Echo the last database cursor returned for each relevant database.
   repeated PoolWatchDatabaseCursor databases = 5;
-  repeated rtdb.data.v1.FeedKeyInterval intervals = 6;
+  repeated rtdb.v1.tables.FeedKeyInterval intervals = 6;
   optional uint64 writer_epoch = 13;
   // Databases to follow from the start, also while they are idle: 16-byte ids,
   // each once, at most 1024. Only a watch session's pool-feed selection takes
@@ -54,7 +53,7 @@ message PoolWatchRequest {
 message PoolWatchPosition {
   reserved 1, 2, 3;
   reserved "head_shards", "keeper_streams", "next_source";
-  repeated rtdb.data.v1.FeedKeyInterval intervals = 4;
+  repeated rtdb.v1.tables.FeedKeyInterval intervals = 4;
   string cell = 5;
   string pool = 6;
   reserved 7 to 10, 12 to 15;
@@ -66,15 +65,15 @@ message PoolWatchPosition {
 message PoolWatchDatabaseCursor {
   bytes database_id = 1;
   PoolWatchHead head = 2;
-  rtdb.data.v1.SealEvidence last = 3;
-  rtdb.data.v1.Cut committed = 4;
+  rtdb.v1.tables.SealEvidence last = 3;
+  rtdb.v1.tables.Cut committed = 4;
   reserved 5 to 7;
 }
 
 message PoolWatchReply {
   oneof outcome {
     PoolWatchPage page = 1;
-    rtdb.data.v1.Refusal refusal = 2;
+    rtdb.v1.tables.Refusal refusal = 2;
   }
 }
 
@@ -120,7 +119,7 @@ message PoolWatchPage {
 // that its feed registered, and all of them make the same claim.
 // Without complete_through_us, completeness is unknown.
 message PoolFeedShardHorizon {
-  rtdb.data.v1.FeedKeyInterval interval = 1;
+  rtdb.v1.tables.FeedKeyInterval interval = 1;
   reserved 2;
   reserved "birth_view";
   // The feed has delivered every change of the interval that was acknowledged by
@@ -140,9 +139,9 @@ message PoolWatchChange {
   reserved "changed", "refusal", "name";
   bytes database_id = 1;
   bytes feed_key = 5;
-  rtdb.data.v1.ServingScope scope = 6;
+  rtdb.v1.tables.ServingScope scope = 6;
   // The committed end as a position of the database's log, which seals and SealsAfter name.
-  rtdb.data.v1.Cut committed = 7;
+  rtdb.v1.tables.Cut committed = 7;
   PoolWatchDatabaseCursor cursor = 8;
   repeated PoolWatchLifecycle lifecycle = 9;
   reserved 10 to 14;
@@ -178,25 +177,25 @@ message PoolWatchLifecycle {
   oneof detail {
     // The durable Restored receipt and its signed frame marker.
     bytes restored = 3;
-    SuspensionReceipt suspension = 4;
-    ResumptionReceipt resumption = 5;
-    ForkBirthEvidence forked = 8;
+    rtdb.admin.observation.v1.SuspensionReceipt suspension = 4;
+    rtdb.admin.observation.v1.ResumptionReceipt resumption = 5;
+    rtdb.admin.observation.v1.ForkBirthEvidence forked = 8;
   }
   reserved 6, 7;
   reserved "due", "roots_rotated";
   // Previous public writer scope when a head transition changes it.
-  rtdb.data.v1.ServingScope previous_scope = 9;
+  rtdb.v1.tables.ServingScope previous_scope = 9;
 }
 
 message PoolWatchHead {
   uint64 version = 1;
-  rtdb.data.v1.ServingScope scope = 2;
+  rtdb.v1.tables.ServingScope scope = 2;
   // A position of the database's log, as in HeadEvidence.cut.
-  rtdb.data.v1.Cut cut = 3;
+  rtdb.v1.tables.Cut cut = 3;
   optional bytes frame_digest = 4;
   oneof head {
-    AwakeHead awake = 5;
-    ParkedHead parked = 6;
+    rtdb.admin.observation.v1.AwakeHead awake = 5;
+    rtdb.admin.observation.v1.ParkedHead parked = 6;
     PoolWatchEnded ended = 7;
   }
   reserved 8 to 11;
@@ -232,77 +231,9 @@ message PoolWatchEnded {
     bytes database_id = 2;
     // Present on a live move, which retains the source segment as its predecessor.
     // Absent on the move of a parked database. This field alone tells the two apart.
-    rtdb.data.v1.SealEvidence last_segment = 3;
+    rtdb.v1.tables.SealEvidence last_segment = 3;
   }
   message Loss { Destination successor = 1; }
   // A drop or a terminal seal. PoolWatchLifecycle.kind says which.
-  message Terminal { rtdb.data.v1.SealEvidence last_segment = 1; }
-}
-
-// A new subscription ID must exceed all previously sent subscription IDs.
-
-message WatchSessionRequest {
-  uint64 subscription_id = 1;
-  oneof command {
-    SubscribeRequest subscribe = 2;
-    rtdb.data.v1.Empty unsubscribe = 3;
-  }
-}
-
-message WatchSessionReply {
-  uint64 subscription_id = 1;
-  oneof outcome {
-    rtdb.data.v1.Empty subscribed = 2;
-    rtdb.data.v1.Empty unsubscribed = 3;
-    SubscriptionEvent event = 4;
-    rtdb.data.v1.Refusal refusal = 5;
-  }
-}
-
-message SubscribeRequest {
-  bytes database_id = 1;
-  // Exclusive starting cut, a version. Its database id must match database_id.
-  rtdb.data.v1.Cut from = 2;
-  // Echo the last resume cursor after processing the corresponding event.
-  bytes resume_cursor = 3;
-}
-
-message SubscriptionEvent {
-  bytes database_id = 1;
-  // Present after the final event in a resumable feed page.
-  bytes resume_cursor = 2;
-  oneof event {
-    SubscriptionChanged changed = 3;
-    SubscriptionRescoped rescoped = 4;
-    SubscriptionEnded ended = 5;
-    SubscriptionRescan rescan = 6;
-  }
-}
-
-message SubscriptionChanged {
-  // A version, as SubscribeRequest.from is.
-  rtdb.data.v1.Cut through = 1;
-  // The seal of a batch that holds through. It names log positions, so it is absent on a database restored from another
-  // region, whose versions are other numbers. It can be absent on any database.
-  rtdb.data.v1.SealEvidence sealed = 2;
-}
-
-message SubscriptionRescoped {
-  // A new writer epoch in the same pool, if known.
-  rtdb.data.v1.ServingScope scope = 1;
-  // The destination of a pool move, when its writer epoch is not yet known.
-  string pool = 2;
-  bytes successor_database_id = 3;
-}
-
-message SubscriptionEnded {
-  // A version.
-  rtdb.data.v1.Cut through = 1;
-  // The replacement database if termination names one.
-  bytes successor_database_id = 2;
-}
-
-message SubscriptionRescan {
-  // The feed window or a history discontinuity prevents resume at this cut.
-  rtdb.data.v1.Refusal refusal = 1;
+  message Terminal { rtdb.v1.tables.SealEvidence last_segment = 1; }
 }

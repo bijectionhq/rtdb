@@ -1,8 +1,9 @@
-//! Requests, replies, and refusals for the RTDB adapter protocol served by `rtdb.data.v1.Data` and `rtdb.cell.v1.Cell`.
+//! Requests, replies, and refusals for the RTDB adapter protocol served by `rtdb.v1.Rtdb` and `rtdb.admin.v1.Admin`.
 
 pub mod proto {
-    pub use rtdb_adapter_api::cell::v1::*;
-    pub use rtdb_adapter_api::data::v1::*;
+    pub use rtdb_adapter_api::peer::directory::v1::*;
+    pub use rtdb_adapter_api::admin::observation::v1::*;
+    pub use rtdb_adapter_api::v1::tables::*;
 }
 
 pub mod change_feed;

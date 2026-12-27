@@ -9,8 +9,8 @@ use rtdb_wire::whole_stream::WholeAnswers;
 use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
 use tonic_prost::ProstEncoder;
 
-use super::{MAX_MESSAGE_BYTES, RelayWitness, Request, Response, Status, Stream, Streaming, checked_codec, data_paths, proto, relay_read_deadline};
-use proto::{ChangesCommand, ChangesReply};
+use super::{MAX_MESSAGE_BYTES, RelayWitness, Request, Response, Status, Stream, Streaming, checked_codec, rtdb_paths, proto, relay_read_deadline};
+use rtdb_adapter_api::v1::{ChangesRequest, ChangesFrame, changes_frame::Frame};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_codec_w45_step;
@@ -18,12 +18,16 @@ use feed_codec_w45_step::{PREFIX, holds_prefix, opens_delivery, prefix_bytes};
 
 #[derive(Debug)]
 pub(crate) struct Delivery {
-    pub(super) reply: ChangesReply,
+    pub(super) reply: ChangesFrame,
     pub(super) witness: Option<RelayWitness>,
 }
 
 impl Delivery {
-    pub(crate) fn public(self) -> Result<ChangesReply, Status> {
+    pub(super) fn changes(reply: proto::ChangesReply, witness: Option<RelayWitness>) -> Self {
+        Self { reply: ChangesFrame { frame: Some(Frame::Changes(reply)) }, witness }
+    }
+
+    pub(crate) fn public(self) -> Result<ChangesFrame, Status> {
         if self.witness.is_some() { return Err(relay_read_deadline()); }
         Ok(self.reply)
     }
@@ -45,7 +49,7 @@ fn read_prefix(input: &mut impl Buf) -> Result<RelayWitness, Status> {
     Ok(RelayWitness { floor_us: input.get_i64(), ceiling_us: input.get_i64(), deadline_us: input.get_i64() })
 }
 
-pub(super) struct Server(RequestCodec<ChangesReply, ChangesCommand>);
+pub(super) struct Server(RequestCodec<ChangesFrame, ChangesRequest>);
 
 impl Server {
     pub(super) fn new() -> Self { Self(checked_codec()) }
@@ -54,15 +58,15 @@ impl Server {
 
 impl Codec for Server {
     type Encode = Delivery;
-    type Decode = ChangesCommand;
+    type Decode = ChangesRequest;
     type Encoder = SendFrame;
-    type Decoder = RequestDecoder<ChangesCommand>;
+    type Decoder = RequestDecoder<ChangesRequest>;
 
     fn encoder(&mut self) -> SendFrame { SendFrame(self.0.encoder()) }
     fn decoder(&mut self) -> Self::Decoder { self.0.decoder() }
 }
 
-pub(super) struct SendFrame(ProstEncoder<ChangesReply>);
+pub(super) struct SendFrame(ProstEncoder<ChangesFrame>);
 
 impl Encoder for SendFrame {
     type Item = Delivery;
@@ -74,19 +78,19 @@ impl Encoder for SendFrame {
     }
 }
 
-struct Peer(CheckedReplyCodec<ChangesCommand, ChangesReply>);
+struct Peer(CheckedReplyCodec<ChangesRequest, ChangesFrame>);
 
 impl Codec for Peer {
-    type Encode = ChangesCommand;
+    type Encode = ChangesRequest;
     type Decode = Delivery;
-    type Encoder = ProstEncoder<ChangesCommand>;
+    type Encoder = ProstEncoder<ChangesRequest>;
     type Decoder = ReceiveFrame;
 
     fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
     fn decoder(&mut self) -> ReceiveFrame { ReceiveFrame(self.0.decoder()) }
 }
 
-struct ReceiveFrame(CheckedReply<ChangesReply>);
+struct ReceiveFrame(CheckedReply<ChangesFrame>);
 
 impl Decoder for ReceiveFrame {
     type Item = Delivery;
@@ -100,12 +104,12 @@ impl Decoder for ReceiveFrame {
 }
 
 pub(crate) async fn peer_changes(
-    channel: tonic::transport::Channel, request: Request<impl Stream<Item = ChangesCommand> + Send + 'static>,
+    channel: tonic::transport::Channel, request: Request<impl Stream<Item = ChangesRequest> + Send + 'static>,
 ) -> Result<Response<Streaming<Delivery>>, Status> {
     let mut client = tonic::client::Grpc::new(WholeAnswers::of(channel))
         .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
     client.ready().await.map_err(|_| relay_read_deadline())?;
-    client.streaming(request, http::uri::PathAndQuery::from_static(data_paths::CHANGES), Peer(CheckedReplyCodec::new())).await
+    client.streaming(request, http::uri::PathAndQuery::from_static(rtdb_paths::CHANGES), Peer(CheckedReplyCodec::new())).await
 }
 
 #[cfg(test)]
@@ -120,7 +124,7 @@ mod tests {
         for size in 0..PREFIX_BYTES {
             assert!(read_prefix(&mut &frame[..size]).is_err());
         }
-        let reply = ChangesReply { database_id: vec![1; 16].into(), ..Default::default() };
+        let reply = ChangesFrame { frame: Some(Frame::Changes(Default::default())) };
         reply.encode(&mut frame).unwrap();
         let mut bytes = frame.as_slice();
         assert_eq!(read_prefix(&mut bytes).unwrap(), witness);

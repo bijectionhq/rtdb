@@ -1,13 +1,13 @@
 syntax = "proto3";
 
-package rtdb.data.v1;
+package rtdb.v1.tables;
 
-import "data/evidence.proto";
-import "data/submit.proto";
-import "data/types.proto";
+import "v1/evidence.proto";
+import "v1/submit.proto";
+import "v1/types.proto";
 import "rtdb.session.v1.proto";
 
-import "data/erasure_and_retention.proto";
+import "v1/erasure_and_retention.proto";
 
 // Capabilities takes Empty and returns Capabilities with no rows.
 message Capabilities {

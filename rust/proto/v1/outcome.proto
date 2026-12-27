@@ -1,0 +1,308 @@
+syntax = "proto3";
+package rtdb.v1.tables;
+import "rtdb.error.v1.proto";
+import "v1/evidence.proto";
+import "v1/types.proto";
+enum PinClass {
+  PIN_CLASS_UNSPECIFIED = 0;
+  PIN_CLASS_READ = 1;
+  PIN_CLASS_DURABLE = 2;
+  PIN_CLASS_SYSTEM = 3;
+}
+message Refusal {
+  message Conflict {
+    optional uint32 mutation_index = 1;
+    oneof standing {
+      uint64 version = 6;
+    }
+    reserved 2, 3, 4, 5, 7;
+    reserved "lineage";
+  }
+  message Unauthorized {
+    optional string root_id = 1;
+    optional uint64 root_version = 2;
+    optional uint64 current_root_version = 3;
+    optional string root_pool = 4;
+    bool outside_footprint_audience = 5;
+    bool outside_pool_ceiling = 6;
+  }
+  message InvalidPredicateDetail {
+    string code = 1;
+    string detail = 2;
+  }
+  message InvalidMutation { uint32 mutation_index = 1; }
+  message Duplicate {
+    Table table = 1;
+    string index = 2;
+    optional uint32 mutation_index = 3;
+  }
+  message CapacityExceeded {
+    Table table = 1;
+    string index = 2;
+    repeated TypedValue scope = 3;
+    optional bool full = 4;
+    repeated uint32 contributing_mutation_indices = 5;
+    reserved 6;
+    reserved "contributing_condition_add_indices";
+    Crossing first_crossing = 7;
+    optional bool exact_bound = 8;
+    OrderedBoundAttempt ordered_attempt = 9;
+    PinClass pin_class = 10;
+    bytes pin_account = 11;
+    message Crossing {
+      optional uint32 mutation_index = 1;
+      optional uint64 headroom = 2;
+      reserved 3;
+      reserved "site";
+    }
+  }
+  message UnknownTable { Table table = 1; }
+  message IncompatibleDefinition {
+    uint32 mutation_index = 1;
+    Table table = 2;
+  }
+  message IndexBuilding {
+    uint32 mutation_index = 1;
+    SectionCoverage coverage = 2;
+  }
+  message CursorExpired {
+    reserved 1, 4, 5;
+    reserved "floor", "keeper_feed_floor";
+    oneof end {
+      Cut retired = 6;
+      Cut cut = 7;
+      Cut reread = 8;
+      Cut anew = 9;
+    }
+    oneof restores {
+      Empty no_restore = 2;
+      ChangesRestored last_restore = 3;
+    }
+  }
+  message NotAfterPredecessor { optional sint64 predecessor_micros = 1; }
+  message AssertFailed {
+    optional uint32 guard_index = 1;
+    reserved 2;
+    reserved "reservation_conflict";
+    reserved 3;
+    reserved "reservation";
+    reserved 4;
+    reserved "dedicated_turn";
+    optional uint64 competitor_version = 5;
+  }
+  message InvalidReadWitness {
+    optional uint32 guard_index = 1;
+    optional uint64 answer_floor = 2;
+  }
+  message CounterBound { uint32 mutation_index = 1; }
+  message BasisAfterPredecessor { optional uint32 guard_index = 1; uint64 predecessor = 2; }
+  message CounterType {
+    uint32 mutation_index = 1;
+  }
+  message ZeroVector {
+    uint32 mutation_index = 1;
+    string code = 2;
+  }
+  message Erased {
+    optional uint32 mutation_index = 1;
+    bytes unit = 2;
+  }
+  message Expired {
+    optional uint32 mutation_index = 1;
+  }
+  enum RetiredCause {
+    RETIRED_CAUSE_UNSPECIFIED = 0;
+    RETIRED_CAUSE_FLOOR = 1;
+    RETIRED_CAUSE_HOLD_EXPIRED = 2;
+    RETIRED_CAUSE_RELEASED = 3;
+    RETIRED_CAUSE_DISPOSED = 4;
+    RETIRED_CAUSE_SESSION_EXPIRED = 5;
+    RETIRED_CAUSE_FORK_DROPPED = 6;
+  }
+  message BasisRetired {
+    RetiredCause cause = 1;
+    optional uint64 floor = 2;
+    optional uint32 guard_index = 3;
+  }
+  message Rescope {
+    reserved 1;
+    reserved "pool";
+    optional bytes database_id = 2;
+    Cut surviving_prefix = 3;
+    CutCertificate certificate = 4;
+  }
+  enum GoneCause {
+    GONE_CAUSE_UNSPECIFIED = 0;
+    GONE_CAUSE_DROPPED = 1;
+    reserved 2;
+    reserved "GONE_CAUSE_MOVED";
+    GONE_CAUSE_LOST = 3;
+    GONE_CAUSE_REBOUND = 4;
+    GONE_CAUSE_ENDED = 5;
+  }
+  message Gone {
+    GoneCause cause = 1;
+    Rescope rescope = 2;
+    ServingScope current_scope = 3;
+  }
+  message InvalidRequest {
+    Remedy remedy = 1;
+    UnreadField unread = 2;
+    StorageRefusal class = 3;
+  }
+  message UnreadField {
+    string message = 1;
+    uint32 number = 2;
+  }
+  message Remedy {
+    enum Repeat {
+      REPEAT_UNSPECIFIED = 0;
+      REPEAT_AS_IT_IS = 1;
+      REPEAT_WITH_OTHER_VALUES = 2;
+    }
+    enum Cause {
+      CAUSE_UNSPECIFIED = 0;
+      CAUSE_PIN_END_TOO_EARLY = 1;
+      CAUSE_PIN_SETTLED = 2;
+      CAUSE_PAGE_TOKEN_EXPIRED = 3;
+      CAUSE_CUT_PAST_HEAD = 4;
+      CAUSE_RESTORE_PAST_HEAD = 5;
+      CAUSE_CUT_BEFORE_FLOOR = 6;
+      CAUSE_LAST_COMMIT_OUTDATED = 7;
+      CAUSE_KEY_FROM_FUTURE = 8;
+      CAUSE_CURSOR_UNUSABLE = 9;
+      CAUSE_RETENTION_TOO_LONG = 10;
+      CAUSE_PREDECESSOR_MOVED = 11;
+      CAUSE_BOUND_LOWERED = 12;
+      CAUSE_HOLDS_OVER_RESTORE = 13;
+    }
+    Repeat repeat = 1;
+    Cause cause = 2;
+    optional sint64 earliest_until_micros = 3;
+    optional uint64 greatest_position = 4;
+    optional uint64 least_position = 5;
+    optional uint64 greatest_retain_seconds = 6;
+    optional bytes restore_id = 7;
+  }
+  message VersionMismatch {
+    VersionExpectation expected = 1;
+    TableVersions observed = 2;
+    reserved 3;
+    optional Cut cut = 4;
+    optional bool history_truncated = 5;
+  }
+  message OutsideWindow {
+    enum Side {
+      SIDE_UNSPECIFIED = 0;
+      SIDE_EARLY = 1;
+      SIDE_LATE = 2;
+    }
+    Side side = 1;
+  }
+  message Undone {
+    Cut restored_marker = 1;
+    Cut cap = 2;
+  }
+  enum Effect {
+    EFFECT_UNSPECIFIED = 0;
+    EFFECT_NOT_APPLIED = 1;
+    EFFECT_MAY_HAVE_APPLIED = 2;
+  }
+  enum StorageRefusal {
+    STORAGE_REFUSAL_UNSPECIFIED = 0;
+    STORAGE_REFUSAL_GUARD_CONFLICT = 1;
+    STORAGE_REFUSAL_SCOPE_DENIED = 2;
+    STORAGE_REFUSAL_KEY_EXHAUSTED = 3;
+    STORAGE_REFUSAL_HISTORY_TRIMMED = 4;
+    STORAGE_REFUSAL_BASIS_AHEAD = 5;
+    STORAGE_REFUSAL_QUOTA_EXCEEDED = 6;
+    STORAGE_REFUSAL_INVALID_REQUEST = 7;
+    STORAGE_REFUSAL_NOT_FOUND = 8;
+    STORAGE_REFUSAL_CLOSED = 9;
+    STORAGE_REFUSAL_CANCELLED = 10;
+  }
+  enum LimitKind {
+    reserved 3, 5;
+    reserved "LIMIT_KIND_ROW_SELECTIONS", "LIMIT_KIND_ROW_PREFIX_BYTES";
+    LIMIT_KIND_UNSPECIFIED = 0;
+    LIMIT_KIND_PAGE_BYTES = 4;
+    LIMIT_KIND_WATCH_FRAME_BYTES = 6;
+    LIMIT_KIND_BATCH_SIZE = 8;
+    LIMIT_KIND_PAGE_SIZE = 9;
+    LIMIT_KIND_FEED_KEY_BYTES = 10;
+    LIMIT_KIND_CALLER_LABEL_BYTES = 11;
+    LIMIT_KIND_FEED_INTERVALS = 12;
+    LIMIT_KIND_READ_REQUEST_BYTES = 14;
+    LIMIT_KIND_MEMORY_BUDGET = 15;
+    LIMIT_KIND_CONFIGURATION = 16;
+    LIMIT_KIND_PROGRAM = 17;
+    LIMIT_KIND_MESSAGE_SIZE = 18;
+    LIMIT_KIND_REQUEST_SIZE = 19;
+    LIMIT_KIND_QUERY_SPILL = 20;
+    LIMIT_KIND_KEY_SIZE = 21;
+    LIMIT_KIND_ROW_COUNT = 22;
+    LIMIT_KIND_PIN_READ = 23;
+    LIMIT_KIND_PIN_DURABLE = 24;
+    LIMIT_KIND_PIN_SYSTEM = 25;
+    LIMIT_KIND_PIN_ACCOUNT = 26;
+    LIMIT_KIND_RECORD_SIZE = 27;
+    LIMIT_KIND_SERIES_BYTES = 28;
+  }
+  message LimitExceeded {
+    LimitKind kind = 1;
+    optional uint64 limit = 2;
+    FeedItemPosition feed_item = 3;
+  }
+  message FeedItemPosition {
+    message Row {
+      Cut commit = 1;
+      ChangeEventPosition event = 2;
+    }
+    message Cell {
+      bytes database_id = 1;
+      uint64 head_version = 2;
+      uint64 source_id = 3;
+      uint64 source_sequence = 4;
+    }
+    oneof position {
+      Row row = 1;
+      Cell cell = 2;
+    }
+  }
+
+  // The only classification. Evidence supplies coordinates for a guard, a retry or a verified receipt.
+  rtdb.error.v1.Error error = 1;
+  Cut recorded_cut = 2;
+  Effect effect = 3;
+  repeated QueryWork work = 4;
+  bool appended_nothing = 5;
+  oneof evidence {
+    Conflict conflict = 6;
+    VersionMismatch version_mismatch = 7;
+    BasisRetired basis_retired = 8;
+    CursorExpired cursor_expired = 9;
+    AssertFailed assert_failed = 10;
+    InvalidReadWitness invalid_read_witness = 11;
+    CounterBound counter_bound = 12;
+    Duplicate duplicate = 13;
+    CapacityExceeded capacity_exceeded = 14;
+    OutsideWindow outside_window = 15;
+    Empty clock_exhausted = 16;
+    Erased erased = 17;
+    IndexBuilding index_building = 19;
+    InvalidMutation invalid_mutation = 20;
+    InvalidPredicateDetail invalid_predicate = 21;
+    InvalidRequest invalid_request = 22;
+    LimitExceeded limit_exceeded = 23;
+    UnknownTable unknown_table = 24;
+    IncompatibleDefinition incompatible_definition = 25;
+    NotAfterPredecessor not_after_predecessor = 26;
+    BasisAfterPredecessor basis_after_predecessor = 27;
+    CounterType counter_type = 28;
+    ZeroVector zero_vector = 29;
+    Expired expired = 30;
+    Undone undone = 31;
+    Unauthorized unauthorized = 32;
+    Gone gone = 33;
+  }
+}

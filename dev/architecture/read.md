@@ -1054,7 +1054,7 @@ The version in force at the floor is read whole, with the system time it really 
 A system selector that names only instants below the floor is refused `rtdb/history-window` with the earliest readable time, as a cut there is, because an empty answer would say that no row existed.
 Only the target of a SQL `ERASE` includes expired rows and versions still stored below the floor (`Scan::includes_expired`).
 A `rtdb.v1` change page closes a row that expired before the batch, without an image of it.
-The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
+The typed change feed (`rtdb.v1.tables.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 After reassembly, [`ObservationWindow`](../../rust/crates/typed-model/src/replication.rs) admits a whole page against its database and requested window.
 A quiet advance carries coverage. Only a disclosed retirement strictly ahead of the cursor speaks for a collected prefix.
 A restore must cover the cursor or meet it at its cap, even when the marker is beyond the requested ceiling.
@@ -1088,7 +1088,7 @@ That state carries the original read cutoff, plaintext dependencies and delivery
 Lazy SQL execution keeps its source capture while it can still fetch data.
 Typed row origins use the recorded write position when the row has no written-basis stamp.
 `_origin` exposes the originating commit version on that database's version line, with `_origin_database` identifying an ancestor when applicable.
-`rtdb.data.v1.ChangeWriterReceipt.commit.position` exposes the version of the change event, including when its images have been erased.
+`rtdb.v1.tables.ChangeWriterReceipt.commit.position` exposes the version of the change event, including when its images have been erased.
 An `Interest.latest_rows` registration follows one place family of a table without valid time on a positioned Changes feed.
 The existing event, byte and group bounds first select the covered cursor interval.
 The coalescer retains the last visible and unmasked point change for each interest, place and row id in that interval.
@@ -1429,7 +1429,7 @@ A replacement port can show zero elapsed after a long suspend, so mixed clocks c
 The final sample cannot account for a later pause by itself.
 Physical release still requires the X-5 bound through handoff, and stream admission does not time the last byte received by a client.
 
-A hosted `rtdb.data.v1.Data.Read` without a read selector is a certified head read, including when the client requests cut evidence or a signed cut or supplies its writer epoch.
+A hosted `rtdb.v1.Rtdb.Read` without a read selector is a certified head read, including when the client requests cut evidence or a signed cut or supplies its writer epoch.
 The peer ReadIndex call checks the admitted database before certification and checks the returned cut before choosing a follower.
 Ingress uses one decoded cut and query plan for local routing, authorization and reply checks.
 The ingress node asks the current writer on its local attachment or through the peer-only `Data.ReadIndex` RPC.
@@ -1438,7 +1438,7 @@ Requests share certification rounds, and an epoch-free principal can hold one ou
 The writer checks the managed epoch and suspension in the same certification command under the probed tenure.
 The ingress relays the original query directly to a follower in that fanout using one `x-rtdb-read-index-bin` value, the 16-byte database ID followed by the unsigned 64-bit big-endian position.
 The header is admitted only on an authenticated same-pool relay.
-If the caller requests a signed cut, the writer supplies its signed tip with the certificate, which the ingress relays as protobuf `rtdb.data.v1.SignedCut` in `x-rtdb-read-index-signed-cut-bin`.
+If the caller requests a signed cut, the writer supplies its signed tip with the certificate, which the ingress relays as protobuf `rtdb.v1.tables.SignedCut` in `x-rtdb-read-index-signed-cut-bin`.
 Keeping the original request preserves its evidence and scope semantics.
 The follower rechecks the certificate's database identity, the caller's authority, the live floor and family closure, and waits up to `wait_millis` (30 s at most) to apply the cut.
 It answers exactly that cut, including when it has already applied a newer cut, or refuses.
@@ -1832,7 +1832,7 @@ Concurrent refreshes of the same ledger can only advance the cached prefix.
 
 A commit or a refusal carries the writer's seal of its own batch.
 An answer that is not a commit carries a signed cut, which tells the caller which database, which cut and which writer it comes from.
-`rtdb.data.v1.SignedCut` is the writer's certified segment genesis and its seal of a committed tip at or past the answer's cut.
+`rtdb.v1.tables.SignedCut` is the writer's certified segment genesis and its seal of a committed tip at or past the answer's cut.
 `rtdb_adapter_api::evidence::cut` checks it on the caller's `ReplyVerifier`, without asking a node.
 
 | Answer | Asked by | Carries |

@@ -9,7 +9,7 @@ use tonic::codegen::{Bytes, http};
 use rtdb_value::error::{Kind, UnavailableKind};
 use rtdb_wire::whole_stream::{whole_answer, whole_request};
 const STATUS: &str = "grpc-status";
-use crate::{client::DataClient, data::v1 as data};
+use crate::{client::RtdbClient, v1::tables as data};
 
 type Part = Result<Frame<Bytes>, Status>;
 
@@ -35,7 +35,7 @@ fn body(parts: impl IntoIterator<Item = Part>, said: bool) -> tonic::body::Body 
 
 /// One message without fields.
 fn message() -> Part {
-    Ok(Frame::data(Bytes::from_static(&[0; 5])))
+    Ok(Frame::data(Bytes::from_static(&[0, 0, 0, 0, 2, 18, 0])))
 }
 
 fn trailers(name: &'static str) -> Part {
@@ -50,7 +50,7 @@ async fn read(response: http::Response<tonic::body::Body>) -> (usize, Option<Sta
     let service = tower::service_fn(move |_: http::Request<tonic::body::Body>| {
         std::future::ready(Ok::<_, Infallible>(answer.take().unwrap()))
     });
-    let mut pages = DataClient::new(service).read(data::ReadRequest::default()).await.unwrap().into_inner();
+    let mut pages = RtdbClient::new(service).read(data::ReadRequest::default()).await.unwrap().into_inner();
     let mut read = 0;
     loop {
         match pages.message().await {
@@ -94,7 +94,7 @@ async fn an_answer_that_is_its_status_alone_ends_with_its_head() {
 
 async fn received(request: tonic::body::Body) -> (usize, Option<Status>) {
     let request = whole_request(http::Request::new(request)).into_body();
-    let decoder = ProstCodec::<data::ReadRequest, data::ReadRequest>::default().decoder();
+    let decoder = ProstCodec::<crate::v1::QueryRequest, crate::v1::QueryRequest>::default().decoder();
     let mut messages = Streaming::new_request(decoder, request, None, None);
     let mut read = 0;
     loop {

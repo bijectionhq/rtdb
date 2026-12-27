@@ -55,7 +55,7 @@ For a write it names the cause beside an unknown outcome and settles nothing.
 
 ## On the wire
 
-A client reads `status::storage::outcome_class` from a `rtdb.data.v1.Refusal`.
+A client reads `status::storage::outcome_class` from a `rtdb.v1.tables.Refusal`.
 Only `EFFECT_NOT_APPLIED` gives a refusal or a failure.
 Any other effect, an effect that this build does not know and a refusal without a reason give `Unknown`.
 

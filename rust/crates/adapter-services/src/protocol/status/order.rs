@@ -3,7 +3,7 @@
 //! A caller repeats an order until it is answered, so a refusal speaks of every attempt. `NOT_APPLIED` needs a proof that no
 //! attempt was recorded until then, or a recorded decision that the order did nothing. Everything else is `MAY_HAVE_APPLIED`.
 //! Without that decision `NOT_APPLIED` speaks up to the refusal only: a send that is still under way can do the order later
-//! (`Refusal.Effect` in `data/refusal.proto`).
+//! (`Refusal.Effect` in `v1/outcome.proto`).
 
 use rtdb_cell::lifecycle::desk::OrderRefused;
 

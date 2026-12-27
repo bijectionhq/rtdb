@@ -11,11 +11,9 @@ use rtdb_grpc_flight::arrow::{self as wire, frames};
 use rtdb_grpc::status;
 use std::{
     collections::VecDeque,
-    convert::Infallible,
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex},
-    task::{Context, Poll},
     time::Duration,
 };
 
@@ -26,7 +24,7 @@ use prost::Message;
 use rtdb_auth::{Principal, Right};
 use rtdb_trust::principal::{ROW_VISIBILITY, require_unrestricted_read};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
+use rtdb_grpc::admission;
 use rtdb_grpc::origin::DELEGATION_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
@@ -39,20 +37,17 @@ use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
 use tonic::{
     Request, Response, Status,
-    body::Body,
     metadata::MetadataMap,
-    server::{Grpc, NamedService, ServerStreamingService, UnaryService},
 };
-use tower::Service;
+use rtdb_adapter_api::rpc::Answer;
 use uuid::Uuid;
 
-use rtdb_wire::v1 as proto;
+use rtdb_wire::v1::sql as proto;
 
 use crate::{
     grpc::{
-        native_capabilities, native_paths,
+        native_capabilities,
         replica::{ExactReplicaAttachment, ExactReplicaResolver},
-        request_codec::RequestCodec,
     },
     transact::{self, decode_retry_key, require_main_source},
 };
@@ -60,7 +55,7 @@ use crate::{
 #[path = "session_service_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod session_service_step;
-use session_service_step::{Asked, Method as Called};
+use session_service_step::Asked;
 
 pub(crate) const MAX_CHANGE_GROUPS: u32 = 256;
 pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -70,7 +65,6 @@ const PLANS_KEPT: usize = 32;
 
 pub type Output<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send + 'static>>;
 
-type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 /// One admitted `rtdb.v1` call: its caller, the database its request names, and the memory, cancellation and answer
 /// egress it runs under.
@@ -393,11 +387,6 @@ impl NativeService {
             .map(Response::new).map_err(status::write_end)
     }
 
-    async fn capabilities(&self, request: Request<proto::CapabilitiesRequest>) -> Result<Response<Capabilities>, Status> {
-        let admitted = admission::Admitted::of(&request)?;
-        let caller = rtdb_grpc::caller::effective_capabilities(admitted.principal()).map_err(rtdb_wire::grpc::anomaly)?;
-        Ok(Response::new(native_capabilities(caller)))
-    }
 }
 
 pub(crate) fn placement_changed() -> Status {
@@ -414,27 +403,25 @@ pub(crate) fn changes_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Resu
     Ok(proto::ChangesFrame { frame: Some(proto::changes_frame::Frame::ArrowIpc(frames::encapsulate(frame, memory)?)) })
 }
 
-impl NamedService for NativeService {
-    const NAME: &'static str = native_paths::SERVICE;
-}
-
-impl AdmittedRoutes for NativeService {
-    fn route(path: &str) -> Option<Route> {
-        session_service_step::is_served(called(path)).then_some(Route::Ordinary)
+impl rtdb_adapter_api::rpc::Statements for NativeService {
+    fn query(&self, request: Request<proto::QueryRequest>) -> Answer<'_, Output<proto::QueryFrame>> {
+        Box::pin(self.query(request))
     }
 
-    fn refusal(path: &str, status: Status) -> Status {
-        if names_a_key(path) { status::write_end(unasked_status(status)) } else { status::map_status(status) }
+    fn changes(&self, request: Request<proto::ChangesRequest>) -> Answer<'_, Output<proto::ChangesFrame>> {
+        Box::pin(self.changes(request))
     }
 
-    /// A write may be with the writer when its call is stopped, so its key stays unsettled, and so does one that was asked for.
-    fn write_state(path: &str) -> WriteState {
-        if names_a_key(path) { WriteState::MaybeHeld } else { WriteState::Reads }
+    fn transact(&self, request: Request<proto::TransactRequest>) -> Answer<'_, proto::Receipt> {
+        Box::pin(self.transact(request))
     }
 
-    /// A change feed and the lookup of a receipt run no statement.
-    fn statement_time(&self, path: &str) -> Option<Duration> {
-        session_service_step::runs_statement(called(path)).then(|| self.node().default_statement_timeout()).flatten()
+    fn tx_status(&self, request: Request<proto::TxStatusRequest>) -> Answer<'_, proto::Receipt> {
+        Box::pin(self.tx_status(request))
+    }
+
+    fn capabilities(&self, caller: rtdb_wire::session::v1::EffectiveCapabilities) -> Capabilities {
+        native_capabilities(caller)
     }
 }
 
@@ -451,128 +438,15 @@ fn asked_right(request: &proto::TransactRequest) -> (bool, Right) {
     (uses_erasure, right)
 }
 
-/// The method that `path` names.
-fn called(path: &str) -> Called {
-    match path {
-        native_paths::CAPABILITIES => Called::Capabilities,
-        native_paths::QUERY => Called::Query,
-        native_paths::TRANSACT => Called::Transact,
-        native_paths::TX_STATUS => Called::TxStatus,
-        native_paths::CHANGES => Called::Changes,
-        _ => Called::Unknown,
-    }
-}
-
-/// Whether a call of `path` writes under a retry key, or asks for one.
-fn names_a_key(path: &str) -> bool { matches!(path, native_paths::TRANSACT | native_paths::TX_STATUS) }
-
 /// `refused` before anybody looked up the key of the call, so it says nothing of an earlier call under it.
 fn unasked(refused: Anomaly) -> WriteEnd { WriteEnd::before(refused, Key::Uncompared) }
 
 /// [`unasked`] of a refusal that is a status already.
 fn unasked_status(refused: Status) -> WriteEnd { status::refused_write(refused, Key::Uncompared) }
 
-/// The answer to a path this service does not serve.
-pub(crate) fn unimplemented() -> http::Response<Body> {
-    rtdb_wire::grpc::anomaly(Anomaly::from_code(
-        crate::errors::UNIMPLEMENTED,
-        "Unknown rtdb.v1.Rtdb method",
-    ))
-    .into_http()
-}
-
-macro_rules! unary {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {{
-        struct Method(NativeService);
-        impl UnaryService<$req> for Method {
-            type Response = $reply;
-            type Future = BoxFuture<Result<Response<$reply>, Status>>;
-            fn call(&mut self, request: Request<$req>) -> Self::Future {
-                let service = self.0.clone();
-                Box::pin(async move { service.$handler(request).await })
-            }
-        }
-        let service = $service;
-        let codec = $codec;
-        let request = $request;
-        Box::pin(async move {
-            let mut grpc = Grpc::new(codec)
-                .max_decoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES)
-                .max_encoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES);
-            Ok(grpc.unary(Method(service), request).await)
-        })
-    }};
-}
-
-macro_rules! server_streaming {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {{
-        struct Method(NativeService);
-        impl ServerStreamingService<$req> for Method {
-            type Response = $reply;
-            type ResponseStream = Output<$reply>;
-            type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
-            fn call(&mut self, request: Request<$req>) -> Self::Future {
-                let service = self.0.clone();
-                Box::pin(async move { service.$handler(request).await })
-            }
-        }
-        let service = $service;
-        let codec = $codec;
-        let request = $request;
-        Box::pin(async move {
-            let mut grpc = Grpc::new(codec)
-                .max_decoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES)
-                .max_encoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES);
-            Ok(grpc.server_streaming(Method(service), request).await)
-        })
-    }};
-}
-
-impl Service<http::Request<Body>> for NativeService {
-    type Response = http::Response<Body>;
-    type Error = Infallible;
-    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
-
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
-        let service = self.clone();
-        match request.uri().path() {
-            native_paths::QUERY => server_streaming!(service, request, query, proto::QueryRequest, proto::QueryFrame, RequestCodec::of(&request)),
-            native_paths::CHANGES => server_streaming!(service, request, changes, proto::ChangesRequest, proto::ChangesFrame, RequestCodec::of(&request)),
-            native_paths::TRANSACT => unary!(service, request, transact, proto::TransactRequest, proto::Receipt, RequestCodec::of(&request)),
-            native_paths::TX_STATUS => unary!(service, request, tx_status, proto::TxStatusRequest, proto::Receipt, RequestCodec::of(&request)),
-            native_paths::CAPABILITIES => unary!(service, request, capabilities, proto::CapabilitiesRequest, Capabilities, RequestCodec::of(&request)),
-            _ => Box::pin(async move { Ok(unimplemented()) }),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_native_rpc_admits_as_an_ordinary_call_and_no_other_path_is_routed() {
-        for path in [
-            native_paths::CAPABILITIES, native_paths::QUERY, native_paths::TRANSACT, native_paths::TX_STATUS,
-            native_paths::CHANGES,
-        ] {
-            assert_eq!(NativeService::route(path), Some(Route::Ordinary), "{path}");
-        }
-        assert_eq!(NativeService::route("/rtdb.v1.Rtdb/OpenExactRead"), None);
-        assert_eq!(NativeService::route("/rtdb.data.v1.Data/Read"), None);
-    }
-
-    #[test]
-    fn an_unknown_native_method_is_unimplemented_with_a_typed_error() {
-        let response = unimplemented();
-        let code = response.headers().get("grpc-status").expect("grpc-status");
-        assert_eq!(code, (tonic::Code::Unimplemented as i32).to_string().as_str());
-        assert!(response.headers().contains_key("rtdb-error-bin"));
-    }
 
     #[test]
     fn capabilities_advertise_the_limits_the_service_enforces() {

@@ -58,7 +58,7 @@ pub(crate) fn submit_reply(database: Bytes, result: SubmitResult) -> Result<prot
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{RefusalEffect, proto::refusal::{Effect, Reason}};
+    use crate::protocol::{RefusalEffect, proto::{Reason, refusal::{Effect}}};
 
     #[test]
     fn a_refusal_reply_has_evidence_only_for_a_recorded_cut() {
@@ -73,7 +73,7 @@ mod tests {
             let reply = submit_reply(database.clone(), result(at.clone())).unwrap();
             assert_eq!(reply.refusal_evidence.is_some(), at.is_some());
             let Some(Outcome::Refusal(refused)) = reply.outcome else { panic!("expected a refusal") };
-            assert_eq!(refused.reason.as_ref(), Some(&reason));
+            assert_eq!(refused.reason().as_ref(), Some(&reason));
             assert_eq!(refused.recorded_cut, at);
             assert_eq!(refused.appended_nothing, at.is_none());
             assert_eq!(refused.effect(), if at.is_some() { Effect::NotApplied } else { Effect::MayHaveApplied });

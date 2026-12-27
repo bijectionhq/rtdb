@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::atomic::{AtomicBool, Ordering}};
-use rtdb_adapter_api::{data::v1 as data, typed};
+use rtdb_adapter_api::{v1::tables as data, typed};
 use rtdb_typed_model::submit::Refusal;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Code, InterruptedKind, Kind, OutcomeEffect, Wording}}, rtdb_domain::retry_identity::RetryIdentity};
 use crate::errors;
@@ -39,6 +39,20 @@ impl Fault {
     pub(crate) fn failed(code: Code, message: impl Wording) -> Self { Self::of(Status::Failed, Anomaly::from_code(code, message)) }
     pub(crate) fn unknown(code: Code, message: impl Wording) -> Self { Self::of(Status::Unknown, Anomaly::from_code(code, message)) }
     fn of(status: Status, anomaly: Anomaly) -> Self { Self { status, anomaly: Box::new(anomaly), detail: None } }
+
+    pub(crate) fn rejected(rejection: &rtdb_client_api::Rejection) -> Self {
+        use rtdb_wire::error::v1::{Error, ErrorDiagnostics, KeyState};
+        let effect = data::refusal::Effect::NotApplied as i32;
+        let error = Error {
+            kind: rejection.class() as i32,
+            key_state: if rejection.key_occupied() { KeyState::Occupied } else { KeyState::Unspecified }.into(),
+            diagnostics: Some(ErrorDiagnostics { effect, ..Default::default() }),
+            ..Default::default()
+        };
+        let refusal = data::Refusal { error: Some(error), effect, ..Default::default() };
+        let detail = Detail { refusal: Some(refusal), settlement_key: None };
+        Self { detail: Some(Box::new(detail)), ..Self::refused(errors::WRITE_REFUSED, "The database refused the write") }
+    }
 
     /// The refusal of a write by the database `id`.
     pub(crate) fn judged(id: DatabaseId, refusal: &Refusal) -> Self {

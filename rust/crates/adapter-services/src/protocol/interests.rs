@@ -506,7 +506,7 @@ impl<A> InterestIndex<A> {
             async move {
                 (handle, match answer {
                     Some(answer) => answer.await,
-                    None => Err(proto::refusal::Reason::Unauthorized(Default::default())),
+                    None => Err(proto::Reason::Unauthorized(Default::default())),
                 })
             }
         }).collect::<Vec<_>>();
@@ -516,7 +516,7 @@ impl<A> InterestIndex<A> {
     /// The authorities that no longer hold, each with the reason.
     pub async fn authorities_lapsed<'a, F>(
         &'a self, now: WallTime, check: impl FnMut(&'a A) -> F,
-    ) -> Vec<(AuthorityHandle, proto::refusal::Reason)>
+    ) -> Vec<(AuthorityHandle, proto::Reason)>
     where
         F: std::future::Future<Output = Outcome<()>>,
     {
@@ -527,7 +527,7 @@ impl<A> InterestIndex<A> {
     /// Recheck every active authority and report whether any were present.
     pub async fn check_authorities<'a, F>(
         &'a self, now: WallTime, check: impl FnMut(&'a A) -> F,
-    ) -> Result<bool, Vec<(AuthorityHandle, proto::refusal::Reason)>>
+    ) -> Result<bool, Vec<(AuthorityHandle, proto::Reason)>>
     where
         F: std::future::Future<Output = Outcome<()>>,
     {
@@ -561,7 +561,7 @@ impl<A> InterestIndex<A> {
     }
 
     /// The interests of `table` that no page under `def` can answer, each with its refusal.
-    pub fn unanswerable(&self, table: &TableName, def: &rtdb_typed_model::model::TableDef) -> Vec<(InterestId, proto::refusal::Reason)> {
+    pub fn unanswerable(&self, table: &TableName, def: &rtdb_typed_model::model::TableDef) -> Vec<(InterestId, proto::Reason)> {
         self.of_table(table).filter_map(|(id, target, selection)| {
             let kind = match target {
                 Target::Keyed(_) => interests_step::TargetDefKind::Keyed,
@@ -569,9 +569,9 @@ impl<A> InterestIndex<A> {
                 Target::Selection(_) | Target::Witnessed(_) => interests_step::TargetDefKind::Other,
             };
             let refused = if interests_step::unanswerable_target_rejects_def(kind, def.instant_series(), def.valid_time()) {
-                proto::refusal::Reason::InvalidRequest(Default::default())
+                proto::Reason::InvalidRequest(Default::default())
             } else {
-                proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&selection.check_projection(def).err()?))
+                proto::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&selection.check_projection(def).err()?))
             };
             Some((id, refused))
         }).collect()
@@ -587,14 +587,14 @@ impl<A> InterestIndex<A> {
     pub fn scan_columns(
         &self, table: &TableName, scope: &ScopeFilter, def: &rtdb_typed_model::model::TableDef,
     ) -> Outcome<Option<BTreeSet<String>>> {
-        let internal = || proto::refusal::Reason::Internal(proto::Empty {});
+        let internal = || proto::Reason::Internal(proto::Empty {});
         let (_, ids) = self.tables.get(table)
             .and_then(|interests| interests.scopes.iter().find(|(held, _)| held == scope))
             .ok_or_else(internal)?;
         let mut columns = Some(BTreeSet::new());
         for &id in ids {
             let selection = self.get(id).ok_or_else(internal)?;
-            selection.check_projection(def).map_err(|error| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
+            selection.check_projection(def).map_err(|error| proto::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             selection.include_fields(&mut columns);
         }
         Ok(columns)
@@ -1125,7 +1125,7 @@ mod tests {
                     assert_eq!(failed, lapsed);
                 }
             }
-            assert!(lapsed.iter().all(|(_, reason)| matches!(reason, proto::refusal::Reason::Unauthorized(_))));
+            assert!(lapsed.iter().all(|(_, reason)| matches!(reason, proto::Reason::Unauthorized(_))));
             lapsed.into_iter().map(|(handle, _)| handle).collect::<Vec<_>>()
         };
         assert!(ended(&[]).await.is_empty());
@@ -1199,7 +1199,7 @@ mod tests {
             table: table("items"), columns: vec![n], indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], place_by: None,
         };
         let refused = index.unanswerable(&table("items"), &def);
-        assert!(matches!(refused.as_slice(), [(1, proto::refusal::Reason::InvalidPredicate(_)), (4, proto::refusal::Reason::InvalidPredicate(_))]), "{refused:?}");
+        assert!(matches!(refused.as_slice(), [(1, proto::Reason::InvalidPredicate(_)), (4, proto::Reason::InvalidPredicate(_))]), "{refused:?}");
     }
 
     #[test]

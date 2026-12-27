@@ -1250,7 +1250,7 @@ impl HostedDatabase {
 /// The adapter's lifecycle verbs on this attachment's database, served only through a catalog attachment's
 /// [`AdapterLifecyclePort`] (`crate::node_runtime::Database::adapter_lifecycle`), never on a pool reader.
 ///
-/// A verb here that ignores its `_cancellation` runs until the transport drops it: `DataService` runs every unary call under
+/// A verb here that ignores its `_cancellation` runs until the transport drops it: `RtdbService` runs every unary call under
 /// the call's token, and it alone knows whether a dropped verb may have applied.
 impl HostedDatabase {
     async fn raise_floor(&self, requested: u64, _cancellation: &CancellationToken) -> Result<rtdb_tx::floor::FloorRaise> {

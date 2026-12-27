@@ -3,7 +3,7 @@
 use rtdb_frame_evidence::{certificate::Invalid, commit_proof::CommitProof};
 
 use rtdb_history::proof;
-use crate::data::v1 as proto;
+use crate::v1::tables as proto;
 
 /// Absence means the original batch is the only evidence.
 pub fn to_wire(proof: &CommitProof) -> Option<proto::CommitProof> {

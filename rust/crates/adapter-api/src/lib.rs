@@ -2,7 +2,7 @@
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
-//! The RTDB adapter's `rtdb.data.v1` and `rtdb.cell.v1` wire messages, their codecs and receipt evidence.
+//! The RTDB adapter's `rtdb.v1.tables` and `rtdb.admin.observation.v1` wire messages, their codecs and receipt evidence.
 //!
 //! The feature `grpc` adds the gRPC clients. Without it this crate links no transport, so an embedded database takes its codecs.
 
@@ -31,9 +31,12 @@ macro_rules! listed {
     )*};
 }
 
-pub mod data {
-    pub mod v1 {
+pub mod v1 {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.v1.rs"));
+
+    pub mod tables {
         include!("data_rules.rs");
+        include!("causes.rs");
 
         use rtdb_wire::told::field::Refused;
         use rtdb_value::reach::{Reach, limit_of, reach};
@@ -155,24 +158,18 @@ pub mod data {
 
         impl Refusal {
             /// Construct a wire refusal with an explicit non-unspecified effect.
-            pub fn new(reason: refusal::Reason, effect: RefusalEffect) -> Self {
+            pub fn new(reason: Reason, effect: RefusalEffect) -> Self {
                 Self::said(reason, None, effect == RefusalEffect::MayHaveApplied)
             }
 
             /// Construct a durably recorded Submit refusal (DEFINITE: no mutation applied).
-            pub fn recorded(cut: Cut, reason: refusal::Reason) -> Self {
+            pub fn recorded(cut: Cut, reason: Reason) -> Self {
                 Self::said(reason, Some(cut), false)
             }
 
-            fn said(reason: refusal::Reason, recorded_cut: Option<Cut>, uncertain: bool) -> Self {
+            fn said(reason: Reason, recorded_cut: Option<Cut>, uncertain: bool) -> Self {
                 let effect = crate::message_step::effect_tag(recorded_cut.is_some(), uncertain);
-                Self {
-                    reason: Some(reason),
-                    recorded_cut,
-                    effect,
-                    work: Vec::new(),
-                    appended_nothing: false,
-                }
+                Self { recorded_cut, ..Self::from_reason(reason, effect) }
             }
         }
 
@@ -188,9 +185,18 @@ pub mod data {
     }
 }
 
-pub mod cell {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/rtdb.cell.v1.rs"));
+pub mod admin {
+    pub mod observation {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/rtdb.admin.observation.v1.rs"));
+        }
+    }
+}
+
+pub mod peer {
+    pub mod directory {
+        pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/rtdb.peer.directory.v1.rs"));
 
         listed! {
             RouteSnapshotPage { routes, closed_pools, draining_pools, unread }, "route_snapshot.listed";
@@ -199,6 +205,7 @@ pub mod cell {
             }, "pool_watch.listed";
         }
 
+    }
     }
 }
 
@@ -217,6 +224,8 @@ pub mod operator {
 pub mod carried;
 #[cfg(feature = "grpc")]
 pub mod client;
+#[cfg(feature = "grpc")]
+pub mod rpc;
 pub mod disposal;
 pub mod evidence;
 pub mod founder;
@@ -230,7 +239,7 @@ mod whole_stream_tests;
 pub use rtdb_wire::{admin::v1 as admin_v1, requirement, told};
 #[cfg(feature = "grpc")]
 pub use client::{
-    AdminClient, CellClient, DataClient, OperatorClient, PeerPortClient, RegionAdminClient, admin_paths, cell_paths, operator_paths, region_admin_paths,
+    AdminClient, RtdbClient, OperatorClient, PeerPortClient, RegionAdminClient, admin_paths, operator_paths, region_admin_paths,
 };
 
 /// Co-located RPC contract. Evaluators are installed only by the shard host.

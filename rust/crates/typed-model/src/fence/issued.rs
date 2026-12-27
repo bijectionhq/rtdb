@@ -1,4 +1,4 @@
-//! Who issued a fence, as a message and a stored record say it: `rtdb.data.v1.Lineage` and `rtdb.fold.FenceFloors.Issuer`.
+//! Who issued a fence, as a message and a stored record say it: `rtdb.v1.tables.Lineage` and `rtdb.fold.FenceFloors.Issuer`.
 //!
 //! The edition of an issuer decides which of two may still raise a fence. The epoch of the register's store is zero until
 //! the store is rebuilt, so zero is said and never assumed: an issuer without it would be one from before the rebuild.

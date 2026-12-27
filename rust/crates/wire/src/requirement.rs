@@ -4,7 +4,7 @@
 //! refuses the call before it does the work.
 
 /// The method that admits a page at an exact cut.
-pub const DATA_READ_PATH: &str = "/rtdb.data.v1.Data/Read";
+pub const QUERY_PATH: &str = "/rtdb.v1.Rtdb/Query";
 
 /// The metadata that lists the required names, separated by commas and possibly repeated.
 pub const REQUIRE_HEADER: &str = "x-rtdb-require";

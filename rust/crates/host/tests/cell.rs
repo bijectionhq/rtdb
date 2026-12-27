@@ -153,8 +153,8 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
             *request.uri_mut() = http::Uri::from_static(path);
             request
         }).service(channel.clone());
-        let mut client = rtdb_adapter_api::DataClient::new(non_mark);
-        let status = client.capabilities(rtdb_adapter_api::data::v1::Empty::default()).await.unwrap_err();
+        let mut client = rtdb_adapter_api::RtdbClient::new(non_mark);
+        let status = client.capabilities(rtdb_adapter_api::v1::CapabilitiesRequest {}).await.unwrap_err();
         assert_eq!(status.code(), code, "{path}");
         if code == tonic::Code::PermissionDenied {
             assert_eq!(status.message(), "This Home serves owner time", "{path}");
@@ -3496,7 +3496,7 @@ async fn freeze(node: &Node, db: Db, retry: u8) -> (u64, rtdb_cell_registers::st
 // 3. A resume at another cut tells the head and the standing suspension, and one at the told head succeeds.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
-    use rtdb_adapter_api::{data::v1::refusal::Reason, status::reason_for_anomaly};
+    use rtdb_adapter_api::{v1::tables::Reason, status::reason_for_anomaly};
     use rtdb_cell_registers::standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty};
     use rtdb_value::coord::TerminalCut;
 

@@ -15,7 +15,7 @@ use rtdb_value::error::Anomaly;
 use rtdb_wire::status::Status;
 
 use super::{rows::{SubmitBatch, SubmitRow}, submit_rows, submit_rows_columnar};
-use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}};
+use crate::{v1::tables as proto, status::{field_refused, invalid_request_status}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_step;

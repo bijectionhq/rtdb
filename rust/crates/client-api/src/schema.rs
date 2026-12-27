@@ -103,7 +103,7 @@ impl SchemaStatus {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SchemaError {
     /// The database refused a step for good.
-    Refused { table: TableName, refusal: Refusal },
+    Refused { table: TableName, refusal: crate::Rejection },
     /// The build of an index meets a row that no build takes. It goes on once that row is changed or gone.
     Blocked { table: TableName, build: IndexBuild },
     /// This host builds nothing beside its calls, and the table still waits for a build.

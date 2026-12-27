@@ -31,7 +31,7 @@ fn own_cut(cut: Option<&proto::Cut>, database_id: &[u8]) -> Option<Named> {
 }
 
 fn refusal_told(refusal: &proto::Refusal) -> bool {
-    refusal.reason.is_some() && refusal.effect() != proto::refusal::Effect::Unspecified
+    refusal.reason().is_some() && refusal.effect() != proto::refusal::Effect::Unspecified
 }
 
 /// The cell of the first scope that a reply serves.
@@ -60,7 +60,7 @@ pub(super) async fn attach_recovery_coverage(coverage: Option<&dyn CellCoverageR
 }
 
 /// A refused scope states neither a class nor a birth.
-pub(super) fn refused_scope(database_id: bytes::Bytes, verb: Verb, reason: proto::refusal::Reason) -> proto::ServingScopeReply {
+pub(super) fn refused_scope(database_id: bytes::Bytes, verb: Verb, reason: proto::Reason) -> proto::ServingScopeReply {
     proto::ServingScopeReply {
         database_id, recovery_coverage: None, birth: None, audience_salt: None,
         outcome: Some(proto::serving_scope_reply::Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true))),

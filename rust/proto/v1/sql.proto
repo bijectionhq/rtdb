@@ -1,0 +1,471 @@
+syntax = "proto3";
+package rtdb.v1.sql;
+
+import "google/protobuf/empty.proto";
+import "rtdb.error.v1.proto";
+import "rtdb.session.v1.proto";
+
+// Opaque cut ordered within the database id that issued it.
+message Basis { bytes value = 1; }
+// Opaque authenticated read evidence scoped to the branch and basis that issued it.
+message Claim { bytes value = 1; }
+message At {
+  oneof selection {
+    google.protobuf.Empty latest = 1;
+    Basis at_least = 2;
+    Basis exactly = 3;
+    google.protobuf.Empty linearizable = 4;
+    sint64 as_of_micros = 5;
+  }
+}
+enum Layer { LAYER_MERGED = 0; LAYER_LOCAL = 1; }
+message Source {
+  reserved 1;
+  reserved "branch";
+  // Omission selects Latest.
+  At at = 2;
+  Layer layer = 3;
+}
+message Page {
+  uint32 limit = 1;
+  // Resume with the same Source, SQL, parameters and track flag.
+  // Each page runs the SQL again. If the rows sent so far come in another order, the page is refused with
+  // rtdb/page-order-changed. An ORDER BY that tells every row apart avoids that.
+  bytes after = 2;
+}
+message QueryRequest {
+  Source source = 1;
+  // Read-only SQL. Source supplies the statement-wide read settings. Omit for ranked_ivf.
+  string sql = 2;
+  // An Arrow IPC stream with exactly one batch containing one positional parameter row.
+  optional bytes params_ipc = 3;
+  bool track = 4;
+  Page page = 5;
+  // A request with the branch of its Source, 13 (custody_review) or 16 is refused rtdb/invalid-request, because those named
+  // other rows. 6 and 7 (custody_release_evidence) asked for evidence beside the same rows and are refused too.
+  reserved 6, 7, 13, 16;
+  reserved "observe_receiver_clock", "exact_read_scope";
+  // Require a tracked exact cut whose full applied branch view is proved clear. A request says yes or no.
+  optional bool require_clear_rank_input = 8;
+  // Obtain the comparable position of this Query's selected native cut.
+  bool observe_applied_position = 9;
+  // Inspect persisted ranked artefacts for a tracked, clear exact-cut catalog read. A request says yes or no.
+  optional bool verify_ranked_artefacts = 10;
+  // Execute a bounded rank on a proved native IVF generation. Requires tracked,
+  // clear, exact merged main; SQL, params_ipc and Page are absent and field 10 is false.
+  RankedIvf ranked_ivf = 11;
+  // Reopen the held projected Exactly basis at its original valid observation.
+  optional bytes scoped_hold = 12;
+  // The database the query reads. A database this node does not write is read on an enrolled exact replica, which
+  // admits only an untracked Exactly or AtLeast read.
+  string database = 17;
+}
+message RankedIvf {
+  string schema = 1;
+  string table = 2;
+  string index = 3;
+  // The original declaration position selected at Source.At.Exactly.
+  uint64 generation = 4;
+  optional sint64 valid_at_micros = 5;
+  uint32 k = 6;
+  repeated float probe = 7;
+  // AND across distinct declared partition columns, OR across a column's Binary values.
+  repeated RankedIvfFilter filters = 8;
+  repeated RankedIvfStaged staged = 9;
+}
+message RankedIvfFilter {
+  string column = 1;
+  repeated bytes values = 2;
+}
+message RankedIvfStaged {
+  // Complete typed handle, as returned in identity_key. Always masks the stored row.
+  bytes identity_key = 1;
+  RankedIvfReplacement replacement = 2;
+}
+message RankedIvfReplacement {
+  repeated float embedding = 1;
+  // One cell per request filter in request order.
+  repeated RankedIvfFilterCell filter_values = 2;
+}
+message RankedIvfFilterCell {
+  optional bytes value = 1;
+}
+message RankedIvfResult {
+  uint64 generation = 1;
+  // True if the shortlist did not exhaust eligible IVF candidates.
+  bool approximate = 2;
+  // Filtered, visible non-null scores in the settled candidate set, including replacements.
+  uint32 candidate_count = 3;
+}
+message QueryTrailer {
+  reserved 5, 6, 7, 9;
+  reserved "receiver_clock", "follower_progress";
+  Basis basis = 1;
+  // The time of the data at basis. An in-place restore takes it back to the time of the cut it restored.
+  sint64 system_time_micros = 2;
+  Claim claim = 3;
+  optional bytes next = 4;
+  // Compare positions only within the same database id and branch.
+  optional uint64 applied_position = 8;
+  RankedIvfResult ranked_ivf = 10;
+  reserved 11;
+}
+message QueryFrame {
+  oneof frame {
+    // One encapsulated Arrow IPC stream message.
+    bytes arrow_ipc = 1;
+    QueryTrailer trailer = 2;
+  }
+}
+// The times between which a transaction may commit. Both ends are required, and an end without a limit says so: a write that
+// lost its deadline would land after its sender gave it up.
+message Window {
+  reserved 1, 2;
+  reserved "not_before_micros", "before_micros";
+  oneof start {
+    // Inclusive, in microseconds since the Unix epoch.
+    sint64 not_before = 3;
+    google.protobuf.Empty from_any = 4;
+  }
+  oneof end {
+    // Exclusive.
+    sint64 before = 5;
+    google.protobuf.Empty to_any = 6;
+  }
+}
+// A bounded retry identity whose receipt expires once keeper-witnessed time reaches horizon_micros.
+message BoundedRetryKey {
+  // Nonnegative count of microseconds since the Unix epoch.
+  sint64 horizon_micros = 1;
+  // Caller-chosen non-zero nonce, 16 to 56 bytes.
+  bytes nonce = 2;
+}
+
+// Typed retry identity. Every key has a horizon, at most one hour after the transaction is admitted.
+message RetryKey {
+  reserved 1;
+  reserved "perpetual";
+  oneof kind {
+    BoundedRetryKey bounded = 2;
+  }
+}
+
+// A request that carries a field which the server does not read, unknown or reserved, in any of its messages is refused
+// rtdb/invalid-request, and the text names the field.
+message TransactRequest {
+  reserved 1;
+  reserved "key";
+  repeated string require = 2;
+  // Required.
+  Window window = 3;
+  repeated Guard guards = 4;
+  repeated Op ops = 5;
+  repeated Op otherwise = 6;
+  // Preconditions on the original state. CountAtMost uses WHEN_BEFORE here.
+  repeated Guard requires = 7;
+  reserved 8, 9, 11;
+  reserved "decision_clock_offer", "funded_appointment", "not_after_micros";
+  // Absent anchors the receipt at Home. Every retry names the same anchor: another one is refused
+  // CONFLICT_RETRY_ANOTHER_PLACE. A node outside a cell keeps every receipt at Home and takes no anchor.
+  Anchor anchor = 10;
+  // The database the transaction writes.
+  string database = 12;
+  // Typed retry identity. Every retry sends the same RetryKey.
+  // A refusal with NOT_APPLIED speaks of the send that it answers and of every send that the log held at that moment. An
+  // earlier send under the key that was never answered can still apply. Example: call 1 times out and call 2 under the same
+  // key is refused NOT_APPLIED. Call 1 can still be applied after that, so a caller that now sends the same intent under a
+  // new key can have it applied twice.
+  // Until each send under the key is answered, send the same request again. A caller that wants to give the intent up closes
+  // the key instead: it sends another request with the same retry_key, database and anchor, with one of the original ops, no
+  // guards, and a window with before = 0. A Receipt whose outcome is refused with rtdb/window-expired says that the
+  // original was not applied and never will be, however late it arrives. The refusal rtdb/idempotency-key says that the
+  // original was decided first, and the original sent again returns that decision. Any other answer, rtdb/key-expired too,
+  // settles nothing, so close the key before its horizon.
+  RetryKey retry_key = 14;
+  // How many conditions the request has: the entries of require, guards and requires together. A request that lost one of them
+  // would write without it, so one that holds another number is refused. Zero, or absent, says that there is none.
+  uint64 conditions = 15;
+}
+// The locality value a request's receipt is anchored at, under the locality
+// group that places it; the empty group names an ungrouped KEY_PREFIX BY.
+message Anchor {
+  string group = 1;
+  Cell locality = 2;
+}
+message TxStatusRequest {
+  reserved 1;
+  reserved "key";
+  // The anchor the request under retry_key named, whose place's shard holds its
+  // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
+  // cross-shard transaction's receipt is at its anchor. Another anchor than the
+  // key's is refused CONFLICT_RETRY_ANOTHER_PLACE, never answered as a miss.
+  Anchor anchor = 2;
+  // The database whose receipt is read.
+  string database = 3;
+  // Typed retry identity whose receipt is read. An answer without a receipt says MAY_HAVE_APPLIED: the write can still
+  // be on its way. Send it again under the same key, and never under a new one.
+  RetryKey retry_key = 4;
+}
+
+message Guard {
+  oneof guard {
+    Claim unchanged = 1;
+    Version version = 2;
+    CountAtMost count_at_most = 3;
+  }
+}
+// The valid time that a guard or a constraint looks at. Required, and "the time of the transaction" is something that is said:
+// a guard that lost its time would look at another moment than its sender meant.
+message ValidAt {
+  oneof at {
+    sint64 micros = 1;
+    google.protobuf.Empty transaction_time = 2;
+  }
+}
+// An end of the index keys that a guard or a constraint counts. Required: a count that lost an end would take in keys that its
+// sender left out.
+message CountBound {
+  oneof bound {
+    Cell cell = 1;
+    google.protobuf.Empty unbounded = 2;
+  }
+}
+message Version {
+  reserved 1, 4;
+  reserved "branch", "valid_at_micros";
+  string table = 2;
+  Cell id = 3;
+  ValidAt valid_at = 8;
+  oneof expect {
+    google.protobuf.Empty absent = 5;
+    google.protobuf.Empty present = 6;
+    Basis written = 7;
+  }
+}
+// Which state a guard counts: the one before the transaction or the one after it. Required.
+enum When { WHEN_UNSPECIFIED = 0; reserved 1; WHEN_BEFORE = 2; WHEN_AFTER = 3; }
+message CountAtMost {
+  reserved 1, 4, 5, 6;
+  reserved "branch", "valid_at_micros";
+  string table = 2;
+  string index = 3;
+  uint64 n = 7;
+  When when = 8;
+  // Inclusive.
+  CountBound lower = 9;
+  // Exclusive.
+  CountBound upper = 10;
+  ValidAt valid_at = 11;
+}
+message Cell {
+  oneof value {
+    // An Arrow IPC stream with exactly one scalar cell, including typed null.
+    bytes arrow_ipc = 1;
+    google.protobuf.Empty tx_time = 2;
+    google.protobuf.Empty tx_basis = 3;
+    // A signed offset from the transaction time, used in Put valid-time bounds.
+    sint64 tx_time_offset_micros = 4;
+  }
+}
+// Both bounds are required. A bound that was left out is refused, and is never the beginning or the end of time.
+message Interval {
+  oneof from {
+    sint64 from_micros = 1;
+    // From the time of the transaction.
+    sint64 from_tx_offset_micros = 3;
+    google.protobuf.Empty beginning_of_time = 5;
+  }
+  oneof to {
+    sint64 to_micros = 2;
+    sint64 to_tx_offset_micros = 4;
+    google.protobuf.Empty end_of_time = 6;
+  }
+}
+message Row {
+  reserved 2, 3;
+  // A Put that names neither _valid_from nor _valid_to holds from the transaction time on.
+  // A Put that names only _valid_to is refused as InvalidArgument. Name the least Int64 as _valid_from for all of the past.
+  // A Put or a Schema that names _units is refused: only a typed submission attaches erasure units.
+  map<string, Cell> cells = 1;
+}
+message Put { reserved 1; reserved "branch"; string table = 2; repeated Row rows = 3; optional bool if_absent = 4; }
+message Delete {
+  reserved 1;
+  reserved "branch";
+  string table = 2;
+  repeated Cell ids = 3;
+  // Required: the part of the rows' valid time that ends.
+  oneof ends {
+    Interval valid = 4;
+    // From the time of the transaction on.
+    google.protobuf.Empty from_commit = 5;
+  }
+}
+message Erase { reserved 1; reserved "branch"; string table = 2; repeated Cell ids = 3; }
+message Schema { bytes arrow_schema_ipc = 1; }
+enum IndexKind {
+  INDEX_KIND_UNSPECIFIED = 0;
+  INDEX_KIND_ORDERED = 1;
+  INDEX_KIND_SEARCH = 2;
+  INDEX_KIND_SPATIAL = 3;
+  INDEX_KIND_VECTOR = 4;
+}
+// history is required. false keeps the index of the current rows alone.
+message SearchIndexOptions { string analyzer = 1; optional bool history = 2; }
+// The place of a row must hold no personal data in a table with a vector index. For a table with KEY_PREFIX BY it is the value of
+// that column. An index with many vectors at one place keeps the place in the clear, also after the rows are erased.
+message VectorIndexOptions { string method = 1; uint32 dimensions = 2; double recall = 3; }
+message Index {
+  string name = 1;
+  IndexKind kind = 2;
+  // For spatial and vector indexes the first column is the value and the rest are equality partitions.
+  repeated string columns = 3;
+  oneof options {
+    SearchIndexOptions search = 4;
+    VectorIndexOptions vector = 6;
+  }
+}
+// Ends the valid time of each later put this long after its commit. It hides the row from reads at the present valid time and
+// removes nothing: a read at an earlier valid time still returns the row, and its bytes stay stored. To remove a row, erase it.
+message Ttl { optional uint64 duration_micros = 1; }
+message CountRangeConstraint {
+  reserved 2, 3, 4;
+  reserved "valid_at_micros";
+  string index = 1;
+  uint64 n = 5;
+  // Inclusive.
+  CountBound lower = 6;
+  // Exclusive.
+  CountBound upper = 7;
+  ValidAt valid_at = 8;
+}
+// How much of a value names its group. Required: a count by the whole value lets through what one by a prefix refuses.
+message GroupWidth {
+  oneof width {
+    uint32 prefix_bytes = 1;
+    google.protobuf.Empty whole_value = 2;
+  }
+}
+message GroupedCountConstraint {
+  reserved 2, 4;
+  reserved "prefix_bytes", "valid_at_micros";
+  string column = 1;
+  map<string, bytes> equals = 3;
+  uint64 n = 5;
+  GroupWidth width = 6;
+  ValidAt valid_at = 7;
+}
+message Constraint {
+  string name = 1;
+  string expression = 2;
+  oneof change {
+    CountRangeConstraint count_range = 3;
+    google.protobuf.Empty drop = 4;
+    GroupedCountConstraint grouped_count = 5;
+  }
+}
+message Visibility { string column = 1; }
+enum HistoryAccess {
+  HISTORY_ACCESS_UNSPECIFIED = 0;
+  HISTORY_ACCESS_CURRENT = 1;
+  HISTORY_ACCESS_ARCHIVE = 2;
+}
+message Declare {
+  string table = 1;
+  oneof change {
+    Schema schema = 2;
+    Index index = 3;
+    Ttl ttl = 4;
+    Constraint constraint = 5;
+    google.protobuf.Empty drop = 6;
+    Visibility visibility = 7;
+    google.protobuf.Empty single_scope_per_tx = 8;
+    // Lets rtdb.adapter.v1.erase name the table. A table that does not declare it refuses that erase NotErasable.
+    google.protobuf.Empty erasable = 9;
+    // Declares whether the table admits archive history reads; undeclared tables default to Current.
+    HistoryAccess history = 10;
+  }
+}
+message Op {
+  reserved 5, 6, 7, 8, 9, 10, 11, 12, 13, 14;
+  reserved "fork", "renew", "merge", "drop_branch";
+  oneof op {
+    Put put = 1;
+    Delete delete = 2;
+    Erase erase = 3;
+    Declare declare = 4;
+  }
+}
+message Otherwise { repeated uint32 failed = 1; }
+message Erasure { optional sint64 unreadable_by_micros = 1; }
+message Receipt {
+  // The canonical bytes of the retry_key that this call sent.
+  bytes key = 1;
+  Basis basis = 2;
+  sint64 system_time_micros = 3;
+  oneof outcome {
+    google.protobuf.Empty then = 4;
+    Otherwise otherwise = 5;
+    rtdb.error.v1.Error refused = 6;
+  }
+  bool replayed = 7;
+  Erasure erasure = 8;
+  reserved 9, 10;
+  reserved "decision_clock", "funded_appointment";
+}
+enum Order { ORDER_ASCENDING = 0; ORDER_DESCENDING = 1; }
+enum Images {
+  IMAGES_NONE = 0;
+  IMAGES_KEYS = 1;
+  IMAGES_BEFORE = 2;
+  IMAGES_AFTER = 3;
+  IMAGES_BOTH = 4;
+}
+message ChangesRequest {
+  // A request with a branch is refused rtdb/invalid-request. So is one with 11 (custody_release_evidence).
+  reserved 1;
+  reserved "branch";
+  repeated string tables = 2;
+  // Exclusive lower bound. Omission selects the beginning of history.
+  Basis after = 3;
+  // Inclusive upper bound. Omission selects the available head.
+  Basis until = 4;
+  Order order = 5;
+  Images images = 6;
+  // Maximum number of whole system-time groups.
+  uint32 limit = 7;
+  optional uint64 wait_millis = 8;
+  // Requires the changes.progress-only capability and IMAGES_NONE.
+  // Return the schema and normal coverage trailer with no row batches.
+  bool progress_only = 9;
+  // Append the native applied_position to each row on an unscoped route.
+  // Positions are comparable within the issuing database id and branch.
+  bool observe_applied_positions = 10;
+  reserved 11;
+  // The database whose changes are read.
+  string database = 12;
+}
+message ChangesTrailer {
+  reserved 3;
+  // For ascending pages this is the next exclusive lower bound.
+  // For descending pages this is the next inclusive upper bound.
+  Basis through = 1;
+  // The requested interval is covered, up to the captured head when until is absent.
+  bool complete = 2;
+}
+// The database was restored in place, back to the batch at position at system time cap_micros, by the record at at.
+// Every change between position and at is undone, and the next row batch is the first one above at.
+message ChangesRestored {
+  Basis position = 1;
+  int64 cap_micros = 2;
+  Basis at = 3;
+}
+message ChangesFrame {
+  oneof frame {
+    // One encapsulated Arrow IPC stream message.
+    bytes arrow_ipc = 1;
+    ChangesTrailer trailer = 2;
+    // Field 4, not 3: decoded as a ChangesTrailer, field 3 would read as a custody_release_proof.
+    ChangesRestored restored = 4;
+  }
+}

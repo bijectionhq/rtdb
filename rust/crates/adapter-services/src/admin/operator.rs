@@ -55,7 +55,7 @@ const _: () = assert!(
 
 fn retirement_mode(body: &proto::RetirePoolRequest) -> Result<rtdb_cell::lifecycle::desk::PoolRetirement, crate::protocol::status::Refused> {
     use rtdb_cell::lifecycle::desk::PoolRetirement;
-    use rtdb_adapter_api::data::v1::refusal::Reason;
+    use rtdb_adapter_api::v1::tables::Reason;
     step::retirement(body.writer_epoch, body.mode, PoolRetirement::BeginDrain, PoolRetirement::RetireIfEmpty)
         .ok_or_else(|| crate::protocol::status::Refused::before_order(Reason::InvalidRequest(Default::default())))
 }
@@ -138,7 +138,7 @@ impl OperatorService {
 
     async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, WriteStatus> {
         use proto::retire_pool_reply::Outcome;
-        use rtdb_adapter_api::data::v1::{Empty, Refusal, refusal::Reason};
+        use rtdb_adapter_api::v1::tables::{Empty, Refusal, Reason};
         use rtdb_cell_registers::records::LifecycleOutcome;
         use crate::protocol::{anomaly_refusal, status::{RefusalVerbExt, Refused}};
         let body = request.into_inner();

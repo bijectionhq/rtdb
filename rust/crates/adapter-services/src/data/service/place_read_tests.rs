@@ -120,7 +120,7 @@ fn read(database: DatabaseId, places: &[&[u8]]) -> proto::ReadRequest {
 }
 
 /// The place and the id of each row that a read returns.
-async fn rows(client: &mut DataClient<Channel>, request: proto::ReadRequest) -> BTreeSet<(Vec<u8>, Vec<u8>)> {
+async fn rows(client: &mut RtdbClient<Channel>, request: proto::ReadRequest) -> BTreeSet<(Vec<u8>, Vec<u8>)> {
     let mut replies = client.read(Request::new(request)).await.unwrap().into_inner();
     let mut read = BTreeSet::new();
     while let Some(reply) = replies.message().await.unwrap() {
@@ -150,7 +150,7 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
             .with_attachment_access(AttachmentAccess::Open),
         cancellation: CancellationToken::new(),
     })).unwrap();
-    let service = DataService::new(
+    let service = RtdbService::new(
         catalog, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), DataRoutes::Catalog, None, Duration::from_secs(300),
     );
     let reads = RightSet::only(Right::Read).with(Right::ReadProtected);
@@ -170,8 +170,8 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
     );
     let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
     router.register_admitted(admission.admit(service));
-    let mut owner = DataClient::new(Channel { router: router.clone(), credentials: OWNER });
-    let mut reader = DataClient::new(Channel { router, credentials: HOME_READER });
+    let mut owner = RtdbClient::new(Channel { router: router.clone(), credentials: OWNER });
+    let mut reader = RtdbClient::new(Channel { router, credentials: HOME_READER });
 
     let submit = Submit {
         fence_lineage: None, blinding: None,
@@ -182,13 +182,8 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
         within: None,
     };
     let body = rtdb_adapter_api::typed::submit_to_wire(&submit, database, "orders", None, None).unwrap();
-    let mut replies = owner.submit(Request::new(futures::stream::once(std::future::ready(body)))).await.unwrap().into_inner();
-    let mut applied = false;
-    while let Some(reply) = replies.message().await.unwrap() {
-        applied |= matches!(reply.outcome, Some(proto::submit_reply::Outcome::Applied(_)));
-    }
-    assert!(applied);
-
+    let receipt = owner.transact(Request::new(body)).await.unwrap().into_inner();
+    assert!(matches!(receipt.terminal.unwrap().outcome, Some(proto::submit_reply::Outcome::Applied(_))));
     let row = |place: &[u8], id: &[u8]| (place.to_vec(), id.to_vec());
     let at_home = BTreeSet::from([row(HOME, b"h1"), row(HOME, b"h2")]);
     let everywhere = at_home.iter().cloned().chain([row(AWAY, b"a1")]).collect::<BTreeSet<_>>();
@@ -214,7 +209,7 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
     ] {
         let status = reader.read(Request::new(request)).await.err().unwrap_or_else(|| panic!("{what} is answered"));
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-        let Some(proto::refusal::Reason::Unsupported(unsupported)) = refusal.reason else { panic!("{what}: {refusal:?}") };
+        let Some(proto::Reason::Unsupported(unsupported)) = refusal.reason() else { panic!("{what}: {refusal:?}") };
         assert_eq!(unsupported.feature, rtdb_trust::principal::ROW_VISIBILITY, "{what}");
     }
     drop(seat);

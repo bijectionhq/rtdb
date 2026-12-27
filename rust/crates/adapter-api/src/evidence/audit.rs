@@ -16,7 +16,7 @@ use rtdb_typed_model::model::{EXPIRES, ID, KEY_PREFIX, Row, UNITS, VALID_FROM, V
 use rtdb_value::error::Result;
 
 use crate::{
-    data::v1::{self as proto, answer},
+    v1::tables::{self as proto, answer},
     evidence::certificate::{required, sealed_frame},
     typed::rows::ORIGIN,
 };

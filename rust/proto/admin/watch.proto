@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package rtdb.admin.observation.v1;
+
+import "admin/heads.proto";
+import "admin/lifecycle.proto";
+import "v1/evidence.proto";
+import "v1/outcome.proto";
+import "v1/types.proto";
+// A new subscription ID must exceed all previously sent subscription IDs.
+
+message WatchSessionRequest {
+  uint64 subscription_id = 1;
+  oneof command {
+    SubscribeRequest subscribe = 2;
+    rtdb.v1.tables.Empty unsubscribe = 3;
+  }
+}
+
+message WatchSessionReply {
+  uint64 subscription_id = 1;
+  oneof outcome {
+    rtdb.v1.tables.Empty subscribed = 2;
+    rtdb.v1.tables.Empty unsubscribed = 3;
+    SubscriptionEvent event = 4;
+    rtdb.v1.tables.Refusal refusal = 5;
+  }
+}
+
+message SubscribeRequest {
+  bytes database_id = 1;
+  // Exclusive starting cut, a version. Its database id must match database_id.
+  rtdb.v1.tables.Cut from = 2;
+  // Echo the last resume cursor after processing the corresponding event.
+  bytes resume_cursor = 3;
+}
+
+message SubscriptionEvent {
+  bytes database_id = 1;
+  // Present after the final event in a resumable feed page.
+  bytes resume_cursor = 2;
+  oneof event {
+    SubscriptionChanged changed = 3;
+    SubscriptionRescoped rescoped = 4;
+    SubscriptionEnded ended = 5;
+    SubscriptionRescan rescan = 6;
+  }
+}
+
+message SubscriptionChanged {
+  // A version, as SubscribeRequest.from is.
+  rtdb.v1.tables.Cut through = 1;
+  // The seal of a batch that holds through. It names log positions, so it is absent on a database restored from another
+  // region, whose versions are other numbers. It can be absent on any database.
+  rtdb.v1.tables.SealEvidence sealed = 2;
+}
+
+message SubscriptionRescoped {
+  // A new writer epoch in the same pool, if known.
+  rtdb.v1.tables.ServingScope scope = 1;
+  // The destination of a pool move, when its writer epoch is not yet known.
+  string pool = 2;
+  bytes successor_database_id = 3;
+}
+
+message SubscriptionEnded {
+  // A version.
+  rtdb.v1.tables.Cut through = 1;
+  // The replacement database if termination names one.
+  bytes successor_database_id = 2;
+}
+
+message SubscriptionRescan {
+  // The feed window or a history discontinuity prevents resume at this cut.
+  rtdb.v1.tables.Refusal refusal = 1;
+}

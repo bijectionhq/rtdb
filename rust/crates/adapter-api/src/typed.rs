@@ -1,4 +1,4 @@
-//! The shared codec between `rtdb.data.v1` and the portable typed data plane.
+//! The shared codec between `rtdb.v1.tables` and the portable typed data plane.
 
 use rtdb_typed_model::interest::{ChangeProjection, Selection};
 use rtdb_typed_model::filter::{
@@ -24,7 +24,7 @@ use rtdb_value::reach::limit_of;
 use rtdb_wire::status::Status;
 
 use crate::{
-    carried::{self, series_span, span_message, FootprintRow, SelectorRow, SpanForm, TotalForm}, data::v1 as proto, status::{field_refused, invalid_request_status},
+    carried::{self, series_span, span_message, FootprintRow, SelectorRow, SpanForm, TotalForm}, v1::tables as proto, status::{field_refused, invalid_request_status},
     told::field::present, typed_step as step,
 };
 
@@ -161,8 +161,8 @@ fn table_reference(table: &rtdb_value::id::TableRef) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.table.clone() }
 }
 
-fn place_selector(selector: &rtdb_value::place::Selector) -> crate::cell::v1::Selector {
-    use crate::cell::v1::{Selector, selector::{Kind, Places}};
+fn place_selector(selector: &rtdb_value::place::Selector) -> crate::admin::observation::v1::Selector {
+    use crate::admin::observation::v1::{Selector, selector::{Kind, Places}};
     use rtdb_value::place::Selector as ValueSelector;
     let kind = match selector {
         ValueSelector::Places(places) => Kind::Places(Places {
@@ -759,7 +759,7 @@ fn membership_bounds(range: &proto::filter::place_set::OrderedRange) -> Result<(
 }
 
 fn invalid_membership_intervals() -> Status {
-    use crate::data::v1::{Refusal, RefusalEffect, refusal::{InvalidPredicateDetail, Reason}};
+    use crate::v1::tables::{Refusal, RefusalEffect, Reason, refusal::{InvalidPredicateDetail}};
     use prost::Message;
     let detail = "Membership intervals must be nonempty, ordered and disjoint";
     let cause = InvalidPredicateDetail { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.into(), detail: detail.into() };
@@ -1718,7 +1718,7 @@ mod tests {
             let invalid = pin_typed_read(&mut request).unwrap_err();
             assert_eq!(invalid.code(), rtdb_wire::status::Code::InvalidArgument);
             let refusal = proto::Refusal::decode(invalid.details()).unwrap();
-            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_))));
+            assert!(matches!(refusal.reason(), Some(proto::Reason::InvalidRequest(_))));
         }
     }
 

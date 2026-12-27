@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package rtdb.data.v1;
+package rtdb.v1.tables;
 
 // Typed rows (TableRows.arrow_ipc). Every typed row carries the system columns
 //   _id: Binary (non-null ordered primary key),

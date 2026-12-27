@@ -55,7 +55,7 @@ impl Model {
     fn asked(&self) -> Vec<&'static str> { self.0.lock().unwrap().asked.clone() }
 }
 
-fn refused(refusal: Refusal) -> Decision { Decision::Refused { refusal, recorded: false, receipt: None } }
+fn refused(refusal: Refusal) -> Decision { Decision::Refused { refusal: refusal.into(), recorded: false, receipt: None } }
 
 impl Stored {
     fn decide(&mut self, op: &Mutation) -> Decision {
@@ -210,7 +210,7 @@ fn a_change_that_would_discard_values_is_refused() {
     let model = Model::new(Stored { def: Some(def(&[])), ..Stored::default() });
     assert!(matches!(wait(model.schema_status(&schema(without.clone()))).unwrap().tables[0].1, TableState::Incompatible(_)));
     assert!(matches!(wait(model.apply_schema(&schema(without))),
-        Err(SchemaError::Refused { refusal: Refusal::IncompatibleDefinition { .. }, .. })));
+        Err(SchemaError::Refused { refusal, .. }) if refusal.class() == crate::ErrorClass::InvalidRequest));
 }
 
 #[test]

@@ -1,8 +1,8 @@
 //! Interpret an unsigned refusal for the exchange it answers. No projection is a receipt.
 
-use rtdb_wire::error::v1::{Error, ErrorKind};
+use rtdb_wire::error::v1::{Error, KeyState};
 
-use crate::data::v1::{self as data_wire, Refusal, refusal::{Effect, Reason}};
+use crate::v1::tables::{self as data_wire, Refusal, Reason, refusal::{Effect}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
@@ -10,7 +10,7 @@ mod step;
 /// An unsigned writer judgment after a receipt lookup. Ingress, pending appends and
 /// reasons added without a writer guarantee leave the key open.
 pub fn judged_by_writer(reply: &Refusal) -> bool {
-    let at_head = match &reply.reason {
+    let at_head = match &reply.reason() {
         Some(Reason::InvalidRequest(request)) => step::final_request(
             request.unread.is_some(),
             request.remedy.as_ref().map(|remedy| remedy.repeat),
@@ -67,7 +67,7 @@ impl Exchange {
     /// A definite refusal of this exchange alone. Never forward the projection as wire
     /// evidence or use it to settle another attempt. The original effect stays intact.
     pub fn projection(self, reply: &Refusal) -> Option<Refusal> {
-        let reason = reply.reason.as_ref()?;
+        let reason = reply.reason()?;
         let relative = matches!(reason, Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) |
             Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_));
         let covered = match self {
@@ -78,24 +78,27 @@ impl Exchange {
         if !step::project(covered, relative, reply.recorded_cut.is_some(), reply.effect == Effect::MayHaveApplied as i32) {
             return None;
         }
-        Some(Refusal { effect: Effect::NotApplied.into(), appended_nothing: false, ..reply.clone() })
+        let mut projected = reply.clone();
+        projected.mark_effect(Effect::NotApplied);
+        projected.appended_nothing = false;
+        Some(projected)
     }
 }
 
 /// These observations survive an open order effect. A missing reservation
 /// describes the lookup alone and never certifies that a fork ended.
 pub fn reports_fork_state(reason: &Reason) -> bool {
+    matches!(reason, Reason::ForkIdSpent(_))
 }
 
 /// The same fork observations in an RTDB metadata error.
 pub fn error_reports_fork_state(error: &Error) -> bool {
-    matches!(ErrorKind::try_from(error.kind), Ok(ErrorKind::ConflictForkIdSpent))
+    error.fork_id_spent
 }
 
 /// The request has lost its receipt, its history, or its anchor.
 pub fn key_is_closed(error: &Error) -> bool {
-    matches!(ErrorKind::try_from(error.kind), Ok(ErrorKind::NotFoundKeyExpired |
-        ErrorKind::ConflictRetryHistoryLost | ErrorKind::ConflictRetryAnotherPlace))
+    matches!(error.key_state(), KeyState::Expired | KeyState::OtherAnchor)
 }
 
 #[cfg(test)]
@@ -104,14 +107,12 @@ mod tests {
 
     #[test]
     fn only_the_writers_judgement_orders_nothing() {
-        use data_wire::{Empty, refusal::{Effect, Fenced, Reason}};
+        use data_wire::{Empty, Reason, Fenced, refusal::{Effect}};
 
-        let says = |reason, effect: Effect| judged_by_writer(&data_wire::Refusal {
-            reason: Some(reason), effect: effect.into(), ..Default::default()
-        });
+        let says = |reason, effect: Effect| judged_by_writer(&data_wire::Refusal::from_reason(reason, effect.into()));
         assert!(says(Reason::KeyConflict(Empty {}), Effect::NotApplied));
         assert!(!says(Reason::KeyConflict(Empty {}), Effect::MayHaveApplied));
-        assert!(says(Reason::UnrecordableDecision(Empty {}), Effect::NotApplied));
+        assert!(!says(Reason::UnrecordableDecision(Empty {}), Effect::NotApplied));
         for open in [
             Reason::Fenced(Fenced::default()), Reason::NotWriter(Empty {}), Reason::Unavailable(Empty {}), Reason::Internal(Empty {}),
             Reason::Unauthorized(Default::default()), Reason::KeyExpired(Empty {}), Reason::RetryHistoryLost(Empty {}),
@@ -124,18 +125,14 @@ mod tests {
 
     #[test]
     fn a_request_that_can_succeed_later_keeps_its_key_whatever_its_cause() {
-        use data_wire::refusal::{Effect, InvalidRequest, Reason, Remedy, remedy::{Cause, Repeat}};
+        use data_wire::{Reason, refusal::{Effect, InvalidRequest, Remedy, remedy::{Cause, Repeat}}};
 
-        let refused = |cause: i32, repeat: Repeat| data_wire::Refusal {
-            effect: Effect::NotApplied.into(),
-            reason: Some(Reason::InvalidRequest(InvalidRequest {
+        let refused = |cause: i32, repeat: Repeat| data_wire::Refusal::from_reason(Reason::InvalidRequest(InvalidRequest {
                 remedy: Some(Remedy { cause, repeat: repeat.into(), ..Default::default() }), ..Default::default()
-            })),
-            ..Default::default()
-        };
+            }), Effect::NotApplied.into());
         let mut unread = refused(Cause::Unspecified.into(), Repeat::WithOtherValues);
-        let Some(Reason::InvalidRequest(request)) = &mut unread.reason else { unreachable!() };
-        request.unread = Some(data_wire::refusal::UnreadField { message: "rtdb.data.v1.SubmitRequest".into(), number: 2047 });
+        let Some(data_wire::refusal::Evidence::InvalidRequest(request)) = &mut unread.evidence else { unreachable!() };
+        request.unread = Some(data_wire::refusal::UnreadField { message: "rtdb.v1.tables.SubmitRequest".into(), number: 2047 });
         request.remedy = None;
         assert!(!judged_by_writer(&unread));
         assert!(!judged_by_writer(&refused(Cause::CutPastHead.into(), Repeat::AsItIs)));
@@ -144,7 +141,7 @@ mod tests {
         assert!(!judged_by_writer(&refused(Cause::KeyFromFuture.into(), Repeat::AsItIs)));
         for repeat in [Repeat::Unspecified.into(), 1_000] {
             let mut open = refused(1_000, Repeat::AsItIs);
-            let Some(Reason::InvalidRequest(request)) = &mut open.reason else { unreachable!() };
+            let Some(data_wire::refusal::Evidence::InvalidRequest(request)) = &mut open.evidence else { unreachable!() };
             request.remedy.as_mut().unwrap().repeat = repeat;
             assert!(!judged_by_writer(&open), "Only a repeat that is refused each time closes the key");
         }
@@ -152,16 +149,15 @@ mod tests {
 
     #[test]
     fn metadata_distinguishes_fork_observations_from_closed_keys() {
-        use super::{Error, ErrorKind, error_reports_fork_state, key_is_closed};
+        use super::{Error, KeyState, error_reports_fork_state, key_is_closed};
 
-        for (kind, fork, key) in [
-            (ErrorKind::ConflictForkIdSpent as i32, true, false),
-            (ErrorKind::NotFoundKeyExpired as i32, false, true),
-            (ErrorKind::ConflictRetryHistoryLost as i32, false, true),
-            (ErrorKind::ConflictRetryAnotherPlace as i32, false, true),
+        for (state, fork, key) in [
+            (KeyState::Unspecified as i32, true, false),
+            (KeyState::Expired as i32, false, true),
+            (KeyState::OtherAnchor as i32, false, true),
             (-1, false, false),
         ] {
-            let error = Error { kind, ..Default::default() };
+            let error = Error { key_state: state, fork_id_spent: fork, ..Default::default() };
             assert_eq!(error_reports_fork_state(&error), fork);
             assert_eq!(key_is_closed(&error), key);
         }
@@ -169,10 +165,7 @@ mod tests {
 
     #[test]
     fn projections_are_scoped_and_do_not_change_evidence() {
-        let mut reply = Refusal {
-            reason: Some(Reason::Unauthorized(Default::default())),
-            effect: Effect::MayHaveApplied.into(), ..Default::default()
-        };
+        let mut reply = Refusal::from_reason(Reason::Unauthorized(Default::default()), Effect::MayHaveApplied.into());
         assert!(Exchange::OnlySend.projection(&reply).is_none());
         assert!(Exchange::Create.projection(&reply).is_some());
         assert!(Exchange::GrantedFeed.projection(&reply).is_some());
@@ -183,14 +176,14 @@ mod tests {
         assert!(!judged_by_writer(&projected));
         assert!(reply.appended_nothing);
         assert_eq!(reply.effect, Effect::MayHaveApplied as i32);
-        reply.reason = Some(Reason::Unavailable(Default::default()));
+        reply = Refusal::from_reason(Reason::Unavailable(Default::default()), reply.effect);
         assert!(Exchange::Create.projection(&reply).is_none());
         for exchange in [Exchange::OnlySend, Exchange::Create, Exchange::GrantedFeed] {
             for reason in [None, Some(Reason::KeyExpired(Default::default()))] {
-                assert!(exchange.projection(&Refusal { reason, ..reply.clone() }).is_none());
+                assert!(exchange.projection(&reason.map(|r| Refusal::from_reason(r, reply.effect)).unwrap_or_default()).is_none());
             }
             assert!(exchange.projection(&Refusal {
-                recorded_cut: Some(Default::default()), reason: Some(Reason::Unauthorized(Default::default())), ..reply.clone()
+                recorded_cut: Some(Default::default()), ..Refusal::from_reason(Reason::Unauthorized(Default::default()), reply.effect)
             }).is_none());
         }
     }

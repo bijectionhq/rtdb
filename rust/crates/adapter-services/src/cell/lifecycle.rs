@@ -31,7 +31,7 @@ use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::trust_roots::DatabaseSession;
 use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, Result};
 
-use crate::protocol::proto::refusal::Reason;
+use crate::protocol::proto::Reason;
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, Verb as Call, status::Refused, lifecycle::{refusal, unavailable}};
 

@@ -13,7 +13,7 @@ pub use rtdb_wire::fields::Walked;
 use rtdb_wire::{fields::{Fault, Rules, Schemas, TEXT_BYTES}, status::Status};
 
 use super::retired_wire_step::{Check, admit_evidence, query_limit, request_memory, unread_effect_unknown};
-use crate::data::v1::{self as data, refusal::{InvalidRequest, Reason, UnreadField}};
+use crate::v1::tables::{self as data, Reason, refusal::{InvalidRequest, UnreadField}};
 
 #[cfg(feature = "grpc")]
 mod codec;
@@ -101,11 +101,11 @@ mod tests {
 
     #[test]
     fn only_queries_on_the_read_message_have_a_descriptor_limit() {
-        let message = ".rtdb.data.v1.ReadRequest";
+        let message = ".rtdb.v1.tables.ReadRequest";
         assert_eq!(most(message, "queries"), Some(MAX_QUERIES));
         assert_eq!(most(message, "query"), None);
         assert_eq!(most(message, "Queries"), None);
-        for other in ["rtdb.data.v1.ReadRequest", ".rtdb.data.v1.ReadRequestExtra", ".rtdb.data.v1.ReadPage"] {
+        for other in ["rtdb.v1.tables.ReadRequest", ".rtdb.v1.tables.ReadRequestExtra", ".rtdb.v1.tables.ReadPage"] {
             assert_eq!(most(other, "queries"), None);
         }
     }
@@ -135,7 +135,7 @@ mod tests {
         let mut bytes = Vec::new();
         encode(102, &Vec::new(), &mut bytes);
         let status = check_reply_fields::<data::ChangesReply>(&bytes).unwrap_err();
-        assert_unread(status, "rtdb.data.v1.ChangesReply", 102, data::RefusalEffect::MayHaveApplied);
+        assert_unread(status, "rtdb.v1.tables.ChangesReply", 102, data::RefusalEffect::MayHaveApplied);
     }
 
     #[test]
@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn watch_sessions_refuse_pool_feed_commands_and_replies() {
-        use crate::cell::v1::{WatchSessionReply, WatchSessionRequest};
+        use crate::admin::observation::v1::{WatchSessionReply, WatchSessionRequest};
 
         let mut command = Vec::new();
         encode(4, &vec![10u8, 0], &mut command);
@@ -209,22 +209,22 @@ mod tests {
         let checked = check_request_fields::<data::ReadRequest>;
         for request in [head.encode_to_vec(), named.encode_to_vec()] {
             checked(&request).unwrap();
-            assert_unread(checked(&unknown(request)).unwrap_err(), "rtdb.data.v1.ReadRequest", 4000, data::RefusalEffect::NotApplied);
+            assert_unread(checked(&unknown(request)).unwrap_err(), "rtdb.v1.tables.ReadRequest", 4000, data::RefusalEffect::NotApplied);
         }
         let mut nested = Vec::new();
         encode(3, &unknown(Vec::new()), &mut nested);
-        assert_unread(checked(&nested).unwrap_err(), "rtdb.data.v1.Query", 4000, data::RefusalEffect::NotApplied);
+        assert_unread(checked(&nested).unwrap_err(), "rtdb.v1.tables.Query", 4000, data::RefusalEffect::NotApplied);
         let mut retired = head.encode_to_vec();
         prost::encoding::bool::encode(19, &true, &mut retired);
-        assert_unread(checked(&retired).unwrap_err(), "rtdb.data.v1.ReadRequest", 19, data::RefusalEffect::NotApplied);
+        assert_unread(checked(&retired).unwrap_err(), "rtdb.v1.tables.ReadRequest", 19, data::RefusalEffect::NotApplied);
         assert_unread(
-            decode_refusal(&unknown(Vec::new())).unwrap_err(), "rtdb.data.v1.Refusal", 4000, data::RefusalEffect::MayHaveApplied,
+            decode_refusal(&unknown(Vec::new())).unwrap_err(), "rtdb.v1.tables.Refusal", 4000, data::RefusalEffect::MayHaveApplied,
         );
     }
 
     #[test]
     fn a_retired_field_is_refused_whatever_it_asked_for() {
-        use crate::cell::v1 as cell;
+        use crate::admin::observation::v1 as cell;
 
         fn refused<M: Name>(tag: u32, nested: &[u32]) {
             let mut bytes = Vec::new();
@@ -235,7 +235,7 @@ mod tests {
                 bytes = envelope;
             }
             let refusal = status::decode_refusal(&check_request_fields::<M>(&bytes).unwrap_err()).unwrap().unwrap();
-            assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(InvalidRequest { unread: Some(UnreadField { number, .. }), .. }))
+            assert!(matches!(refusal.reason(), Some(Reason::InvalidRequest(InvalidRequest { unread: Some(UnreadField { number, .. }), .. }))
                 if number == tag), "{} {tag}", M::NAME);
         }
         refused::<data::ReadRequest>(4, &[3, 27]);
@@ -246,14 +246,14 @@ mod tests {
 
     #[test]
     fn a_native_write_is_checked_as_a_typed_one_is() {
-        use rtdb_wire::v1 as native;
+        use rtdb_wire::v1::sql as native;
         let checked = check_request_fields::<native::TransactRequest>;
         let put = native::Op { op: Some(native::op::Op::Put(native::Put { table: "docs".into(), ..Default::default() })) };
         let request = native::TransactRequest { ops: vec![put], ..Default::default() }.encode_to_vec();
         checked(&request).unwrap();
         let mut retired = request.clone();
         encode(11, &Vec::new(), &mut retired);
-        assert_unread(checked(&retired).unwrap_err(), "rtdb.v1.TransactRequest", 11, data::RefusalEffect::NotApplied);
+        assert_unread(checked(&retired).unwrap_err(), "rtdb.v1.sql.TransactRequest", 11, data::RefusalEffect::NotApplied);
         let nested = |tags: &[u32], leaf: Vec<u8>| tags.iter().rev().fold(leaf, |body, tag| {
             let mut outer = Vec::new();
             encode(*tag, &body, &mut outer);
@@ -282,15 +282,15 @@ mod tests {
 #[cfg(test)]
 mod placed_wire_tests {
     use super::*;
-    use crate::{cell::v1 as cell, data::v1 as data};
+    use crate::{admin::observation::v1 as cell, v1::tables as data};
 
     fn rejected<M: Name>(tag: u32) {
         let mut bytes = Vec::new();
         prost::encoding::bytes::encode(tag, &Vec::new(), &mut bytes);
         let refused = check_request_fields::<M>(&bytes).unwrap_err();
         assert_eq!(refused.code(), rtdb_wire::status::Code::Unimplemented);
-        let reason = crate::status::decode_refusal(&refused).unwrap().unwrap().reason;
-        assert_eq!(reason, Some(data::refusal::Reason::Unsupported(data::refusal::Unsupported {
+        let reason = crate::status::decode_refusal(&refused).unwrap().unwrap().reason();
+        assert_eq!(reason, Some(data::Reason::Unsupported(data::Unsupported {
             feature: super::super::certificate::UNSUPPORTED_CUT_EXTENSION.name.to_owned(),
         })));
     }
@@ -304,7 +304,7 @@ mod placed_wire_tests {
         assert!(check_request_fields::<data::ChangesCommand>(&[10, 0]).is_ok());
         let refusal = check_request_fields::<data::ChangesCommand>(&command).unwrap_err();
         assert_eq!(refusal.code(), rtdb_wire::status::Code::InvalidArgument);
-        assert!(refusal.message().contains("rtdb.data.v1.ChangesOpen"));
+        assert!(refusal.message().contains("rtdb.v1.tables.ChangesOpen"));
     }
 
     #[test]
@@ -314,7 +314,7 @@ mod placed_wire_tests {
         rejected::<data::ReadPage>(13);
         for tag in [3, 4, 5] { rejected::<data::owner_frame::Sealed>(tag); }
         rejected::<data::Applied>(14);
-        for tag in [12, 13] { rejected::<cell::PoolWatchHead>(tag); }
+        for tag in [12, 13] { rejected::<crate::peer::directory::v1::PoolWatchHead>(tag); }
         for tag in [14, 15] { rejected::<cell::HeadEvidence>(tag); }
         rejected::<cell::ForkBirthEvidence>(3);
         for tag in 7..=11 { rejected::<cell::RestoreDone>(tag); }

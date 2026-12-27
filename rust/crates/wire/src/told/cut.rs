@@ -1,4 +1,4 @@
-//! What a message says of a cut: `rtdb.data.v1.Cut`, and `rtdb.data.v1.NamedCut` in an order for a step that nobody can undo.
+//! What a message says of a cut: `rtdb.v1.tables.Cut`, and `rtdb.v1.tables.NamedCut` in an order for a step that nobody can undo.
 
 #![allow(unexpected_cfgs)]
 
@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 use rtdb_value::needed::{exact, present, Lack, Refused};
 
-/// The fields of `rtdb.data.v1.Cut` or `rtdb.data.v1.NamedCut` as they came or as they go.
+/// The fields of `rtdb.v1.tables.Cut` or `rtdb.v1.tables.NamedCut` as they came or as they go.
 #[derive(Clone, Copy)]
 pub struct NamedForm<'a> {
     pub database: &'a [u8],

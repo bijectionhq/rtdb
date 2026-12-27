@@ -25,7 +25,7 @@ impl ArchiveSource {
     }
 }
 
-impl DataService {
+impl RtdbService {
     /// Answers a read that no live placement serves from the archive of its sealed database. Where the caller has no such
     /// archive, or asks for what an archive cannot give, `refused` stands.
     pub(super) async fn archived_read(

@@ -3,7 +3,7 @@ use rtdb_typed_model::submit as tx;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use rtdb_wire::status::Status;
 
-use crate::data::v1::{self as proto, Empty, refusal::{self, Reason, conflict::Standing}};
+use crate::v1::tables::{self as proto, Empty, Reason, refusal::{self, conflict::Standing}};
 use crate::status::invalid_request_status;
 use crate::typed as typed_wire;
 
@@ -41,7 +41,7 @@ fn window_side(side: tx::WindowSide) -> refusal::outside_window::Side {
     }
 }
 
-fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal::Reason {
+fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::Reason {
     let index = submit_refusal_step::ordinal;
     let unresolved = |gap| match submit_refusal_step::report(gap) {
         Report::Unavailable => Reason::Unavailable(Empty {}),
@@ -104,7 +104,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             Reason::IndexBuilding(refusal::IndexBuilding { mutation_index, coverage: Some(typed_wire::coverage_to_wire(coverage)) })
         }),
         tx::Refusal::RetryUnverifiable { position } => {
-            Reason::RetryUnverifiable(refusal::RetryUnverifiable {
+            Reason::RetryUnverifiable(crate::v1::tables::RetryUnverifiable {
                 position: position.0,
             })
         }
@@ -134,7 +134,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         ),
         tx::Refusal::ReservationDeferred { .. } => unresolved(Gap::DeferredReservation),
         tx::Refusal::Unauthorized => Reason::Forbidden(Empty {}),
-        tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.to_string() }),
+        tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(crate::v1::tables::Unsupported { feature: feature.to_string() }),
         tx::Refusal::GlobalChanged => Reason::AssertFailed(Default::default()),
         tx::Refusal::GlobalChangedAt { guard } => Reason::AssertFailed(refusal::AssertFailed { guard_index: index(guard), ..Default::default() }),
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
@@ -144,7 +144,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::BoundUnread { .. } => unresolved(Gap::Bound),
         tx::Refusal::UniqueUnread(_) => unresolved(Gap::Unique),
         tx::Refusal::HistoryRegressed { head } => {
-            Reason::LogRegressed(refusal::LogRegressed {
+            Reason::LogRegressed(crate::v1::tables::LogRegressed {
                 head: Some(submit_cut_to_wire(database, head)),
             })
         }
@@ -153,7 +153,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
 
 /// The class that the signed commitment of a recorded refusal binds, from the reason on the wire. `None` for a reason the
 /// writer never records.
-pub fn recorded_refusal_class(reason: &proto::refusal::Reason) -> Option<tx::decision::RefusalClass> {
+pub fn recorded_refusal_class(reason: &proto::Reason) -> Option<tx::decision::RefusalClass> {
     use tx::decision::RefusalClass;
 
     match reason {
@@ -373,7 +373,7 @@ mod tests {
         for answer_floor in [None, Some(rtdb_value::coord::Version(40))] {
             assert_eq!(
                 submit_refusal(DatabaseId([1; 16]), &tx::Refusal::InvalidReadWitness { guard: 2, answer_floor }),
-                proto::refusal::Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
+                proto::Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
                     guard_index: Some(2), answer_floor: answer_floor.map(|floor| floor.0),
                 }),
             );
@@ -382,7 +382,7 @@ mod tests {
             public::INVALID_READ_WITNESS.code(), "old",
         );
         for (error, answer_floor) in [(old.clone(), None), (old.with_answer_floor(40), Some(40))] {
-            assert_eq!(crate::status::reason_for_anomaly(&error), proto::refusal::Reason::InvalidReadWitness(
+            assert_eq!(crate::status::reason_for_anomaly(&error), proto::Reason::InvalidReadWitness(
                 proto::refusal::InvalidReadWitness { guard_index: None, answer_floor },
             ));
         }
@@ -392,14 +392,14 @@ mod tests {
     fn assert_failed_refusal_encodes_competitor_version() {
         assert_eq!(
             submit_refusal(DatabaseId([1; 16]), &tx::Refusal::AssertFailed { guard: 2, competitor: Some(42) }),
-            proto::refusal::Reason::AssertFailed(proto::refusal::AssertFailed {
+            proto::Reason::AssertFailed(proto::refusal::AssertFailed {
                 guard_index: Some(2),
                 competitor_version: Some(42),
             }),
         );
         assert_eq!(
             submit_refusal(DatabaseId([1; 16]), &tx::Refusal::AssertFailed { guard: 0, competitor: None }),
-            proto::refusal::Reason::AssertFailed(proto::refusal::AssertFailed {
+            proto::Reason::AssertFailed(proto::refusal::AssertFailed {
                 guard_index: Some(0),
                 competitor_version: None,
             }),
@@ -441,7 +441,7 @@ mod tests {
             assert_eq!(submit_refusal_from_wire(&reason).unwrap(), None);
         }
         assert_eq!(submit_refusal_from_wire(&Reason::AssertFailed(Default::default())).unwrap(), None);
-        assert_eq!(submit_refusal_from_wire(&Reason::Fenced(refusal::Fenced { epoch: Some(3) })).unwrap(), None);
+        assert_eq!(submit_refusal_from_wire(&Reason::Fenced(crate::v1::tables::Fenced { epoch: Some(3) })).unwrap(), None);
         assert_eq!(submit_refusal_from_wire(&Reason::Conflict(Default::default())).unwrap(), None);
         assert!(submit_refusal_from_wire(&Reason::OutsideWindow(Default::default())).is_err());
     }

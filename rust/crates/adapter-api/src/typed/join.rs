@@ -6,7 +6,7 @@ use rtdb_typed_model::query::{
 use rtdb_wire::status::Status;
 
 use super::{invalid, predicate, predicate_to_wire, value, value_to_wire};
-use crate::{data::v1::{self as proto, join as wire}, status::invalid_request_status};
+use crate::{v1::tables::{self as proto, join as wire}, status::invalid_request_status};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_step;

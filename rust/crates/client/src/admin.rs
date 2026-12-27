@@ -257,7 +257,7 @@ impl AdminClient {
     ///
     /// The entry pool is asked once. After an error ask again.
     pub async fn caller(&self) -> Result<EffectiveCapabilities, Anomaly> {
-        let mut request = self.signed(Request::new(rtdb_adapter_api::data::v1::Empty {}));
+        let mut request = self.signed(Request::new(rtdb_adapter_api::v1::CapabilitiesRequest {}));
         target(&mut request, &self.config.entry);
         let mut client = self.connections.call(self.connections.turn());
         let told = self.in_time(client.capabilities(request)).await?;

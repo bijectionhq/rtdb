@@ -10,11 +10,11 @@ use arrow_schema::Schema;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures::TryStreamExt;
 use prost::Message;
-use rtdb_adapter_api::{DataClient, data::v1 as data};
+use rtdb_adapter_api::{RtdbClient, v1::tables as data};
 use rtdb_index::{guard_token::GuardToken, read_token::{AnswerReadToken, AnswerRecipeToken, TokenPayload}};
 use rtdb_read_token::TokenSealer;
 use rtdb_native_api::grpc::NativeClient;
-use rtdb_wire::v1 as native;
+use rtdb_wire::v1::sql as native;
 use tonic::{Code, Request, Status, metadata::MetadataMap, transport::Channel};
 
 use crate::{MAIN, PASSWORD, wire};
@@ -30,7 +30,7 @@ pub struct Refusal {
 impl Refusal {
     pub fn assert_no_data_visibility(&self) {
         let refusal = data::Refusal::decode(self.details.as_slice()).unwrap();
-        assert!(matches!(refusal.reason, Some(data::refusal::Reason::Unsupported(reason))
+        assert!(matches!(refusal.reason(), Some(data::Reason::Unsupported(reason))
             if reason.feature == rtdb_trust::principal::ROW_VISIBILITY));
         self.assert_no_data_work();
     }
@@ -309,7 +309,7 @@ pub async fn data_read(
             ..Default::default()
         },
     );
-    let mut client = DataClient::new(channel);
+    let mut client = RtdbClient::new(channel);
     let mut replies: Vec<data::ReadReply> = client.read(request).await?.into_inner().try_collect().await?;
     assert!(!replies.is_empty());
     let tokens = TokenSealer::new(id);

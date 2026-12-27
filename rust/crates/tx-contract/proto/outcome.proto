@@ -1266,7 +1266,7 @@ message HistoryWindow {
   }
 }
 
-// An application's guarded batch over typed tables, as `rtdb.data.v1` submits it.
+// An application's guarded batch over typed tables, as `rtdb.v1.Rtdb` submits it.
 message Submit {
   optional bytes database_id = 1;
   optional bytes retry_key = 2;

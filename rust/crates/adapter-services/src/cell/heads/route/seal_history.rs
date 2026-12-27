@@ -105,7 +105,7 @@ pub(super) fn history_refusal(database_id: &Bytes, question: HistoryQuestion, er
     };
     match error {
         HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
-        HistoryError::Retired(position) => Reason::CutRetired(proto::refusal::CutRetired {
+        HistoryError::Retired(position) => Reason::CutRetired(proto::CutRetired {
             cut: Some(cut(position_only(position))),
         }),
         HistoryError::Undone(mark) => {
@@ -115,7 +115,7 @@ pub(super) fn history_refusal(database_id: &Bytes, question: HistoryQuestion, er
                 cap: Some(cut(cap)),
             })
         }
-        HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
+        HistoryError::Unsealable => Reason::CutUnsealable(proto::CutUnsealable {
             cut: unsealable_anchor(question).map(cut),
             inherited_through: None,
         }),
@@ -143,7 +143,7 @@ mod tests {
             (HistoryQuestion::Floors, None),
         ] {
             assert_eq!(history_refusal(&database_id, question, HistoryError::Unsealable),
-                Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: expected, inherited_through: None }));
+                Reason::CutUnsealable(proto::CutUnsealable { cut: expected, inherited_through: None }));
         }
     }
 

@@ -9,14 +9,10 @@ use rtdb_value::error::{
 };
 use rtdb_wire::error_codec::table::{self, RemedyForm};
 
-use crate::data::v1 as proto;
+use crate::v1::tables as proto;
 use proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
-    refusal::{
-        Busy, CapacityExceeded, Conflict, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
-        Overloaded, Reason, Suspended, Undone, UnknownTable, Unsupported,
-        Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, conflict::Standing,
-    },
+    Moved, Reason, WriterEpochStale, Busy, Fenced, HeadMoved, NameTaken, OutOfWindow, Overloaded, Suspended, Unsupported, VectorUncalibrated, VectorWork, refusal::{CapacityExceeded, Conflict, Duplicate, Erased, Expired, Gone, GoneCause, LimitExceeded, LimitKind, Undone, UnknownTable, Unauthorized, conflict::Standing},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -30,7 +26,7 @@ impl proto::refusal::InvalidPredicateDetail {
     }
 
     pub fn from_status(status: rtdb_wire::status::Status) -> Self {
-        if let Ok(Some(proto::Refusal { reason: Some(Reason::InvalidPredicate(cause)), .. })) = super::decode_refusal(&status) {
+        if let Ok(Some(proto::Refusal { evidence: Some(proto::refusal::Evidence::InvalidPredicate(cause)), .. })) = super::decode_refusal(&status) {
             return cause;
         }
         Self { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.to_owned(), detail: status.message().to_owned() }
@@ -156,7 +152,7 @@ fn publication_conflict(leaf: refusal_step::PublicationConflict) -> Reason {
     match leaf {
         Leaf::Unstated => conflict(None),
         Leaf::EndedAt(position) => conflict(Some(Standing::Version(position))),
-        Leaf::RetryUnverifiable(position) => Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position }),
+        Leaf::RetryUnverifiable(position) => Reason::RetryUnverifiable(proto::RetryUnverifiable { position }),
         Leaf::RetryBirthRebound => Reason::RetryBirthRebound(Empty {}),
         Leaf::RetryHistoryLost => Reason::RetryHistoryLost(Empty {}),
         Leaf::RetryAnotherPlace => Reason::RetryAnotherPlace(Empty {}),
@@ -345,15 +341,15 @@ fn unauthorized(error: &Anomaly) -> Reason {
     })
 }
 
-fn wire_pool_need(need: PoolNeed) -> proto::refusal::PoolNotEmpty {
-    use proto::refusal::pool_not_empty::Kind as Work;
+fn wire_pool_need(need: PoolNeed) -> proto::PoolNotEmpty {
+    use proto::pool_not_empty::Kind as Work;
     let kind = match need.work {
         PoolWork::Route => Work::Route,
         PoolWork::Attach => Work::Attach,
         PoolWork::Timer => Work::Timer,
         PoolWork::Segments => Work::Segments,
     };
-    proto::refusal::PoolNotEmpty {
+    proto::PoolNotEmpty {
         kind: Some(kind.into()), database_id: need.database.map(|id| id.to_vec().into()),
         next_at_micros: need.next_at_micros, draining: Some(need.draining),
     }
@@ -463,7 +459,7 @@ fn request_fallback(error: &Anomaly, request: refusal_step::RequestFallback) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proto::refusal::{OverloadDimension};
+    use rtdb_wire::error::v1::OverloadDimension;
     use rtdb_value::error::{Code, HeldSuspension, MovedHead, Overload, UnsupportedKind};
 
     #[test]
@@ -482,7 +478,7 @@ mod tests {
 
     #[test]
     fn a_pool_that_is_still_needed_says_for_which_work() {
-        use proto::refusal::{PoolNotEmpty, pool_not_empty::Kind as Work};
+        use proto::{PoolNotEmpty, pool_not_empty::Kind as Work};
 
         let refusal = Anomaly::from_code(public::POOL_NOT_EMPTY.code(), "refused");
         let told = |error: &Anomaly| match reason_for_anomaly(error) {

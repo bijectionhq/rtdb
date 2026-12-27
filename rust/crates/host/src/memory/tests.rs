@@ -133,7 +133,7 @@ fn lifecycle_receipt_owners_select_distinct_register_keys_for_the_same_retry() {
 async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     use rtdb_adapter_api::{
         operator::v1::{PoolRetirementMode, RetirePoolRequest, retire_pool_reply::Outcome},
-        data::v1::refusal::{Effect, PoolNotEmpty, Reason, pool_not_empty},
+        v1::tables::{PoolNotEmpty, Reason, pool_not_empty, refusal::{Effect}},
     };
     use rtdb_cell::lifecycle::desk::GenesisDatabase;
     use rtdb_cell_registers::name::DatabaseName;
@@ -193,7 +193,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     for malformed in [wrong_epoch, ask("pool-b", PoolRetirementMode::Unspecified, 5)] {
         let reply = client.retire_pool(malformed).await.unwrap().into_inner();
         assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
-            if matches!(refusal.reason, Some(Reason::InvalidRequest(_))) && refusal.effect == Effect::NotApplied as i32));
+            if matches!(refusal.reason(), Some(Reason::InvalidRequest(_))) && refusal.effect == Effect::NotApplied as i32));
     }
 
     let occupied = ask("pool-a", PoolRetirementMode::RetireIfEmpty, 2);
@@ -202,7 +202,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
         let reply = client.retire_pool(request).await.unwrap().into_inner();
         let Some(Outcome::Refusal(refusal)) = &reply.outcome else { panic!("{reply:?}") };
         assert_eq!(refusal.effect, Effect::NotApplied as i32);
-        assert_eq!(refusal.reason, Some(Reason::PoolNotEmpty(PoolNotEmpty {
+        assert_eq!(refusal.reason(), Some(Reason::PoolNotEmpty(PoolNotEmpty {
             kind: Some(pool_not_empty::Kind::Route.into()), database_id, next_at_micros: None, draining: Some(false),
         })), "the operator sees the blocking database");
     }

@@ -70,7 +70,7 @@ impl OwnerAuthority {
     }
 
     fn moved(&self, seat: &LiveOwner) -> Reason {
-        Reason::Moved(proto::refusal::Moved { pool: seat.pool.name.to_string(), route_generation: self.generation.0 })
+        Reason::Moved(proto::Moved { pool: seat.pool.name.to_string(), route_generation: self.generation.0 })
     }
 
     fn admit_reader(&self, principal: &Principal, owner_pool: &str, now: WallTime) -> Reply<rtdb_domain::scope::ScopeFilter> {
@@ -540,7 +540,7 @@ mod tests {
             ordinal: 0, database: owner_db,
             pool: rtdb_log::memory::named("cell", "third").pool, installed_head: Some(5),
         };
-        assert_eq!(authority.require_local_owner(&seat, "owner"), Err(Reason::Moved(proto::refusal::Moved {
+        assert_eq!(authority.require_local_owner(&seat, "owner"), Err(Reason::Moved(proto::Moved {
             pool: "third".into(), route_generation: 3,
         })));
         seat.pool = rtdb_log::memory::named("cell", "owner").pool;

@@ -1,4 +1,4 @@
-//! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.data.v1` requests (I09-54).
+//! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.v1.tables` requests (I09-54).
 
 use std::{collections::BTreeSet, num::NonZeroU64, sync::{Arc, LazyLock}, time::Duration};
 
@@ -26,7 +26,7 @@ use crate::protocol::interests::SealedInterests;
 use crate::protocol::read_step::{ReadAsks, ReadCut, ReadFault, judge};
 use crate::protocol::Verb;
 use crate::protocol::status::{RefusalEffect, RefusalVerbExt as _, decode_status_refusal, internal_status, limit_exceeded_status, status_from_anomaly, status_from_external, unsupported_status};
-use rtdb_adapter_api::data::v1 as proto;
+use rtdb_adapter_api::v1::tables as proto;
 
 /// Borrowed only for synchronous codec work. Never retain a large frame.
 pub(crate) fn with_scratch<T>(use_buffer: impl FnOnce(&mut Vec<u8>) -> T) -> T {
@@ -149,6 +149,14 @@ impl ReadFrame for proto::ReadRequest {
 /// The codec of a request. One that carries a field which this build does not have is refused before Prost can discard it.
 pub fn checked_codec<Reply, Request: Name + Default>() -> RequestCodec<Reply, Request> {
     RequestCodec::new(|frame, memory| decode_checked_request(frame.copy_to_bytes(frame.remaining()), memory))
+}
+
+/// An unread transaction or status request cannot settle an earlier use of the same key.
+pub fn keyed_codec<Reply, Request: Name + Default>() -> RequestCodec<Reply, Request> {
+    RequestCodec::new(|frame, memory| {
+        decode_checked_request(frame.copy_to_bytes(frame.remaining()), memory)
+            .map_err(crate::protocol::status::unappended_write_status)
+    })
 }
 
 fn decode_checked_request<M: Name + Default>(frame: Bytes, memory: &DecodeMemory) -> std::result::Result<M, Status> {
@@ -332,9 +340,9 @@ pub struct DecodedRead {
     pub work: rtdb_typed_engine::read::ReadReport,
     pub query_count: usize,
     pub query_digest: [u8; 32],
-    pub queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
+    pub queries: std::result::Result<Vec<DecodedQuery>, proto::Reason>,
     /// The join that a read asks for in place of queries.
-    pub join: std::result::Result<Option<rtdb_typed_model::query::join_read::JoinQuery>, proto::refusal::Reason>,
+    pub join: std::result::Result<Option<rtdb_typed_model::query::join_read::JoinQuery>, proto::Reason>,
     /// The versions the read requires at the cut it answers at.
     pub versions: Option<rtdb_domain::table_versions::VersionExpectation>,
     /// Optional caller byte ceiling on each materialized output page.
@@ -524,9 +532,9 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             work: request.report_work.into(),
             query_count,
             query_digest: rtdb_adapter_api::evidence::read_selection::query_digest(&request.queries),
-            queries: typed_wire::queries(&request.queries).map_err(|status| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
+            queries: typed_wire::queries(&request.queries).map_err(|status| proto::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
             join: request.join.as_ref().map(typed_wire::join).transpose()
-                .map_err(|status| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
+                .map_err(|status| proto::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
             versions,
             max_page_bytes: request.max_page_bytes,
             witness,
@@ -556,7 +564,7 @@ impl TryFrom<proto::IndexedQuery> for DecodedReadIndex {
 }
 
 impl DecodedReadIndex {
-    pub fn require_database(&self, bound: DatabaseId) -> std::result::Result<(), proto::refusal::Reason> {
+    pub fn require_database(&self, bound: DatabaseId) -> std::result::Result<(), proto::Reason> {
         if self.database.is_some_and(|expected| expected != bound) {
             return Err(crate::protocol::database::rebound(bound));
         }
@@ -684,11 +692,11 @@ impl<'a> TryFrom<&'a proto::TableStorageTotalsRequest> for TotalsBatch<'a> {
 
 impl TotalsBatch<'_> {
     /// The answer to a caller that may read no totals at all: each entry is refused, whatever its id is.
-    pub fn refused(self, reason: &proto::refusal::Reason) -> Vec<proto::TableStorageTotalsEntry> {
+    pub fn refused(self, reason: &proto::Reason) -> Vec<proto::TableStorageTotalsEntry> {
         self.0.iter().map(|query| proto::TableStorageTotalsEntry {
             database_id: query.database_id.clone(),
             outcome: Some(proto::table_storage_totals_entry::Outcome::Refusal(proto::Refusal::for_verb(
-                Verb::Read, reason.clone(), true,
+                Verb::Query, reason.clone(), true,
             ))),
         }).collect()
     }
@@ -803,7 +811,7 @@ mod tests {
         assert!(M::decode(frame.clone()).is_ok());
         let status = decode_checked_request::<M>(frame, &DecodeMemory::alone()).err().unwrap();
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-        assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
+        assert!(matches!(refusal.reason().as_ref(), Some(proto::Reason::InvalidRequest(_))));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
@@ -833,13 +841,13 @@ mod tests {
 
     #[test]
     fn retired_cell_operands_are_refused_before_prost() {
-        use rtdb_adapter_api::cell::v1 as cell;
+        use rtdb_adapter_api::admin::observation::v1 as cell;
         assert_retired_field_is_refused::<cell::RestoreRequest>(&[7]);
     }
 
     #[test]
     fn retired_escrow_fields_are_refused_before_prost() {
-        use rtdb_adapter_api::cell::v1 as cell;
+        use rtdb_adapter_api::admin::observation::v1 as cell;
 
         assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 19]);
         assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 27]);
@@ -851,7 +859,7 @@ mod tests {
         assert!(proto::ChangesCommand::decode(live.clone()).is_ok());
         let status = decode_checked_request::<proto::ChangesCommand>(live, &DecodeMemory::alone()).unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-        assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
+        assert!(matches!(refusal.reason().as_ref(), Some(proto::Reason::InvalidRequest(_))));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
@@ -1054,7 +1062,7 @@ mod tests {
         }
         let mut endless = request;
         endless.join.as_mut().unwrap().limit = 0;
-        assert!(matches!(DecodedRead::try_from(&endless).unwrap().join, Err(proto::refusal::Reason::InvalidPredicate(_))));
+        assert!(matches!(DecodedRead::try_from(&endless).unwrap().join, Err(proto::Reason::InvalidPredicate(_))));
     }
 
     #[test]
@@ -1091,7 +1099,7 @@ mod tests {
         let Err(status) = DecodedRead::try_from(&request) else { panic!("cursor names another cut"); };
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::RankedContinuationStale(_))));
+        assert!(matches!(refusal.reason(), Some(proto::Reason::RankedContinuationStale(_))));
         let anomaly = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
         assert_eq!(anomaly.kind, Kind::Conflict(ConflictKind::RankedContinuationStale));
     }
@@ -1184,7 +1192,7 @@ mod tests {
         for error in [live] {
             let refusal = decode_status_refusal(&error).unwrap();
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::LimitExceeded(limit))
+            assert!(matches!(refusal.reason(), Some(proto::Reason::LimitExceeded(limit))
                 if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes
                     && limit.limit == Some(READ_ENVELOPE_BYTES as u64)));
         }
@@ -1194,7 +1202,7 @@ mod tests {
     fn a_request_that_decodes_to_more_than_its_call_may_take_is_refused_before_it_is_decoded() {
         use crate::protocol::status::decode_status_refusal;
 
-        let refusal = |status: Status| decode_status_refusal(&status).unwrap().reason;
+        let refusal = |status: Status| decode_status_refusal(&status).unwrap().reason();
         let memory = DecodeMemory::alone();
         let expected = refusal(status_from_anomaly(memory.charge(usize::MAX).err().unwrap(), RefusalEffect::NotApplied));
         // An empty mutation takes two bytes on the wire and some hundred in memory.
@@ -1205,7 +1213,7 @@ mod tests {
         let queries = |count| proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![proto::Query::default(); count], ..Default::default() }.encode_to_vec();
         assert!(decode_read_frame::<proto::ReadRequest>(queries(64).as_slice(), &memory).is_ok());
         let refused = decode_read_frame::<proto::ReadRequest>(queries(65).as_slice(), &memory).unwrap_err();
-        assert!(matches!(refusal(refused), Some(proto::refusal::Reason::LimitExceeded(limit))
+        assert!(matches!(refusal(refused), Some(proto::Reason::LimitExceeded(limit))
             if limit.kind() == proto::refusal::LimitKind::BatchSize && limit.limit == Some(64)));
     }
 
@@ -1221,7 +1229,7 @@ mod tests {
             assert!(M::decode(payload.as_slice()).unwrap().encoded_len() <= READ_ENVELOPE_BYTES);
             let Some(status) = decode_read_frame::<M>(payload.as_slice(), &DecodeMemory::alone()).err() else { panic!("oversized frame admitted") };
             let refusal = decode_status_refusal(&status).unwrap();
-            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::LimitExceeded(limit))
+            assert!(matches!(refusal.reason(), Some(proto::Reason::LimitExceeded(limit))
                 if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes));
         }
 
@@ -1349,7 +1357,7 @@ mod tests {
             assert_eq!(status.code(), tonic::Code::Unimplemented);
             let refusal = decode_status_refusal(&status).unwrap();
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Unsupported(ref unsupported))
+            assert!(matches!(refusal.reason(), Some(proto::Reason::Unsupported(ref unsupported))
                 if unsupported.feature == "data.audited-read"));
         }
     }

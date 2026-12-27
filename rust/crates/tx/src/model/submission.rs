@@ -24,7 +24,7 @@ pub(crate) enum Span {
     Admitted(u64),
 }
 
-/// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`GuardedWrite`],
+/// An `rtdb.v1.tables` typed-table submission carried as its own typed arm on [`GuardedWrite`],
 /// separate from ordinary row/catalog operations.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

@@ -1,6 +1,6 @@
 use rtdb_value::error::Anomaly;
 
-use super::{proto::{Empty, refusal::Reason}, status::{RefusalSite, routed_refusal}};
+use super::{proto::{Empty, Reason}, status::{RefusalSite, routed_refusal}};
 
 /// The adapter refusal for an anomaly a lifecycle request raised, chosen by its kind.
 pub fn refusal(error: &Anomaly) -> Reason {
@@ -21,6 +21,6 @@ fn a_keeper_scope_denial_is_unauthorized_on_the_wire_without_grant_root_evidence
         rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(), "A keeper refused the scope",
     ));
     assert_eq!(denied, Reason::Unauthorized(proto::refusal::Unauthorized::default()));
-    let wire = proto::Refusal { reason: Some(denied), ..Default::default() };
+    let wire = proto::Refusal::from_reason(denied, 0);
     assert_eq!(wire.encode_to_vec(), [0x7a, 0x00]);
 }

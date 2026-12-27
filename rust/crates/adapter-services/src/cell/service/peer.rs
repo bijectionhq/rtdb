@@ -7,15 +7,15 @@ use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_value::ending::{Stop, WriteState};
 use tonic::{Request, Response, Status, body::Body, server::NamedService};
 
-use super::{CellService, run};
+use super::{Observations, run};
 use rtdb_adapter_server::unary_route;
 use crate::protocol::{RefusalEffect, charge, proto, requirement::require_known_features, status::{forbidden_status, unsupported_status}};
 use crate::verbs;
 
 #[derive(Clone)]
-pub struct PeerDirectory(CellService);
+pub struct PeerDirectory(Observations);
 
-impl CellService {
+impl Observations {
     pub fn peer_directory(&self) -> PeerDirectory { PeerDirectory(self.clone()) }
 }
 
@@ -28,9 +28,9 @@ impl AdmittedRoutes for PeerDirectory {
         peer_paths::DIRECTORY.contains(&path).then_some(Route::Ordinary)
     }
 
-    fn refusal(path: &str, status: Status) -> Status { CellService::refusal(path, status) }
+    fn refusal(path: &str, status: Status) -> Status { Observations::refusal(path, status) }
     fn write_state(_: &str) -> WriteState { WriteState::Reads }
-    fn stopped(stop: Stop, write: WriteState) -> Status { CellService::stopped(stop, write) }
+    fn stopped(stop: Stop, write: WriteState) -> Status { Observations::stopped(stop, write) }
     fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
 }
 
@@ -126,7 +126,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_directory_path_has_a_private_handler_and_mark_stays_on_its_own_session() {
-        let directory = CellService::new(Default::default()).peer_directory();
+        let directory = Observations::new(Default::default()).peer_directory();
         for path in peer_paths::DIRECTORY {
             assert!(rtdb_wire::pool_relay::ingress_only_path(path));
             assert_eq!(PeerDirectory::route(path), Some(Route::Ordinary));

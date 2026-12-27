@@ -5,7 +5,7 @@ use rtdb_adapter_api::typed::table_versions as wire;
 use rtdb_domain::table_versions::{ObservedVersions, VersionExpectation, VersionMismatch};
 use tonic::Status;
 
-use crate::protocol::proto::{self, refusal::Reason};
+use crate::protocol::proto::{self, Reason};
 
 /// The expectation that a request's `expect_versions` names.
 /// It is refused InvalidRequest when it names nothing, no table in an entry, more than 256 tables, one table twice, or a

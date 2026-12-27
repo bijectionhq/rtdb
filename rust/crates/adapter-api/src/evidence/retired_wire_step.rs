@@ -10,10 +10,10 @@ fn same_name(name: &str, expected: &str) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (message@ == ".rtdb.data.v1.ReadRequest"@),
+    ensures out <==> (message@ == ".rtdb.v1.tables.ReadRequest"@),
 ))]
 fn read_message(message: &str) -> bool {
-    same_name(message, ".rtdb.data.v1.ReadRequest")
+    same_name(message, ".rtdb.v1.tables.ReadRequest")
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -27,7 +27,7 @@ fn queries_field(field: &str) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> (
-            message@ == ".rtdb.data.v1.ReadRequest"@
+            message@ == ".rtdb.v1.tables.ReadRequest"@
             && field@ == "queries"@
         ),
         out is Some ==> out == Some(maximum),

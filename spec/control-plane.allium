@@ -1149,7 +1149,7 @@ entity PoolFeedShardHorizon {
 -- A selection is complete through the time that its horizons claim, and without a claim its completeness is unknown.
 -- An idle subscription can advance its completeness without a head change.
 
----- Cell plane (rtdb.cell.v1)
+---- Cell plane (rtdb.admin.v1)
 
 -- Only the membership gossip ALPN on the peer listener is available without a client certificate.
 -- Every other peer channel verifies the full certificate chain at the cell's wall time before reading a request.
@@ -1270,8 +1270,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A slot that is given back on a busy node therefore waits for a database below its share, a new one included. A database leaves the count with its last slot, and a refusal does not enter it.
 -- A pool node serving a bounded read locally counts the request through reply delivery, including cancellation.
 
--- The cell plane is served by the gRPC service rtdb.cell.v1.Cell on the pool's one listener, routed by path.
--- Cell ingress constructs its routing refusals with typed details.
+-- The cell plane is served by the gRPC service rtdb.admin.v1.Admin on the pool's one listener, routed by path.
+-- Pool routing and directory feeds use only the authenticated PeerPort.
 -- A refusal before routing a call has NotApplied.
 -- Losing a routed exchange preserves the transport status and carries NotApplied for a read or MayHaveApplied for a mutation.
 -- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
@@ -1279,7 +1279,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The admitted Route, ServingScope and ConfirmScopes calls decode database identities before the directory reads them.
 -- WriterContinuation answers from one head observation whether the serving writer continues the epoch that the caller knew, in the incarnation that the named restore opened: current, continued, or broken because the epoch was retired or because another restore opened the live incarnation.
 -- Hosted and embedded callers apply the same history rule, including when a restore changes the opening without advancing the epoch.
--- It names the restore by the log position of its marker. It wakes nothing, and a head that ServingScope would refuse is refused alike. An epoch above the head is refused WriterEpochStale, so broken is always a decision.
+-- It names the restore by the log position of its marker. It wakes nothing, and a head that ServingScope would refuse is refused alike. An epoch above the head is refused Unavailable, so broken is always a decision.
 -- A restore of a suspended database retires the epoch as well. WriterContinuation then names the restore, and it names the retirement only when the restore that the caller named still opened the live incarnation.
 -- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
 -- It asks for the cell's region after it read each scope, and refuses the scope where another region replaced the cell or may have. Its caller renews on the answer its permission to send rows that it already holds.

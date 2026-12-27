@@ -372,7 +372,7 @@ class NativeImageTests(unittest.TestCase):
             self.assertTrue((release.REPOSITORY / path).exists(), path)
         self.assertIn(".cargo", release.RUST_SOURCE)
         self.assertIn("rust", release.RUST_SOURCE)
-        self.assertTrue((release.REPOSITORY / "rust/proto/rtdb.data.v1.proto").is_file())
+        self.assertTrue((release.REPOSITORY / "rust/proto/rtdb.v1.proto").is_file())
         self.assertIn("COPY .cargo/ ./.cargo/\n", (HERE / "Dockerfile").read_text())
 
     def test_multi_build_and_image_follow_the_release_selection(self):

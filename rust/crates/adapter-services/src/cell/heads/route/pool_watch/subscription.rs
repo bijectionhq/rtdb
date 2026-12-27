@@ -571,7 +571,7 @@ mod tests {
     #[test]
     fn a_database_watch_preserves_keeper_busy() {
         let error = feed_wait_error(FeedPollError::KeeperRefused(logkeeper_proto::Cause::Busy));
-        assert_eq!(watch_subscription_refusal(&error), Reason::Busy(proto::refusal::Busy {
+        assert_eq!(watch_subscription_refusal(&error), Reason::Busy(proto::Busy {
             code: rtdb_log::errors::REFUSED_BUSY.name.to_owned(), ..Default::default()
         }));
     }

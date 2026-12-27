@@ -91,7 +91,7 @@ pub struct FamilyIngress {
 /// Run the caller while the family members and the ingress are live, then drain the hosts.
 pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) -> T) -> T {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
-    use rtdb_adapter_api::cell::v1::PoolEnvelopeRequest;
+    use rtdb_adapter_api::admin::observation::v1::PoolEnvelopeRequest;
     use rtdb_identity::ingress::ClientPoolTrust;
     use rtdb_net::Network;
     use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
@@ -167,11 +167,11 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
         assert_eq!(client.pool_envelope(call(pool)).await.unwrap_err().code(), tonic::Code::PermissionDenied);
     }
     assert_eq!(client.pool_envelope(with_chain(PoolEnvelopeRequest {}, &chain)).await.unwrap_err().code(), tonic::Code::PermissionDenied);
-    let mut data = rtdb_adapter_api::DataClient::new(channel.clone());
+    let mut data = rtdb_adapter_api::RtdbClient::new(channel.clone());
     for pool in ["pool-a", "pool-b"] {
         let capabilities = tokio::time::timeout(within, async {
             loop {
-                let read = call(pool).map(|_| rtdb_adapter_api::data::v1::Empty {});
+                let read = call(pool).map(|_| rtdb_adapter_api::v1::tables::Empty {});
                 match data.capabilities(read).await {
                     Err(status) if status.code() == tonic::Code::Unavailable => tokio::time::sleep(Duration::from_millis(100)).await,
                     result => break result.unwrap().into_inner(),

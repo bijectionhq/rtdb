@@ -31,12 +31,12 @@ pub fn watch_memory(node: &Arc<rtdb_budget::memory::MemoryBudget>) -> Arc<rtdb_b
     node.scope_with_limit(WATCH_SESSION_BYTES)
 }
 
-pub fn watch_bytes_refusal() -> proto::refusal::Reason {
-    proto::refusal::Reason::Overloaded(proto::refusal::Overloaded {
-        dimension: proto::refusal::OverloadDimension::WatchSessionBytes as i32,
+pub fn watch_bytes_refusal() -> proto::Reason {
+    proto::Reason::Overloaded(proto::Overloaded {
+        dimension: rtdb_wire::error::v1::OverloadDimension::WatchSessionBytes as i32,
     })
 }
 
-pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::refusal::Reason {
+pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::Reason {
     super::status::routed_refusal(super::status::RefusalSite::Subscription, error)
 }

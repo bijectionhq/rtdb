@@ -16,7 +16,7 @@ use rtdb_domain::{
 };
 use sha2::{Digest, Sha256};
 
-use crate::data::v1 as proto;
+use crate::v1::tables as proto;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod certificate_step;

@@ -45,7 +45,7 @@ pub(crate) fn require_known_features(headers: &http::HeaderMap) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{proto::refusal::{Effect, Reason}, status::decode_status_refusal};
+    use crate::protocol::{proto::{Reason, refusal::{Effect}}, status::decode_status_refusal};
 
     fn judged(values: &[&'static str]) -> Result<(), Status> {
         let mut headers = http::HeaderMap::new();
@@ -66,7 +66,7 @@ mod tests {
         headers.append(REQUIRE_HEADER, http::HeaderValue::from_static("typed.other"));
         let error = require_data_features(&headers, |_| true).unwrap_err();
         let refusal = decode_status_refusal(&error).unwrap();
-        assert!(matches!(refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"));
+        assert!(matches!(refusal.reason(), Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"));
     }
 
     #[test]
@@ -79,7 +79,7 @@ mod tests {
             let error = judged(unknown).unwrap_err();
             assert_eq!(error.code(), tonic::Code::FailedPrecondition);
             let refusal = decode_status_refusal(&error).unwrap();
-            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"));
+            assert!(matches!(&refusal.reason(), Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"));
             assert_eq!(refusal.effect(), Effect::NotApplied);
         }
     }

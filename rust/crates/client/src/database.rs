@@ -6,7 +6,7 @@ use bijection_effects::Tick;
 use bytes::Bytes;
 use futures::{FutureExt, stream};
 use parking_lot::Mutex;
-use rtdb_adapter_api::{data::v1 as proto, evidence::request::DecisionRequest, requirement::REQUIRE_HEADER, typed};
+use rtdb_adapter_api::{v1::tables as proto, evidence::request::DecisionRequest, requirement::REQUIRE_HEADER, typed};
 use rtdb_client_api::{
     Database, Decision, Feed, Follow, InterestSource, InterestStream, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Schema,
     SchemaError, SchemaStatus, SubmitError, Verify, require_log, schema,
@@ -166,7 +166,7 @@ impl HostedDatabase {
     async fn offered(&self) -> Result<proto::Capabilities, Anomaly> {
         self.repeated(|| self.in_time(async {
             let token = self.config.credentials.bearer().await?;
-            let mut request = Request::new(proto::Empty {});
+            let mut request = Request::new(rtdb_adapter_api::v1::CapabilitiesRequest {});
             credentials::admit(&mut request, token.as_ref());
             // It requires nothing, or a cell that lacks a feature could not say so.
             self.route(&mut request);
@@ -247,15 +247,14 @@ impl HostedDatabase {
         use typed::submit_stream::{Exchange, Failure};
         let Sent { message, floor, verified_by } = sent;
         let exchange = Exchange::new(message, *floor).map_err(|_| SubmitError::NotApplied(malformed()))?;
-        let request = self.admitted(stream::iter([proto::SubmitRequest::clone(message)])).await.map_err(SubmitError::NotApplied)?;
+        let request = self.admitted(proto::SubmitRequest::clone(message)).await.map_err(SubmitError::NotApplied)?;
         let decided = self.in_time(async {
             let mut client = self.connections.call(lane);
-            let mut replies = client.submit(request).await.map_err(answers::failed)?.into_inner();
+            let receipt = client.transact(request).await.map_err(answers::failed)?.into_inner();
             let told = |position, generation| progress(SpeculativeCut { position: Version(position), generation });
-            match exchange.receive_stream(&mut replies, told).await {
+            match exchange.receipt(receipt, told) {
                 Ok(terminal) => self.told_decision(&terminal.into_reply(), verified_by.as_ref()),
                 Err(Failure::Malformed) => Err(malformed()),
-                Err(Failure::Interrupted(status)) => Err(answers::failed(status)),
             }
         }).await;
         decided.unwrap_or_else(|anomaly| Err(undecided(anomaly)))

@@ -19,6 +19,8 @@ pub mod public;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
 pub use key::Key;
+mod class;
+pub use class::ErrorClass;
 mod after_apply;
 pub use after_apply::{AfterApply, MayStand, behind_what_stands};
 mod write_end;

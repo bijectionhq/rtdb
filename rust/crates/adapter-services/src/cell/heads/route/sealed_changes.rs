@@ -301,7 +301,7 @@ async fn opened_at(sealed: &SealedDatabase, cut: &proto::Cut) -> Reply<OpenedEnd
 /// The refusal of a sealed cut that did not open.
 pub(super) fn cut_refusal(error: &Anomaly, cut: &proto::Cut) -> Reason {
     if error.has_detail(public::CUT_UNSEALABLE) {
-        return Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()), inherited_through: None });
+        return Reason::CutUnsealable(proto::CutUnsealable { cut: Some(cut.clone()), inherited_through: None });
     }
     refusal(error)
 }
@@ -373,7 +373,7 @@ pub(super) fn archive_refusal(error: rtdb_value::error::Anomaly) -> Reason {
 }
 
 fn unsealable(database: DatabaseId, position: u64) -> Reason {
-    Reason::CutUnsealable(proto::refusal::CutUnsealable {
+    Reason::CutUnsealable(proto::CutUnsealable {
         cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: Some(position), time_micros: None }),
         inherited_through: None,
     })

@@ -6,12 +6,12 @@ use arrow_array::{RecordBatch, StructArray};
 use arrow_schema::Schema;
 use parking_lot::Mutex;
 use prost::Message as _;
-use rtdb_adapter_api::{data::v1 as data, typed};
+use rtdb_adapter_api::{v1::tables as data, typed};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_client_api::{Database, Decision, SubmitError};
 use rtdb_embedded::EmbeddedDatabase;
 use rtdb_typed_model::{
-    submit::{ColumnarSubmitBatch, EraseUnits, Mutation, Refusal, Submit},
+    submit::{ColumnarSubmitBatch, EraseUnits, Mutation, Submit},
 };
 use rtdb_value::{coord::LogId, error::{public, BusyKind, Kind}, timestamp::Timestamp};
 use crate::{errors, fault::{Answer, Fault, Status}, handles::Reply, wire::{self, receipt::Outcome}};
@@ -138,16 +138,7 @@ fn receipt(durable: &Durable, database: &EmbeddedDatabase, decision: Decision) -
                 erasures: erasures.iter().map(|id| id.to_vec()).collect(),
             })
         }
-        Decision::Refused { refusal, .. } => {
-            let fault = Fault::judged(durable.id, &refusal);
-            Err(match refusal {
-                // The stored history is the cause, and not the request.
-                Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } | Refusal::EvidenceUnavailable => {
-                    Fault { status: Status::Failed, ..fault }
-                }
-                _ => fault,
-            })
-        }
+        Decision::Refused { refusal, .. } => Err(Fault::rejected(&refusal)),
         Decision::Validated { .. } => Err(Fault::failed(errors::STORAGE, "The database judged the write and did not commit it")),
     }
 }

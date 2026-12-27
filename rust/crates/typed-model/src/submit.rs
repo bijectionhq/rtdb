@@ -314,7 +314,7 @@ pub struct AtomicAdd {
     pub max: Option<i64>,
 }
 
-/// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.data.v1` names it (`Mutation.op`).
+/// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.v1.tables` names it (`Mutation.op`).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Mutation {
     InstantSeries(crate::instant::Edit),

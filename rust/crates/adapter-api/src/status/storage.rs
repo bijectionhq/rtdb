@@ -5,7 +5,7 @@
 
 use rtdb_value::error::{Failure, OutcomeClass, StorageRefusal};
 
-use crate::data::v1::{Refusal, refusal::{self, Effect, Reason}};
+use crate::v1::tables::{Refusal, Reason, refusal::{self, Effect}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod storage_step;
@@ -14,7 +14,7 @@ mod storage_w42_step;
 
 /// What became of the request that `reply` refuses. Any effect but `NOT_APPLIED` leaves it unknown.
 pub fn outcome_class(reply: &Refusal) -> OutcomeClass {
-    match &reply.reason {
+    match &reply.reason() {
         Some(reason) if storage_step::is_unapplied(reply.effect, Effect::NotApplied as i32) => unapplied_class(reason),
         _ => OutcomeClass::Unknown,
     }
@@ -67,7 +67,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         InvalidMutation, InvalidPredicate, InvalidReadWitness, KeyConflict, KeyExpired, KeyMissing, LeadsTooFar,
         LifecycleCapabilityRequired, LimitExceeded, LogRegressed, MemberIpv4, Moved, NameTaken, NoBirthPool,
         NoDecision, NoStableActor, NotAFounder, NotAfterPredecessor, NotErasable, NotForkedAt, NotResident, NotSeat,
-        NotWriter, NothingLost, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PoolClosed,
+        NotWriter, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PoolClosed,
         PoolNotEmpty, ProtectedRowUnreadable, PublicationWrongDatabase, RankedContinuationStale, ReadOvertaken,
         Redirect, ReplicationDiffers, ReservationDisabled, RestoreGivenUp,
         RetryAnotherPlace, RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowPageUnbounded,
@@ -106,7 +106,7 @@ pub(super) fn class_told(class: OutcomeClass) -> i32 {
 mod tests {
     use rtdb_value::error::public;
     use super::*;
-    use crate::{data::v1::RefusalEffect, status::reason_for_anomaly};
+    use crate::{v1::tables::RefusalEffect, status::reason_for_anomaly};
     use rtdb_value::error::{
         Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind,
         Overload, Remedy, RouteRefusal, UnavailableKind, UnsupportedKind,
@@ -146,7 +146,7 @@ mod tests {
         for effect in [Effect::Unspecified as i32, Effect::MayHaveApplied as i32, 9] {
             assert_eq!(outcome_class(&Refusal { effect, ..refused.clone() }), OutcomeClass::Unknown);
         }
-        assert_eq!(outcome_class(&Refusal { reason: None, ..refused }), OutcomeClass::Unknown);
+        assert_eq!(outcome_class(&Refusal { error: None, ..refused }), OutcomeClass::Unknown);
     }
 
     #[test]
@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn a_class_that_this_build_does_not_know_changes_no_reason() {
         for class in [0, 1_000] {
-            let busy = Reason::Busy(refusal::Busy { class, ..Default::default() });
+            let busy = Reason::Busy(crate::v1::tables::Busy { class, ..Default::default() });
             assert_eq!(unapplied_class(&busy), OutcomeClass::Failed(Failure::Transient));
             let invalid = Reason::InvalidRequest(refusal::InvalidRequest { class, ..Default::default() });
             assert_eq!(unapplied_class(&invalid), OutcomeClass::Refused(StorageRefusal::InvalidRequest));

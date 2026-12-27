@@ -170,8 +170,8 @@ pub(crate) fn key_claim(keyed: bool, sent: bool) -> KeyClaim {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns needs_witness(verb)))]
 pub(crate) fn needs_witness(verb: Verb) -> bool {
     match verb {
-        Verb::Read => true,
-        Verb::Submit | Verb::Changes
+        Verb::Query => true,
+        Verb::Transact | Verb::TxStatus | Verb::Changes
         | Verb::AdvanceRetentionFloor | Verb::Capabilities
         | Verb::WatchSession | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
         | Verb::FeedPosition | Verb::PoolWatch

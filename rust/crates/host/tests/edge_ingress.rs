@@ -297,7 +297,7 @@ fn wall_millis() -> i64 {
 #[tokio::test]
 async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
-    use rtdb_adapter_api::cell::v1::PoolEnvelopeRequest;
+    use rtdb_adapter_api::admin::observation::v1::PoolEnvelopeRequest;
     use rtdb_domain::names::{CellName, PoolName, RootId};
     use rtdb_host::{assemble::assemble, memory::{MEMORY_CELL, MemoryMedia}, spec::{IngressSections, ProcessSpec, Role}};
     use rtdb_identity::ingress::ClientPoolTrust;
@@ -385,10 +385,10 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     assert_eq!(client.pool_envelope(request("pool-b")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
     assert_eq!(client.pool_envelope(request("pool-a")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
 
-    let mut data = rtdb_adapter_api::DataClient::new(channel);
+    let mut data = rtdb_adapter_api::RtdbClient::new(channel);
     let capabilities = tokio::time::timeout(within, async {
         loop {
-            let read = request("pool-a").map(|_| rtdb_adapter_api::data::v1::Empty {});
+            let read = request("pool-a").map(|_| rtdb_adapter_api::v1::CapabilitiesRequest {});
             match data.capabilities(read).await {
                 Err(status) if status.code() == tonic::Code::Unavailable => tokio::time::sleep(Duration::from_millis(100)).await,
                 result => break result.unwrap().into_inner(),

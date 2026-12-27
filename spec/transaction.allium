@@ -1389,7 +1389,7 @@ rule FailSessionTransaction {
         txn.buffered_ops = 0
 }
 
----- Typed tables (rtdb.data.v1)
+---- Typed tables (rtdb.v1)
 
 -- A typed table is an ordinary table whose rows carry the system columns _id, _key_prefix and _units beside its declared
 -- columns, with native valid time when declared; its definition is a row of the registry rtdb._tables.
@@ -1450,7 +1450,7 @@ rule FailSessionTransaction {
 -- Its definition uses the same catalog placement SQL PLACE BY declares, PlaceBy over the key's first component.
 -- The presence-only place_by names no column; the key selects the place for the table and each index.
 -- A table defined without place_by stores its keys at Home.
--- Typed tables are served by the gRPC service rtdb.data.v1.Data on the pool's one listener, routed by path.
+-- Typed tables are served by the gRPC service rtdb.v1.Rtdb on the pool's one listener, routed by path.
 -- R87 R91: Place on a typed base-row storage key derives its cell from the same placer the writer uses.
 -- The response uses one captured catalog to answer the cell, including for a key the writer has never seen.
 -- A write or guard still checks ownership at its own ordered cut.
@@ -1458,8 +1458,11 @@ rule FailSessionTransaction {
 -- Text in the form of an id is never read as a name. A database without a name is addressed by its id alone.
 -- Only a capability addresses a database by its id. A configured account that gives an id gets the refusal of an unknown name,
 -- because its grants are entries by name and an id would select its default grant.
--- A Submit call is one session: its first request binds the session's database and writer epoch, and a later request
--- naming another database or epoch is refused InvalidRequest and never reaches the writer.
+-- One Rtdb.Transact call binds one batch to one database and returns one receipt.
+-- Its optional publication position and generation are admitted together with the terminal answer.
+-- Query and Changes stream answers of the requested form and reject a switch of form inside an exchange.
+-- Capabilities describes both forms and TxStatus looks up the bounded statement key.
+-- A lost receipt leaves the original retry identity in force.
 -- A typed submit encodes the mutation list with one Arrow stream per table and gives every put an ordinal in that stream.
 -- A put's unresolved commit terms accompany its ordinal and take their values at ordering.
 -- Checked RPC messages refuse every reserved field declared for the message or its nested message fields before protobuf decoding.
@@ -1579,7 +1582,7 @@ entity TypedSubmit {
 -- The local profile charges the typed encoding and realizes staged work in one decision without a transport.
 -- The hosted adapter measures encoded framing and decoded rows under a separate memory allowance.
 -- Exhausting that allowance is a resource refusal and cannot select another route.
--- Submit is the one batch call of the Data service. A client sends the whole batch as one request of its Submit stream.
+-- A typed batch occupies the batch arm of one Transact request.
 -- No RPC stages, publishes or abandons. The rules on parts below bind the ordered writer alone, which still holds its staging directory.
 -- The acknowledgement of a part carries its durable digest and the exact manifest.
 -- PublicationMoved is a definite unrecorded refusal with one cause: a changed part or manifest, changed prepared root, moved placement, or inadmissible lease.
@@ -2267,10 +2270,10 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A perpetual identity encodes `[0x00, ..payload]` with 16 to 63 non-zero payload bytes (17 to 64 canonical ledger bytes) and has no horizon.
 -- A bounded identity encodes `[(horizon_be | 0x80), ..nonce]` with a nonnegative microsecond horizon and 16 to 56 non-zero nonce bytes (24 to 64 canonical ledger bytes).
 -- Untagged raw bytes with a leading byte in `0x01..=0x7F`, empty keys, all-zero payloads or nonces, negative horizons, and out-of-range lengths are refused at every constructor, protobuf boundary, serde decoder, and ledger decoder (`INVALID_RETRY_IDENTITY`).
--- Wire contracts carry typed `oneof RetryKey` (`perpetual` | `bounded`) on `rtdb.data.v1.SubmitRequest.retry_identity`, `bounded` alone on `rtdb.v1.TransactRequest.retry_key` and `rtdb.v1.TxStatusRequest.retry_key`, and explicit `(horizon_micros, key_nonce)` on `rtdb.session.v1.ClientKey`.
+-- Wire contracts carry typed `oneof RetryKey` (`perpetual` | `bounded`) on `rtdb.v1.tables.SubmitRequest.retry_identity`, `bounded` alone on `rtdb.v1.sql.TransactRequest.retry_key` and `rtdb.v1.sql.TxStatusRequest.retry_key`, and explicit `(horizon_micros, key_nonce)` on `rtdb.session.v1.ClientKey`.
 -- Native Transact and TxStatus and SQL accept no key without a horizon, so each receipt and birth binding of a client's key ends by itself.
 -- A native receipt names the key as the client sent it. The ledger holds only its digest under the same horizon, which does not protect against guessing.
--- Control lifecycle retry keys (`rtdb.cell.v1` create, retire, suspend, fork, and restore operations) remain distinct from transaction retry identities and never enter `rtdb$receipts`.
+-- Control lifecycle retry keys (`rtdb.admin.v1` create, retire, suspend, fork, and restore operations) remain distinct from transaction retry identities and never enter `rtdb$receipts`.
 --
 -- === Disaggregated Flight SQL parallel partition tickets ===
 --

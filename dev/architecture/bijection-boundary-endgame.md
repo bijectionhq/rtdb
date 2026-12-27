@@ -23,7 +23,7 @@ The same rule holds for authority and keys, and their records state what is cut 
 ## What is there today
 
 The nine gRPC services declare 66 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 18, `rtdb.peer.family.v1.Family` 1, `rtdb.cell.v1.Cell` 13, `rtdb.operator.v1.Operator` 13, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 7, `rtdb.admin.v1.RegionAdmin` 1, `rtdb.maintenance.v1.Maintenance` 1 and `rtdb.peer.v1.PeerPort` 7.
+`rtdb.v1.Rtdb` has 18, `rtdb.peer.family.v1.Family` 1, `rtdb.admin.v1.Admin` 13, `rtdb.operator.v1.Operator` 13, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 7, `rtdb.admin.v1.RegionAdmin` 1, `rtdb.maintenance.v1.Maintenance` 1 and `rtdb.peer.v1.PeerPort` 7.
 
 ## The six primitives
 
@@ -63,7 +63,7 @@ It carries neither the set of all minimum contributors nor a history of transien
 "Peer" means the authenticated plane between RTDB's own processes, which no caller reaches.
 "Bijection" means that the caller composes it from the primitives, and RTDB keeps nothing of it.
 
-### `rtdb.data.v1.Data`
+### `rtdb.v1.Rtdb`
 
 | Today | Endgame |
 | --- | --- |
@@ -77,7 +77,7 @@ It carries neither the set of all minimum contributors nor a history of transien
 | `ReadRecoveryCertificate` | Attest. |
 | `Capabilities` | `Capabilities`. |
 
-### `rtdb.cell.v1.Cell` (13 RPCs)
+### `rtdb.admin.v1.Admin` (13 RPCs)
 
 | Today | Endgame |
 | --- | --- |

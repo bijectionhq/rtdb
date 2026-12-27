@@ -16,8 +16,8 @@ use super::reply_step::{self as step, ErasedForm, Refusal, UnsignedHeader};
 use super::request::DecisionRequest;
 
 use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
-use crate::cell::v1 as cell;
-use crate::data::v1 as proto;
+use crate::admin::observation::v1 as cell;
+use crate::v1::tables as proto;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_w45_step;
@@ -190,7 +190,7 @@ impl<'a> ReplyVerifier<'a> {
     ) -> Result<(RefusalClass, Commitment)> {
         let Some(proto::submit_reply::Outcome::Refusal(refusal)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
         if !step::same_database(&reply.database_id, &self.database) { return Err(Invalid::Identity.anomaly()); }
-        let class = crate::typed::recorded_refusal_class(required(&refusal.reason)?).ok_or_else(|| Invalid::Malformed.anomaly())?;
+        let class = crate::typed::recorded_refusal_class(required(&refusal.reason())?).ok_or_else(|| Invalid::Malformed.anomaly())?;
         let evidence = required(&reply.refusal_evidence)?;
         let opened = self.decision(
             &evidence.sealed, &evidence.frame, &refusal.recorded_cut, &evidence.decision, evidence.commit.as_ref(),
@@ -261,7 +261,7 @@ impl<'a> ReplyVerifier<'a> {
 
     fn unrecorded_detail(refusal: &proto::Refusal) -> Result<UnrecordedAnswer> {
         let raw = step::unrecorded_refusal(
-            refusal.recorded_cut.is_some(), refusal.reason.is_some(), refusal.effect, refusal.appended_nothing,
+            refusal.recorded_cut.is_some(), refusal.reason().is_some(), refusal.effect, refusal.appended_nothing,
         );
         match step::writer_effect(raw, crate::status::verdict::judged_by_writer(refusal)) {
             Refusal::NotApplied => Ok(UnrecordedAnswer::RtdbSaysNotApplied),

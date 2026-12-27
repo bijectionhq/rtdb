@@ -15,7 +15,7 @@ use tonic::Status;
 use continuation_step::Event;
 use super::{
     Verb,
-    proto::{Empty, Refusal, refusal::Reason},
+    proto::{Empty, Refusal, Reason},
     status::{RefusalVerbExt as _, decode_status_refusal, status_from_refusal},
 };
 
@@ -79,7 +79,7 @@ pub(crate) fn told_reason(continues: bool, reason: Reason, work: &ReadReport) ->
 
 /// The refusal that leaves for `refusal`. A first read, and a refusal that says nothing of the page's state, keep theirs.
 pub(crate) fn told(verb: Verb, continues: bool, refusal: Refusal) -> Refusal {
-    let loss = refusal.reason.as_ref().and_then(page_loss);
+    let loss = refusal.reason().as_ref().and_then(page_loss);
     match page_told(continues, loss) {
         PageTold::AsItIs => refusal,
         PageTold::BeginAgain => {
@@ -92,7 +92,7 @@ pub(crate) fn told(verb: Verb, continues: bool, refusal: Refusal) -> Refusal {
 /// As [`told`], for a read that is refused with a status.
 pub(crate) fn told_status(verb: Verb, continues: bool, status: Status) -> Status {
     let Some(refusal) = decode_status_refusal(&status) else { return status };
-    let loss = refusal.reason.as_ref().and_then(page_loss);
+    let loss = refusal.reason().as_ref().and_then(page_loss);
     match page_told(continues, loss) {
         PageTold::AsItIs => status,
         PageTold::BeginAgain => status_from_refusal(told(verb, continues, refusal), continuation_step::restart_message()),
@@ -106,14 +106,14 @@ mod tests {
 
     #[test]
     fn a_restart_status_strips_work_and_cause() {
-        let mut original = Refusal::for_verb(Verb::Read, Reason::EraseRetired(Empty {}), true);
+        let mut original = Refusal::for_verb(Verb::Query, Reason::EraseRetired(Empty {}), true);
         original.work.push(Default::default());
         let status = status_from_refusal(original.clone(), "Erase retired");
-        let first = told_status(Verb::Read, false, status.clone());
+        let first = told_status(Verb::Query, false, status.clone());
         assert_eq!(decode_status_refusal(&first).as_ref(), Some(&original));
-        let restarted = told_status(Verb::Read, true, status);
+        let restarted = told_status(Verb::Query, true, status);
         let expected = Refusal {
-            ..Refusal::for_verb(Verb::Read, Reason::RankedContinuationStale(Empty {}), true)
+            ..Refusal::for_verb(Verb::Query, Reason::RankedContinuationStale(Empty {}), true)
         };
         assert_eq!(decode_status_refusal(&restarted), Some(expected));
         assert_eq!(restarted.message(), "This page cannot be continued. Begin the read again.");
@@ -123,19 +123,19 @@ mod tests {
     fn a_continued_read_hears_one_refusal_for_each_cause() {
         let causes = || [
             Reason::Busy(Busy { code: ERASED_SINCE_BASIS.name.to_owned(), ..Default::default() }),
-            Reason::CutRetired(refusal::CutRetired { cut: None }),
+            Reason::CutRetired(rtdb_adapter_api::v1::tables::CutRetired { cut: None }),
             Reason::EraseRetired(Empty {}),
             Reason::BasisRetired(Default::default()), Reason::IncarnationChanged(Empty {}), Reason::RankedContinuationStale(Empty {}),
         ];
-        let one = Refusal::for_verb(Verb::Read, Reason::RankedContinuationStale(Empty {}), true);
+        let one = Refusal::for_verb(Verb::Query, Reason::RankedContinuationStale(Empty {}), true);
         for reason in causes() {
-            assert_eq!(told(Verb::Read, true, Refusal::for_verb(Verb::Read, reason, true)), one);
+            assert_eq!(told(Verb::Query, true, Refusal::for_verb(Verb::Query, reason, true)), one);
         }
         for reason in causes() {
-            let refusal = Refusal::for_verb(Verb::Read, reason, true);
-            assert_eq!(told(Verb::Read, false, refusal.clone()), refusal);
+            let refusal = Refusal::for_verb(Verb::Query, reason, true);
+            assert_eq!(told(Verb::Query, false, refusal.clone()), refusal);
         }
-        let busy = Refusal::for_verb(Verb::Read, Reason::SpanBusy(Empty {}), true);
-        assert_eq!(told(Verb::Read, true, busy.clone()), busy);
+        let busy = Refusal::for_verb(Verb::Query, Reason::SpanBusy(Empty {}), true);
+        assert_eq!(told(Verb::Query, true, busy.clone()), busy);
     }
 }

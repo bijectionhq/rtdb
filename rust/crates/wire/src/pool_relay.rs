@@ -6,12 +6,12 @@ mod pool_relay_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_relay_w44_step;
 
-use crate::data_paths;
+use crate::rtdb_paths;
 
 /// The feature a pool advertises to serve an owner-scoped feed routed through a certified home pool.
 pub const OWNER_RELAY_FEATURE: &str = "changes.owner-relay";
 
-const FEED: &[u8] = data_paths::CHANGES.as_bytes();
+const FEED: &[u8] = rtdb_paths::CHANGES.as_bytes();
 /// Whether `path` is the feed RPC, which can address a different pool through a certified home pool.
 pub fn owner_feed_path(path: &str) -> bool {
     pool_relay_step::same_path(path.as_bytes(), FEED)
@@ -37,16 +37,16 @@ mod tests {
             assert!(ingress_only_path(path));
             assert!(!ingress_only_path(&format!("{path}/")));
         }
-        for path in ["", "/other/Route", data_paths::CHANGES] {
+        for path in ["", "/other/Route", rtdb_paths::CHANGES] {
             assert!(!ingress_only_path(path));
         }
     }
 
     #[test]
     fn only_the_owner_feed_crosses_pools() {
-        assert!(owner_feed_path(data_paths::CHANGES));
-        assert_eq!(authorized_pool_feature(data_paths::CHANGES), Some(OWNER_RELAY_FEATURE));
-        for path in [data_paths::READ, data_paths::SUBMIT] {
+        assert!(owner_feed_path(rtdb_paths::CHANGES));
+        assert_eq!(authorized_pool_feature(rtdb_paths::CHANGES), Some(OWNER_RELAY_FEATURE));
+        for path in [rtdb_paths::QUERY, rtdb_paths::TRANSACT] {
             assert!(!owner_feed_path(path), "{path}");
             assert_eq!(authorized_pool_feature(path), None, "{path}");
         }

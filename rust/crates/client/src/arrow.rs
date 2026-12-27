@@ -13,7 +13,7 @@ use std::io::Cursor;
 use arrow_array::RecordBatch;
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_adapter_api::{data::v1 as proto, requirement::REQUIRE_HEADER, typed};
+use rtdb_adapter_api::{v1::tables as proto, requirement::REQUIRE_HEADER, typed};
 use rtdb_arrow_ipc::reader::StreamReader;
 use rtdb_client_api::{AnalyticalReader, ArrowPage, ArrowScan, Database, Fetched};
 use rtdb_typed_model::filter::Keyset;

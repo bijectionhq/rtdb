@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rtdb_adapter_api::cell::v1 as cell;
+use rtdb_adapter_api::admin::observation::v1 as cell;
 use rtdb_adapter_services::cell::heads::{
     collaborators::CellHeadsCollaborators,
     route::{NodeHeads, PoolWatch},
@@ -158,7 +158,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     };
     let absent = heads(absent_records, Arc::clone(&before_access), None);
     let private = heads(private_records.clone(), Arc::clone(&after_access), Some(crate::fixtures::sealed::sealed_changes_reader(&after.running.cell)));
-    let request = cell::RouteRequest {
+    let request = rtdb_adapter_api::peer::directory::v1::RouteRequest {
         database_id: db.0.as_bytes().to_vec().into(),
     };
     let left = verbs::database_route(&absent.bind(visitor.clone(), None), request.clone())
@@ -171,8 +171,8 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     assert_eq!((before_access.opens(), after_access.opens()), (0, 0));
     assert!(matches!(
         &right.reply().outcome,
-        Some(cell::route_reply::Outcome::Refusal(data::Refusal {
-            reason: Some(data::refusal::Reason::Unauthorized(_)),
+        Some(rtdb_adapter_api::peer::directory::v1::route_reply::Outcome::Refusal(data::Refusal {
+            evidence: Some(data::refusal::Evidence::Unauthorized(_)),
             ..
         }))
     ));
@@ -180,7 +180,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         .await
         .unwrap();
     assert!(
-        matches!(&visible.reply().outcome, Some(cell::route_reply::Outcome::Route(route)) if route.pool == "pool")
+        matches!(&visible.reply().outcome, Some(rtdb_adapter_api::peer::directory::v1::route_reply::Outcome::Route(route)) if route.pool == "pool")
     );
 
     let tenant = after.tenant.as_ref().unwrap();

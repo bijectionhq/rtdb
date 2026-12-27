@@ -5,7 +5,7 @@
 //! Named administration requires the host's grant.
 
 use rtdb_adapter_server::unary_route;
-use crate::verbs;
+use crate::{verbs, cell::service::Observations};
 use prost::Message;
 
 pub mod root_admin;
@@ -47,7 +47,7 @@ const MAX_MESSAGE_BYTES: usize = admin_step::message_limit();
 #[derive(Clone, Default)]
 pub struct AdminRoutes {
     /// The writer route for a retention order under its own database grant.
-    pub retention: Option<crate::data::service::DataService>,
+    pub retention: Option<crate::data::service::RtdbService>,
     /// The cell lifecycle route that carries out the orders.
     pub lifecycle: Option<Arc<dyn DatabaseLifecycle>>,
     /// The host's database administration grant.
@@ -57,11 +57,16 @@ pub struct AdminRoutes {
 /// The passive tonic service of `rtdb.admin.v1.Admin`. The listener serves it only behind its admission
 /// ([`rtdb_grpc::admission::AdmissionLayer::admit`]).
 #[derive(Clone)]
-pub struct AdminService(Arc<AdminRoutes>);
+pub struct AdminService(Arc<AdminRoutes>, Observations);
 
 impl AdminService {
     pub fn new(routes: AdminRoutes) -> Self {
-        Self(Arc::new(routes))
+        Self(Arc::new(routes), Observations::new(Default::default()))
+    }
+
+    pub fn with_observations(mut self, observations: Observations) -> Self {
+        self.1 = observations;
+        self
     }
 
     /// The lifecycle route, once the host's grant admits `action` for the call's principal.
@@ -166,6 +171,7 @@ impl NamedService for AdminService {
 
 impl AdmittedRoutes for AdminService {
     fn route(path: &str) -> Option<Route> {
+        if let Some(route) = Observations::route(path) { return Some(route); }
         call_at(path).map(|call| match call {
             admin_step::Call::AdvanceRetentionFloor => Route::Writer,
             _ => Route::Ordinary,
@@ -207,6 +213,7 @@ rtdb_adapter_server::http_service!(AdminService);
 
 impl AdminService {
     fn dispatch(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
+        if Observations::route(request.uri().path()).is_some() { return self.1.dispatch(request); }
         if let Err(status) = require_known_features(request.headers()) {
             return Box::pin(async move { Ok(status.into_http()) });
         }
@@ -251,7 +258,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_database_call_that_requires_an_unknown_feature_is_refused_by_its_name() {
-        use crate::protocol::{proto::refusal::Reason, status::decode_status_refusal};
+        use crate::protocol::{proto::Reason, status::decode_status_refusal};
         use rtdb_adapter_api::requirement::REQUIRE_HEADER;
 
         let service = AdminService::new(AdminRoutes::default());
@@ -261,7 +268,7 @@ mod tests {
             let status = Status::from_header_map(response.headers()).expect("a refused call has its status in the headers");
             assert_eq!(status.code(), tonic::Code::FailedPrecondition, "{path}");
             let refusal = decode_status_refusal(&status).unwrap();
-            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"), "{path}");
+            assert!(matches!(&refusal.reason(), Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"), "{path}");
         }
     }
 

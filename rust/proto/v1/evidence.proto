@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package rtdb.data.v1;
+package rtdb.v1.tables;
 
-import "data/types.proto";
+import "v1/types.proto";
 
 // COVERING authenticates a tip at or beyond the cut.
 // EXACT authenticates the batch containing the cut and travels with its frame opening.

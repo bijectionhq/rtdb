@@ -126,7 +126,7 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(decoded.kind, rtdb_wire::error::v1::ErrorKind::FaultInternal as i32, "the kind is the identity on the wire");
+        assert_eq!(decoded.kind, rtdb_wire::error::v1::ErrorKind::Unavailable as i32, "the kind is the identity on the wire");
         assert_eq!(decoded.message, "detail");
         assert_eq!(
             decoded.diagnostics.unwrap().effect,

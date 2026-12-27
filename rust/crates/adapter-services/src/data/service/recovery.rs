@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl DataService {
+impl RtdbService {
     pub(super) async fn read_recovery_certificate(
         &self, request: Request<proto::ReadRecoveryCertificateRequest>,
     ) -> Result<Response<proto::ReadRecoveryCertificateReply>, Status> {
@@ -29,7 +29,7 @@ impl DataService {
             "Recovery certificate read refused",
             |call, _, _| async move {
                 let outcome = match call.bound_scope().await {
-                    Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, false)),
+                    Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Query, reason, false)),
                     Ok(()) => {
                         rtdb_trust::principal::require_unrestricted_read(&call.reader_scope()).map_err(pre)?;
                         // The disabled E2 assembly has no certificate publication authority.

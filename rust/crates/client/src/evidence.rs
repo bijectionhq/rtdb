@@ -16,7 +16,7 @@ use prost::Message;
 use rtdb_history::proof;
 
 use rtdb_adapter_api::{
-    data::v1::{self as proto, submit_reply::Outcome},
+    v1::tables::{self as proto, submit_reply::Outcome},
     evidence::{reply::{Commitment, ReplyVerifier}, request::DecisionRequest},
 };
 use rtdb_client_api::{CommitReceipt, VerifiedCut};
@@ -172,7 +172,7 @@ impl HandleEvidence {
                 verifier.refused(reply, &owner, request).map(|(_, commitment)| commitment)
             }
             Some(Outcome::AnswerErased(_)) => return verifier.erased(reply).map(|_| None).map_err(unproven),
-            Some(Outcome::Refusal(_) | Outcome::Validated(_) | Outcome::Decided(_)) | None => return Ok(None),
+            Some(Outcome::Refusal(_) | Outcome::Validated(_)) | None => return Ok(None),
         };
         verified.map(Some).map_err(unproven)
     }

@@ -2,7 +2,7 @@
 use bytes::Bytes;
 use futures::{StreamExt, stream};
 use rtdb_adapter_api::{
-    data::v1::{self as proto, changes_reply::Outcome, refusal::Reason},
+    v1::tables::{self as proto, changes_reply::Outcome, Reason},
     typed::{self, changes::{HostedChange, InterestChange}},
 };
 use rtdb_client_api::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
@@ -50,7 +50,7 @@ pub(crate) struct Opening<'a> {
 impl Opening<'_> {
     /// Opens a feed under one authority, which has the first number, and sends `rest` after that.
     pub(crate) async fn send(
-        &self, mut client: rtdb_adapter_api::DataClient<Channel>, token: Option<BearerToken>, address: impl Fn(&mut Request<Commands>), rest: Commands,
+        &self, mut client: rtdb_adapter_api::RtdbClient<Channel>, token: Option<BearerToken>, address: impl Fn(&mut Request<Commands>), rest: Commands,
     ) -> Result<Streaming<proto::ChangesReply>, Anomaly> {
         let open = proto::ChangesCommand { command: Some(proto::changes_command::Command::Open(proto::ChangesOpen {
             database_id: Bytes::copy_from_slice(&self.id.0), database: self.database.to_owned(), after: self.after.0,
@@ -85,7 +85,7 @@ pub(crate) struct LiveFeed {
 
 impl LiveFeed {
     pub(crate) async fn open(
-        client: rtdb_adapter_api::DataClient<Channel>, id: DatabaseId, follow: &Follow, token: Option<BearerToken>,
+        client: rtdb_adapter_api::RtdbClient<Channel>, id: DatabaseId, follow: &Follow, token: Option<BearerToken>,
         address: impl Fn(&mut Request<Commands>), database: &str,
     ) -> Result<Self, Anomaly> {
         let opening = Opening { id, database, after: follow.after, limit_commits: follow.limit_commits };
@@ -201,7 +201,7 @@ fn end(id: DatabaseId, refusal: Option<proto::Refusal>) -> Heard {
     }
     let anomaly = answers::rejection(&refusal);
     // An erase of an ancestor passed the read of the feed.
-    let overtaken = matches!(refusal.reason, Some(Reason::ReadOvertaken(_)));
+    let overtaken = matches!(refusal.reason(), Some(Reason::ReadOvertaken(_)));
     let goes_on = step::goes_on(overtaken, may_repeat(&anomaly));
     lost(anomaly, goes_on)
 }

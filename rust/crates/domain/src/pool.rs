@@ -52,7 +52,7 @@ impl PoolHint {
     }
 }
 
-/// A pool's limits as RTDB publishes them (`rtdb.cell.v1` PoolEnvelope).
+/// A pool's limits as RTDB publishes them (`rtdb.admin.observation.v1` PoolEnvelope).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PoolLimits {

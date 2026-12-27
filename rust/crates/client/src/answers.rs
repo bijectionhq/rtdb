@@ -1,4 +1,4 @@
-//! What the replies of `rtdb.data.v1` say, and what is made of one that cannot be read.
+//! What the replies of `rtdb.v1.tables` say, and what is made of one that cannot be read.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answers_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -7,7 +7,7 @@ mod answers_w40_step;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_adapter_api::{
-    data::v1::{self as proto, refusal::Reason},
+    v1::tables::{self as proto, Reason},
     status,
     typed::{self, SealedSectionCursor, table_versions},
 };
@@ -41,7 +41,7 @@ pub(crate) fn failed(ended: Status) -> Anomaly {
 /// A retired physical scope can coexist with a live database.
 pub(crate) fn rejection(refusal: &proto::Refusal) -> Anomaly {
     let error = status::refused(refusal);
-    if matches!(&refusal.reason, Some(Reason::Gone(gone)) if gone.current_scope.is_some()) {
+    if matches!(&refusal.reason(), Some(Reason::Gone(gone)) if gone.current_scope.is_some()) {
         return retryable(error);
     }
     logical(error)
@@ -54,7 +54,7 @@ pub(crate) fn logical(error: Anomaly) -> Anomaly {
         || error.busy_code() == Some(public::PARK_UNSETTLED.name())
         || matches!(error.kind,
             Kind::Conflict(ConflictKind::Fenced)
-            | Kind::Route(RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat | RouteRefusal::NotHere { .. })
+            | Kind::Route(RouteRefusal::Moved { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat | RouteRefusal::NotHere { .. })
             | Kind::Busy(BusyKind::Overloaded(Overload::AwakeState | Overload::WakesInFlight)))
         || (matches!(error.kind, Kind::Route(RouteRefusal::Gone)) && error.held_scope().is_some())
     {
@@ -132,7 +132,7 @@ fn observed_versions(expected: Option<&VersionExpectation>, told: Option<&proto:
 
 /// The refusal of a read. One for its versions says which differ, in the form of `VersionMismatch::of_anomaly`.
 pub(crate) fn unread(expected: Option<&VersionExpectation>, refusal: &proto::Refusal) -> Anomaly {
-    let Some(Reason::VersionMismatch(told)) = &refusal.reason else { return rejection(refusal) };
+    let Some(Reason::VersionMismatch(told)) = &refusal.reason() else { return rejection(refusal) };
     match table_versions::version_mismatch_from_wire(told) {
         Ok(told) if expected == Some(&told.expected) => told.mismatch.into_anomaly(),
         Ok(_) | Err(_) => malformed(),
@@ -212,7 +212,6 @@ pub(crate) fn decision(id: DatabaseId, reply: &proto::SubmitReply) -> Result<Dec
         Outcome::AnswerErased(_) => Err(SubmitError::Forgotten(Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryHistoryLost).code(), "The submission was applied, and its answer was erased",
         ))),
-        Outcome::Decided(_) => Err(unknown(malformed())),
     }
 }
 
@@ -236,7 +235,7 @@ fn validated_at(id: DatabaseId, wire: &proto::Validated) -> Result<Decision, Ano
 
 fn refused(refusal: &proto::Refusal) -> Result<Decision, SubmitError> {
     let unreadable = || SubmitError::Unknown(malformed());
-    let reason = refusal.reason.as_ref().ok_or_else(|| SubmitError::Unknown(rejection(refusal)))?;
+    let reason = &refusal.reason().ok_or_else(|| SubmitError::Unknown(rejection(refusal)))?;
     let judged = typed::submit_refusal_from_wire(reason).map_err(|_| unreadable())?;
     match step::ruling(judged, refusal.recorded_cut.is_some()) {
         Ruling::Recorded(judged) => Decision::of(Ok(Evidence::Refused(judged))),
@@ -274,7 +273,7 @@ fn said(told: &Result<Decision, SubmitError>) -> Said {
 /// How a feed ends at a cursor that no page follows. `None` for any other refusal.
 pub(crate) fn expired(id: DatabaseId, refusal: &proto::Refusal) -> Result<Option<Rebuild>, Anomaly> {
     use proto::refusal::cursor_expired::{End, Restores};
-    let Some(Reason::CursorExpired(expired)) = &refusal.reason else { return Ok(None) };
+    let Some(Reason::CursorExpired(expired)) = &refusal.reason() else { return Ok(None) };
     let (End::Retired(at) | End::Cut(at) | End::Reread(at) | End::Anew(at)) = expired.end.as_ref().ok_or_else(malformed)?;
     from_database(id, &at.database_id)?;
     let last_restore = match expired.restores.as_ref().ok_or_else(malformed)? {
@@ -320,8 +319,7 @@ mod tests {
             database_id: ID.0.to_vec().into(), within: Some(proto::HistoryWindow::between(None, Some(0))), ..Default::default()
         };
         let exchange = typed::submit_stream::Exchange::new(&request, None).unwrap();
-        let mut replies = std::iter::once(reply);
-        let terminal = futures::executor::block_on(exchange.receive(async || Ok(replies.next()), |_, _| {}))
+        let terminal = exchange.receipt(rtdb_adapter_api::v1::BatchReceipt { publication: None, terminal: Some(reply) }, |_, _| {})
             .map_err(|_| SubmitError::Unknown(malformed()))?;
         decision(ID, &terminal.into_reply())
     }
@@ -344,10 +342,10 @@ mod tests {
         let refusal = Refusal::OutsideWindow(WindowSide::Late);
         assert_eq!(
             told(Outcome::Refusal(proto::Refusal::recorded(at(4), late()))),
-            Ok(Decision::Refused { refusal: refusal.clone(), recorded: true, receipt: None }),
+            Ok(Decision::Refused { refusal: refusal.clone().into(), recorded: true, receipt: None }),
         );
         let unrecorded = proto::Refusal::new(late(), RefusalEffect::NotApplied);
-        assert_eq!(told(Outcome::Refusal(unrecorded)), Ok(Decision::Refused { refusal, recorded: false, receipt: None }));
+        assert_eq!(told(Outcome::Refusal(unrecorded)), Ok(Decision::Refused { refusal: refusal.into(), recorded: false, receipt: None }));
     }
 
     #[test]
@@ -361,7 +359,7 @@ mod tests {
             assert!(matches!(closed(cut), Err(SubmitError::Unknown(_))));
         }
         let mut uncertain = proto::Refusal::recorded(at(4), late());
-        uncertain.effect = refusal::Effect::MayHaveApplied as i32;
+        uncertain.mark_effect(refusal::Effect::MayHaveApplied);
         assert!(matches!(told(Outcome::Refusal(uncertain)), Err(SubmitError::Unknown(_))));
         let invalid = proto::Refusal::recorded(at(4), Reason::KeyConflict(proto::Empty {}));
         assert!(matches!(told(Outcome::Refusal(invalid)), Err(SubmitError::Unknown(_))));
@@ -372,7 +370,7 @@ mod tests {
         let doubted = |reason| told(Outcome::Refusal(proto::Refusal::new(reason, RefusalEffect::MayHaveApplied)));
         assert!(matches!(doubted(late()), Err(SubmitError::Unknown(_))));
         assert!(matches!(doubted(Reason::Unavailable(proto::Empty {})), Err(SubmitError::Unknown(_))));
-        assert!(matches!(doubted(Reason::KeyConflict(proto::Empty {})), Ok(Decision::Refused { refusal: Refusal::KeyConflict, .. })));
+        assert!(matches!(doubted(Reason::KeyConflict(proto::Empty {})), Ok(Decision::Refused { refusal, .. }) if refusal.key_occupied()));
         assert!(matches!(doubted(Reason::KeyExpired(proto::Empty {})), Err(SubmitError::Forgotten(_))));
         assert!(matches!(doubted(Reason::RetryHistoryLost(proto::Empty {})), Err(SubmitError::Forgotten(_))));
     }
@@ -469,11 +467,11 @@ mod tests {
     fn writer_changes_are_retryable_and_preserve_uncertainty() {
         use rtdb_value::error::{HeldScope, public};
         for reason in [
-            Reason::Fenced(refusal::Fenced { epoch: Some(19) }),
+            Reason::Fenced(rtdb_adapter_api::v1::tables::Fenced { epoch: Some(19) }),
             Reason::WriterEpochStale(Default::default()),
             Reason::Gone(refusal::Gone { current_scope: Some(Default::default()), ..Default::default() }),
             Reason::NotWriter(Default::default()),
-            Reason::Busy(refusal::Busy { code: public::PARK_UNSETTLED.name().into(), ..Default::default() }),
+            Reason::Busy(rtdb_adapter_api::v1::tables::Busy { code: public::PARK_UNSETTLED.name().into(), ..Default::default() }),
         ] {
             let error = rejection(&proto::Refusal::new(reason.clone(), RefusalEffect::NotApplied));
             assert!(crate::retry::may_repeat(&error));

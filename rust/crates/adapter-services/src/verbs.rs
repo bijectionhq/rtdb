@@ -97,7 +97,7 @@ fn build_submit_reply(
 ) -> Result<proto::SubmitReply, Status> {
     use proto::submit_reply::Outcome;
     match resolved {
-        Ok(result) => submit_reply(database, result).map_err(|error| status_after_handoff(Verb::Submit, error)),
+        Ok(result) => submit_reply(database, result).map_err(|error| status_after_handoff(Verb::Transact, error)),
         Err(refusal) => Ok(proto::SubmitReply {
             database_id: database, outcome: Some(Outcome::Refusal(refusal)), refusal_evidence: None,
         }),
@@ -119,7 +119,7 @@ impl SubmitSession {
     where
         F: Future<Output = SubmitAnswer>,
     {
-        use proto::{refusal::Reason, submit_reply::Outcome};
+        use proto::{Reason, submit_reply::Outcome};
         let database = to_wire(request.database);
         let admitted = admit(self.writer.database, &request.database.0)
             .and_then(|()| request.order.ok_or(Reason::AppendEnvelopeExceeded(proto::Empty {})));
@@ -127,9 +127,9 @@ impl SubmitSession {
         let (resolved, work) = match admitted {
             Ok(order) => {
                 let SubmitAnswer { outcome, work } = dispatch(self.writer, order).await;
-                (outcome.map_err(|refused| proto::Refusal::for_write(Verb::Submit, refused)), work)
+                (outcome.map_err(|refused| proto::Refusal::for_write(Verb::Transact, refused)), work)
             }
-            Err(reason) => (Err(proto::Refusal::for_verb(Verb::Submit, reason, false)), None),
+            Err(reason) => (Err(proto::Refusal::for_verb(Verb::Transact, reason, false)), None),
         };
         let mut reply = build_submit_reply(database, resolved)?;
         if let (Some(Outcome::Refusal(refusal)), Some(work)) = (&mut reply.outcome, work) {
@@ -251,7 +251,7 @@ where
             Ok(responses) => responses,
             Err(reason) => {
                 data::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));
+                yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Query, reason, &work)));
                 return;
             }
         };
@@ -263,7 +263,7 @@ where
                 Ok(chunk) => chunk,
                 Err(reason) => {
                     data::read_refusal(&reason, Some(bound.0.as_slice()))?;
-                    yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));
+                    yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Query, reason, &work)));
                     break;
                 }
             };
@@ -487,7 +487,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         if interests.unregister_authority(handle) {
                             yield FeedFrame::Control(reply(Reply::AuthorityUnregistered(handle)));
                         } else {
-                            yield FeedFrame::Control(reply(authority_refused(handle, proto::refusal::Reason::InvalidRequest(Default::default()))));
+                            yield FeedFrame::Control(reply(authority_refused(handle, proto::Reason::InvalidRequest(Default::default()))));
                         }
                     }
                     Some(Command::Unregister(id)) => {
@@ -499,7 +499,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 },
                 Step::Lapsed(at) => {
                     for handle in interests.lapsed(at) {
-                        let reason = proto::refusal::Reason::Unauthorized(Default::default());
+                        let reason = proto::Reason::Unauthorized(Default::default());
                         let refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
                         let ended_ids = interests.end_authority(handle);
                         pending_invalidations.keep(|id| interests.target(id).is_some());
@@ -678,7 +678,7 @@ fn admit_interest_form<A>(
     // A witnessed answer is something that its opener holds.
     let form = FeedForm { of_owner: open.owner_scope.is_some(), positioned };
     if !registers(form, interest_kind(interest.target.as_ref()), interests.target(id).is_some()) {
-        return Err(proto::refusal::Reason::InvalidRequest(Default::default()));
+        return Err(proto::Reason::InvalidRequest(Default::default()));
     }
     Ok(())
 }
@@ -698,7 +698,7 @@ async fn register<P: ChangeFeedPort>(
     report: &ReadReport,
 ) -> Outcome<Option<WallTime>> {
     use prost::Message as _;
-    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
+    let invalid = || proto::Reason::InvalidRequest(Default::default());
     let id = interest.id.ok_or_else(invalid)?;
     let positioned = open.event_limits.is_some();
     admit_interest_form(open, positioned, interest, interests, id)?;
@@ -706,7 +706,7 @@ async fn register<P: ChangeFeedPort>(
     if matches!(&interest.target, Some(proto::interest::Target::Selection(_)))
         && bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES
     {
-        return Err(proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
+        return Err(proto::Reason::LimitExceeded(proto::refusal::LimitExceeded {
             kind: proto::refusal::LimitKind::ReadRequestBytes.into(),
             limit: Some(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64),
             feed_item: None,
@@ -715,7 +715,7 @@ async fn register<P: ChangeFeedPort>(
     let handle = registration.authority_handle.ok_or_else(invalid)?;
     let admission = interests.admission(handle).ok_or_else(invalid)?;
     let mut charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + bytes)).ok_or_else(change_feed_bytes_refusal)?;
-    let reservation = Arc::get_mut(&mut charge).ok_or(proto::refusal::Reason::Internal(proto::Empty {}))?;
+    let reservation = Arc::get_mut(&mut charge).ok_or(proto::Reason::Internal(proto::Empty {}))?;
     let target = match interest.target.as_ref().ok_or_else(invalid)? {
         proto::interest::Target::HeldAnswer(sealed) => {
             let witness = port.admit_held_witness(admission, sealed, positioned, reservation, report).await?;
@@ -738,9 +738,9 @@ async fn register_selection_target<P: ChangeFeedPort>(
     reservation: &mut rtdb_budget::memory::MemoryReservation,
     report: &ReadReport,
 ) -> Outcome<Target> {
-    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
+    let invalid = || proto::Reason::InvalidRequest(Default::default());
     let selection = fields::interest(interest).and_then(typed_wire::change_selection).map_err(|error| {
-        crate::protocol::status::decode_status_refusal(&error).and_then(|refusal| refusal.reason).unwrap_or_else(invalid)
+        crate::protocol::status::decode_status_refusal(&error).and_then(|refusal| refusal.reason()).unwrap_or_else(invalid)
     })?;
     Ok(match selection {
         typed_wire::ChangeSelection::Rows(selection) => {
@@ -766,7 +766,7 @@ async fn register_other_target<P: ChangeFeedPort>(
     reservation: &mut rtdb_budget::memory::MemoryReservation,
     report: &ReadReport,
 ) -> Outcome<Target> {
-    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
+    let invalid = || proto::Reason::InvalidRequest(Default::default());
     Ok(match target {
         proto::interest::Target::Selection(_) => {
             register_selection_target(port, admission, interest, after, open, positioned, reservation, report).await?
@@ -799,7 +799,7 @@ async fn set_authority<P: ChangeFeedPort>(
     renew: bool,
 ) -> Outcome<Option<i64>> {
     use prost::Message as _;
-    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
+    let invalid = || proto::Reason::InvalidRequest(Default::default());
     let previous = interests.admission(handle);
     if !names_authority(previous.is_some(), renew) {
         return Err(invalid());
@@ -812,10 +812,10 @@ async fn set_authority<P: ChangeFeedPort>(
         let same = port.same_authority(&previous.authority, &admission.authority);
         let renewed = same && interests.renew_authority(handle, admission, Some(charge));
         if !verbs_step::authority_renewal_admitted(same, renewed) {
-            return Err(proto::refusal::Reason::Forbidden(proto::Empty {}));
+            return Err(proto::Reason::Forbidden(proto::Empty {}));
         }
     } else if !interests.register_authority(handle, admission, Some(charge)) {
-        return Err(proto::refusal::Reason::Internal(proto::Empty {}));
+        return Err(proto::Reason::Internal(proto::Empty {}));
     }
     Ok(lapses_at)
 }
@@ -840,7 +840,7 @@ where
             issuer_lineage = answer.issuer_lineage;
             Outcome::Certificate(answer.certificate)
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, false)),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Query, reason, false)),
     };
     Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), issuer_lineage })
 }
@@ -882,7 +882,7 @@ pub async fn retained_floor(
     use proto::retained_floor_reply::Outcome;
     let database_id = request.database_id.clone();
     let reply = |outcome| proto::RetainedFloorReply { database_id: database_id.clone(), outcome: Some(outcome) };
-    let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true))));
+    let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Query, reason, true))));
     if let Err(reason) = backend.footprint_right() { return Ok(refused(reason)); }
     let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(request)?;
     Ok(match backend.retained_floor(database).await {
@@ -901,7 +901,7 @@ pub async fn retained_footprint(
     if request.databases.is_empty() {
         let outcome = match backend.footprint_right() {
             Ok(()) => Outcome::Read(proto::RetainedFootprints::default()),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Query, reason, true)),
         };
         return Ok(UnaryAnswer::refused(proto::RetainedFootprintReply { outcome: Some(outcome) }));
     }
@@ -962,7 +962,7 @@ pub async fn writer_continuation(
         Continuation::Broken(Break::Retired) => broken(Cause::Retired),
         Continuation::Broken(Break::Restored) => broken(Cause::Restored),
         Continuation::Ahead => {
-            return Ok(refused(proto::refusal::Reason::WriterEpochStale(proto::refusal::WriterEpochStale { current_scope: Some(scope) })));
+            return Ok(refused(proto::Reason::WriterEpochStale(proto::WriterEpochStale { current_scope: Some(scope) })));
         }
     };
     Ok(UnaryAnswer::cleared(Cleared::unerasable(reply(outcome), NoErasable::Directory)))
@@ -1016,7 +1016,7 @@ pub async fn pool_envelope(
     Ok(proto::PoolEnvelopeReply { outcome: Some(outcome) })
 }
 
-/// One pool's route changes after an exclusive pool-local cursor (`rtdb.cell.v1` `RouteChanges`, wave 46 R14).
+/// One pool's route changes after an exclusive pool-local cursor (`rtdb.peer.v1.PeerPort` `RouteChanges`, wave 46 R14).
 pub async fn route_changes(
     backend: &BoundHeads, request: proto::RouteChangesRequest,
 ) -> Result<UnaryAnswer<proto::RouteChangesReply>, Status> {
@@ -1031,7 +1031,7 @@ pub async fn route_changes(
     }))
 }
 
-/// One page of routes in the selected pool (`rtdb.cell.v1` `RouteSnapshot`, wave 46 R14).
+/// One page of routes in the selected pool (`rtdb.admin.observation.v1` `RouteSnapshot`, wave 46 R14).
 pub async fn route_snapshot(
     backend: &BoundHeads, request: proto::RouteSnapshotRequest,
 ) -> Result<UnaryAnswer<proto::RouteSnapshotReply>, Status> {
@@ -1203,8 +1203,8 @@ pub(crate) fn sealed_feed_step(
 }
 
 /// Whether an archive refused because it is not one that `reason`'s caller may read: the refusal of the live read stands.
-fn no_archive(reason: &proto::refusal::Reason) -> bool {
-    use proto::refusal::Reason;
+fn no_archive(reason: &proto::Reason) -> bool {
+    use proto::Reason;
     matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::NoDecision(_) | Reason::Unavailable(_) | Reason::Gone(_))
 }
 
@@ -1224,13 +1224,13 @@ pub async fn sealed_read(backend: &BoundHeads, request: DecodedSealedRead) -> Re
         }
         Err(reason) if no_archive(&reason) => None,
         Err(reason) => Some(UnaryAnswer::refused(proto::ReadReply {
-            database_id, outcome: Some(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work))),
+            database_id, outcome: Some(Outcome::Refusal(read_refusal_with_work(Verb::Query, reason, &work))),
         })),
     })
 }
 
 pub(crate) fn read_refusal_with_work(
-    verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed_engine::read::ReadReport,
+    verb: Verb, reason: proto::Reason, work: &rtdb_typed_engine::read::ReadReport,
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(verb, reason, true);
     refusal.work = work.refused().iter().map(crate::protocol::pages::query_work).collect();

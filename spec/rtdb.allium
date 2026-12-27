@@ -1137,7 +1137,7 @@ entity Continuation {
 
 entity PartyEvidence {
     durable_receipt_position: Integer?
-    -- The position at which the refusal itself is recorded under the key (rtdb.data.v1 Refusal.recorded_cut).
+    -- The position at which the refusal itself is recorded under the key (rtdb.v1.tables.Refusal.recorded_cut).
     recorded_refusal_position: Integer?
     -- Whether the party knows that no send under the key other than the reported one is still unanswered.
     no_other_send_open: Boolean
@@ -1729,12 +1729,12 @@ guarantee DefiniteOutcome {
     -- Session standing (02, M17): InDoubt is absorbing for a call (value/src/outcome.rs Standing, RTDB.Core.Outcome.doubt_lasts); session/src/txn.rs on_not_decided keeps it, and every undecided end from doubt is marked prior_use_unknown (pgwire 40003, Flight SQL and the C ABI by the typed effect).
     --
     -- Interface discipline (typed carriage, not the semantic law):
-    -- A refusal's typed answer is chosen by its behavioral Kind and the public detail bound to its Code: a taken name, a fenced or stale writer epoch, a quarantine, a settled fork, a retry key conflict or expiry, an unknown table, a hold or window refusal, a retired or unsealable cut, incomplete history, a target outside the caller's scope or an immutable lineage.
-    -- A refusal on authority answers Unauthorized, and a target outside the caller's scope answers Forbidden.
-    -- A node that does not hold the database refuses NotHere, and a node whose storage is stopping refuses Stopping: another node may take the call at once.
-    -- A request addressing a database at a pool it left is refused Moved, naming the pool and route generation the cell's route register holds, never the source's head or name; the named pool takes the call at once.
-    -- Moved is its own Kind leaf and error kind on every surface (rtdb.data.v1 Refusal.moved, rtdb.error.v1 RouteRefusal.moved, SQLSTATE 08004 with the pool and generation in their own ErrorResponse fields), with the pool in a typed field, never in message text.
-    -- Erasure refusals each have their own public code, data Refusal arm and ErrorKind so callers can re-plan, back off or retry receipt status.
+    -- Every public refusal carries one rtdb.error.v1.Error class.
+    -- The classes are Conflict, GuardFailed, UniqueViolation, CounterBound, Unauthorized, NotFound, AlreadyExists,
+    -- InvalidRequest, CursorExpired, RetainedFloorViolated, Erased, LimitExceeded, Overloaded, Unavailable and UnknownOutcome.
+    -- Diagnostic code and message are opaque to callers and grant no permission to retry.
+    -- The outcome effect and the retry identity govern settlement independently of the class.
+    -- Routing, redirects and stale writer epochs are resolved internally and expose only Unavailable on exhaustion.
     -- While a move's route does not name its destination yet, the stale pool refuses move-in-flight (Unavailable, retry later), never a guessed pool.
     -- A write refused because a newer writer epoch fenced its writer applied nothing by that send, and the current writer may take it at once under the same key.
     -- A subsystem may further distinguish the declared codes it owns: a writer plans again a job an erase ledger overtook, reads more before a decision that needs reads, and flushes under log pressure; a park, a disposal, an erasure pass and a due item each choose their next step from the typed refusal.

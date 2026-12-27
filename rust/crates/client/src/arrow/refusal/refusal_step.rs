@@ -52,13 +52,6 @@ pub(super) enum Cause {
     MalformedLimit,
     Unavailable,
     Overloaded,
-    NotWriter,
-    Redirect,
-    SealUnavailable,
-    Suspended,
-    NotResident,
-    Moved,
-    SpanBusy,
     ReadOvertaken,
     Busy(String),
     Other,
@@ -101,13 +94,6 @@ pub(super) fn read_limit<E>(bound: Result<Option<(i32, Option<u64>)>, E>) -> Cau
         cause is MalformedLimit ==> out == ReadError::Protocol("invalid Data.Read limit"),
         cause is Unavailable ==> out == ReadError::Transient("unavailable"),
         cause is Overloaded ==> out == ReadError::Transient("overloaded"),
-        cause is NotWriter ==> out == ReadError::Transient("unavailable"),
-        cause is Redirect ==> out == ReadError::Transient("redirect"),
-        cause is SealUnavailable ==> out == ReadError::Transient("seal_unavailable"),
-        cause is Suspended ==> out == ReadError::Transient("suspended"),
-        cause is NotResident ==> out == ReadError::Transient("unavailable"),
-        cause is Moved ==> out == ReadError::Transient("moved"),
-        cause is SpanBusy ==> out == ReadError::Transient("span_busy"),
         cause matches Cause::Busy(code) ==> out == (if encode_utf8(code@) == erased@ {
             ReadError::ErasedSinceBasis
         } else {
@@ -128,13 +114,6 @@ pub(super) fn diagnose(cause: Cause, erased: &[u8]) -> ReadError {
         Cause::MalformedLimit => ReadError::Protocol("invalid Data.Read limit"),
         Cause::Unavailable => ReadError::Transient("unavailable"),
         Cause::Overloaded => ReadError::Transient("overloaded"),
-        Cause::NotWriter => ReadError::Transient("unavailable"),
-        Cause::Redirect => ReadError::Transient("redirect"),
-        Cause::SealUnavailable => ReadError::Transient("seal_unavailable"),
-        Cause::Suspended => ReadError::Transient("suspended"),
-        Cause::NotResident => ReadError::Transient("unavailable"),
-        Cause::Moved => ReadError::Transient("moved"),
-        Cause::SpanBusy => ReadError::Transient("span_busy"),
         Cause::ReadOvertaken => ReadError::ErasedSinceBasis,
         Cause::Busy(code) => {
             if erased_since_basis(Some(code.as_str().as_bytes()), erased) {

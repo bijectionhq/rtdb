@@ -1,4 +1,4 @@
-//! Typed snapshot reads of a terminally sealed database (`rtdb.data.v1.Data/Read` at an exact cut): a range split's sealed parent
+//! Typed snapshot reads of a terminally sealed database (`rtdb.v1.Rtdb/Query` at an exact cut): a range split's sealed parent
 //! answers the typed queries a live database answers, at an exact cut from its pinned floor through its terminal cut,
 //! for the length of its terminal retention hold (round-30 J8b). A Capture snapshot epoch taken before a split
 //! finishes here; new epochs open on the children.
@@ -28,9 +28,9 @@ impl BoundHeads {
         match sealed_cut(at, sealed.pinned_floor().position, sealed.terminal()) {
             SealedCut::Answers => {}
             SealedCut::Unsealable => {
-                return Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(named), inherited_through: None }));
+                return Err(Reason::CutUnsealable(proto::CutUnsealable { cut: Some(named), inherited_through: None }));
             }
-            SealedCut::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named) })),
+            SealedCut::Retired => return Err(Reason::CutRetired(proto::CutRetired { cut: Some(named) })),
         }
         sealed.head().check_not_undone(at).map_err(|error| refusal(&error))?;
         let page = async {
@@ -38,7 +38,7 @@ impl BoundHeads {
                 sealed.head(), &sealed.files(), &queries, Some(at), &scope, false, request.max_page_bytes, request.work.clone(),
             ).await.map_err(|error| {
                 if error.has_detail(public::CUT_RETIRED) {
-                    Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named.clone()) })
+                    Reason::CutRetired(proto::CutRetired { cut: Some(named.clone()) })
                 } else {
                     refusal(&error)
                 }
@@ -54,12 +54,12 @@ impl BoundHeads {
                     // The birth record opens the cut its database was born at. It signs no earlier one.
                     Some(CutOpening::Birth(birth)) => birth_cut_evidence(&birth).map_err(|error| refusal(&error))?,
                     Some(CutOpening::Inherited { through, .. }) => {
-                        return Err(Reason::CutUnsealable(proto::refusal::CutUnsealable {
+                        return Err(Reason::CutUnsealable(proto::CutUnsealable {
                             cut: Some(cut.clone()), inherited_through: Some(through.0),
                         }));
                     }
                     Some(CutOpening::Frame(exact)) if exact.frame.opening.header.requires_extension() => {
-                        return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(cut.clone()) }));
+                        return Err(Reason::CertificateRequired(proto::CertificateRequired { cut: Some(cut.clone()) }));
                     }
                     opening => {
                         let exact = opening.and_then(CutOpening::into_frame);

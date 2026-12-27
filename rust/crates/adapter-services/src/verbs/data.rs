@@ -1,4 +1,4 @@
-//! Checks on data replies (`rtdb.data.v1`), including submit receipts, and read and change feed pages.
+//! Checks on data replies (`rtdb.v1.tables`), including submit receipts, and read and change feed pages.
 
 use rtdb_log::physical::Lsn;
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
@@ -99,8 +99,8 @@ pub(crate) fn page_cut(page: &proto::ReadPage) -> Result<PageCut, Status> {
     Ok(PageCut { position: cut.position, speculative: speculative.map(|header| header.position), proven: page.evidence.is_some() })
 }
 
-fn surviving_cut(reason: &proto::refusal::Reason) -> Result<Option<&proto::Cut>, Status> {
-    use proto::refusal::Reason;
+fn surviving_cut(reason: &proto::Reason) -> Result<Option<&proto::Cut>, Status> {
+    use proto::Reason;
     let invalid = || internal("invalid adapter read surviving cut");
     Ok(Some(match reason {
         Reason::LogRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
@@ -118,10 +118,10 @@ fn surviving_cut(reason: &proto::refusal::Reason) -> Result<Option<&proto::Cut>,
 }
 
 pub(crate) fn read_refusal(
-    reason: &proto::refusal::Reason,
+    reason: &proto::Reason,
     database: Option<&[u8]>,
 ) -> Result<(), Status> {
-    use proto::refusal::Reason;
+    use proto::Reason;
 
     let invalid = || internal("invalid adapter read surviving cut");
     let cut = match reason {

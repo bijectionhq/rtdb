@@ -1,4 +1,4 @@
-include!(concat!(env!("OUT_DIR"), "/rtdb.data.v1.rs"));
+include!(concat!(env!("OUT_DIR"), "/rtdb.v1.tables.rs"));
 
 impl Cut {
     /// The cut that this message names, for every reader. A cut that lost its position names nothing.

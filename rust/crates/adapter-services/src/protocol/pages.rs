@@ -30,7 +30,7 @@ use rtdb_typed_model::read::TypedAnswer;
 type SharedChange = InterestChange<Arc<Row>>;
 
 use crate::protocol::{
-    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, TableRead, Target}, proto::{self, refusal::Reason},
+    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, TableRead, Target}, proto::{self, Reason},
 };
 use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
 
@@ -565,7 +565,7 @@ pub fn cursor_expired(database_id: bytes::Bytes, end: FeedEnd, time: Option<rtdb
 
 /// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.
 pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
-    let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
+    let unavailable = || Reason::SealUnavailable(proto::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.ok_or_else(unavailable)?;
     crate::protocol::seal_evidence::exact_evidence(&exact).map_err(|_| unavailable())
 }
@@ -576,7 +576,7 @@ pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &pr
 pub fn frame_sealed_exactly(
     exact: Option<rtdb_log::sealed_frame::SealedFrame>, cut: &proto::Cut,
 ) -> Outcome<(proto::SealEvidence, proto::FrameEvidence, Option<proto::CommitProof>)> {
-    let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
+    let unavailable = || Reason::SealUnavailable(proto::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.ok_or_else(unavailable)?;
     let frame = crate::protocol::seal_evidence::frame_evidence(&exact.frame).map_err(|_| unavailable())?;
     let commit = rtdb_adapter_api::evidence::commit::to_wire(&exact.commit);
@@ -601,7 +601,7 @@ impl OpenedEnd {
             None => None,
         };
         if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.requires_extension()) {
-            return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(through.clone()) }));
+            return Err(Reason::CertificateRequired(proto::CertificateRequired { cut: Some(through.clone()) }));
         }
         let (sealed, frame, _) = frame_sealed_exactly(exact, through)?;
         Ok(Self::Frame { sealed, frame })
@@ -1811,7 +1811,7 @@ mod tests {
 
     #[test]
     fn an_expired_cursor_reports_the_restore_marker_and_a_marker_without_a_time_says_so() {
-        use proto::refusal::{Reason, cursor_expired::Restores};
+        use proto::{Reason, refusal::{cursor_expired::Restores}};
         use rtdb_adapter_feeds::feeds::ExpiredRestore;
         use rtdb_history::lineage::RestoreMark;
         use rtdb_value::timestamp::Timestamp;

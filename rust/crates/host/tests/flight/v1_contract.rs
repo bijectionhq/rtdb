@@ -8,7 +8,7 @@ use rtdb_unit_store::cache::BufferPool;
 use arrow_array::ArrayRef;
 use rtdb_native_api::grpc::NativeClient;
 use rtdb_wire::session::v1::{Capabilities, Feature, Right as ToldRight};
-use rtdb_wire::v1::{self as v1, at::Selection};
+use rtdb_wire::v1::sql::{self as v1, at::Selection};
 use rtdb_value::{error::AnomalyCategory, id::EntityId};
 
 #[path = "reserved_names.rs"]
@@ -78,7 +78,7 @@ impl V1 {
     }
 
     async fn capabilities(&mut self) -> std::result::Result<Capabilities, Status> {
-        let request = self.call(v1::CapabilitiesRequest {});
+        let request = self.call(rtdb_adapter_api::v1::CapabilitiesRequest {});
         Ok(self.native.capabilities(request).await?.into_inner())
     }
 
@@ -403,7 +403,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
             request.metadata_mut().insert("authorization", format!("Basic {basic}").parse().unwrap());
             let error = native.query(request).await.unwrap_err();
             let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
-            assert_eq!(detail.kind, ErrorKind::Unsupported as i32);
+            assert_eq!(detail.kind, ErrorKind::InvalidRequest as i32);
             assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
             assert_eq!(detail.diagnostics.unwrap().effect, OutcomeEffect::NotApplied as i32);
         }
@@ -581,7 +581,7 @@ async fn narrowed_replica_capability_is_refused(
         request.metadata_mut().insert("authorization", format!("Bearer {}", chain).parse().unwrap());
         let error = native.query(request).await.unwrap_err();
         let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
-        assert_eq!(detail.kind, ErrorKind::Unsupported as i32);
+        assert_eq!(detail.kind, ErrorKind::InvalidRequest as i32);
         assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
         assert_eq!(detail.diagnostics.unwrap().effect, OutcomeEffect::NotApplied as i32);
     }

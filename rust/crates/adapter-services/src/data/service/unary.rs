@@ -30,7 +30,7 @@ pub(super) fn refusal(verb: Verb, why: Reason, explanation: &str) -> Status {
 pub(super) async fn relay_unary<R, T, P>(
     verb: Verb, admitted: &Admitted, monotonic: &dyn Monotonic, deadline: Option<Tick>,
     peer: rtdb_identity::network_caps::CellChannel, metadata: &MetadataMap, body: R,
-    forward: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
+    forward: impl FnOnce(RtdbClient<Channel>, Request<R>) -> P,
 ) -> Result<Response<T>, Status>
 where
     P: Future<Output = Result<Response<T>, Status>>,
@@ -42,7 +42,7 @@ where
     relayed_reply(run_until(admitted, monotonic, deadline, forward(client, relayed_req), effect).await, effect)
 }
 
-impl DataService {
+impl RtdbService {
     pub(super) fn unary_request<R: Message>(
         &self, request: Request<R>, budget: UnaryBudget,
     ) -> Result<UnaryRequest<R>, Status> {
@@ -71,13 +71,13 @@ impl DataService {
         address: impl FnOnce(&R) -> (&str, Option<u64>, &[u8]),
         explanation: &'static str,
         local: impl FnOnce(ReadCall, R, Admitted) -> L,
-        peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
+        peer: impl FnOnce(RtdbClient<Channel>, Request<R>) -> P,
     ) -> Result<Response<T>, Status>
     where
         L: Future<Output = Result<UnaryAnswer<T>, Status>>,
         P: Future<Output = Result<Response<T>, Status>>,
     {
-        let verb = Verb::Read;
+        let verb = Verb::Query;
         let UnaryRequest { admitted, metadata, body, _charge, controls } = request;
         let (name, epoch, expected) = address(&body);
         match self.at_writer(&admitted, name, epoch).await? {
@@ -117,7 +117,7 @@ impl DataService {
         request: UnaryRequest<R>,
         route: WriterRoute,
         local: impl FnOnce(WriteCall, R, Admitted, MetadataMap) -> L,
-        peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
+        peer: impl FnOnce(RtdbClient<Channel>, Request<R>) -> P,
     ) -> Result<Response<T>, WriteStatus>
     where
         L: Future<Output = Result<T, WriteStatus>>,
@@ -133,7 +133,7 @@ impl DataService {
         request: UnaryRequest<R>,
         route: WriterRoute,
         local: impl FnOnce(WriteCall, R, Admitted, MetadataMap) -> L,
-        peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
+        peer: impl FnOnce(RtdbClient<Channel>, Request<R>) -> P,
     ) -> Result<Response<T>, Status>
     where
         E: Into<Status>,

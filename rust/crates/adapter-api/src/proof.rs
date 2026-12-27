@@ -1,6 +1,6 @@
 //! Adapter bindings for the closed RTDB evidence formats.
 use rtdb_history::proof;
-use crate::{cell::v1::GenesisStart, data::v1::{CommitProof, HistoryProof, SealEvidence}};
+use crate::{admin::observation::v1::GenesisStart, v1::tables::{CommitProof, HistoryProof, SealEvidence}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod proof_w45_step;
@@ -19,7 +19,7 @@ impl CommitProof {
 
 impl SealEvidence {
     pub fn batch_fields(&self) -> Option<[&[u8]; 3]> {
-        crate::data::v1::SealKind::try_from(self.kind).ok()?;
+        crate::v1::tables::SealKind::try_from(self.kind).ok()?;
         self.proof.as_ref()?.batch_fields()
     }
 }

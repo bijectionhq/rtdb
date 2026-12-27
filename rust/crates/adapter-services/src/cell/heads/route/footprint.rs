@@ -64,7 +64,7 @@ impl BoundHeads {
             let entry = |outcome| proto::RetainedFootprintEntry { database_id, outcome: Some(outcome) };
             match answer {
                 Ok(footprint) => UnaryAnswer::cleared(Cleared::unerasable(entry(Outcome::Footprint(footprint)), NoErasable::Footprint)),
-                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, within_ceiling(&self.principal, reason), true)))),
+                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::Query, within_ceiling(&self.principal, reason), true)))),
             }
         }).buffered(IN_FLIGHT).collect().await;
         UnaryAnswer::batch(entries)
@@ -208,7 +208,7 @@ impl BoundHeads {
                     let (outcome, closure) = outcome.split();
                     UnaryAnswer::cleared(closure.over(entry(outcome)))
                 }
-                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, within_ceiling(&self.principal, reason), true)))),
+                Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::for_verb(Verb::Query, within_ceiling(&self.principal, reason), true)))),
             }
         }).buffered(IN_FLIGHT).collect().await;
         UnaryAnswer::batch(entries)

@@ -293,7 +293,7 @@ A new process that repeats a durable key has no memory of a lost send, so an unr
 It settles the key with a closing request, a different body under the same key whose window ends before any recorded time.
 The receipt comparison runs first and the window is judged before every fence, guard and mutation, so a vacant key records the late refusal and an occupied key returns `KeyConflict`.
 An undecided end keeps `MAY_HAVE_APPLIED` through `CompletionUnknown` or the original diagnostic with `prior_use_unknown`, which pgwire reports as `40003`.
-Native `Transact` and `TxStatus` (`rtdb.v1.RetryKey`), Data `Submit` (`rtdb.data.v1.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
+Statement transactions and status lookups (`rtdb.v1.sql.RetryKey`), typed batches (`rtdb.v1.tables.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
 Native and session keys always carry a horizon. A native key without one is refused as incorrect.
 Before a native or session key reaches a register, the ledger or the log, `ClientKey` replaces its nonce by a digest under the same horizon, with a tag for the kind of submission.
 The digest is plain and does not protect against guessing. It keeps clear text out of names, listings and logs until the horizon.
@@ -360,9 +360,9 @@ A grouped condition can prove a narrower domain through equality on the governed
 A caller lacking clearance receives `ConstraintAboveWriter`.
 The SQL resolver carries each update row's original IID into its mutation batch, then deletes that IID over the put's valid interval when the new locality gives the row a different IID.
 The mutation columns stay in their original order when the resolver projects off the `RETURNING` columns, so response aliases cannot change the IID used for the move.
-`rtdb-adapter-services` serves `rtdb.data.v1` and `rtdb.cell.v1` through its internal `protocol` module.
+`rtdb-adapter-services` serves `rtdb.v1.Rtdb` and `rtdb.admin.v1.Admin` through its internal `protocol` module.
 `rtdb-adapter-api` publishes both message families.
-`rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
+`rtdb.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
 Submit and publication ingress admit exact put attachments in `Put.generation_units` and refuse the retired `Put.generation_unit` field before Protobuf decoding discards it.
 
 **Table versions at ordered Submit**
@@ -762,8 +762,8 @@ An `Unchanged` guard ignores a before-image already expired at its basis.
 A guest's delete of an expired row remains a no-op.
 Replay applies the recorded effects and verifies the frame's delete scope.
 Compaction's horizon rewrite reclaims the versions the sweep supersedes once their history passes the safe horizon.
-A put or add whose resulting row is already expired at the commit refuses `Expired` (`rtdb.data.v1.Refusal.Expired`, `ConflictKind::Expired`, `ERROR_KIND_CONFLICT_EXPIRED`), and inside `Condition::Adds` the same case is false; `Submit.within` bounds a late write to its window.
-A row-deadline set or move arms only a row present at the commit, in the batch's own overlay at its commit time: a row the batch puts or adds to counts, and one never put, one the batch removes (in either order) or one expired then refuses the batch `RowAbsent` (`rtdb.data.v1.Refusal.RowAbsent`, `ConflictKind::RowAbsent`, `ERROR_KIND_CONFLICT_ROW_ABSENT`).
+A put or add whose resulting row is already expired at the commit refuses `Expired` (`rtdb.v1.tables.Refusal.Expired`, `ConflictKind::Expired`, `ERROR_KIND_CONFLICT_EXPIRED`), and inside `Condition::Adds` the same case is false; `Submit.within` bounds a late write to its window.
+A row-deadline set or move arms only a row present at the commit, in the batch's own overlay at its commit time: a row the batch puts or adds to counts, and one never put, one the batch removes (in either order) or one expired then refuses the batch `RowAbsent` (`rtdb.v1.tables.Refusal.RowAbsent`, `ConflictKind::RowAbsent`, `ERROR_KIND_CONFLICT_ROW_ABSENT`).
 `typed.row-deadline-commit-time` adds `RowDeadlineEdit.set_at_commit_time_plus_micros` and `RowDeadlineEdit.move_at_commit` to Data Submit and publication parts.
 The offset stays in the canonical request until the shared `SubmitJudge` materializes the selected mutations at the ordered append time or cross-owner grant.
 The judge uses the same saturating addition as a row's `CommitTerm` and refuses a resolved instant below zero.
@@ -789,7 +789,7 @@ Condition members in separate parts form one conditional group and share its res
 Repeated add cells within that group fail its structural admission.
 The transaction fold derives row removals from the record's row effects and table declarations, including ordinary deletes and fork-family resolutions.
 The deadline table records row and table clear markers before the batch's own deadline edits, so a replay or restore folds the same removals.
-The typed submit frame records a cancellation for each prior slot at the first selected mutation that removed its row, and `rtdb.data.v1.Applied.cancelled_deadlines` carries the list on the original receipt and retries.
+The typed submit frame records a cancellation for each prior slot at the first selected mutation that removed its row, and `rtdb.v1.tables.Applied.cancelled_deadlines` carries the list on the original receipt and retries.
 Ordinary and internal transaction receipts carry the cancelled slots of their committed effects in row and purpose order.
 The ordered writer reads the slots named by its deadline seeks after a restore and uses the head's event identity when that slot is bound to the same folded arming.
 On a fork it also omits a durable arming already ended at the head by an ancestor mask.
@@ -838,7 +838,7 @@ Ordinary grants remain independent of SPAN capacity.
 An `Absent` guard whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries instead of the rows at its places.
 An erase by unit masks each reached row whole and puts back the visible versions that carry no erased unit.
 The erase ledger carries the mask to forks.
-An erase by unit also closes each of its units: in its own decision it puts the unit's marker, a row of the reserved `xt.erased_units` keyed by `rtdb_tx::erased_units::marker_id` (a domain-separated SHA-256 of the unit), and every later decision that lands a row whose `_units` name a closed unit is refused `Erased{unit}` (`ConflictKind::Erased`, `rtdb.error.v1` `ERROR_KIND_CONFLICT_ERASED` with `erased_unit`, `rtdb.data.v1` `Refusal.Erased`).
+An erase by unit also closes each of its units: in its own decision it puts the unit's marker, a row of the reserved `xt.erased_units` keyed by `rtdb_tx::erased_units::marker_id` (a domain-separated SHA-256 of the unit), and every later decision that lands a row whose `_units` name a closed unit is refused `Erased{unit}` (`ConflictKind::Erased`, `rtdb.error.v1` `ERROR_KIND_CONFLICT_ERASED` with `erased_unit`, `rtdb.v1` `Refusal.Erased`).
 The rule is one pure check, `rtdb_typed_engine::erase::check_units`, over the narrow port `ErasedUnits`: the bounded writer's `Candidate` answers it from one marker point read per unit at its speculative head and its own writes, so it binds typed submits, plain and SQL writes, and grouped writes; the typed judge also answers it at its predecessor, refusing with the put's mutation index; a shard writer implements the port over its own ledger.
 The closure reaches the whole fork family through one record: the root's erase ledger entry names each closed unit by its `KeyId` (the marker's digest), an erase that reached no version owes one too, and every family member's `LineageErasures` (read from its chain's ledgers) closes those digests, which `Candidate` and the typed judge consult beside the markers and the shard ledger.
 So a fork taken before the erase, a fork created later from a cut before it, and a restore-chain incarnation rewound past the marker all refuse the unit.

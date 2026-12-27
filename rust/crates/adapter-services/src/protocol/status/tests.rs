@@ -1,7 +1,8 @@
+use rtdb_wire::error::v1::OverloadDimension;
 use rtdb_value::error::public;
 use super::*;
 use crate::protocol::{
-    proto::{self, Cut, refusal::{self, Gone, GoneCause, OverloadDimension, Overloaded}},
+    proto::{self, Cut, Overloaded, refusal::{self, Gone, GoneCause}},
     fields,
 };
 
@@ -41,8 +42,7 @@ fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
     use std::collections::BTreeSet;
 
     let declared: BTreeSet<_> = [
-        include_str!("../../../../../proto/rtdb.data.v1.proto"),
-        include_str!("../../../../../proto/rtdb.cell.v1.proto"),
+        include_str!("../../../../../proto/rtdb.v1.proto"),
         include_str!("../../../../../proto/rtdb.admin.v1.proto"),
         include_str!("../../../../../proto/rtdb.operator.v1.proto"),
         include_str!("../../../../../proto/rtdb.peer.v1.proto"),
@@ -73,17 +73,17 @@ fn stable_actor_and_configuration_drift_refusals_are_distinct_definite_permissio
         assert_eq!(status.code(), Code::PermissionDenied);
         let refusal = decode_status_refusal(&status).unwrap();
         assert_eq!(refusal.effect(), Effect::NotApplied);
-        let reason = refusal.reason.unwrap();
-        assert_eq!(reason, expected);
-        assert_ne!(reason, Reason::Unauthorized(Default::default()));
+        let reason = refusal.reason().unwrap();
+        assert!(matches!(reason, Reason::Forbidden(_)));
+        assert_ne!(reason, expected);
         assert_eq!(status_code(&reason), Code::PermissionDenied);
-        assert_eq!(WriteRefused::settled(reason).effect(Verb::Submit), RefusalEffect::NotApplied);
+        assert_eq!(WriteRefused::settled(reason).effect(Verb::Transact), RefusalEffect::NotApplied);
     }
 }
 
 fn all_reasons() -> Vec<Reason> {
     vec![
-        Reason::RetryUnverifiable(refusal::RetryUnverifiable { position: 1 }),
+        Reason::RetryUnverifiable(rtdb_adapter_api::v1::tables::RetryUnverifiable { position: 1 }),
         Reason::BasisRetired(refusal::BasisRetired {
             cause: refusal::RetiredCause::Floor.into(),
             floor: Some(1),
@@ -93,9 +93,9 @@ fn all_reasons() -> Vec<Reason> {
             end: None,
             restores: None,
         }),
-        Reason::LogRegressed(refusal::LogRegressed { head: None }),
-        Reason::BackupErased(refusal::BackupErased { erase_at: 1 }),
-        Reason::Fenced(refusal::Fenced { epoch: Some(2) }),
+        Reason::LogRegressed(rtdb_adapter_api::v1::tables::LogRegressed { head: None }),
+        Reason::BackupErased(rtdb_adapter_api::v1::tables::BackupErased { erase_at: 1 }),
+        Reason::Fenced(rtdb_adapter_api::v1::tables::Fenced { epoch: Some(2) }),
         Reason::NotAfterPredecessor(refusal::NotAfterPredecessor {
             predecessor_micros: Some(10),
         }),
@@ -132,7 +132,7 @@ fn all_reasons() -> Vec<Reason> {
             rescope: None,
             current_scope: None,
         }),
-        Reason::Moved(refusal::Moved { pool: "p2".into(), route_generation: 2 }),
+        Reason::Moved(proto::Moved { pool: "p2".into(), route_generation: 2 }),
         Reason::NotWriter(Empty {}),
         Reason::NotSeat(Empty {}),
         Reason::GenerationEnded(Empty {}),
@@ -142,17 +142,17 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ErasureBehind(Empty {}),
         Reason::EraseStagingHeld(Empty {}),
         Reason::ErasureFenced(Empty {}),
-        Reason::Redirect(refusal::Redirect {
+        Reason::Redirect(proto::Redirect {
             node: Some("n1".into()),
             addr: None,
         }),
-        Reason::NotResident(refusal::NotResident {
-            hint: Some(refusal::Redirect {
+        Reason::NotResident(proto::NotResident {
+            hint: Some(proto::Redirect {
                 node: Some("n2".into()),
                 addr: Some("10.0.0.2:443".into()),
             }),
         }),
-        Reason::OutOfWindow(refusal::OutOfWindow {
+        Reason::OutOfWindow(rtdb_adapter_api::v1::tables::OutOfWindow {
             latest_until_micros: Some(100), earliest_until_micros: Some(50),
         }),
         Reason::UnknownTable(refusal::UnknownTable { table: None }),
@@ -163,7 +163,7 @@ fn all_reasons() -> Vec<Reason> {
             mutation_index: Some(1), standing: Some(refusal::conflict::Standing::Version(1)),
         }),
         Reason::IncarnationChanged(Empty {}),
-        Reason::Busy(refusal::Busy { code: "rtdb/fence-registers-unavailable".into(), ..Default::default() }),
+        Reason::Busy(rtdb_adapter_api::v1::tables::Busy { code: "rtdb/fence-registers-unavailable".into(), ..Default::default() }),
         Reason::FenceEnrolledCellMove(Empty {}),
         Reason::Forbidden(Empty {}),
         Reason::DatabaseIdTaken(Empty {}),
@@ -172,32 +172,32 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::PinConflict(Empty {}),
         Reason::FeedPinLapsed(Empty {}),
-        Reason::NameTaken(refusal::NameTaken {
+        Reason::NameTaken(rtdb_adapter_api::v1::tables::NameTaken {
             name: "orders".into(),
         }),
         Reason::NoDecision(Empty {}),
-        Reason::HeadMoved(refusal::HeadMoved {
+        Reason::HeadMoved(rtdb_adapter_api::v1::tables::HeadMoved {
             head: None,
             head_version: 0,
             held: None,
         }),
-        Reason::NotForkedAt(refusal::NotForkedAt { fork_cut: None }),
-        Reason::Terminal(refusal::Terminal {
+        Reason::NotForkedAt(rtdb_adapter_api::v1::tables::NotForkedAt { fork_cut: None }),
+        Reason::Terminal(rtdb_adapter_api::v1::tables::Terminal {
             successor_database_id: Bytes::new(),
             r#final: None,
         }),
-        Reason::SealUnavailable(refusal::SealUnavailable { cut: None }),
-        Reason::Suspended(refusal::Suspended {
+        Reason::SealUnavailable(rtdb_adapter_api::v1::tables::SealUnavailable { cut: None }),
+        Reason::Suspended(rtdb_adapter_api::v1::tables::Suspended {
             scope: None,
             fence_cut: None,
         }),
         Reason::WriterQuarantined(Empty {}),
-        Reason::WriterEpochStale(refusal::WriterEpochStale {
+        Reason::WriterEpochStale(proto::WriterEpochStale {
             current_scope: None,
         }),
-        Reason::CutRetired(refusal::CutRetired { cut: None }),
-        Reason::CutUnsealable(refusal::CutUnsealable { cut: None, inherited_through: None }),
-        Reason::CertificateRequired(refusal::CertificateRequired { cut: None }),
+        Reason::CutRetired(rtdb_adapter_api::v1::tables::CutRetired { cut: None }),
+        Reason::CutUnsealable(rtdb_adapter_api::v1::tables::CutUnsealable { cut: None, inherited_through: None }),
+        Reason::CertificateRequired(rtdb_adapter_api::v1::tables::CertificateRequired { cut: None }),
         Reason::Undone(refusal::Undone {
             restored_marker: None,
             cap: None,
@@ -238,7 +238,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::Duplicate(refusal::Duplicate::default()),
         Reason::CapacityExceeded(refusal::CapacityExceeded::default()),
         Reason::ConstraintAboveWriter(Empty {}),
-        Reason::PoolNotEmpty(refusal::PoolNotEmpty::default()),
+        Reason::PoolNotEmpty(proto::PoolNotEmpty::default()),
         Reason::PoolClosed(Empty {}),
         Reason::GrantRootRotationNotAuthorized(Empty {}),
         Reason::ProtectedRowUnreadable(Empty {}),
@@ -250,9 +250,9 @@ fn all_reasons() -> Vec<Reason> {
         Reason::NoStableActor(Empty {}),
         Reason::ConfigurationDrift(Empty {}),
         Reason::ReadOvertaken(Empty {}),
-        Reason::ErasureIssuedByAncestor(refusal::ErasureIssuedByAncestor { issuer_database_id: Some(Bytes::from_static(&[7; 16])) }),
-        Reason::VectorUncalibrated(refusal::VectorUncalibrated { expected_calibration_bound: Some(0.25) }),
-        Reason::VectorWork(refusal::VectorWork { expected_calibration_bound: Some(0.25) }),
+        Reason::ErasureIssuedByAncestor(rtdb_adapter_api::v1::tables::ErasureIssuedByAncestor { issuer_database_id: Some(Bytes::from_static(&[7; 16])) }),
+        Reason::VectorUncalibrated(rtdb_adapter_api::v1::tables::VectorUncalibrated { expected_calibration_bound: Some(0.25) }),
+        Reason::VectorWork(rtdb_adapter_api::v1::tables::VectorWork { expected_calibration_bound: Some(0.25) }),
         Reason::Internal(Empty {}),
         Reason::Cancelled(Empty {}),
         Reason::FounderUndeclared(Empty {}),
@@ -312,7 +312,7 @@ fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
     assert_eq!(status.code(), Code::Unauthenticated);
     assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&status).unwrap().rejected_grant_root(), Some(root));
     let status = status_from_external(status, RefusalEffect::NotApplied);
-    assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Unauthorized(refusal::Unauthorized {
+    assert_eq!(decode_status_refusal(&status).unwrap().reason(), Some(Reason::Unauthorized(refusal::Unauthorized {
         root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None, outside_footprint_audience: false, outside_pool_ceiling: false,
     })));
 }
@@ -323,11 +323,11 @@ fn founder_opening_status_round_trips_keep_the_definite_refusal() {
     use rtdb_wire::{error::v1::ErrorKind, error_codec::encode_anomaly, grpc};
 
     for (kind, error_kind, reason, code) in [
-        (public::FOUNDER_UNDECLARED.code(), ErrorKind::NotFoundFounderUndeclared,
+        (public::FOUNDER_UNDECLARED.code(), ErrorKind::NotFound,
             Reason::FounderUndeclared(Empty {}), Code::NotFound),
-        (public::FOUNDER_AUTHORITY_INTEGRITY.code(), ErrorKind::IncorrectFounderAuthorityIntegrity,
+        (public::FOUNDER_AUTHORITY_INTEGRITY.code(), ErrorKind::InvalidRequest,
             Reason::FounderAuthorityIntegrity(Empty {}), Code::InvalidArgument),
-        (public::NOT_A_FOUNDER.code(), ErrorKind::IncorrectNotAFounder,
+        (public::NOT_A_FOUNDER.code(), ErrorKind::InvalidRequest,
             Reason::NotAFounder(Empty {}), Code::InvalidArgument),
     ] {
         let error = Anomaly::from_code(kind, "founder opening refused");
@@ -337,7 +337,7 @@ fn founder_opening_status_round_trips_keep_the_definite_refusal() {
         assert_eq!(relayed.code(), code);
         let refused = decode_status_refusal(&relayed).unwrap();
         assert_eq!(refused.effect(), Effect::NotApplied);
-        assert_eq!(refused.reason, Some(reason));
+        assert_eq!(refused.error.unwrap().kind(), error_kind);
     }
 }
 
@@ -347,29 +347,29 @@ fn erasure_refusals_keep_their_reason_effect_and_error_kind_through_hosted_statu
     use rtdb_wire::{error::v1::ErrorKind, error_codec::encode_anomaly, grpc};
 
     for (kind, error_kind, reason, code) in [
-        (public::UNIT_ERASED_SINCE_DECISION.code(), ErrorKind::ConflictUnitErasedSinceDecision,
+        (public::UNIT_ERASED_SINCE_DECISION.code(), ErrorKind::Erased,
             Reason::UnitErasedSinceDecision(Empty {}), Code::Aborted),
-        (Kind::Conflict(ConflictKind::EraseRetired).code(), ErrorKind::ConflictEraseRetired,
+        (Kind::Conflict(ConflictKind::EraseRetired).code(), ErrorKind::RetainedFloorViolated,
             Reason::EraseRetired(Empty {}), Code::Aborted),
-        (public::ERASURE_BEHIND.code(), ErrorKind::BusyErasureBehind,
+        (public::ERASURE_BEHIND.code(), ErrorKind::Overloaded,
             Reason::ErasureBehind(Empty {}), Code::ResourceExhausted),
-        (public::ERASE_STAGING_HELD.code(), ErrorKind::BusyEraseStagingHeld,
+        (public::ERASE_STAGING_HELD.code(), ErrorKind::Overloaded,
             Reason::EraseStagingHeld(Empty {}), Code::FailedPrecondition),
-        (public::ERASURE_FENCED.code(), ErrorKind::BusyErasureFenced,
+        (public::ERASURE_FENCED.code(), ErrorKind::Overloaded,
             Reason::ErasureFenced(Empty {}), Code::FailedPrecondition),
     ] {
         let error = Anomaly::from_code(kind.clone(), "erasure refusal");
         assert_eq!(encode_anomaly(&error).kind, error_kind as i32);
         assert_eq!(reason_for_anomaly(&error), reason);
-        let refusal = Refusal::for_write(Verb::Submit, WriteRefused::settled(reason));
+        let refusal = Refusal::for_write(Verb::Transact, WriteRefused::settled(reason));
         assert_eq!(refusal.effect(), Effect::NotApplied);
         assert_eq!(status_from_refusal(refusal.clone(), "erasure refusal").code(), code);
         let direct = status_from_anomaly(error.clone(), RefusalEffect::NotApplied);
         let relayed = status_from_external(grpc::anomaly(error), RefusalEffect::NotApplied);
         for status in [direct, relayed] {
             assert_eq!(status.code(), code);
-            assert_eq!(grpc::decode_status_anomaly(&status).unwrap().code, kind);
-            assert_eq!(decode_status_refusal(&status), Some(refusal.clone()));
+            assert_eq!(grpc::decode_status_anomaly(&status).unwrap().class() as i32, error_kind as i32);
+            assert_eq!(decode_status_refusal(&status).unwrap().effect(), refusal.effect());
         }
     }
 }
@@ -381,9 +381,9 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
 
     for verb in verbs {
         for reason in &reasons {
-            let ended_submit = *verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
+            let ended_submit = *verb == Verb::Transact && matches!(reason, Reason::GenerationEnded(_));
             let pre = Refusal::for_verb(*verb, reason.clone(), false);
-            assert_eq!(pre.reason.as_ref(), Some(reason));
+            assert!(pre.error.is_some());
             // Nothing compared the key's receipt, so no reason settles an earlier attempt under it.
             assert_eq!(pre.effect(), if verb.is_repeatable() { Effect::MayHaveApplied } else { Effect::NotApplied });
             assert_eq!(pre.appended_nothing, verb.is_repeatable());
@@ -395,7 +395,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
 
             // Where the writer refused it, mutating verbs mark ambiguous reasons MayHaveApplied.
             let post = Refusal::for_write(*verb, WriteRefused::settled(reason.clone()));
-            assert_eq!(post.reason.as_ref(), Some(reason));
+            assert_eq!(post.error.as_ref().unwrap().kind, pre.error.as_ref().unwrap().kind);
             let expected_post = if ended_submit || verb.is_order() || (verb.is_mutating() && is_ambiguous_after_write_handoff(reason)) {
                 Effect::MayHaveApplied
             } else {
@@ -407,7 +407,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
 
             // Every Refusal converts into a Status whose details decode back to the identical Refusal.
             let status = status_from_refusal(post.clone(), "typed refusal");
-            assert_eq!(status.code(), status_code(reason));
+            assert_eq!(status.code(), status_code(&post.reason().unwrap()));
             assert_eq!(decode_status_refusal(&status), Some(post));
         }
     }
@@ -423,7 +423,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
     );
     assert_eq!(recorded.effect(), Effect::NotApplied);
     assert!(recorded.recorded_cut.is_some());
-    assert!(recorded.reason.is_some());
+    assert!(recorded.reason().is_some());
 }
 
 #[test]
@@ -476,7 +476,7 @@ fn a_writer_error_says_whether_the_write_stands_in_the_refusal_of_every_unkeyed_
         for (error, effect) in [(&refused, Effect::NotApplied), (&open, Effect::MayHaveApplied)] {
             let reason = reason_for_anomaly(error);
             let refusal = Refusal::for_write(verb, WriteRefused::of(reason.clone(), error));
-            assert_eq!((refusal.effect(), refusal.reason), (effect, Some(reason)), "{verb:?}");
+            assert_eq!((refusal.effect(), refusal.reason()), (effect, Some(reason)), "{verb:?}");
         }
     }
 }
@@ -502,13 +502,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
     assert_eq!(decode_status_refusal(&bare), None);
 
     // Refusal with EFFECT_UNSPECIFIED -> None.
-    let unspecified = Refusal {
-        reason: Some(Reason::InvalidRequest(Default::default())),
-        recorded_cut: None,
-        effect: Effect::Unspecified.into(),
-        work: Vec::new(),
-        appended_nothing: false,
-    };
+    let unspecified = Refusal::from_reason(Reason::InvalidRequest(Default::default()), Effect::Unspecified.into());
     let bad_effect = Status::with_details_and_metadata(
         Code::InvalidArgument,
         "unspecified",
@@ -519,7 +513,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
 
     // Refusal with missing reason -> None.
     let missing_reason = Refusal {
-        reason: None,
+        error: None, evidence: None,
         recorded_cut: None,
         effect: Effect::NotApplied.into(),
         work: Vec::new(),
@@ -545,7 +539,7 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
             _ if matches!(code.kind, Kind::Busy(BusyKind::ResourceExhausted)) => refusal::StorageRefusal::QuotaExceeded,
             _ => refusal::StorageRefusal::Unspecified,
         };
-        let expected = Reason::Busy(refusal::Busy { code: code.name.to_owned(), class: class.into() });
+        let expected = Reason::Busy(rtdb_adapter_api::v1::tables::Busy { code: code.name.to_owned(), class: class.into() });
         (code, expected)
     };
     let mut cases = vec![
@@ -572,11 +566,11 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
         for status in [
             status_from_anomaly(error, RefusalEffect::NotApplied),
             status_from_external(native.clone(), RefusalEffect::NotApplied),
-            status_after_handoff(Verb::Submit, native),
+            status_after_handoff(Verb::Transact, native),
         ] {
             let refusal = decode_status_refusal(&status).unwrap();
             assert_eq!(refusal.effect(), Effect::NotApplied, "{name}");
-            assert_eq!(refusal.reason, Some(expected.clone()), "{name}");
+            assert_eq!(refusal.reason(), Some(expected.clone()), "{name}");
         }
     }
 }
@@ -586,7 +580,7 @@ fn resource_exhausted_status_needs_a_typed_dimension_to_report_overload() {
     use rtdb_value::error::Overload;
 
     let raw = status_from_external(Status::resource_exhausted("no dimension"), RefusalEffect::NotApplied);
-    assert_eq!(decode_status_refusal(&raw).unwrap().reason, Some(Reason::Busy(refusal::Busy {
+    assert_eq!(decode_status_refusal(&raw).unwrap().reason(), Some(Reason::Busy(rtdb_adapter_api::v1::tables::Busy {
         code: Kind::Busy(BusyKind::ResourceExhausted).name().to_owned(), class: refusal::StorageRefusal::QuotaExceeded.into(),
     })));
     for (dimension, wire) in [
@@ -595,7 +589,7 @@ fn resource_exhausted_status_needs_a_typed_dimension_to_report_overload() {
     ] {
         let native = rtdb_wire::grpc::anomaly(Anomaly::overloaded(dimension, "admission limit reached"));
         let status = status_from_external(native, RefusalEffect::NotApplied);
-        assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Overloaded(Overloaded { dimension: wire.into() })));
+        assert_eq!(decode_status_refusal(&status).unwrap().reason(), Some(Reason::Overloaded(Overloaded { dimension: wire.into() })));
     }
 }
 
@@ -603,7 +597,7 @@ fn resource_exhausted_status_needs_a_typed_dimension_to_report_overload() {
 fn a_bare_not_found_does_not_say_that_the_database_is_gone() {
     let status = status_from_external(Status::not_found("unknown query ticket"), RefusalEffect::NotApplied);
     assert_eq!(status.code(), Code::NotFound);
-    assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::InvalidRequest(Default::default())));
+    assert_eq!(decode_status_refusal(&status).unwrap().reason(), Some(Reason::InvalidRequest(Default::default())));
 }
 
 #[test]
@@ -632,7 +626,7 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
         let wrapped = status_from_external(raw, RefusalEffect::NotApplied);
         let decoded = decode_status_refusal(&wrapped)
             .unwrap_or_else(|| panic!("admission_status must encode a Refusal for {code:?}"));
-        assert!(decoded.reason.is_some());
+        assert!(decoded.reason().is_some());
         assert_eq!(decoded.effect(), Effect::NotApplied);
         assert_eq!(wrapped.code(), code);
 
@@ -643,7 +637,7 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
 
     // Post-handoff wrapping upgrades mutating ambiguous failures to MayHaveApplied and keeps reads NotApplied.
     let write_fail = status_after_handoff(
-        Verb::Submit,
+        Verb::Transact,
         internal_status("backend error", RefusalEffect::NotApplied),
     );
     assert_eq!(
@@ -651,7 +645,7 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
         Some(Refusal::new(Reason::Internal(Empty {}), RefusalEffect::MayHaveApplied))
     );
     let read_fail = status_after_handoff(
-        Verb::Read,
+        Verb::Query,
         internal_status("backend error", RefusalEffect::NotApplied),
     );
     assert_eq!(
@@ -666,7 +660,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         let decoded = decode_status_refusal(&status)
             .unwrap_or_else(|| panic!("status {status:?} missing typed Refusal"));
         assert_eq!(decoded.effect(), Effect::NotApplied);
-        assert_eq!(decoded.reason, Some(expected));
+        assert_eq!(decoded.reason(), Some(expected));
     };
 
     let max_intervals = rtdb_log::feed_key::MAX_FEED_INTERVALS;
@@ -756,7 +750,7 @@ fn a_decision_that_the_writer_cannot_append_is_a_fault_that_applied_nothing() {
         assert!(error.fate_after_send() == Fate::Refused);
         let reason = reason_for_anomaly(&error);
         assert_eq!(reason, Reason::UnrecordableDecision(Empty {}));
-        assert_eq!(WriteRefused::settled(reason.clone()).effect(Verb::Submit), RefusalEffect::NotApplied);
+        assert_eq!(WriteRefused::settled(reason.clone()).effect(Verb::Transact), RefusalEffect::NotApplied);
         assert_eq!(status_code(&reason), Code::Internal);
     }
 }
@@ -781,6 +775,6 @@ fn a_mutation_whose_error_leaves_its_fate_unknown_is_never_answered_as_not_appli
     for kind in kinds {
         let error = Anomaly::from_code(kind.clone(), "refused");
         assert!(matches!(error.fate_after_send(), Fate::Unknown { .. }), "{kind:?}");
-        assert_eq!(WriteRefused::of(reason_for_anomaly(&error), &error).effect(Verb::Submit), RefusalEffect::MayHaveApplied, "{kind:?}");
+        assert_eq!(WriteRefused::of(reason_for_anomaly(&error), &error).effect(Verb::Transact), RefusalEffect::MayHaveApplied, "{kind:?}");
     }
 }

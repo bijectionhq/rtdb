@@ -417,7 +417,7 @@ impl ServerDriver {
         let mut analytical_router = None;
         if let Some(settings) = &config.grpc {
             let (handle, driver) = rtdb_grpc::server::ServerDriver::new(cancellation.child_token());
-            // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin`
+            // `rtdb.v1.Rtdb`, `rtdb.admin.v1.Admin`
             // and Flight SQL share one gRPC server, routed by path; all but Flight SQL, which admits inside its session protocol, pass the
             // shared gRPC admission.
             let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(effects.monotonic()));
@@ -426,25 +426,25 @@ impl ServerDriver {
                 Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), cancellation.child_token(),
                 rtdb_grpc::server::MAXIMUM_CONCURRENT_CALLS,
             );
-            let data = rtdb_adapter_services::data::service::DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match pool_data {
+            let data = rtdb_adapter_services::data::service::RtdbService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match pool_data {
                 Some(pool) => rtdb_adapter_services::data::service::DataRoutes::Pool(pool),
                 None => rtdb_adapter_services::data::service::DataRoutes::Catalog,
             }, admission.bearers().cloned(), settings.typed_read_time);
-            let cell = rtdb_adapter_services::cell::service::CellService::new(
+            let cell = rtdb_adapter_services::cell::service::Observations::new(
                 rtdb_adapter_services::cell::service::CellRoutes {
                     lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(),
                     recovery_coverage,
                 },
             );
             #[cfg(feature = "native-api")]
-            {
+            let data = {
                 let native = rtdb_native_api::grpc::NativeService::new(sessions.clone(), settings.page_token_ttl);
                 let native = match exact_replicas {
                     Some(resolver) => native.with_exact_replicas(resolver),
                     None => native,
                 };
-                router.register_admitted(admission.admit(native));
-            }
+                data.with_statements(native)
+            };
             let admin = rtdb_adapter_services::admin::AdminService::new(rtdb_adapter_services::admin::AdminRoutes {
                 retention: Some(data.clone()),
                 lifecycle: config.adapter_lifecycle.clone().map(|lifecycle| {
@@ -453,10 +453,9 @@ impl ServerDriver {
                 authority: config.database_admin.clone(),
             });
             rtdb_adapter_server::AdapterServer {
-                data: admission.admit(data),
+                rtdb: admission.admit(data),
                 directory: admission.admit(cell.peer_directory()),
-                cell: admission.admit(cell),
-                admin: admission.admit(admin),
+                admin: admission.admit(admin.with_observations(cell)),
             }.register(&mut router);
             #[cfg(feature = "flight-sql")]
             if let Some(flight_settings) = &settings.flight_sql {

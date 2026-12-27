@@ -1,53 +1,8 @@
 //! Status details shared by the adapter codec and request admission.
 //!
-//! A client that needs no more than what became of its request reads [`storage::outcome_class`].
-//! The tables below are for one that also reads the fact beside a refusal.
-//!
-//! # Refusals that the caller can cure
-//!
-//! An `InvalidRequest` without a `Remedy` is never repeated. With one, `Remedy.repeat` says what is safe:
-//!
-//! - `AS_IT_IS`: the same request can succeed later, and to send it again does no harm.
-//! - `WITH_OTHER_VALUES`: the same request is refused each time, so change what the cause names.
-//!
-//! `rtdb.error.v1.Error` of the native service carries the same remedy. A node of an earlier build sends none.
-//!
-//! | Code | Reason and cause | Repeat | What to do |
-//! |---|---|---|---|
-//! | `rtdb/pin-expiry` | `InvalidRequest`, `PIN_END_TOO_EARLY` | with other values | Ask for an end later than `earliest_until_micros` by more than a call can take. |
-//! | `rtdb/pin-expiry` | `InvalidRequest`, `PIN_SETTLED` | as it is | Repeat: the hold was settled, and the repeat places a new one. |
-//! | `rtdb/pin-out-of-window` | `OutOfWindow` | with other values | Ask for an end from `earliest_until_micros` to `latest_until_micros`, as far as they are set. |
-//! | `rtdb.multi/floor-past-head` | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Wait until the head reaches the position, or raise to `greatest_position` at most. |
-//! | an acknowledgement of a change cursor above the head | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Acknowledge only a cut that the feed has sent. No position is told. |
-//! | `rtdb.multi/restore-target` | `InvalidRequest`, `RESTORE_PAST_HEAD` | with other values | Restore to `greatest_position` at most, under a new retry key: under a suspension the refused order is given up. |
-//! | `rtdb.multi/restore-cut` | `InvalidRequest` without a remedy | never | The cut names a time that is not its own. Read the cut again. |
-//! | `rtdb/head-moved` from a resume or a terminal seal at another cut | `HeadMoved` | with other values | Go on from `head`, if the move is one the caller accepts, under a new retry key. |
-//! | `rtdb/head-moved` from another seal that won | `Busy` with this code | as it is | The order did nothing. Send it again under the same retry key. |
-//! | `rtdb/head-moved` from an operator's restore | `InvalidRequest`, `LAST_COMMIT_OUTDATED` | with other values | Look at the database again, and name its last commit. |
-//! | `rtdb/basis-ahead` | `Busy` with this code | as it is | A read or a fork names a cut past the head. Wait until the head reaches it. A restore or a fork as of a time can also meet it where that time is not settled yet: ask again in a second. |
-//! | a read that goes on from an earlier page, whose cut, erase state or index is no longer the one of that page | `RankedContinuationStale` | with other values | Begin the read again, without the cursor. The cause is not told, and only the log of the server has it. |
-//! | `rtdb/page-token-expired` | native service only, `PAGE_TOKEN_EXPIRED` | with other values | Start the walk again, without the token. |
-//! | `rtdb/snapshot-before-floor` | sessions only, `CUT_BEFORE_FLOOR` | with other values | Read at `least_position` or after it. |
-//! | `rtdb.multi/receipt-skew` | `InvalidRequest`, `KEY_FROM_FUTURE` | as it is | Correct the clock that dates the retry keys. Then wait until the time of the key. Use a new key only after `EFFECT_NOT_APPLIED`: another node can have taken an earlier attempt. |
-//! | `rtdb.adapter/subscription-cursor`, and a route feed cursor ahead of the journal | `InvalidRequest`, `CURSOR_UNUSABLE` | with other values | Subscribe without the cursor, or take a new route snapshot and go on from its position. A request without a starting cut or with a malformed id has no remedy. |
-//! | `rtdb.cell/drop-restore` | `InvalidRequest`, `HOLDS_OVER_RESTORE` | with other values | Decide about the legal holds as the restore `restore_id` leaves them, and send that id in `hidden_restore_id` under a new retry key. Without an id no restore hides the head any more: look at the holds again and name none. |
-//! | `rtdb.multi/terminal-retention` | `InvalidRequest`, `RETENTION_TOO_LONG` | with other values | Ask for at most `greatest_retain_seconds`, under a new retry key. |
-//! | an erase in an ancestor of the fork during a feed's read | `ReadOvertaken` | as it is | Open the feed again at the same cursor. Read the rows that you keep again first. |
-//! | an erase id from before the birth of a fork, of a successor or of a replacement, for which nothing kept speaks here | `ErasureIssuedByAncestor` | with other values | Ask the database that is named, if it lives. An erase of the same units that is ordered here has its own receipt. |
-//! | `rtdb/stale-work-bound-lowered` | native service only, `BOUND_LOWERED` | with other values | Read the bound, and name one that is not below it under a new retry key. |
-//! | `rtdb.adapter/database-end-not-current`, `rtdb.adapter/regional-head-not-current` | never on the wire: [`crate::evidence`] returns them to its caller | with other values | Ask for the statement again, with a new challenge. |
-//! | `rtdb.adapter/unread-answer` | never sent: a client answers it for a reply with a field that it does not have | as it is | Ask what became of a write under its retry key, with a client that has the field. |
-//!
-//! # Refusals that are never repeated, on purpose
-//!
-//! | Code | Why no remedy is told |
-//! |---|---|
-//! | `rtdb.multi/loss-refuted` | Nothing was lost, and the database stands. Go on with it. |
-//! | `rtdb.adapter/clock-refused` | The time of the batch was outside the window that the request named, or the clock was at its end. The refusal is recorded under the retry key, and a repeat answers it again. |
-//! | `rtdb/fence-rebuild-conflict` | The rebuild or the member is bound to other coordinates for good. Another value could take over the work of someone else, so look at the census first. |
-//! | `rtdb/fenced` | Another holder has the fence. Only a new claim can go on, and the holder decides that. |
-//! | `rtdb.multi/standing-state` | The database has ended, or is not in the state that the order needs. A resume whose epoch has retired is refused the same way until the head moves. |
-//! | an invalid page, continuation or witness token | A token names the generation of its key in the clear, so a forger can name any. A token whose key is gone is therefore refused like a forged one. |
+//! Every refusal carries the same caller class as the gRPC error header.
+//! A recorded rejection also binds the writer's cut and decision evidence.
+//! The effect covers all attempts under the original key, while appended_nothing covers this call alone.
 
 mod anomaly;
 mod received;
@@ -66,12 +21,12 @@ use prost::Message;
 use rtdb_value::error::Anomaly;
 use rtdb_wire::status::{Code, Status};
 
-use crate::data::v1::{Refusal, RefusalEffect, refusal::{self, Reason}};
+use crate::v1::tables::{Refusal, RefusalEffect, Reason, refusal::{self}};
 use crate::evidence::retired_wire;
 
 pub fn invalid_request_status(message: impl Into<String>) -> Status {
     let refusal = Refusal::new(Reason::InvalidRequest(Default::default()), RefusalEffect::NotApplied);
-    Status::with_details(Code::InvalidArgument, message, refusal.encode_to_vec().into())
+    rtdb_wire::status::anomaly_with_details(Anomaly::from_code(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(), message.into()), refusal.encode_to_vec().into())
 }
 
 /// Refuses a request for a field that it leaves out or that cannot be read, and names the field.
@@ -85,7 +40,8 @@ pub fn unread_field_status(message: &str, number: u32) -> Status {
     let refusal = Refusal::new(Reason::InvalidRequest(refusal::InvalidRequest {
         unread: Some(refusal::UnreadField { message: message.to_owned(), number }), ..Default::default()
     }), RefusalEffect::NotApplied);
-    Status::with_details(Code::InvalidArgument, format!("Field {number} of {message} is not one that this build reads"),
+    rtdb_wire::status::anomaly_with_details(Anomaly::from_code(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+        format!("Field {number} of {message} is not one that this build reads")),
         refusal.encode_to_vec().into())
 }
 
@@ -95,13 +51,13 @@ pub fn decode_refusal(status: &Status) -> Result<Option<Refusal>, Status> {
         return Ok(None);
     }
     let refusal = retired_wire::decode_refusal(status.details())?;
-    let effect = crate::message_step::status_effect(refusal.reason.is_some(), refusal.effect);
+    let effect = crate::message_step::status_effect(refusal.reason().is_some(), refusal.effect);
     Ok(effect.map(|_| refusal))
 }
 
 pub(crate) fn extension_refusal(error: Anomaly) -> Status {
     let reason = match refusal_step::evidence_feature(&error.kind, error.code.name) {
-        Some(feature) => Reason::Unsupported(refusal::Unsupported { feature: feature.to_owned() }),
+        Some(feature) => Reason::Unsupported(crate::v1::tables::Unsupported { feature: feature.to_owned() }),
         None => Reason::InvalidRequest(Default::default()),
     };
     let refusal = Refusal::new(reason, RefusalEffect::MayHaveApplied);
@@ -122,8 +78,8 @@ mod tests {
             let refusal = Refusal::decode(status.details()).unwrap();
             assert_eq!(refusal.effect(), refusal::Effect::MayHaveApplied);
             match kind {
-                Kind::Unsupported(_) => assert!(matches!(refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == name)),
-                _ => assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_)))),
+                Kind::Unsupported(_) => assert!(matches!(refusal.reason(), Some(Reason::Unsupported(feature)) if feature.feature == name)),
+                _ => assert!(matches!(refusal.reason(), Some(Reason::InvalidRequest(_)))),
             }
         }
     }
@@ -137,11 +93,11 @@ mod tests {
             let mut value = Refusal::new(Reason::InvalidRequest(Default::default()), effect);
             assert_eq!(value.effect(), refusal::Effect::from(effect));
             assert_eq!(decode(&value).as_ref(), Some(&value));
-            value.reason = None;
+            value.error = None;
             assert!(decode(&value).is_none());
         }
         for effect in [i32::MIN, 0, 3, i32::MAX] {
-            let value = Refusal { effect, reason: Some(Reason::InvalidRequest(Default::default())), ..Default::default() };
+            let value = Refusal::from_reason(Reason::InvalidRequest(Default::default()), effect);
             assert!(decode(&value).is_none());
         }
     }

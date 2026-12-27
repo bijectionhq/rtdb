@@ -24,11 +24,12 @@ pub use rtdb_typed_model::{changes, fence, filter, interest, model, query, submi
 pub use rtdb_typed_model::{read::AdapterRow, recorded_answer::AnswerObservation, view::{ViewContent, ViewDef, ViewKind}};
 pub use rtdb_domain::{scope, table_versions, typed_tables};
 pub use rtdb_value::{hash::Digest, key_range::KeyRange};
-pub use rtdb_typed_model::submit::{EraseUnits, Mutation, Refusal, Submit};
+pub use rtdb_typed_model::submit::{EraseUnits, Mutation, Submit};
+pub use rtdb_value::error::ErrorClass;
 pub use {rtdb_value::{coord::{DatabaseId, LogId, Version}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};
-pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
+pub use decision::{Applied, Decision, Rejection, Settlement, SubmitError, closing_request};
 pub use evidence::{CommitProof, CommitProver, CommitReceipt, CutRecord, CutWriter, VerifiedCut, Verify};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use interests::{COMMANDS_IN_FLIGHT, CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
@@ -116,7 +117,7 @@ pub trait Database: Send + Sync {
     /// excludes the other. An error settles nothing, and the call can be repeated. Give the request exactly as it was sent.
     async fn settle(&self, request: &Submit) -> Result<Settlement, Anomaly> {
         match self.submit(&closing_request(request)).await {
-            Ok(Decision::Refused { refusal: Refusal::KeyConflict, .. }) => {},
+            Ok(Decision::Refused { refusal, .. }) if refusal.key_occupied() => {},
             closing => return decision::closed(closing),
         }
         decision::recovered(self.submit(request).await)

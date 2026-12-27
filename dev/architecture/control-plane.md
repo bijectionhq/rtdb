@@ -637,7 +637,7 @@ A capability's footprint or census read of a covered database that another pool 
 The router refreshes a binding through `rtdb.peer.v1.PeerPort/Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable. That too is told only to a grant that covers the birth key: route, scope and footprint questions judge coverage before they read the name or the head, and answer any other grant `Unauthorized`.
 A grant that covers the birth key and whose pool ceiling does not cover the serving pool is answered `Unauthorized { outside_pool_ceiling }`, which names no pool and says that a wider ceiling helps (`address_step::pool_told`).
 A capability of any pool of the cell reads it under Read on the database's birth key, a configured principal under Read on its name.
-The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
+The surfaces render it typed: `rtdb.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
 
 ### Who ends a state that asks the caller again
 
@@ -1251,7 +1251,7 @@ SealTerminal with a single successor stays refused for everybody: it ends a data
 
 Drop receives the admitted scope and records its writer epoch with the original caller label.
 An operator's `Drop` and `DeleteDatabase` name the writer epoch too (`writer_epoch`), and an order without one is refused (`rtdb.cell/drop-writer`).
-The operator suspends the database with `rtdb.cell.v1` `Suspend`, looks at its legal holds, and then orders the drop with the epoch in the suspension receipt.
+The operator suspends the database with `rtdb.admin.v1` `Suspend`, looks at its legal holds, and then orders the drop with the epoch in the suspension receipt.
 A database that was resumed or replaced in between refuses the drop, and the operator starts again ([erasure](erasure.md)).
 That refusal is `WriterEpochStale` with the scope that is suspended, or the scope of the head if nothing suspends it, and the same order is refused again.
 A quarantined database cannot be suspended, and `read_quarantine` answers the epoch that its drop names.
@@ -1312,8 +1312,8 @@ Each step is an order of the desk. Its retry key has the time of the caller's ke
 A refused restore is followed by the resume before it is answered, so the database serves as before. The resume follows a head that an erase moved, up to 8 times.
 Only a call that was cut short, or that is answered as open, can leave the database suspended. The same request ends that. An administrator can also read the suspension and resume it.
 An account that the birth of the database names restores it as its custodian, because no capability reaches what an account created. For any other account the call restores a standalone database alone, and a managed one is `Forbidden`.
-`ForkDatabase` is the desk's fork in one step, which binds the name and keeps the parent's audience. A filtered fork, a fork for another audience and one that takes its parent's place stay orders of `rtdb.cell.v1` under a capability.
-`rtdb.admin.v1.Admin/DeleteDatabase` returns the database name, the encoded `rtdb.cell.v1.Dropped` reply and the unreadability deadline copied from that reply.
+`ForkDatabase` is the desk's fork in one step, which binds the name and keeps the parent's audience. A filtered fork, a fork for another audience and one that takes its parent's place stay orders of `rtdb.admin.v1` under a capability.
+`rtdb.admin.v1.Admin/DeleteDatabase` returns the database name, the encoded `rtdb.admin.v1.Dropped` reply and the unreadability deadline copied from that reply.
 With `cascade_forks` it ends the database and every database that descends from it (`lifecycle/family.rs`). It is built and unverified.
 The decision is one write: the End of the root selects a drop record that says so (`DropOrigin::cascade_forks`), so the whole tree is decided or nothing is. What follows carries it out.
 Before that write the pool asks for every member of the tree. If it cannot answer for one, because another pool serves it, the order is refused with `rtdb.cell/family-elsewhere` and nothing has ended.
@@ -1502,7 +1502,7 @@ This section records the endgame and the cutover that reaches it; each stage lan
 
 | Plane | Who connects | Authentication | Serves |
 | --- | --- | --- | --- |
-| Client | applications, tools, the edge's pgwire splice | TLS under the node's own identity, SNI names the pool; credentials, capability chains or a possession-only client key per call | pgwire (ALPN `postgresql`), and on ALPN `h2`: `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.admin.v1` and Flight SQL |
+| Client | applications, tools, the edge's pgwire splice | TLS under the node's own identity, SNI names the pool; credentials, capability chains or a possession-only client key per call | pgwire (ALPN `postgresql`), and on ALPN `h2`: `rtdb.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.admin.v1` and Flight SQL |
 | Peer | same-cell nodes, workers, followers, control and the ingress | mutual TLS under cell-issued process identities; the ALPN names the protocol and the certificate's cell, pool and role decide admission | framed `rtdb.peer.cell.v2` (between data pools: only requests for dues, recovery images and their refresh), pool relay, routed ingress, idle owner, membership gossip, peer cache, `rtdb.maintenance.v1` and jobs |
 | Operator | operators and their automation | mutual TLS under an operator identity (see [trust](trust.md)) | `rtdb.operator.v1` and `rtdb.admin.v1.RegionAdmin`, served only by control |
 | Probe | load balancers and orchestrators | none; it carries no data | `/healthz/started`, `/healthz/alive`, `/healthz/ready` |
@@ -1657,7 +1657,7 @@ The sealed `Probe` routes return fixed HTTP responses and have no access to the 
 | 2 | Member records advertise the client address; the edge's `nodeClientPort` goes | done |
 | 3 | Peer cache and jobs become peer-listener ALPNs; `peerCachePort` and the worker job port go | done |
 | 4 | One edge port; `flightListen` goes | done |
-| 5 | Operator identity class and the `rtdb.operator.v1` package; operator RPCs leave `rtdb.cell.v1`, `rtdb.admin.v1`, `rtdb.data.v1` and the framed peer protocol | done |
+| 5 | Operator identity class and the `rtdb.operator.v1` package; operator RPCs leave `rtdb.admin.v1`, `rtdb.admin.v1`, `rtdb.v1` and the framed peer protocol | done |
 | 6 | Process-owned probe listener and removal of `/metrics`. | done |
 
 ## Deployment roots

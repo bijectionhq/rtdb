@@ -111,5 +111,5 @@ These bytes have no version of their own. The object that holds them has one, an
 | Cell peers | protocol string `rtdb.peer.cell.v2`, compared before the frame is decoded |
 | Gossip | `rtdb.peer.gossip.v4`, compared before the frame is decoded |
 | TLS services | ALPN `rtdb-maintenance/1`, `rtdb-adapter/1`, `rtdb-pool-http2/1`, `rtdb-idle-owner/1`, `rtdb-membership/4`, `rtdb-jobs/1`, `rtdb-cache/1` |
-| gRPC | the package in the method path: `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.peer.v1` and the others in `rust/proto` |
+| gRPC | the package in the method path: `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and the others in `rust/proto` |
 | Pool feed position | `rtdb/pool-feed-pos/v3` |

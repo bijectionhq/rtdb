@@ -2,7 +2,7 @@
 //! beside the conclusion for a caller that keeps it.
 use bytes::Bytes;
 use rtdb_adapter_api::{
-    cell::v1 as cell, data::v1 as proto,
+    admin::observation::v1 as cell, v1::tables as proto,
     evidence::lineage::LineageEvidence,
 };
 use rtdb_client_api::evidence::{
@@ -130,7 +130,7 @@ impl HostedDatabase {
         };
         self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
-            let mut client = self.connections.cell(self.connections.turn());
+            let mut client = self.connections.admin(self.connections.turn());
             let mut read = match client.heads(request).await.map_err(answers::failed)?.into_inner().outcome.ok_or_else(malformed)? {
                 cell::heads_reply::Outcome::Read(read) => read,
                 cell::heads_reply::Outcome::Refusal(refusal) => return Err(answers::rejection(&refusal)),
@@ -165,7 +165,7 @@ impl HostedDatabase {
             let request = self.admitted(cell::RestoreChainRequest {
                 database_id: self.id_bytes(), from_marker: Some(from), writer_epoch: None,
             }).await?;
-            let mut client = self.connections.cell(self.connections.turn());
+            let mut client = self.connections.admin(self.connections.turn());
             match client.restore_chain(request).await.map_err(answers::failed)?.into_inner().outcome.ok_or_else(malformed)? {
                 cell::restore_chain_reply::Outcome::Page(page) => Ok(page),
                 cell::restore_chain_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),

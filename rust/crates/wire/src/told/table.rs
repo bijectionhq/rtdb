@@ -22,13 +22,13 @@ verus! {
 
 /// Tags reserved for evidence that cannot be checked by this build.
 pub open spec fn excluded_fields(message: Seq<char>) -> Seq<u32> {
-    if message == ".rtdb.cell.v1.RestoreDone"@ { seq![7u32, 8, 9, 10, 11] }
-    else if message == ".rtdb.data.v1.CutCertificate"@ { seq![17u32] }
-    else if message == ".rtdb.data.v1.ReadPage"@ || message == ".rtdb.cell.v1.PoolWatchHead"@ { seq![12u32, 13] }
-    else if message == ".rtdb.data.v1.OwnerFrame.Sealed"@ { seq![3u32, 4, 5] }
-    else if message == ".rtdb.data.v1.Applied"@ { seq![14u32] }
-    else if message == ".rtdb.cell.v1.HeadEvidence"@ { seq![14u32, 15] }
-    else if message == ".rtdb.cell.v1.ForkBirthEvidence"@ { seq![3u32] }
+    if message == ".rtdb.admin.observation.v1.RestoreDone"@ { seq![7u32, 8, 9, 10, 11] }
+    else if message == ".rtdb.v1.tables.CutCertificate"@ { seq![17u32] }
+    else if message == ".rtdb.v1.tables.ReadPage"@ || message == ".rtdb.peer.directory.v1.PoolWatchHead"@ { seq![12u32, 13] }
+    else if message == ".rtdb.v1.tables.OwnerFrame.Sealed"@ { seq![3u32, 4, 5] }
+    else if message == ".rtdb.v1.tables.Applied"@ { seq![14u32] }
+    else if message == ".rtdb.admin.observation.v1.HeadEvidence"@ { seq![14u32, 15] }
+    else if message == ".rtdb.admin.observation.v1.ForkBirthEvidence"@ { seq![3u32] }
     else { Seq::empty() }
 }
 
@@ -37,13 +37,13 @@ pub open spec fn excluded_fields(message: Seq<char>) -> Seq<u32> {
 /// Numbers of a placed certificate, selected by the full protobuf name including its leading dot.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ =~= excluded_fields(message@)))]
 pub fn adapter_extensions(message: &str) -> &'static [u32] {
-    if message == ".rtdb.cell.v1.RestoreDone" { &[7, 8, 9, 10, 11] }
-    else if message == ".rtdb.data.v1.CutCertificate" { &[17] }
-    else if message == ".rtdb.data.v1.ReadPage" || message == ".rtdb.cell.v1.PoolWatchHead" { &[12, 13] }
-    else if message == ".rtdb.data.v1.OwnerFrame.Sealed" { &[3, 4, 5] }
-    else if message == ".rtdb.data.v1.Applied" { &[14] }
-    else if message == ".rtdb.cell.v1.HeadEvidence" { &[14, 15] }
-    else if message == ".rtdb.cell.v1.ForkBirthEvidence" { &[3] }
+    if message == ".rtdb.admin.observation.v1.RestoreDone" { &[7, 8, 9, 10, 11] }
+    else if message == ".rtdb.v1.tables.CutCertificate" { &[17] }
+    else if message == ".rtdb.v1.tables.ReadPage" || message == ".rtdb.peer.directory.v1.PoolWatchHead" { &[12, 13] }
+    else if message == ".rtdb.v1.tables.OwnerFrame.Sealed" { &[3, 4, 5] }
+    else if message == ".rtdb.v1.tables.Applied" { &[14] }
+    else if message == ".rtdb.admin.observation.v1.HeadEvidence" { &[14, 15] }
+    else if message == ".rtdb.admin.observation.v1.ForkBirthEvidence" { &[3] }
     else { &[] }
 }
 
@@ -92,14 +92,14 @@ mod tests {
     #[test]
     fn certificate_tags_override_their_descriptor_only_in_the_named_message() {
         let cases: &[(&str, &[u32])] = &[
-            (".rtdb.data.v1.CutCertificate", &[17]),
-            (".rtdb.data.v1.ReadPage", &[12, 13]),
-            (".rtdb.data.v1.OwnerFrame.Sealed", &[3, 4, 5]),
-            (".rtdb.data.v1.Applied", &[14]),
-            (".rtdb.cell.v1.PoolWatchHead", &[12, 13]),
-            (".rtdb.cell.v1.HeadEvidence", &[14, 15]),
-            (".rtdb.cell.v1.ForkBirthEvidence", &[3]),
-            (".rtdb.cell.v1.RestoreDone", &[7, 8, 9, 10, 11]),
+            (".rtdb.v1.tables.CutCertificate", &[17]),
+            (".rtdb.v1.tables.ReadPage", &[12, 13]),
+            (".rtdb.v1.tables.OwnerFrame.Sealed", &[3, 4, 5]),
+            (".rtdb.v1.tables.Applied", &[14]),
+            (".rtdb.peer.directory.v1.PoolWatchHead", &[12, 13]),
+            (".rtdb.admin.observation.v1.HeadEvidence", &[14, 15]),
+            (".rtdb.admin.observation.v1.ForkBirthEvidence", &[3]),
+            (".rtdb.admin.observation.v1.RestoreDone", &[7, 8, 9, 10, 11]),
         ];
         for &(name, tags) in cases {
             let excluded = adapter_extensions(name);

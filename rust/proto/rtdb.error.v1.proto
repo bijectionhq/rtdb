@@ -2,7 +2,6 @@ syntax = "proto3";
 package rtdb.error.v1;
 
 import "google/protobuf/duration.proto";
-import "google/protobuf/empty.proto";
 
 // Whether the operation may have taken effect before failing (DEVIATIONS Amendment 9).
 // NOT_APPLIED does not speak of an earlier send of a keyed write that is still on its way.
@@ -36,240 +35,35 @@ enum LimitKind {
   LIMIT_KIND_SERIES_BYTES = 17;
 }
 
-// Closed Foundation error kind hierarchy.
+// A caller acts on this class and the outcome effect. Diagnostic text is for logs only.
 enum ErrorKind {
   ERROR_KIND_UNSPECIFIED = 0;
-  ERROR_KIND_INCORRECT_INVALID = 1;
-  ERROR_KIND_INCORRECT_PROTOCOL_VIOLATION = 2;
-  ERROR_KIND_INCORRECT_TRANSACTION_CHARACTERISTICS_FIXED = 3;
-  ERROR_KIND_INCORRECT_NUMERIC_VALUE_OUT_OF_RANGE = 4;
-  ERROR_KIND_INCORRECT_INPUT_OUT_OF_ORDER = 5;
-  ERROR_KIND_INCORRECT_GRAMMAR_REJECTED = 6;
-  ERROR_KIND_INCORRECT_INVALID_ENTITY_ID = 7;
-  ERROR_KIND_INCORRECT_UNINDEXED_TX = 8;
-  ERROR_KIND_INCORRECT_INVALID_ARG_TEXT = 9;
-  ERROR_KIND_INCORRECT_INVALID_ARG_BINARY = 10;
-  ERROR_KIND_INCORRECT_UNKNOWN_BASIS = 11;
-  ERROR_KIND_INCORRECT_LIMIT_EXCEEDED = 12;
-  ERROR_KIND_UNSUPPORTED = 13;
-  ERROR_KIND_NOT_FOUND = 14;
-  ERROR_KIND_NOT_FOUND_DATABASE = 15;
-  ERROR_KIND_NOT_FOUND_TABLE = 16;
-  ERROR_KIND_NOT_FOUND_MISSING_OBJECT = 17;
-  ERROR_KIND_FORBIDDEN_PERMISSION_DENIED = 18;
-  ERROR_KIND_FORBIDDEN_AUTHENTICATION_FAILED = 19;
-  ERROR_KIND_FORBIDDEN_NO_MATCHING_RULE = 20;
-  ERROR_KIND_CONFLICT = 21;
-  ERROR_KIND_CONFLICT_OPTIMISTIC = 22;
-  ERROR_KIND_CONFLICT_SERIALIZATION_FAILURE = 23;
-  ERROR_KIND_CONFLICT_ASSERT_FAILED = 24;
-  ERROR_KIND_CONFLICT_PREPARED_QUERY_OUT_OF_DATE = 25;
-  ERROR_KIND_CONFLICT_READ_EXPIRED = 26;
-  ERROR_KIND_CONFLICT_KEY_CONFLICT = 27;
-  ERROR_KIND_CONFLICT_SUSPENDED = 28;
-  ERROR_KIND_CONFLICT_HEAD_MOVED = 29;
-  ERROR_KIND_CONFLICT_CUT_UNDONE = 30;
-  ERROR_KIND_BUSY = 31;
-  ERROR_KIND_BUSY_OVERLOADED = 32;
-  ERROR_KIND_BUSY_RESOURCE_EXHAUSTED = 33;
-  ERROR_KIND_BUSY_BASIS_AHEAD = 34;
-  ERROR_KIND_BUSY_ERASURE_PENDING = 35;
-  ERROR_KIND_UNAVAILABLE = 36;
-  ERROR_KIND_UNAVAILABLE_STOPPING = 37;
-  ERROR_KIND_UNAVAILABLE_PEER_IO = 38;
-  ERROR_KIND_UNAVAILABLE_TERMINAL_UNSEALED = 39;
-  ERROR_KIND_UNAVAILABLE_READ_RESTARTS_EXHAUSTED = 40;
-  ERROR_KIND_INTERRUPTED_CANCELLED = 41;
-  ERROR_KIND_INTERRUPTED_DEADLINE_EXCEEDED = 42;
-  ERROR_KIND_INTERRUPTED_COMPLETION_UNKNOWN = 43;
-  ERROR_KIND_FAULT_INTERNAL = 44;
-  ERROR_KIND_FAULT_CORRUPT_OBJECT = 45;
-  ERROR_KIND_ROUTE_GONE = 46;
-  ERROR_KIND_ROUTE_NOT_HERE = 47;
-  ERROR_KIND_ROUTE_WRITER_CLOSING = 48;
-  ERROR_KIND_ROUTE_NO_WRITER = 49;
-  reserved 50;
-  reserved "ERROR_KIND_INCORRECT_NOT_ERASABLE";
-  ERROR_KIND_INCORRECT_INVALID_PREDICATE = 51;
-  ERROR_KIND_INCORRECT_PIN_CONFLICT = 52;
-  ERROR_KIND_INCORRECT_OUT_OF_WINDOW = 53;
-  ERROR_KIND_NOT_FOUND_KEY_EXPIRED = 54;
-  ERROR_KIND_NOT_FOUND_CUT_RETIRED = 55;
-  ERROR_KIND_NOT_FOUND_CUT_UNSEALABLE = 56;
-  ERROR_KIND_NOT_FOUND_INCOMPLETE_HISTORY = 57;
-  ERROR_KIND_FORBIDDEN_OUT_OF_SCOPE = 58;
-  ERROR_KIND_CONFLICT_FENCED = 60;
-  ERROR_KIND_CONFLICT_WRITER_EPOCH_STALE = 61;
-  ERROR_KIND_CONFLICT_QUARANTINED = 62;
-  ERROR_KIND_CONFLICT_NAME_TAKEN = 63;
-  reserved 67;
-  reserved "ERROR_KIND_CONFLICT_SOURCE_STALE";
-  ERROR_KIND_FAULT_KEY_LOST = 68;
-  ERROR_KIND_FAULT_REGRESSED = 69;
-  ERROR_KIND_INTERRUPTED_EQUIVOCATED = 70;
-  ERROR_KIND_UNAVAILABLE_KEY_MISSING = 71;
-  ERROR_KIND_UNAVAILABLE_OUTCOME_UNKNOWN = 72;
-  // The database left the addressed pool; RouteRefusal.moved names where it is now.
-  ERROR_KIND_ROUTE_MOVED = 73;
-  ERROR_KIND_INCORRECT_NOT_DISPOSED = 74;
-  ERROR_KIND_INCORRECT_NOT_ENDED = 75;
-  ERROR_KIND_NOT_FOUND_NO_HEAD = 76;
-  reserved 77;
-  reserved "ERROR_KIND_CONFLICT_READ_FENCE_ADVANCED";
-  ERROR_KIND_CONFLICT_LEDGER_OVERTAKEN = 78;
-  ERROR_KIND_CONFLICT_CLOCK_REFUSED = 79;
-  ERROR_KIND_CONFLICT_SUCCESSOR_MOVED = 80;
-  ERROR_KIND_CONFLICT_LOSS_REFUTED = 81;
-  ERROR_KIND_CONFLICT_STANDING_STATE = 82;
-  ERROR_KIND_BUSY_FLUSH_PRESSURE = 83;
-  ERROR_KIND_BUSY_LOG_FULL = 84;
-  ERROR_KIND_BUSY_NEED_READS = 85;
-  ERROR_KIND_BUSY_UNCERTIFIED_COVERAGE = 86;
-  ERROR_KIND_BUSY_PARK_UNSETTLED = 87;
-  ERROR_KIND_UNAVAILABLE_LOG_UNAVAILABLE = 88;
-  ERROR_KIND_UNAVAILABLE_SEGMENT_EXPIRED = 89;
-  ERROR_KIND_FAULT_PLAIN_COMMITMENT = 90;
-  ERROR_KIND_FAULT_NON_ERASE_RECORD = 91;
-  ERROR_KIND_FAULT_DISPOSED_MARK_LOST = 92;
-  ERROR_KIND_FAULT_ERASURE_INCIDENT = 93;
-  // The write lands a row whose units include a unit an erase at or before its position closed; Error.erased_unit
-  // names it. Nothing was applied, and the same write is refused again.
-  ERROR_KIND_CONFLICT_ERASED = 94;
-  // The request needs a persisted schema this node cannot read yet; a node that reads it takes the request.
-  ERROR_KIND_UNSUPPORTED_BEHIND_SCHEMA = 95;
-  // The write lands a row already expired at its commit time. Nothing was applied, and the same write is refused again.
-  ERROR_KIND_CONFLICT_EXPIRED = 96;
-  reserved 97;
-  reserved "ERROR_KIND_CONFLICT_SHARD_STALE";
-  // Home refused a shard's batch that missed its admission deadline. Nothing was applied.
-  ERROR_KIND_CONFLICT_SHARD_LATE = 98;
-  reserved 99;
-  reserved "ERROR_KIND_CONFLICT_SHARD_ANCHOR_ELSEWHERE";
-  // The answering node does not own what the request names; the caller asks the owner.
-  ERROR_KIND_FORBIDDEN_NOT_OWNER = 100;
-  reserved 101;
-  reserved "ERROR_KIND_CONFLICT_SHARD_MOVED";
-  ERROR_KIND_CONFLICT_GLOBAL_CHANGED = 102;
-  reserved 103 to 119;
-  ERROR_KIND_CONFLICT_POOL_NOT_EMPTY = 121;
-  ERROR_KIND_CONFLICT_POOL_CLOSED = 122;
-  ERROR_KIND_CONFLICT_GRANT_ROOT_ROTATION_STALE = 123;
-  ERROR_KIND_FORBIDDEN_GRANT_ROOT_ROTATION_NOT_AUTHORIZED = 124;
-  ERROR_KIND_FORBIDDEN_PROTECTED_ROW_UNREADABLE = 125;
-  ERROR_KIND_INCORRECT_INVALID_READ_WITNESS = 126;
-  ERROR_KIND_INCORRECT_ERASED_AGGREGATE_FIELD = 127;
-  ERROR_KIND_UNAVAILABLE_VECTOR_UNCALIBRATED = 128;
-  ERROR_KIND_CONFLICT_CAPACITY_EXCEEDED = 129;
-  ERROR_KIND_FORBIDDEN_CONSTRAINT_ABOVE_WRITER = 130;
-  ERROR_KIND_ROUTE_NOT_SEAT = 131;
-  ERROR_KIND_CONFLICT_GENERATION_ENDED = 132;
-  ERROR_KIND_CONFLICT_PUBLICATION_MOVED = 133;
-  ERROR_KIND_BUSY_STAGING_EXHAUSTED = 134;
-  ERROR_KIND_INTERRUPTED_WITHDRAWN = 135;
-  ERROR_KIND_CONFLICT_DUPLICATE = 136;
-  ERROR_KIND_CONFLICT_UNIT_ERASED_SINCE_DECISION = 137;
-  ERROR_KIND_BUSY_ERASURE_BEHIND = 138;
-  ERROR_KIND_BUSY_ERASE_STAGING_HELD = 139;
-  reserved 141;
-  reserved "ERROR_KIND_INCORRECT_INVALID_RESERVATION_DESCRIPTOR";
-  ERROR_KIND_CONFLICT_GENERATION_BELOW_FLOOR = 142;
-  ERROR_KIND_CONFLICT_ERASE_RETIRED = 143;
-  reserved 144;
-  ERROR_KIND_CONFLICT_FENCE_VALUE_CHANGED = 145;
-  ERROR_KIND_CONFLICT_FENCES_UNCONFIRMED = 146;
-  ERROR_KIND_BUSY_FENCES_UNENROLLED = 147;
-  ERROR_KIND_CONFLICT_INCARNATION_CHANGED = 148;
-  ERROR_KIND_CONFLICT_FENCE_LINEAGE_SUPERSEDED = 149;
-  ERROR_KIND_BUSY_FENCE_REGISTERS_UNAVAILABLE = 150;
-  ERROR_KIND_BUSY_FENCE_REGISTER_BEHIND = 151;
-  ERROR_KIND_BUSY_FENCE_REGISTER_REBUILT = 152;
-  ERROR_KIND_FORBIDDEN_FENCE_ENROLLED_CELL_MOVE = 153;
-  ERROR_KIND_BUSY_SPAN = 154;
-  ERROR_KIND_CONFLICT_RANKED_CONTINUATION_STALE = 155;
-  ERROR_KIND_UNSUPPORTED_RESERVATION_DISABLED = 156;
-  ERROR_KIND_BUSY_ERASURE_FENCED = 157;
-  reserved 158 to 160, 162 to 165;
-  reserved "ERROR_KIND_INCORRECT_SLICE_COORDINATE_MALFORMED";
-  reserved "ERROR_KIND_CONFLICT_IID_COLLISION";
-  reserved "ERROR_KIND_CONFLICT_TENANCY_CUT";
-  reserved "ERROR_KIND_CONFLICT_TENANCY_TENURE";
-  reserved "ERROR_KIND_CONFLICT_TENANCY_UNSEATED";
-  reserved "ERROR_KIND_CONFLICT_TENANCY_CLAIM_MISSING";
-  reserved "ERROR_KIND_INCORRECT_TENANCY_CLAIM_OUTSIDE";
-  reserved 161, 170, 171, 182, 187;
-  reserved "ERROR_KIND_CONFLICT_WAKEUP_FIRING_NOT_PENDING";
-  reserved "ERROR_KIND_INCORRECT_KEY_COLUMN_CHANGED";
-  reserved "ERROR_KIND_CONFLICT_LAYOUT_GENERATION_STALE";
-  reserved "ERROR_KIND_FORBIDDEN_WAKEUP_AUTHORITY_REVOKED";
-  reserved "ERROR_KIND_CONFLICT_WAKEUP_SOURCES_RETIRED";
-  ERROR_KIND_CONFLICT_HOLD_GATED = 166;
-  ERROR_KIND_INCORRECT_MEMBER_IPV4 = 167;
-  ERROR_KIND_CONFLICT_FUSION_IMAGE = 168;
-  reserved 169;
-  reserved "ERROR_KIND_INCORRECT_EDEP_FLOOR_UNWITNESSED";
-  reserved 172;
-  reserved "ERROR_KIND_INCORRECT_UNIDENTIFIED_REDACTION";
-  ERROR_KIND_INCORRECT_RESERVED_COLUMN = 173;
-  ERROR_KIND_INCORRECT_PUBLICATION_WRONG_DATABASE = 174;
-  ERROR_KIND_CONFLICT_PUBLICATION_ABANDONED = 175;
-  ERROR_KIND_CONFLICT_STAGED_ERASED = 176;
-  ERROR_KIND_CONFLICT_STAGED_RESTORED = 177;
-  ERROR_KIND_CONFLICT_RETRY_UNVERIFIABLE = 178;
-  ERROR_KIND_CONFLICT_RETRY_BIRTH_REBOUND = 181;
-  ERROR_KIND_INCORRECT_STALE_WORK_BOUND_LOWERED = 183;
-  ERROR_KIND_NOT_FOUND_FOUNDER_UNDECLARED = 184;
-  ERROR_KIND_INCORRECT_FOUNDER_AUTHORITY_INTEGRITY = 185;
-  ERROR_KIND_INCORRECT_NOT_A_FOUNDER = 186;
-  // rtdb.auth/no-stable-actor: the principal has no stable actor for an act its actor owns. Nothing was applied, and
-  // the same principal is refused again.
-  ERROR_KIND_FORBIDDEN_NO_STABLE_ACTOR = 188;
-  // rtdb.authz/configuration-drift: the answering node's configured access policy differs from the cell's recorded
-  // revision. Nothing was applied; the deployment must change, so a client alerts and stops instead of retrying.
-  ERROR_KIND_FORBIDDEN_CONFIGURATION_DRIFT = 189;
-  // A fence census member cannot be settled yet: a member's directory is unreadable, or an unborn member's birth or
-  // reservation discard has not settled. The lineage stays frozen; retry the same rebuild or disposal.
-  ERROR_KIND_BUSY_FENCE_CENSUS_UNSETTLED = 190;
-  // No fence rebuild with this identity exists in this Cell, or the named database is not a member of its census.
-  ERROR_KIND_NOT_FOUND_FENCE_REBUILD_UNKNOWN = 191;
-  // The rebuild identity is bound to another lineage, or a member disposal retry names another caller label.
-  ERROR_KIND_CONFLICT_FENCE_REBUILD_CONFLICT = 192;
-  // The key's original birth ended in a declared loss, and the history that survived holds no receipt for it. The write
-  // may have applied in the part that was lost, and no later lookup can settle the key.
-  ERROR_KIND_CONFLICT_RETRY_HISTORY_LOST = 193;
-  // The position, basis, root or cursor a read names is not retained. It says nothing of whether the database exists.
-  ERROR_KIND_NOT_FOUND_NOT_RETAINED = 194;
-  // The request names another receipt anchor than the key's. Nothing was looked up or decided at the anchor it names, and
-  // the write may have applied at the key's own. Repeat the request with the anchor of the key's first use.
-  ERROR_KIND_CONFLICT_RETRY_ANOTHER_PLACE = 195;
-  // The child id that a fork names is spent: no fork exists under it and none ever will. The caller forks under another id.
-  ERROR_KIND_CONFLICT_FORK_ID_SPENT = 196;
-  // A declared loss gave up the restore of this retry key. It undid nothing and never will. The caller restores under a new
-  // key.
-  ERROR_KIND_CONFLICT_RESTORE_GIVEN_UP = 197;
-  // Another birth holds the database id of this one. The Data service names it only to a caller that reaches the database
-  // of that birth, and answers every other one forbidden.
-  ERROR_KIND_FORBIDDEN_ID_TAKEN = 198;
-  // The birth that this caller reserved ended before its database was born. Nothing exists under the id and nothing ever will.
-  // The caller creates under another id.
-  ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN = 199;
-  // The writer decided the request, and its own check then refused the record of the decision, before any append. Nothing was
-  // written. The request is not at fault: it is a defect of the server, which reports it as an incident.
-  ERROR_KIND_FAULT_UNRECORDABLE_DECISION = 200;
-  // An earlier attempt of this caller reserved its birth in a pool that the grant it shows now does not cover. The birth may
-  // stand. The caller repeats the same request with a grant that covers the pool of that attempt.
-  ERROR_KIND_CONFLICT_BIRTH_POOL_UNCOVERED = 201;
-  // No pool that the caller's grant covers can take a new database now. Nothing was recorded.
-  ERROR_KIND_BUSY_NO_BIRTH_POOL = 202;
-  // Another replication policy than the node's wrote the log of the database. Its records are whole: nothing is damaged, lost
-  // or ended. No repeat on the same node helps. A node with the policy that wrote them opens the database, and if the pool has
-  // none, an operator has to act. A write that was sent may have applied: keep its key, and resolve it on such a node.
-  ERROR_KIND_UNAVAILABLE_REPLICATION_DIFFERS = 203;
-  // The storage work for one row window exceeds its bound, even for an admissible predicate.
-  ERROR_KIND_INCORRECT_ROW_PAGE_UNBOUNDED = 204;
+  ERROR_KIND_CONFLICT = 1;
+  ERROR_KIND_GUARD_FAILED = 2;
+  ERROR_KIND_UNIQUE_VIOLATION = 3;
+  ERROR_KIND_COUNTER_BOUND = 4;
+  ERROR_KIND_UNAUTHORIZED = 5;
+  ERROR_KIND_NOT_FOUND = 6;
+  ERROR_KIND_ALREADY_EXISTS = 7;
+  ERROR_KIND_INVALID_REQUEST = 8;
+  ERROR_KIND_CURSOR_EXPIRED = 9;
+  ERROR_KIND_RETAINED_FLOOR_VIOLATED = 10;
+  ERROR_KIND_ERASED = 11;
+  ERROR_KIND_LIMIT_EXCEEDED = 12;
+  ERROR_KIND_OVERLOADED = 13;
+  ERROR_KIND_UNAVAILABLE = 14;
+  ERROR_KIND_UNKNOWN_OUTCOME = 15;
 }
 
-// The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is
-// ERROR_KIND_BUSY_OVERLOADED. Numbering follows rtdb.data.v1 Refusal.OverloadDimension.
+// A lost answer may still be settled under its key unless the server explicitly closes it.
+enum KeyState {
+  KEY_STATE_UNSPECIFIED = 0;
+  KEY_STATE_EXPIRED = 1;
+  KEY_STATE_UNVERIFIABLE = 2;
+  KEY_STATE_OTHER_ANCHOR = 3;
+  KEY_STATE_OCCUPIED = 4;
+}
+
 enum OverloadDimension {
   OVERLOAD_DIMENSION_UNSPECIFIED = 0;
   OVERLOAD_DIMENSION_AWAKE_STATE = 1;
@@ -285,29 +79,6 @@ enum OverloadDimension {
   OVERLOAD_DIMENSION_PINS = 11;
   OVERLOAD_DIMENSION_WATCH_SESSION_BYTES = 12;
   OVERLOAD_DIMENSION_CHANGE_FEED_BYTES = 13;
-}
-
-// Where a database that left the addressed pool lives now, from the cell's route register, the only authority for
-// a database's pool. A client's pool hint stamped with a lower route_generation is replaced by this one; a higher
-// one is kept, so a lazy correction never regresses.
-message Moved {
-  string pool = 1;
-  uint64 route_generation = 2;
-}
-
-// Structured payload carried only when Error.kind is a Route leaf.
-message RouteRefusal {
-  // A gone database names no pool: a database that left the addressed pool is refused Moved.
-  reserved 1;
-  reserved "gone_rescope";
-  oneof refusal {
-    string not_here_redirect = 2;
-    google.protobuf.Empty writer_closing = 3;
-    google.protobuf.Empty no_writer = 4;
-    google.protobuf.Empty not_seat = 7;
-    google.protobuf.Empty gone = 5;
-    Moved moved = 6;
-  }
 }
 
 message ErrorDiagnostics {
@@ -333,7 +104,7 @@ enum PublicationMovedCause {
   PUBLICATION_MOVED_CAUSE_LEASE = 4;
 }
 
-// How the caller cures a refusal. rtdb.data.v1.Refusal.Remedy has the same form.
+// How the caller cures a refusal. rtdb.v1.tables.Refusal.Remedy has the same form.
 message Remedy {
   enum Repeat {
     REPEAT_UNSPECIFIED = 0;
@@ -405,19 +176,17 @@ message Remedy {
 // A non-overload Busy also carries the producer's diagnostic name.
 message Error {
   ErrorKind kind = 1;
-  reserved 2;
-  reserved "code";
+  string diagnostic_code = 2;
   string message = 3;
   ErrorDiagnostics diagnostics = 4;
-  RouteRefusal route = 5;
+  KeyState key_state = 5;
   // The unavailable semantic contract named in the call's required features.
   optional string feature = 6;
-  // Present exactly when kind is ERROR_KIND_BUSY_OVERLOADED.
+  // Present exactly when kind is ERROR_KIND_OVERLOADED.
   optional OverloadDimension overload = 7;
-  // Present exactly when kind is ERROR_KIND_CONFLICT_ERASED: the erased unit the refused write's row carries.
+  // Present exactly when kind is ERROR_KIND_ERASED: the erased unit the refused write's row carries.
   optional bytes erased_unit = 8;
   // The certified distance bound required of calibration, when diagnosed.
-  // Present only for ERROR_KIND_UNAVAILABLE_VECTOR_UNCALIBRATED.
   optional double expected_calibration_bound = 9;
   // Public identity and version named by the rejected capability chain.
   optional string root_id = 10;
@@ -432,4 +201,5 @@ message Error {
   optional uint64 receipt_position = 18;
   // Absent if no repeat cures the refusal, or if the node does not know one.
   Remedy remedy = 19;
+  bool fork_id_spent = 20;
 }

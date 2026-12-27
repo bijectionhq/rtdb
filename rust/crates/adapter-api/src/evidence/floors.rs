@@ -14,7 +14,7 @@ use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use sha2::{Digest as _, Sha256};
 
-use crate::data::v1 as proto;
+use crate::v1::tables as proto;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -236,7 +236,7 @@ fn put_incarnation(hash: &mut Sha256, incarnation: Option<&proto::Incarnation>) 
 /// The SHA-256 digest of `floors`' canonical content, its `seal` excluded.
 pub fn restorable_floors_digest(floors: &proto::RestorableFloors) -> [u8; 32] {
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.data.v1.restorable-floors.v1");
+    hash.update(b"rtdb.v1.tables.restorable-floors.v1");
     hash.update(floors.head_version.to_be_bytes());
     put_cut(&mut hash, floors.database_floor.as_ref());
     put_length(&mut hash, floors.incarnations.len());
@@ -257,7 +257,7 @@ pub fn restorable_floors_digest(floors: &proto::RestorableFloors) -> [u8; 32] {
         floors_step::version_row(index, entry.retired.as_ref()?.marker_version)
     });
     for (index, version) in distinct_versions {
-        hash.update(b"rtdb.data.v1.retirement.marker_version");
+        hash.update(b"rtdb.v1.tables.retirement.marker_version");
         hash.update(index.to_be_bytes());
         hash.update(version.to_be_bytes());
     }
@@ -316,7 +316,7 @@ impl Signable for RaiseSeal {
 /// `seal` excluded.
 pub fn raised_floor_digest(database_id: &[u8], raised: &proto::RaisedFloor) -> [u8; 32] {
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.data.v1.raised-floor.v1");
+    hash.update(b"rtdb.v1.tables.raised-floor.v1");
     put_bytes(&mut hash, database_id);
     hash.update(raised.requested.to_be_bytes());
     hash.update(raised.raised_to.to_be_bytes());
@@ -375,7 +375,7 @@ impl Signable for RetainedFloorSeal {
 
 fn retained_floor_digest(retained: &proto::RetainedFloor) -> [u8; 32] {
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.data.v1.retained-floor.v1");
+    hash.update(b"rtdb.v1.tables.retained-floor.v1");
     put_cut(&mut hash, retained.floor.as_ref());
     hash.update(retained.collected_before.to_be_bytes());
     hash.finalize().into()

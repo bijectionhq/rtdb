@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, future::Future, pin::pin, sync::Mutex, task::{Context, Poll, Waker}};
 
-use rtdb_typed_model::submit::{Evidence, Head, HistoryWindow, WindowSide};
+use rtdb_typed_model::submit::{Refusal, Evidence, Head, HistoryWindow, WindowSide};
 use rtdb_value::{coord::LogCut, error::{NotFoundKind, OutcomeEffect, UnavailableKind}};
 
 use super::*;
@@ -67,7 +67,7 @@ pub(crate) fn applied() -> Evidence {
 }
 
 fn late() -> Refusal { Refusal::OutsideWindow(WindowSide::Late) }
-fn refused(refusal: Refusal, recorded: bool) -> Result<Decision, SubmitError> { Ok(Decision::Refused { refusal, recorded, receipt: None }) }
+fn refused(refusal: Refusal, recorded: bool) -> Result<Decision, SubmitError> { Ok(Decision::Refused { refusal: refusal.into(), recorded, receipt: None }) }
 fn expired() -> Anomaly { Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "expired") }
 pub(crate) fn lost() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "lost") }
 

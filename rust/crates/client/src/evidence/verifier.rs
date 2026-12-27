@@ -4,7 +4,7 @@ use rtdb_history::proof;
 use rtdb_client_api::{CommitProof, CommitReceipt, CutRecord, VerifiedCut};
 use crate::admin::{FailoverRegion, RestoredDatabase};
 use rtdb_adapter_api::{
-    data::v1 as proto,
+    v1::tables as proto,
     evidence::{
         certificate::PageRecord, cut::CutStanding,
         failover::verify_failover_certificate, floors, lineage::LineageEvidence,

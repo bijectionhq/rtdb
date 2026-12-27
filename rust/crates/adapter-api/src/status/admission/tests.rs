@@ -1,19 +1,21 @@
 use prost::Message as _;
-use rtdb_wire::{error::v1::{Error, ErrorDiagnostics, ErrorKind, OutcomeEffect}, error_codec::ERROR_HEADER};
+use rtdb_wire::{error::v1::{Error, ErrorDiagnostics, ErrorKind, KeyState, OutcomeEffect}, error_codec::ERROR_HEADER};
 use tonic::{Code, Status, metadata::MetadataValue};
 
-use crate::data::v1::{Empty, Refusal, refusal::{Effect, Reason, RetryUnverifiable}};
+use crate::v1::tables::{Empty, Refusal, Reason, RetryUnverifiable, refusal::{Effect}};
 use super::{Decision, Exchange, Operation, admit};
 
-fn status(error: Option<ErrorKind>, reason: Reason) -> Status {
+fn status(error: Option<KeyState>, reason: Reason) -> Status {
     let reply = Refusal {
-        effect: Effect::MayHaveApplied.into(), reason: Some(reason), appended_nothing: true,
-        ..Default::default()
+        appended_nothing: true,
+        ..Refusal::from_reason(reason, Effect::MayHaveApplied.into())
     };
     let mut status = Status::with_details(Code::Unknown, "refused", reply.encode_to_vec().into());
-    if let Some(kind) = error {
+    if let Some(state) = error {
         let metadata = Error {
-            kind: kind.into(),
+            kind: if state == KeyState::Unspecified { ErrorKind::Conflict } else { ErrorKind::UnknownOutcome }.into(),
+            key_state: state.into(),
+            fork_id_spent: state == KeyState::Unspecified,
             diagnostics: Some(ErrorDiagnostics { effect: OutcomeEffect::MayHaveApplied.into(), ..Default::default() }),
             ..Default::default()
         };
@@ -26,11 +28,11 @@ fn status(error: Option<ErrorKind>, reason: Reason) -> Status {
 fn incomplete_status_cannot_settle_an_exchange_or_a_fork() {
     let mut malformed = status(None, Reason::Unauthorized(Default::default()));
     malformed.metadata_mut().insert_bin(ERROR_HEADER, MetadataValue::from_bytes(&[0x80]));
-    let mut repeated = status(Some(ErrorKind::ConflictForkIdSpent), Reason::ForkIdSpent(Empty {}));
+    let mut repeated = status(Some(KeyState::Unspecified), Reason::ForkIdSpent(Empty {}));
     let second = repeated.metadata().get_bin(ERROR_HEADER).unwrap().clone();
     repeated.metadata_mut().append_bin(ERROR_HEADER, second);
     let mut unread = Status::with_details(Code::Unknown, "refused", vec![0x80].into());
-    *unread.metadata_mut() = status(Some(ErrorKind::ConflictForkIdSpent), Reason::ForkIdSpent(Empty {})).metadata().clone();
+    *unread.metadata_mut() = status(Some(KeyState::Unspecified), Reason::ForkIdSpent(Empty {})).metadata().clone();
     for invalid in [malformed, repeated, unread] {
         for operation in [Operation::Read, Operation::MayHaveApplied] {
             let evidence = admit(&invalid, operation);
@@ -44,7 +46,7 @@ fn incomplete_status_cannot_settle_an_exchange_or_a_fork() {
 
 #[test]
 fn a_closed_key_blocks_resend_even_in_a_malformed_status() {
-    let mut expired = status(Some(ErrorKind::NotFoundKeyExpired), Reason::Unauthorized(Default::default()));
+    let mut expired = status(Some(KeyState::Expired), Reason::Unauthorized(Default::default()));
     expired.metadata_mut().append_bin(ERROR_HEADER, MetadataValue::from_bytes(&[0x80]));
     let evidence = admit(&expired, Operation::MayHaveApplied);
     assert!(evidence.projection(Exchange::OnlySend).is_none());
@@ -57,7 +59,7 @@ fn a_closed_key_blocks_resend_even_in_a_malformed_status() {
 
 #[test]
 fn an_unread_detail_preserves_expiry_without_supplying_a_hint() {
-    let expired = status(Some(ErrorKind::NotFoundKeyExpired), Reason::Unauthorized(Default::default()));
+    let expired = status(Some(KeyState::Expired), Reason::Unauthorized(Default::default()));
     let mut unread = Status::with_details(Code::Unknown, "refused", vec![0x80].into());
     *unread.metadata_mut() = expired.metadata().clone();
     for operation in [Operation::Read, Operation::MayHaveApplied] {
@@ -75,7 +77,7 @@ fn metadata_retains_custody_of_an_unverifiable_position() {
     let reason = Reason::RetryUnverifiable(RetryUnverifiable { position: 11 });
     let body = status(None, reason.clone());
     assert!(matches!(admit(&body, Operation::MayHaveApplied).decision(), Decision::RetryUnverifiable(Some(11))));
-    let both = status(Some(ErrorKind::ConflictRetryUnverifiable), reason);
+    let both = status(Some(KeyState::Unverifiable), reason);
     assert!(matches!(admit(&both, Operation::MayHaveApplied).decision(), Decision::RetryUnverifiable(None)));
 }
 
@@ -89,18 +91,17 @@ fn only_complete_evidence_can_explain_the_exchange() {
     assert!(admit(&refused, Operation::Read).projection(Exchange::OnlySend).is_none());
     assert!(matches!(write.decision(), Decision::UnsettledDetail(_)));
     assert!(admit(&refused, Operation::Read).projection(Exchange::GrantedFeed).is_some());
-    let deadline = status(Some(ErrorKind::InterruptedDeadlineExceeded), Reason::Unauthorized(Default::default()));
+    let deadline = Status::deadline_exceeded("expired");
     assert!(admit(&deadline, Operation::MayHaveApplied).projection(Exchange::OnlySend).is_none());
     assert!(admit(&deadline, Operation::Read).projection(Exchange::GrantedFeed).is_none());
-    let fork = status(Some(ErrorKind::ConflictForkIdSpent), Reason::ForkIdSpent(Empty {}));
+    let fork = status(Some(KeyState::Unspecified), Reason::ForkIdSpent(Empty {}));
     assert!(matches!(admit(&fork, Operation::MayHaveApplied).decision(), Decision::Body(_)));
 }
 
 #[test]
 fn definitive_effect_cannot_settle_an_unknown_reason_or_supply_an_unasked_root() {
     use super::step::{Route, body_root};
-    for kind in [ErrorKind::Unspecified, ErrorKind::UnavailableOutcomeUnknown,
-        ErrorKind::InterruptedEquivocated, ErrorKind::InterruptedCompletionUnknown] {
+    for kind in [ErrorKind::Unspecified, ErrorKind::UnknownOutcome] {
         let metadata = Error {
             kind: kind as i32,
             diagnostics: Some(ErrorDiagnostics { effect: OutcomeEffect::NotApplied.into(), ..Default::default() }),

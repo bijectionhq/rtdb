@@ -5,7 +5,7 @@ use prost::Message as _;
 use rtdb_wire::{error::v1 as error_wire, error_codec::ERROR_HEADER};
 use tonic::Status;
 
-use crate::data::v1 as data_wire;
+use crate::v1::tables as data_wire;
 use super::verdict::{Exchange, reports_fork_state, error_reports_fork_state, key_is_closed};
 use step::{ErrorView, ReplyView, Route};
 
@@ -74,7 +74,7 @@ impl Evidence {
     }
 
     pub fn retired_cut(&self) -> bool {
-        self.error.as_ref().is_some_and(|e| e.kind == error_wire::ErrorKind::NotFoundCutRetired as i32)
+        self.error.as_ref().is_some_and(|e| e.kind == error_wire::ErrorKind::RetainedFloorViolated as i32)
     }
 
     /// The caller supplies one independently observed fact. A feed grant covers
@@ -110,9 +110,9 @@ impl Evidence {
 }
 
 fn retry_decision(error: Option<error_wire::Error>, reply: Option<data_wire::Refusal>) -> Decision {
-    use data_wire::refusal::Reason;
-    let metadata = error.filter(|e| e.kind == error_wire::ErrorKind::ConflictRetryUnverifiable as i32);
-    let body = match reply.and_then(|reply| reply.reason) {
+    use data_wire::Reason;
+    let metadata = error.filter(|e| e.key_state() == error_wire::KeyState::Unverifiable);
+    let body = match reply.and_then(|reply| reply.reason()) {
         Some(Reason::RetryUnverifiable(decision)) => Some(decision.position),
         _ => None,
     };
@@ -120,8 +120,8 @@ fn retry_decision(error: Option<error_wire::Error>, reply: Option<data_wire::Ref
 }
 
 fn detail_effect(reply: data_wire::Refusal) -> Decision {
-    use data_wire::refusal::Reason;
-    match &reply.reason {
+    use data_wire::Reason;
+    match &reply.reason() {
         Some(Reason::RetryAnotherPlace(_)) => Decision::RetryAnotherPlace,
         Some(Reason::KeyExpired(_) | Reason::RetryHistoryLost(_)) => Decision::KeyExpired,
         _ => Decision::UnsettledDetail(reply),
@@ -133,7 +133,7 @@ fn detail_effect(reply: data_wire::Refusal) -> Decision {
 pub fn admit_metadata(error: error_wire::Error) -> Decision {
     use error_wire::ErrorKind as Kind;
     let Ok(kind) = Kind::try_from(error.kind) else { return Decision::Unanswered };
-    match step::key_failure(kind == Kind::ConflictRetryUnverifiable, kind == Kind::ConflictRetryAnotherPlace, key_is_closed(&error)) {
+    match step::key_failure(error.key_state() == error_wire::KeyState::Unverifiable, error.key_state() == error_wire::KeyState::OtherAnchor, key_is_closed(&error)) {
         step::KeyFailure::Unverifiable => return Decision::RetryUnverifiable(error.receipt_position),
         step::KeyFailure::Elsewhere => return Decision::RetryAnotherPlace,
         step::KeyFailure::Expired => return Decision::KeyExpired,
@@ -145,8 +145,7 @@ pub fn admit_metadata(error: error_wire::Error) -> Decision {
 fn admitted_effect(kind: error_wire::ErrorKind, error: error_wire::Error) -> Decision {
     use error_wire::{ErrorKind as Kind, OutcomeEffect as Effect};
     let Ok(effect) = Effect::try_from(error_effect(&error)) else { return Decision::Unanswered };
-    let unresolved = matches!(kind, Kind::Unspecified | Kind::UnavailableOutcomeUnknown |
-        Kind::InterruptedEquivocated | Kind::InterruptedCompletionUnknown);
+    let unresolved = matches!(kind, Kind::Unspecified | Kind::UnknownOutcome);
     match step::metadata_effect(
         effect == Effect::NotApplied, false, error_reports_fork_state(&error), unresolved,
     ) {
@@ -159,10 +158,10 @@ fn admitted_effect(kind: error_wire::ErrorKind, error: error_wire::Error) -> Dec
 fn select_route(
     status: &Status, read: bool, error: Option<&error_wire::Error>, reply: Option<&data_wire::Refusal>,
 ) -> Route {
-    use data_wire::refusal::Reason;
-    let reason = reply.and_then(|r| r.reason.as_ref());
+    use data_wire::Reason;
+    let reason = reply.and_then(|r| r.reason());
     let closed = matches!(reason, Some(Reason::KeyExpired(_) | Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_)));
-    let deadline = error.is_some_and(|e| e.kind == error_wire::ErrorKind::InterruptedDeadlineExceeded as i32);
+    let deadline = status.code() == tonic::Code::DeadlineExceeded;
     // Expiry removes resend authority even in a malformed multi-status.
     match step::priority(error.is_some_and(key_is_closed), closed, read, deadline) {
         step::Priority::Metadata => Route::PreExchange,
@@ -180,40 +179,30 @@ fn error_view(error: &error_wire::Error) -> ErrorView {
 
     ErrorView {
         decides_fork: error_reports_fork_state(error),
-        retry_unverifiable: error.kind == Kind::ConflictRetryUnverifiable as i32,
+        retry_unverifiable: error.key_state() == error_wire::KeyState::Unverifiable,
         not_applied: error_effect(error) == Effect::NotApplied as i32,
         may_have_applied: error_effect(error) == Effect::MayHaveApplied as i32,
         unavailable: error.kind == Kind::Unavailable as i32,
-        key_missing: error.kind == Kind::UnavailableKeyMissing as i32,
-        cut_undone: error.kind == Kind::ConflictCutUndone as i32,
-        cut_retired: error.kind == Kind::NotFoundCutRetired as i32,
-        metadata_only: step::metadata_only(error.feature.is_some(),
-            matches!(Kind::try_from(error.kind),
-                Ok(Kind::RouteNotHere | Kind::ConflictShardLate | Kind::ConflictHoldGated
-                    | Kind::ConflictPublicationMoved | Kind::IncorrectPublicationWrongDatabase | Kind::ConflictPublicationAbandoned
-                    | Kind::ConflictStagedErased | Kind::ConflictStagedRestored
-                    | Kind::UnsupportedBehindSchema | Kind::IncorrectMemberIpv4
-
-                    | Kind::ConflictRetryBirthRebound
-                    | Kind::ForbiddenNoStableActor | Kind::ForbiddenConfigurationDrift | Kind::ForbiddenIdTaken
-                    | Kind::BusyFenceCensusUnsettled | Kind::NotFoundFenceRebuildUnknown | Kind::ConflictFenceRebuildConflict
-                    | Kind::IncorrectStaleWorkBoundLowered | Kind::NotFoundFounderUndeclared
-                    | Kind::IncorrectFounderAuthorityIntegrity | Kind::IncorrectNotAFounder))),
+        key_missing: false,
+        cut_undone: false,
+        cut_retired: error.kind == Kind::RetainedFloorViolated as i32,
+        metadata_only: error.feature.is_some(),
         names_root_version: error.root_version.is_some(),
     }
 }
 
 fn reply_view(reply: &data_wire::Refusal) -> ReplyView {
-    use data_wire::refusal::Reason;
+    use data_wire::Reason;
 
+    let reason = reply.reason();
     ReplyView {
-        decides_fork: reply.reason.as_ref().is_some_and(reports_fork_state),
-        retry_unverifiable: matches!(&reply.reason, Some(Reason::RetryUnverifiable(_))),
+        decides_fork: reason.as_ref().is_some_and(reports_fork_state),
+        retry_unverifiable: matches!(&reason, Some(Reason::RetryUnverifiable(_))),
         not_applied: reply.effect == data_wire::refusal::Effect::NotApplied as i32,
-        unavailable: matches!(&reply.reason, Some(Reason::Unavailable(_))),
-        key_missing: matches!(&reply.reason, Some(Reason::KeyMissing(_))),
-        undone: matches!(&reply.reason, Some(Reason::Undone(_))),
-        cut_retired: matches!(&reply.reason, Some(Reason::CutRetired(_))),
+        unavailable: matches!(&reason, Some(Reason::Unavailable(_))),
+        key_missing: matches!(&reason, Some(Reason::KeyMissing(_))),
+        undone: matches!(&reason, Some(Reason::Undone(_))),
+        cut_retired: matches!(&reason, Some(Reason::CutRetired(_))),
     }
 }
 

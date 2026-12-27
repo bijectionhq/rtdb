@@ -1,6 +1,6 @@
 //! The client of a hosted RTDB database.
 //!
-//! [`HostedDatabase`] answers `rtdb_client_api::Database` over `rtdb.data.v1`, [`InterestHub`] shares one change feed among all that
+//! [`HostedDatabase`] answers `rtdb_client_api::Database` over `rtdb.v1.tables`, [`InterestHub`] shares one change feed among all that
 //! a process follows, and [`AdminClient`] gives the orders of `rtdb.admin.v1`. This crate owns everything between the caller and
 //! the cell: the connections, the second copy of a slow read, the order of submissions, the change feed and the retries.
 //! It also answers `rtdb_client_api::AnalyticalReader`, and passes on the Arrow of the cell.

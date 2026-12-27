@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
-use rtdb_adapter_api::{CellClient, DataClient};
+use rtdb_adapter_api::{AdminClient, RtdbClient};
 use rtdb_adapter_services::protocol::{
     WriterBinding, decode_status_refusal, proto,
 };
@@ -27,11 +27,11 @@ const POOL_LOG: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.tes
 const TENANT: DatabaseId = DatabaseId([17; 16]);
 /// The end of the lease of a staged part, for a cell whose keepers start at zero.
 
-/// A `rtdb.data.v1.Data` client on a fixture's listener. gRPC keeps no session: every call carries its own
+/// A `rtdb.v1.Rtdb` client on a fixture's listener. gRPC keeps no session: every call carries its own
 /// `authorization`, and names its database and writer epoch in its typed request.
 #[derive(Clone)]
 struct Data {
-    client: DataClient<Channel>,
+    client: RtdbClient<Channel>,
     authorization: Option<tonic::metadata::AsciiMetadataValue>,
 }
 
@@ -43,7 +43,7 @@ impl Data {
         let authorization = credentials.map(|credentials| {
             format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(credentials)).parse().unwrap()
         });
-        Self { client: DataClient::new(channel), authorization }
+        Self { client: RtdbClient::new(channel), authorization }
     }
 
     fn request<T>(&self, message: T) -> Request<T> {
@@ -66,18 +66,20 @@ impl Data {
         reply.outcome.clone().unwrap()
     }
 
-    /// One submit session of `requests`, answered in request order.
     async fn submit(&mut self, requests: Vec<proto::SubmitRequest>) -> Result<Vec<proto::SubmitReply>, Status> {
-        let request = self.request(stream::iter(requests));
-        self.client.submit(request).await?.into_inner()
-            .try_filter(|reply| futures::future::ready(!matches!(reply.outcome, Some(proto::submit_reply::Outcome::Decided(_)))))
-            .try_collect().await
+        let mut replies = Vec::new();
+        for batch in requests {
+            let request = self.request(batch);
+            let receipt = self.client.transact(request).await?.into_inner();
+            replies.push(receipt.terminal.ok_or_else(|| Status::data_loss("missing decision"))?);
+        }
+        Ok(replies)
     }
 }
 
-/// A `rtdb.cell.v1.Cell` client on a fixture's listener; every call carries its own `authorization`.
+/// A `rtdb.admin.v1.Admin` client on a fixture's listener; every call carries its own `authorization`.
 struct Cell {
-    client: CellClient<Channel>,
+    client: AdminClient<Channel>,
     authorization: Option<tonic::metadata::AsciiMetadataValue>,
 }
 
@@ -89,7 +91,7 @@ impl Cell {
         let authorization = credentials.map(|credentials| {
             format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(credentials)).parse().unwrap()
         });
-        Self { client: CellClient::new(channel), authorization }
+        Self { client: AdminClient::new(channel), authorization }
     }
 
     fn request<T>(&self, message: T) -> Request<T> {
@@ -240,19 +242,19 @@ async fn adapter_read_answers_its_authenticated_placement_and_refuses_an_unroute
         panic!("a read naming another database id is refused");
     };
     assert_eq!(rebound.effect(), proto::refusal::Effect::NotApplied);
-    assert!(matches!(rebound.reason, Some(proto::refusal::Reason::Gone(_))), "{rebound:?}");
+    assert!(matches!(rebound.reason(), Some(proto::Reason::Gone(_))), "{rebound:?}");
 
     let unrouted = client.read(read_request("missing")).await.unwrap_err();
     let decoded = decode_status_refusal(&unrouted).expect("routing failure carries typed Refusal");
     assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
-    assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Gone(_))), "{decoded:?}");
+    assert!(matches!(decoded.reason(), Some(proto::Reason::Gone(_))), "{decoded:?}");
 
     client.authorization = Some("Bearer unknown-session".parse().unwrap());
     let bad_session = client.read(read_request("tenant")).await.unwrap_err();
     assert_eq!(bad_session.code(), Code::Unauthenticated);
     let decoded = decode_status_refusal(&bad_session).expect("auth failure carries typed Refusal");
     assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
-    assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Unauthorized(_))));
+    assert!(matches!(decoded.reason(), Some(proto::Reason::Unauthorized(_))));
 
     let mut flight = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
     flight.headers.remove("cookie");
@@ -317,8 +319,8 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
     };
     let profiled = refusal(profiled);
     let plain = refusal(plain);
-    assert!(matches!(&profiled.reason, Some(proto::refusal::Reason::InvalidReadWitness(_))));
-    assert_eq!(profiled.reason, plain.reason);
+    assert!(matches!(&profiled.reason(), Some(proto::Reason::InvalidReadWitness(_))));
+    assert_eq!(profiled.reason(), plain.reason());
     assert!(plain.work.is_empty());
     let [entry] = profiled.work.as_slice() else { panic!("expected one submit work entry"); };
     let work = entry.submit.as_ref().unwrap();
@@ -339,7 +341,7 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
 
 #[tokio::test]
 async fn recovery_certificate_read_requires_exact_current_unrestricted_authority() {
-    use proto::{read_recovery_certificate_reply::Outcome, refusal::{GoneCause, Reason}};
+    use proto::{read_recovery_certificate_reply::Outcome, Reason, refusal::{GoneCause}};
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
     let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
@@ -368,11 +370,11 @@ async fn recovery_certificate_read_requires_exact_current_unrestricted_authority
     let stale = proto::ReadRecoveryCertificateRequest { expected_writer_epoch: epoch + 1, ..request.clone() };
     let reply = full.client.read_lookup(full.request(stale)).await.unwrap().into_inner();
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(refused))
-        if matches!(refused.reason, Some(Reason::WriterEpochStale(_)))));
+        if matches!(refused.reason(), Some(Reason::Unavailable(_)))));
 
     let rebound = proto::ReadRecoveryCertificateRequest { database_id: Bytes::from_static(&[42; 16]), ..request.clone() };
     let error = full.client.read_lookup(full.request(rebound)).await.unwrap_err();
-    assert!(matches!(decode_status_refusal(&error).unwrap().reason, Some(Reason::Gone(gone))
+    assert!(matches!(decode_status_refusal(&error).unwrap().reason(), Some(Reason::Gone(gone))
         if gone.cause == GoneCause::Rebound as i32));
 
     for malformed in [
@@ -387,14 +389,14 @@ async fn recovery_certificate_read_requires_exact_current_unrestricted_authority
 
     let mut public = Data::connect(&running.server, Some("public:secret")).await;
     let error = public.client.read_lookup(public.request(request)).await.unwrap_err();
-    assert!(matches!(decode_status_refusal(&error).unwrap().reason, Some(Reason::Unsupported(feature))
+    assert!(matches!(decode_status_refusal(&error).unwrap().reason(), Some(Reason::Unsupported(feature))
         if feature.feature == rtdb_trust::principal::ROW_VISIBILITY));
     running.stop().await;
 }
 
 #[tokio::test]
 async fn bound_submit_replays_the_receipt_on_the_successor() {
-    use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
+    use proto::{Reason, refusal::{Effect}, submit_reply::Outcome};
 
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
@@ -440,7 +442,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     let refused = client.submit(vec![vacant]).await.unwrap().pop().unwrap();
     let Some(Outcome::Refusal(refused)) = refused.outcome else { panic!("expected a fenced Submit") };
     assert_eq!(refused.effect(), Effect::MayHaveApplied);
-    assert!(matches!(refused.reason, Some(Reason::Fenced(_))));
+    assert!(matches!(refused.reason(), Some(Reason::Unavailable(_))));
     assert_eq!(successor.maintenance().applied_head().await.unwrap().cut(), before);
     running.stop().await;
 }
@@ -464,13 +466,8 @@ async fn adapter_submit_binds_one_database_per_session_on_its_authenticated_plac
     assert_eq!(replies.len(), 2, "{replies:?}");
     assert!(replies.iter().all(answered), "{replies:?}");
 
-    // The first submit binds the session's database: a later submit naming another is refused before the writer.
-    let request = client.request(stream::iter([ordered_submit("tenant", 53), ordered_submit("other", 54)]));
-    let mut replies = client.client.submit(request).await.unwrap().into_inner();
-    assert!(replies.message().await.unwrap().is_some_and(|reply| answered(&reply)));
-    let rebound = replies.message().await.unwrap_err();
-    let decoded = decode_status_refusal(&rebound).expect("a session naming another database carries typed Refusal");
-    assert!(matches!(decoded.reason, Some(proto::refusal::Reason::InvalidRequest(_))), "{decoded:?}");
+    let other = client.submit(vec![ordered_submit("other", 54)]).await.unwrap_err();
+    assert!(decode_status_refusal(&other).is_some());
     running.stop().await;
 }
 
@@ -685,7 +682,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
         let mut client = client.clone();
         let request = proto::ReadRequest {
             database: format!("db-{id}"), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from(vec![id; 16]))), require_cut_evidence: true,
-            selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..Default::default()
+            selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut(0)), ..Default::default()
         };
         async move {
             let replies = client.read(request).await.unwrap();
@@ -814,7 +811,7 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
     let read = |min_cut: Option<u64>| proto::ReadRequest {
-        database: "db-4".into(), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from(vec![4; 16]))), selector: min_cut.map(rtdb_adapter_api::data::v1::read_request::Selector::MinCut), wait_millis: 0,
+        database: "db-4".into(), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from(vec![4; 16]))), selector: min_cut.map(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut), wait_millis: 0,
         ..Default::default()
     };
 
@@ -829,8 +826,8 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     };
     assert!(
         matches!(
-            refused.reason.as_ref(),
-            Some(proto::refusal::Reason::Busy(busy)) if busy.code == rtdb_value::errors::BASIS_AHEAD.name
+            refused.reason().as_ref(),
+            Some(proto::Reason::Busy(busy)) if busy.code == rtdb_value::errors::BASIS_AHEAD.name
         ),
         "the follower's basis-ahead refusal comes back through the relay, to be retried: {refused:?}",
     );
@@ -1022,16 +1019,16 @@ async fn a_head_read_without_an_epoch_is_served_from_the_parked_head_of_a_suspen
     assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Exact);
 
     let refused = async |client: &mut Data, request: proto::ReadRequest| match client.read(request).await {
-        Err(status) => rtdb_adapter_services::protocol::decode_status_refusal(&status).unwrap().reason.unwrap(),
+        Err(status) => rtdb_adapter_services::protocol::decode_status_refusal(&status).unwrap().reason().unwrap(),
         Ok(replies) => match replies.into_iter().next().and_then(|reply| reply.outcome) {
-            Some(proto::read_reply::Outcome::Refusal(refusal)) => refusal.reason.unwrap(),
+            Some(proto::read_reply::Outcome::Refusal(refusal)) => refusal.reason().unwrap(),
             answer => panic!("the read is refused: {answer:?}"),
         },
     };
     let scoped = proto::ReadRequest { writer_epoch: Some(1), ..tenant_read() };
-    assert!(matches!(refused(&mut client, scoped).await, proto::refusal::Reason::Suspended(_)));
+    assert!(matches!(refused(&mut client, scoped).await, proto::Reason::Unavailable(_)));
     ingress.revoked.store(true, std::sync::atomic::Ordering::SeqCst);
-    assert!(matches!(refused(&mut client, tenant_read()).await, proto::refusal::Reason::Gone(_)), "the caller is admitted as for a living one");
+    assert!(matches!(refused(&mut client, tenant_read()).await, proto::Reason::Gone(_)), "the caller is admitted as for a living one");
     drop((client, sql));
     node.stop().await;
     writer.stop().await;
@@ -1135,8 +1132,8 @@ async fn without_read_indexes_epoch_bound_reads_stay_at_the_writer() {
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
     for request in [
         proto::ReadRequest { writer_epoch: Some(epoch), ..tenant_read() },
-        proto::ReadRequest { writer_epoch: Some(epoch), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..tenant_read() },
-        proto::ReadRequest { writer_epoch: Some(epoch), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(head)), ..tenant_read() },
+        proto::ReadRequest { writer_epoch: Some(epoch), selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut(0)), ..tenant_read() },
+        proto::ReadRequest { writer_epoch: Some(epoch), selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(head)), ..tenant_read() },
     ] {
         let outcome = client.read_outcome(request.clone()).await;
         assert!(matches!(outcome, proto::read_reply::Outcome::Page(_)), "the writer answers {request:?}: {outcome:?}");
@@ -1144,7 +1141,7 @@ async fn without_read_indexes_epoch_bound_reads_stay_at_the_writer() {
     assert_eq!(ingress.replica_reads.load(std::sync::atomic::Ordering::SeqCst), 0, "no epoch-bound read reaches a replica");
     assert_eq!(ingress.writer_calls.load(std::sync::atomic::Ordering::SeqCst), 3);
 
-    let bounded = proto::ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..tenant_read() };
+    let bounded = proto::ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut(0)), ..tenant_read() };
     let _ = client.read(bounded).await;
     assert_eq!(ingress.replica_reads.load(std::sync::atomic::Ordering::SeqCst), 1, "a read bounded by its own min cut may");
     drop(client);
@@ -1458,7 +1455,7 @@ async fn a_cell_directory_read_is_unimplemented_where_no_directory_route_is_serv
 
 mod writer_scope {
     use super::*;
-    use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
+    use proto::{changes_reply, read_reply, Reason, WriterEpochStale, refusal::{Gone}};
     use rtdb_history::attachment::placement::AttachmentGeneration;
     use rtdb_session::serving::Attachment;
     use rtdb_cell::maintenance::due_store::DueStore;
@@ -1589,16 +1586,16 @@ mod writer_scope {
         let stale = Reason::WriterEpochStale(WriterEpochStale { current_scope: scope(epoch) });
         for request in [
             read(),
-            proto::ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(0)), require_cut_evidence: true, ..read() },
+            proto::ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(0)), require_cut_evidence: true, ..read() },
             typed_read(),
         ] {
             let reply = scoped_read(&mut client, "tenant", epoch + 1, request).await;
-            assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if refused.reason == Some(stale.clone())));
+            assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if refused.reason() == Some(stale.clone())));
         }
 
         let reply = scoped_changes(&mut client, epoch + 1, typed_changes()).await;
         assert!(matches!(reply, changes_reply::Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal: Some(refused) })
-            if refused.reason == Some(stale)), "the stale epoch refuses the interest, not the feed");
+            if refused.reason() == Some(stale)), "the stale epoch refuses the interest, not the feed");
         let matching = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
         assert!(matches!(matching, read_reply::Outcome::Page(page) if page.answers.len() == 1));
         running.stop().await;
@@ -1628,7 +1625,7 @@ mod writer_scope {
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let retired_reply = scoped_read(&mut client, "tenant-resumed", epoch, read()).await;
         let read_reply::Outcome::Refusal(refused) = retired_reply else { panic!("a retired epoch must never serve a page: {retired_reply:?}") };
-        assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
+        assert_eq!(refused.reason(), Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
         drop(successor);
         running.stop().await;
     }
@@ -1643,10 +1640,10 @@ mod writer_scope {
         seat.maintenance().set_history_window(std::time::Duration::from_secs(60)).await.unwrap();
         suspension::restrict_to_erasure(seat.maintenance()).await;
         let reply = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
-        assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
+        assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason(), Some(Reason::Unavailable(_)))));
         let reply = scoped_changes(&mut client, epoch, typed_changes()).await;
         assert!(matches!(reply, changes_reply::Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal: Some(refused) })
-            if matches!(refused.reason, Some(Reason::Suspended(_)))));
+            if matches!(refused.reason(), Some(Reason::Unavailable(_)))));
         running.stop().await;
     }
 
@@ -1668,7 +1665,7 @@ mod erase {
     use bytes::Bytes;
     use prost::Message;
     use rtdb_adapter_services::protocol::decode_status_refusal;
-    use rtdb_adapter_services::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
+    use rtdb_adapter_services::protocol::proto::{self, erase_status_reply, read_reply, Reason, submit_reply};
     use rtdb_adapter_api::typed::rows as typed_rows;
     use rtdb_adapter_services::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
 use rtdb_grpc::origin::RequestOrigin;
@@ -1787,7 +1784,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
             section_after: None,
         };
         let request = proto::ReadRequest {
-            database: "tenant".into(), identity: Some(proto::read_request::Identity::DatabaseId(DATABASE.as_bytes().to_vec().into())), selector: at.map(rtdb_adapter_api::data::v1::read_request::Selector::At), queries: vec![query],
+            database: "tenant".into(), identity: Some(proto::read_request::Identity::DatabaseId(DATABASE.as_bytes().to_vec().into())), selector: at.map(rtdb_adapter_api::v1::tables::read_request::Selector::At), queries: vec![query],
             ..Default::default()
         };
         let reply = client.read_outcome(request).await;
@@ -1858,27 +1855,26 @@ use rtdb_adapter_services::data::service::DataRoutes;
             database: "tenant".into(), basis_generation: basis.generation.clone(),
             ..define_and_put(1, &[row(b"a", ERASED_UNIT)])
         };
-        let request = client.request(futures::stream::iter([write]));
-        let mut replies = client.client.submit(request).await.unwrap().into_inner();
-        let Some(submit_reply::Outcome::Decided(decided)) = replies.message().await.unwrap().unwrap().outcome else {
-            panic!("the staged decision is the first frame")
+        let request = client.request(write);
+        let receipt = client.client.transact(request).await.unwrap().into_inner();
+        let Some(decided) = receipt.publication else {
+            panic!("the receipt carries the published generation")
         };
         let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the seat publishes the decision") };
         let speculative = page.speculative.unwrap();
         assert_eq!(speculative.generation, decided.generation);
         assert_eq!(decided.generation, basis.generation);
         assert!(speculative.position >= decided.position);
-        let Some(submit_reply::Outcome::Applied(applied)) = replies.message().await.unwrap().unwrap().outcome else {
+        let Some(submit_reply::Outcome::Applied(applied)) = receipt.terminal.unwrap().outcome else {
             panic!("the terminal frame reports durability")
         };
         assert!(decided.position > basis.position);
         assert_eq!(decided.position, applied.cut.unwrap().position.unwrap());
-        assert!(replies.message().await.unwrap().is_none());
         let write = proto::SubmitRequest { database: "tenant".into(), ..erase(2, &[ERASED_UNIT]) };
         cell.pass_writes();
-        let request = client.request(futures::stream::iter([write]));
-        let mut replies = client.client.submit(request).await.unwrap().into_inner();
-        let Some(submit_reply::Outcome::Decided(decided)) = replies.message().await.unwrap().unwrap().outcome else {
+        let request = client.request(write);
+        let receipt = client.client.transact(request).await.unwrap().into_inner();
+        let Some(decided) = receipt.publication else {
             panic!("the serial erase emits progress after publishing its new generation")
         };
         let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the seat publishes a fresh snapshot") };
@@ -1886,12 +1882,11 @@ use rtdb_adapter_services::data::service::DataRoutes;
         assert_eq!(speculative.generation, decided.generation);
         assert_ne!(speculative.generation, basis.generation);
         assert!(speculative.position >= decided.position);
-        let Some(submit_reply::Outcome::Applied(erased)) = replies.message().await.unwrap().unwrap().outcome else { panic!("the erase applied") };
+        let Some(submit_reply::Outcome::Applied(erased)) = receipt.terminal.unwrap().outcome else { panic!("the erase applied") };
         assert_eq!(decided.position, erased.cut.as_ref().unwrap().position.unwrap());
-        assert!(replies.message().await.unwrap().is_none());
         let stale = proto::SubmitRequest { basis_generation: basis.generation, ..define_and_put(3, &[]) };
         assert!(matches!(send(&mut client, stale).await, submit_reply::Outcome::Refusal(refused)
-            if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));
+            if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason(), Some(Reason::GenerationEnded(_)))));
         let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the refused submit leaves the head available") };
         assert_eq!(page.cut.unwrap().position.unwrap(), erased.cut.unwrap().position.unwrap());
         running.stop().await;
@@ -1923,7 +1918,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         assert_eq!(replayed.cut, applied.cut);
         let vacant = proto::SubmitRequest { retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![2; 16].into())) }), ..write };
         assert!(matches!(send(&mut client, vacant).await, submit_reply::Outcome::Refusal(refused)
-            if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));
+            if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason(), Some(Reason::GenerationEnded(_)))));
         assert_eq!(seat.maintenance().applied_head().await.unwrap().cut(), before);
         running.stop().await;
     }
@@ -1952,30 +1947,18 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let on_session = |request| proto::SubmitRequest {
             database: "tenant".into(), bound: Some(proto::submit_request::Bound::of(Some(epoch))), basis_generation: basis.clone(), ..request
         };
-        let (send, receive) = tokio::sync::mpsc::channel(1);
         let original = on_session(define_and_put(1, &[row(b"a", ERASED_UNIT)]));
-        send.send(original.clone()).await.unwrap();
-        let requests = futures::stream::unfold(receive, |mut receive| async {
-            receive.recv().await.map(|request| (request, receive))
-        });
-        let request = client.request(requests);
-        let mut replies = client.client.submit(request).await.unwrap().into_inner();
-        assert!(matches!(replies.message().await.unwrap().unwrap().outcome, Some(submit_reply::Outcome::Decided(_))));
-        let Some(submit_reply::Outcome::Applied(applied)) = replies.message().await.unwrap().unwrap().outcome else {
+        let submit_reply::Outcome::Applied(applied) = send(&mut client, original.clone()).await else {
             panic!("expected the applied receipt")
         };
-
         crate::fixtures::suspension::restrict_to_erasure(seat.maintenance()).await;
-        send.send(original).await.unwrap();
-        let Some(submit_reply::Outcome::Applied(replayed)) = replies.message().await.unwrap().unwrap().outcome else {
+        let submit_reply::Outcome::Applied(replayed) = send(&mut client, original).await else {
             panic!("expected the applied receipt under the narrowed scope")
         };
         assert_eq!(replayed.cut, applied.cut);
-        send.send(on_session(erase(2, &[ERASED_UNIT]))).await.unwrap();
-        drop(send);
-        let refused = replies.message().await.unwrap().unwrap().outcome;
-        assert!(matches!(refused, Some(submit_reply::Outcome::Refusal(refused))
-            if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason, Some(Reason::Suspended(_)))));
+        let refused = send(&mut client, on_session(erase(2, &[ERASED_UNIT]))).await;
+        assert!(matches!(refused, submit_reply::Outcome::Refusal(refused)
+            if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason(), Some(Reason::Unavailable(_)))));
         running.stop().await;
     }
 
@@ -2002,7 +1985,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
             {
                 let outcome = send(&mut client, request).await;
                 assert!(matches!(&outcome, submit_reply::Outcome::Refusal(proto::Refusal {
-                    reason: Some(Reason::InvalidMutation(invalid)), ..
+                    evidence: Some(proto::refusal::Evidence::InvalidMutation(invalid)), ..
                 }) if invalid.mutation_index == 0), "{entry:?}: {outcome:?}");
             }
         }
@@ -2040,7 +2023,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let request = submit_row(b"a");
         let submit_reply::Outcome::Applied(applied) = send(&mut client, request.clone()).await else { panic!("Submit must apply") };
         let changed = send(&mut client, submit_row(b"b")).await;
-        assert!(matches!(changed, submit_reply::Outcome::Refusal(refusal) if matches!(refusal.reason, Some(Reason::KeyConflict(_)))));
+        assert!(matches!(changed, submit_reply::Outcome::Refusal(refusal) if matches!(refusal.reason(), Some(Reason::KeyConflict(_)))));
 
         let undone = puts(2, &[Row { units: Default::default(), ..row(b"undone", b"") }]);
         assert!(matches!(send(&mut client, undone).await, submit_reply::Outcome::Applied(_)));
@@ -2090,15 +2073,15 @@ use rtdb_adapter_services::data::service::DataRoutes;
             assert_eq!(count(&mut client, at).await, 1, "only the kept unit's row reads at {at:?}");
         }
         let unsigned = |answer| assert!(matches!(answer, erase_status_reply::Outcome::Refusal(
-            proto::Refusal { reason: Some(Reason::Unavailable(_)), .. }
+            proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }), .. }
         )));
         unsigned(status(&mut client, &erasure).await);
         let sibling = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(erased_at), 1));
         assert!(matches!(status(&mut client, &sibling).await,
-            erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. })));
+            erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 1, .. }), .. })));
         let no_erase = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(written), 0));
         match status(&mut client, &no_erase).await {
-            erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. }) => {}
+            erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 1, .. }), .. }) => {}
             other => panic!("a batch whose ledger records no erase has no erase status: {other:?}"),
         }
 
@@ -2116,7 +2099,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let _seat = attach(&running, &cell).await;
         unsigned(status(&mut client, &erasure).await);
         assert!(matches!(status(&mut client, &sibling).await,
-            erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. })));
+            erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 1, .. }), .. })));
         for at in [Some(written), None] {
             assert_eq!(count(&mut client, at).await, 1, "the purge keeps the kept unit's row at {at:?}");
         }
@@ -2293,7 +2276,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
         let reply = ask(erasure).await;
         assert_eq!(reply.database_id.as_ref(), FORK.as_bytes(), "the reply is the fork's");
-        assert!(matches!(reply.outcome, Some(erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unavailable(_)), .. }))));
+        assert!(matches!(reply.outcome, Some(erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }), .. }))));
 
         let none = ask(Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(written), 0))).await;
         assert!(!matches!(none.outcome, Some(erase_status_reply::Outcome::Certificate(_))));
@@ -2334,9 +2317,8 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         match submit_at(&mut client, erase(9, &[ERASED_UNIT]), Some(epoch)).await {
-            submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
-                assert_eq!(suspended.scope.and_then(|scope| scope.r#ref).map(|reference| reference.writer_epoch), Some(1));
-                assert_eq!(suspended.fence_cut.and_then(|cut| cut.position), Some(fence));
+            submit_reply::Outcome::Refusal(refusal) => {
+                assert!(matches!(refusal.reason(), Some(Reason::Unavailable(_))));
             }
             other => panic!("an erase the suspended serving epoch sends is its output, and is refused: {other:?}"),
         }
@@ -2348,8 +2330,8 @@ use rtdb_adapter_services::data::service::DataRoutes;
             table: Some(table()), id: b"b".to_vec().into(), place: KEY_PREFIX.to_vec().into(),
         }), scope_keys: Vec::new() })) });
         match send(&mut client, mixed).await {
-            submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
-                assert_eq!(suspended.fence_cut.and_then(|cut| cut.position), Some(fence));
+            submit_reply::Outcome::Refusal(refusal) => {
+                assert!(matches!(refusal.reason(), Some(Reason::Unavailable(_))));
             }
             other => panic!("an erase beside a delete is a write, refused while suspended: {other:?}"),
         }
@@ -2381,7 +2363,7 @@ mod strict_scan;
 
 #[tokio::test]
 async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an_authorized_retry() {
-    use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
+    use proto::{Reason, refusal::{Effect}, submit_reply::Outcome};
 
     let running = Running::start_with_data(
         Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
@@ -2408,19 +2390,16 @@ async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an
     // An applied key and a vacant one refuse alike, so the refusal discloses no receipt.
     assert_eq!((denied.code(), denied.message(), denied.details()), (denied_vacant.code(), denied_vacant.message(), denied_vacant.details()));
 
-    let mut skewed = client.request(stream::iter([submit.clone()]));
+    let mut skewed = client.request(submit.clone());
     skewed.metadata_mut().insert("x-rtdb-require", "typed.future".parse().unwrap());
-    let skewed = match client.client.submit(skewed).await {
-        Ok(replies) => replies.into_inner().message().await.unwrap_err(),
-        Err(error) => error,
-    };
+    let skewed = client.client.transact(skewed).await.unwrap_err();
     let unrouted = client.submit(vec![proto::SubmitRequest { database: "missing".into(), ..submit.clone() }]).await.unwrap_err();
     for (error, expected) in [(denied, 0), (skewed, 1), (unrouted, 2)] {
         let refusal = decode_status_refusal(&error).unwrap();
         assert_eq!(refusal.effect(), Effect::MayHaveApplied, "{refusal:?}");
         // The key applied under the first send, and each of these resends still appended nothing itself.
         assert!(refusal.appended_nothing, "{refusal:?}");
-        assert!(match refusal.reason {
+        assert!(match refusal.reason() {
             Some(Reason::Unauthorized(_)) => expected == 0,
             Some(Reason::Unsupported(feature)) => expected == 1 && feature.feature == "typed.future",
             Some(Reason::Gone(_)) => expected == 2,
@@ -2479,7 +2458,7 @@ async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_
 
 #[tokio::test]
 async fn a_submit_replays_at_the_writers_grant_boundary_and_orders_nothing_new() {
-    use proto::{refusal::Reason, submit_reply::Outcome};
+    use proto::{Reason, submit_reply::Outcome};
     use rtdb_trust::rights::{Right, RightSet};
 
     let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
@@ -2491,21 +2470,18 @@ async fn a_submit_replays_at_the_writers_grant_boundary_and_orders_nothing_new()
         within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)),
         incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     };
-    let request = fixture.request(stream::iter([submit(1)]));
-    let original = fixture.data.submit(request).await.unwrap().into_inner().message().await.unwrap().unwrap();
+    let request = fixture.request(submit(1));
+    let original = fixture.data.transact(request).await.unwrap().into_inner().terminal.unwrap();
     let Some(Outcome::Applied(applied)) = original.outcome else { panic!("expected an applied Submit") };
     let head = fixture.seat.maintenance().applied_head().await.unwrap();
 
     fixture.advance_writer_to_grant_expiry();
-    let request = fixture.request(stream::iter([submit(1)]));
-    let replayed = fixture.data.submit(request).await.unwrap().into_inner().message().await.unwrap().unwrap();
+    let request = fixture.request(submit(1));
+    let replayed = fixture.data.transact(request).await.unwrap().into_inner().terminal.unwrap();
     assert!(matches!(replayed.outcome, Some(Outcome::Applied(replayed)) if replayed.cut == applied.cut));
 
-    let request = fixture.request(stream::iter([submit(2)]));
-    let vacant = match fixture.data.submit(request).await {
-        Ok(replies) => replies.into_inner().message().await,
-        Err(status) => Err(status),
-    };
+    let request = fixture.request(submit(2));
+    let vacant = fixture.data.transact(request).await.map(|response| response.into_inner().terminal);
     let refusal = match vacant {
         Ok(reply) => match reply.unwrap().outcome {
             Some(Outcome::Refusal(refusal)) => refusal,
@@ -2513,7 +2489,7 @@ async fn a_submit_replays_at_the_writers_grant_boundary_and_orders_nothing_new()
         },
         Err(status) => decode_status_refusal(&status).unwrap(),
     };
-    assert!(matches!(refusal.reason, Some(Reason::Unauthorized(_))), "{refusal:?}");
+    assert!(matches!(refusal.reason(), Some(Reason::Unauthorized(_))), "{refusal:?}");
     let after = fixture.seat.maintenance().applied_head().await.unwrap();
     assert_eq!(after.cut(), head.cut());
     fixture.stop().await;

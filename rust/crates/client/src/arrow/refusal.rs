@@ -1,6 +1,6 @@
 use rtdb_value::error::{Anomaly, BusyKind, Kind};
 use rtdb_wire::{error::v1::Error, error_codec::decode_error_bytes, fields};
-use rtdb_adapter_api::{data::v1::{self as wire, refusal::{LimitKind, Reason}}, evidence::limit::Bound};
+use rtdb_adapter_api::{v1::tables::{self as wire, Reason, refusal::{LimitKind}}, evidence::limit::Bound};
 
 pub use rtdb_wire::error_codec::ERROR_HEADER;
 
@@ -59,23 +59,11 @@ fn request_cause(reason: Reason) -> Cause {
 
 fn route_cause(reason: Reason) -> Cause {
     match reason {
-        Reason::Unavailable(_) | Reason::Fenced(_) | Reason::WriterEpochStale(_) | Reason::NotSeat(_) => Cause::Unavailable,
-        Reason::Busy(error) if error.code == rtdb_value::error::public::PARK_UNSETTLED.name() => Cause::Unavailable,
-        Reason::Overloaded(_) => Cause::Overloaded,
-        Reason::NotWriter(_) => Cause::NotWriter,
-        Reason::Redirect(_) => Cause::Redirect,
-        Reason::SealUnavailable(_) => Cause::SealUnavailable,
-        Reason::Suspended(_) => Cause::Suspended,
-        Reason::NotResident(_) => Cause::NotResident,
-        other => placement_cause(other),
-    }
-}
-
-fn placement_cause(reason: Reason) -> Cause {
-    match reason {
-        Reason::Moved(_) => Cause::Moved,
-        Reason::SpanBusy(_) => Cause::SpanBusy,
-        Reason::ReadOvertaken(_) => Cause::ReadOvertaken,
+        Reason::Unavailable(_) | Reason::Fenced(_) | Reason::WriterEpochStale(_) | Reason::NotSeat(_)
+        | Reason::NotWriter(_) | Reason::Redirect(_) | Reason::Moved(_) | Reason::NotResident(_)
+        | Reason::SealUnavailable(_) | Reason::Suspended(_) => Cause::Unavailable,
+        Reason::SpanBusy(_) | Reason::Overloaded(_) => Cause::Overloaded,
+        Reason::ReadOvertaken(_) | Reason::Erased(_) => Cause::ReadOvertaken,
         Reason::Busy(error) => Cause::Busy(error.code),
         _ => Cause::Other,
     }
@@ -88,7 +76,7 @@ impl From<wire::Refusal> for ReadError {
             return Self::Protocol("invalid Data.Read refusal envelope");
         }
         // A refusal may precede the read.
-        let Some(reason) = refusal.reason else { return Self::Protocol("missing Data.Read refusal reason") };
+        let Some(reason) = refusal.reason() else { return Self::Protocol("missing Data.Read refusal reason") };
         let cause = selection_cause(reason);
         refusal_step::diagnose(cause, ERASED_SINCE_BASIS.as_bytes())
     }

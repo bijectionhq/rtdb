@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status};
 
-use rtdb_wire::{told::field::{present, Refused}, v1::{self as proto, at::Selection}};
+use rtdb_wire::{told::field::{present, Refused}, v1::sql::{self as proto, at::Selection}};
 
 use crate::{
     capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF},

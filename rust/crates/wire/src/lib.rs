@@ -43,12 +43,14 @@ pub mod gateway {
 }
 
 pub mod v1 {
-    include!(concat!(env!("OUT_DIR"), "/rtdb.v1.rs"));
+    pub mod sql {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.v1.sql.rs"));
 
     impl From<rtdb_value::coord::Cut> for Basis {
         fn from(cut: rtdb_value::coord::Cut) -> Self {
             Self { value: cut.to_bytes().to_vec() }
         }
+    }
     }
 }
 
@@ -85,13 +87,14 @@ pub mod status;
 pub mod whole_stream;
 pub mod pool_relay;
 
-/// gRPC paths of `rtdb.data.v1.Data`.
-pub mod data_paths {
-    pub const SERVICE: &str = "rtdb.data.v1.Data";
-    pub const READ: &str = crate::requirement::DATA_READ_PATH;
-    pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
-    pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
-    pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
+/// gRPC paths of `rtdb.v1.Rtdb`.
+pub mod rtdb_paths {
+    pub const SERVICE: &str = "rtdb.v1.Rtdb";
+    pub const QUERY: &str = crate::requirement::QUERY_PATH;
+    pub const TX_STATUS: &str = "/rtdb.v1.Rtdb/TxStatus";
+    pub const TRANSACT: &str = "/rtdb.v1.Rtdb/Transact";
+    pub const CHANGES: &str = "/rtdb.v1.Rtdb/Changes";
+    pub const CAPABILITIES: &str = "/rtdb.v1.Rtdb/Capabilities";
 }
 
 

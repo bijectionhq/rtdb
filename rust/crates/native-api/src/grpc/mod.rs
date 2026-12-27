@@ -13,7 +13,6 @@ mod changes;
 pub mod client;
 pub mod query;
 pub mod replica;
-mod request_codec;
 pub mod session_service;
 
 pub use client::NativeClient;
@@ -24,16 +23,6 @@ use rtdb_value::error::Anomaly;
 use rtdb_wire::session::v1::{Capabilities, EffectiveCapabilities, Feature, ServiceLimits};
 
 use session_service::{MAX_CHANGE_GROUPS, MAX_WAIT};
-
-/// gRPC paths of `rtdb.v1.Rtdb`.
-pub mod native_paths {
-    pub const SERVICE: &str = "rtdb.v1.Rtdb";
-    pub const CAPABILITIES: &str = "/rtdb.v1.Rtdb/Capabilities";
-    pub const QUERY: &str = "/rtdb.v1.Rtdb/Query";
-    pub const TRANSACT: &str = "/rtdb.v1.Rtdb/Transact";
-    pub const TX_STATUS: &str = "/rtdb.v1.Rtdb/TxStatus";
-    pub const CHANGES: &str = "/rtdb.v1.Rtdb/Changes";
-}
 
 /// The typed `rtdb.session.v1.Capabilities` of `rtdb.v1`: the features it serves, the limits it enforces and what
 /// `caller` may do.

@@ -8,7 +8,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, Schema, ffi::FFI_ArrowSchema};
 use prost::Message;
-use rtdb_adapter_api::{data::v1 as data, typed};
+use rtdb_adapter_api::{v1::tables as data, typed};
 use rtdb_ffi_core::{RtdbKey, RtdbKeystore, RtdbSlice};
 #[cfg(feature = "ephemeral")]
 use rtdb_ffi_core::{RtdbAbi, ephemeral_abi};

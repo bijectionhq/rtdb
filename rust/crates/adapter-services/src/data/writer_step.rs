@@ -70,9 +70,9 @@ pub(super) enum Entry {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns verb_of(call)))]
 pub(super) fn verb_of(call: WriterVerb) -> Verb {
     match call {
-        WriterVerb::EraseStatus { .. } => Verb::Read,
+        WriterVerb::EraseStatus { .. } => Verb::Query,
         WriterVerb::AdvanceRetentionFloor => Verb::AdvanceRetentionFloor,
-        WriterVerb::Submit { .. } => Verb::Submit,
+        WriterVerb::Submit { .. } => Verb::Transact,
     }
 }
 
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn writer_calls_use_the_transport_refusal_policy() {
-        assert_eq!(verb_of(WriterVerb::EraseStatus { at_epoch: true }), Verb::Read);
+        assert_eq!(verb_of(WriterVerb::EraseStatus { at_epoch: true }), Verb::Query);
         for call in [
             WriterVerb::AdvanceRetentionFloor,
             WriterVerb::Submit { writes: true },

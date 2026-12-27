@@ -362,7 +362,7 @@ A configured role grants database access or names the tables readable by typed r
 Table grants require explicit predicates for all referenced tables and confer no database-wide rights.
 ### What a caller is told of its rights
 
-`Principal::holdings` is all that a caller holds before it names a target, and `rtdb_grpc::caller` tells it to that caller in the `Capabilities` of `rtdb.v1` and of `rtdb.data.v1`.
+`Principal::holdings` is all that a caller holds before it names a target, and `rtdb_grpc::caller` tells it to that caller in the `Capabilities` of `rtdb.v1` and of `rtdb.v1`.
 It holds the grants of an account by database, or the rights, the reach and the lifecycle orders of a capability. Nobody is told of another caller.
 `all_places` is true exactly where the reader scope is unrestricted, so a grant of all labels without ReadProtected is not enough.
 A right that waits for a birth is listed apart, because the caller has it only where a birth names it.

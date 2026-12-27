@@ -1,4 +1,4 @@
-//! Shared wire codec and strict validation for `rtdb.data.v1.QueryWork` and `PlanReceipt`.
+//! Shared wire codec and strict validation for `rtdb.v1.tables.QueryWork` and `PlanReceipt`.
 //!
 //! Both `rtdb-adapter-server` and remote clients (`crates/rtdb`) share these
 //! functions so wire plan evidence carries identical bounds, enum closure, and

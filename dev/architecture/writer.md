@@ -452,8 +452,8 @@ If that point is absent, the writer needs the entity's earlier history, which ca
 The writer also reads affected counts because a scalar count records neither the old contribution of the changed entities nor other groups that may become largest, and a count at the cut time can change without writes to its table.
 It fetches missing first-round keys, reads affected keys when a whole table changes or catalog changes invalidate their selection, and reads all keys after a generation change or an expired overlay window.
 A write landing a row that carries units reads each unit's erased-unit marker among its first-round keys (`transact::state::read_keys`, `source_read_keys`), so an erase by unit staged since the snapshot touches it and the on-actor decision refuses the write `Erased{unit}` alone ([transaction.md](transaction.md)).
-Each write keeps its own receipt; a typed submit's Exact seal is the original seal of the batch holding its frame, and its reply carries that frame's inclusion proof (`rtdb.data.v1.Applied.frame`, a `FrameEvidence`).
-The receipt's version on the database line is `rtdb.data.v1.Cut.position` in recorded outcomes.
+Each write keeps its own receipt; a typed submit's Exact seal is the original seal of the batch holding its frame, and its reply carries that frame's inclusion proof (`rtdb.v1.tables.Applied.frame`, a `FrameEvidence`).
+The receipt's version on the database line is `rtdb.v1.tables.Cut.position` in recorded outcomes.
 Replayed outcomes retain the version of the original decision.
 With `SubmitRequest.report_work`, a Submit refusal can carry one `Refusal.work` entry with its `QueryWork.submit` counters.
 The attempt counts the receipt lookups, witness checks, guard judgments and mutation judgments it reaches, including repeated judgments.
@@ -466,7 +466,7 @@ Before it asks the keepers, the writer looks for the frame among the openings of
 Those openings take at most 512 KiB of the writer's memory budget, and an evicted one costs a keeper read.
 Logkeeper signs that seal only once the writer's commit covers the batch, and the openings enter only after the group's quorum acknowledgement is installed.
 A keeper or archive read can return a seal the writer signed before its commit covered the batch.
-`WriteView::commit_shown` then signs that seal again if this writer still holds the segment's key, or adds later seals that link onto it, or a commit of the segment that continues it (`rtdb_frame_evidence::commit_proof`, `rtdb.data.v1.CommitEvidence`).
+`WriteView::commit_shown` then signs that seal again if this writer still holds the segment's key, or adds later seals that link onto it, or a commit of the segment that continues it (`rtdb_frame_evidence::commit_proof`, `rtdb.v1.tables.CommitEvidence`).
 By default the writer returns the first proof that reaches the record, consulting stored keeper votes last.
 A fresh decision without a proof fails with `SUBMIT_UNSEALED`, while a signed replay can still return `SignedOnly`.
 With `require_keeper_quorum` the writer skips those writer-only proofs and looks directly for live or stored keeper votes, even on a replay.

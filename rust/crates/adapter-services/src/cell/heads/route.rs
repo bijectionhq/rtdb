@@ -1,4 +1,4 @@
-//! The adapter's batched head read (`rtdb.cell.v1.Cell/Heads`) on a node, for databases of any pool of its cell.
+//! The adapter's batched head read (`rtdb.admin.v1.Admin/Heads`) on a node, for databases of any pool of its cell.
 //!
 //! Each authorized database is answered from one head register observation. Parked evidence
 //! matches the cut of that observation.
@@ -9,7 +9,7 @@ use bytes::Bytes;
 use futures::{StreamExt, stream};
 use bijection_effects::WallTime;
 use rtdb_log::physical::Cause;
-use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
+use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, Reason, refusal::GoneCause};
 use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence, status::RefusalVerbExt as _};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};

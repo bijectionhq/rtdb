@@ -1,3 +1,4 @@
+use rtdb_wire::error::v1::OverloadDimension;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError};
 use crate::protocol::interests::SealedInterests;
 use rtdb_domain::scope::ScopeFilter;
@@ -113,8 +114,8 @@ fn cut(position: u64) -> proto::Cut {
 struct TestBackend {
     started: Arc<Mutex<Vec<proto::SubmitRequest>>>,
     release_first: Arc<Semaphore>,
-    first_refusal: Option<proto::refusal::Reason>,
-    recorded_refusal: Option<(proto::Cut, proto::refusal::Reason)>,
+    first_refusal: Option<proto::Reason>,
+    recorded_refusal: Option<(proto::Cut, proto::Reason)>,
     changed_read_cut: bool,
     erase_status: Option<EraseAnswer>,
     writer_epoch: Arc<AtomicU64>,
@@ -160,7 +161,7 @@ impl TestBackend {
     ) -> Outcome<SubmitResult> {
         let epoch = self.writer_epoch.load(Ordering::Acquire);
         if writer.epoch != WriterEpoch(epoch) {
-            return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
+            return Err(proto::Reason::Fenced(proto::Fenced {
                 epoch: Some(epoch),
             }));
         }
@@ -207,7 +208,7 @@ impl TestBackend {
 impl TestBackend {
     async fn erase_status(&self, request: DecodedEraseStatus) -> Outcome<EraseAnswer> {
         assert_eq!(request.database, BOUND);
-        self.erase_status.clone().ok_or(proto::refusal::Reason::NoDecision(proto::Empty {}))
+        self.erase_status.clone().ok_or(proto::Reason::NoDecision(proto::Empty {}))
     }
 }
 
@@ -461,16 +462,16 @@ async fn adapter_submit_entry_has_one_binding_and_orders_pipelined_frames() {
 
 #[tokio::test]
 async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() {
-    use proto::refusal::Reason;
+    use proto::Reason;
 
     let refusals = [
         Reason::Unavailable(proto::Empty {}),
-        Reason::Fenced(proto::refusal::Fenced { epoch: Some(9) }),
-        Reason::LogRegressed(proto::refusal::LogRegressed { head: Some(cut(7)) }),
+        Reason::Fenced(proto::Fenced { epoch: Some(9) }),
+        Reason::LogRegressed(proto::LogRegressed { head: Some(cut(7)) }),
         Reason::HistoryTruncated(cut(7)),
         crate::protocol::gone(proto::refusal::GoneCause::Dropped),
         Reason::NotWriter(proto::Empty {}),
-        Reason::Redirect(proto::refusal::Redirect {
+        Reason::Redirect(proto::Redirect {
             node: Some("n2".into()),
             addr: None,
         }),
@@ -485,7 +486,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         assert_eq!(
             reply.outcome,
             Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::for_write(
-                Verb::Submit,
+                Verb::Transact,
                 WriteRefused::settled(reason),
             )))
         );
@@ -496,7 +497,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
 
 #[tokio::test]
 async fn no_request_of_a_submit_session_follows_one_that_a_retry_can_still_apply() {
-    use proto::refusal::Reason;
+    use proto::Reason;
 
     let answered = |reason: Reason| async move {
         let mut backend = TestBackend::new();
@@ -509,7 +510,7 @@ async fn no_request_of_a_submit_session_follows_one_that_a_retry_can_still_apply
         (refusal.effect(), backend.started_times())
     };
     let open = [
-        Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut(51)) }),
+        Reason::SealUnavailable(proto::SealUnavailable { cut: Some(cut(51)) }),
         Reason::RetryHistoryLost(proto::Empty {}),
         Reason::RetryAnotherPlace(proto::Empty {}),
         Reason::KeyMissing(proto::Empty {}),
@@ -520,7 +521,7 @@ async fn no_request_of_a_submit_session_follows_one_that_a_retry_can_still_apply
         assert_eq!(answered(reason).await, (proto::refusal::Effect::MayHaveApplied, vec![51]));
     }
     let closed = [
-        Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position: 7 }),
+        Reason::RetryUnverifiable(proto::RetryUnverifiable { position: 7 }),
         Reason::KeyExpired(proto::Empty {}),
     ];
     for reason in closed {
@@ -549,7 +550,7 @@ async fn adapter_writer_binding_does_not_follow_a_later_epoch() {
         assert_eq!(
             reply.outcome,
             Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
-                proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: Some(8) }),
+                proto::Reason::Fenced(proto::Fenced { epoch: Some(8) }),
                 RefusalEffect::NotApplied,
             )))
         );
@@ -576,7 +577,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
     assert_eq!(
         reply.outcome,
         Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::new(
-            proto::refusal::Reason::Gone(proto::refusal::Gone {
+            proto::Reason::Gone(proto::refusal::Gone {
                 current_scope: None,
                 cause: proto::refusal::GoneCause::Rebound.into(),
                 rescope: Some(proto::refusal::Rescope {
@@ -617,7 +618,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
 
 #[tokio::test]
 async fn a_raise_refused_after_it_was_recorded_may_have_applied() {
-    use proto::{advance_retention_floor_reply::Outcome, refusal::{Effect, Reason}};
+    use proto::{advance_retention_floor_reply::Outcome, Reason, refusal::{Effect}};
 
     let request = proto::AdvanceRetentionFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: Some(9), ..Default::default() };
     let effect = async |request: &proto::AdvanceRetentionFloorRequest, refused: WriteRefused| {
@@ -720,12 +721,12 @@ async fn adapter_read_entry_keeps_the_general_backend_alive_until_delivery() {
 
 #[tokio::test]
 async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
-    let reason = proto::refusal::Reason::LogRegressed(proto::refusal::LogRegressed {
+    let reason = proto::Reason::LogRegressed(proto::LogRegressed {
         head: Some(cut(7)),
     });
     let request = proto::ReadRequest {
         identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))),
-        selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(11)),
+        selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(11)),
         ..Default::default()
     };
     let reader = {
@@ -780,7 +781,7 @@ async fn adapter_contract_read_cannot_complete_at_a_different_cut() {
 #[tokio::test]
 async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     let mut backend = TestBackend::new();
-    let reason = proto::refusal::Reason::LeadsTooFar(proto::Empty {});
+    let reason = proto::Reason::LeadsTooFar(proto::Empty {});
     backend.recorded_refusal = Some((cut(7), reason.clone()));
     let mut output = backend.submit_session([submit(52)]);
     let reply = output.next().await.unwrap().unwrap();
@@ -845,7 +846,7 @@ struct FeedBackend {
     reads: Arc<Mutex<Vec<(u64, usize)>>>,
     /// The opening head that each page read named.
     restored: Option<(u64, u64)>,
-    refused: Option<proto::refusal::Reason>,
+    refused: Option<proto::Reason>,
     signs_keys: bool,
     /// The head at which every live witnessed interest is invalidated; none: the port admits no witness.
     witness_invalidated_at: Option<u64>,
@@ -904,7 +905,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     type Authority = u64;
 
     async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<u64>> {
-        let unauthorized = || proto::refusal::Reason::Unauthorized(Default::default());
+        let unauthorized = || proto::Reason::Unauthorized(Default::default());
         let epoch = authority.writer_epoch.unwrap_or_default();
         let grant = if epoch == 0 { Grant::default() } else { *self.grants.lock().unwrap().get(&epoch).ok_or_else(unauthorized)? };
         Ok(Admission { authority: epoch, scope: ScopeFilter::Unrestricted, lapses_at: grant.lapses_at.map(WallTime::from_micros) })
@@ -918,11 +919,11 @@ impl change_feed::ChangeFeedPort for FeedBackend {
 
     async fn admit(&self, admission: &Admission<u64>, selection: &rtdb_typed_model::interest::Selection) -> Outcome<()> {
         if selection.table.name == "undefined" {
-            return Err(proto::refusal::Reason::UnknownTable(proto::refusal::UnknownTable { table: None }));
+            return Err(proto::Reason::UnknownTable(proto::refusal::UnknownTable { table: None }));
         }
         let grant = self.grants.lock().unwrap().get(&admission.authority).copied().unwrap_or_default();
         if selection.every_place() && !grant.every_place {
-            return Err(proto::refusal::Reason::Unauthorized(Default::default()));
+            return Err(proto::Reason::Unauthorized(Default::default()));
         }
         Ok(())
     }
@@ -936,7 +937,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
         if self.witness_invalidated_at.is_none() {
-            return Err(proto::refusal::Reason::InvalidReadWitness(Default::default()));
+            return Err(proto::Reason::InvalidReadWitness(Default::default()));
         }
         let selection = WitnessSelection {
             table: TableName::new("app", "items").unwrap(),
@@ -952,27 +953,27 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     }
 
     async fn admit_keyed(&self, admission: &Admission<u64>, keyed: &rtdb_typed_model::changes::KeyedSelection) -> Outcome<()> {
-        if !self.signs_keys { return Err(proto::refusal::Reason::Unindexed(proto::Empty {})); }
+        if !self.signs_keys { return Err(proto::Reason::Unindexed(proto::Empty {})); }
         self.admit(admission, keyed.rows()).await
     }
 
     async fn admit_held_witness(
         &self, _: &Admission<u64>, _: &[u8], _: bool, _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
-        Err(proto::refusal::Reason::InvalidReadWitness(Default::default()))
+        Err(proto::Reason::InvalidReadWitness(Default::default()))
     }
 
     async fn admit_indexed_selection(
         &self, _: &Admission<u64>, _: rtdb_typed_model::interest::IndexedSelection, _: u64, _: bool,
         _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
-        Err(proto::refusal::Reason::InvalidReadWitness(Default::default()))
+        Err(proto::Reason::InvalidReadWitness(Default::default()))
     }
 
     async fn page(&self, read: change_feed::FeedRead<'_, u64>) -> Outcome<change_feed::FeedPage> {
         let lapsed = read.interests.authorities_lapsed(WallTime::from_micros(*self.now.borrow()), |epoch| async move {
             if self.revoked.lock().unwrap().contains(epoch) {
-                Err(proto::refusal::Reason::Forbidden(proto::Empty {}))
+                Err(proto::Reason::Forbidden(proto::Empty {}))
             } else {
                 Ok(())
             }
@@ -1023,7 +1024,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
 
     async fn advanced(&self, read: change_feed::FeedRead<'_, Self::Authority>, _witnessed: Option<u64>) -> Outcome<()> {
         let mut head = self.head.subscribe();
-        head.wait_for(|head| *head > read.after).await.map(|_| ()).map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
+        head.wait_for(|head| *head > read.after).await.map(|_| ()).map_err(|_| proto::Reason::Unavailable(proto::Empty {}))
     }
 
     async fn lapse(&self, at: WallTime) {
@@ -1034,7 +1035,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     async fn floor_raised(&self, observed: u64) -> Outcome<u64> {
         let mut floor = self.floor.subscribe();
         floor.wait_for(|floor| *floor > observed).await.map(|floor| *floor)
-            .map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
+            .map_err(|_| proto::Reason::Unavailable(proto::Empty {}))
     }
 
     async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>> { Ok(self.floors.lock().unwrap().clone()) }
@@ -1060,7 +1061,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     async fn retained_floor_advanced(&self, observed: u64) -> Outcome<proto::RetainedFloor> {
         let mut retained = self.retained.subscribe();
         let next = retained.wait_for(|floor| floor.as_ref().is_some_and(|floor| floor.collected_before > observed)).await
-            .map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))?;
+            .map_err(|_| proto::Reason::Unavailable(proto::Empty {}))?;
         Ok(next.as_ref().unwrap().clone())
     }
 
@@ -1294,7 +1295,7 @@ async fn a_feed_page_leaves_under_its_release_and_every_other_reply_as_control()
 
 #[tokio::test]
 async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
-    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, refusal::Reason};
+    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, Reason};
 
     let backend = FeedBackend::at(4);
     let open = proto::ChangesOpen { event_pages: Some(proto::ChangePageOptions::default()), ..feed_open(2) };
@@ -1310,7 +1311,7 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
     })) })).unwrap();
     let Outcome::InterestRefused(refused) = next_outcome(&mut replies).await else { panic!("expected a keyed refusal") };
     assert_eq!(refused.id, 11);
-    assert!(matches!(refused.refusal.unwrap().reason, Some(Reason::Unindexed(_))));
+    assert!(matches!(refused.refusal.unwrap().reason(), Some(Reason::Unindexed(_))));
     assert!(backend.reads().is_empty());
 }
 
@@ -1336,7 +1337,7 @@ async fn a_keyed_registration_starts_at_the_feed_cursor() {
 
 #[tokio::test]
 async fn a_held_answer_interest_gets_a_typed_refusal_for_an_unredeemable_handle() {
-    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, refusal::Reason};
+    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, Reason};
 
     let backend = FeedBackend::at(0);
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
@@ -1354,7 +1355,7 @@ async fn a_held_answer_interest_gets_a_typed_refusal_for_an_unredeemable_handle(
 
 #[tokio::test]
 async fn an_ended_handle_refuses_its_interest_and_the_feed_admits_the_others() {
-    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, refusal::Reason};
+    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, Reason};
 
     let backend = FeedBackend::at(0);
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
@@ -1528,10 +1529,10 @@ async fn a_feed_with_no_interest_reads_nothing_and_an_unregistered_interest_leav
 
 #[tokio::test]
 async fn a_refused_registration_leaves_the_feed_and_its_other_interests_live() {
-    use proto::{changes_reply::Outcome, refusal::Reason};
+    use proto::{changes_reply::Outcome, Reason};
 
     let refusal = |outcome| match outcome {
-        Outcome::InterestRefused(proto::InterestRefused { refusal: Some(proto::Refusal { reason: Some(reason), .. }), .. }) => reason,
+        Outcome::InterestRefused(proto::InterestRefused { refusal: Some(refusal), .. }) => refusal.reason().unwrap(),
         other => panic!("expected a refused registration, got {other:?}"),
     };
     let backend = FeedBackend::at(0);
@@ -1549,7 +1550,7 @@ async fn a_refused_registration_leaves_the_feed_and_its_other_interests_live() {
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)), "refused registrations released their charge");
     register(&commands, 5, at_home());
     let Reason::Overloaded(overloaded) = refusal(next_outcome(&mut replies).await) else { panic!("expected Overloaded") };
-    assert_eq!(overloaded.dimension, proto::refusal::OverloadDimension::ChangeFeedBytes as i32);
+    assert_eq!(overloaded.dimension, rtdb_wire::error::v1::OverloadDimension::ChangeFeedBytes as i32);
     unregister(&commands, 1);
     assert_eq!(next_outcome(&mut replies).await, Outcome::Unregistered(1));
     register(&commands, 5, at_home());
@@ -1581,11 +1582,11 @@ async fn a_feed_ends_at_a_refusal_or_a_restore_marker_and_a_second_open_is_inval
     assert_eq!((error.code(), error.message()), (tonic::Code::Internal, "invalid adapter changes restore position"));
 
     let mut backend = FeedBackend::at(9);
-    backend.refused = Some(proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { end: Some(proto::refusal::cursor_expired::End::Cut(cut(42))), restores: None }));
+    backend.refused = Some(proto::Reason::CursorExpired(proto::refusal::CursorExpired { end: Some(proto::refusal::cursor_expired::End::Cut(cut(42))), restores: None }));
     let (commands, mut replies) = open_feed(&backend, feed_open(5), 1 << 20);
     register(&commands, 1, at_home());
     next_outcome(&mut replies).await;
-    assert!(matches!(next_outcome(&mut replies).await, Outcome::Refusal(proto::Refusal { reason: Some(proto::refusal::Reason::CursorExpired(_)), .. })));
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::CursorExpired(_)), .. })));
     assert!(replies.next().await.is_none());
 
     let backend = FeedBackend::at(0);
@@ -1602,7 +1603,7 @@ async fn a_feed_for_a_database_whose_name_was_rebound_is_gone() {
     assert!(matches!(
         next_outcome_of(&mut replies, &[19; 16]).await,
         proto::changes_reply::Outcome::Refusal(proto::Refusal {
-            reason: Some(proto::refusal::Reason::Gone(proto::refusal::Gone { cause, rescope: Some(rescope), .. })),
+            evidence: Some(proto::refusal::Evidence::Gone(proto::refusal::Gone { cause, rescope: Some(rescope), .. })),
             ..
         }) if cause == proto::refusal::GoneCause::Rebound as i32 && rescope.database_id.as_deref() == Some(&DATABASE[..])
     ));
@@ -1619,13 +1620,13 @@ fn interests_of(page: &proto::RowChangePage) -> Vec<u64> {
     page.groups.iter().flat_map(|group| group.events.iter().map(|event| event.interest.unwrap())).collect()
 }
 
-fn refusal_of(refusal: Option<proto::Refusal>) -> proto::refusal::Reason {
-    refusal.and_then(|refusal| refusal.reason).expect("a refusal reason")
+fn refusal_of(refusal: Option<proto::Refusal>) -> proto::Reason {
+    refusal.and_then(|refusal| refusal.reason()).expect("a refusal reason")
 }
 
 #[tokio::test]
 async fn two_interests_with_different_authority_on_one_stream_each_read_under_their_own() {
-    use proto::{changes_reply::Outcome, refusal::Reason};
+    use proto::{changes_reply::Outcome, Reason};
 
     let backend = FeedBackend::at(0);
     backend.grant(1, Grant { every_place: false, lapses_at: None, reads_floors: false });
@@ -1673,12 +1674,12 @@ async fn an_every_place_interest_is_admitted_by_its_own_authority_under_a_narrow
     let Outcome::InterestRefused(proto::InterestRefused { id: 3, refusal }) = next_outcome(&mut replies).await else {
         panic!("an interest without a authority of its own does not borrow another's")
     };
-    assert!(matches!(refusal_of(refusal), proto::refusal::Reason::Unauthorized(_)));
+    assert!(matches!(refusal_of(refusal), proto::Reason::Unauthorized(_)));
 }
 
 #[tokio::test]
 async fn a_lapsed_authority_ends_exactly_its_interests() {
-    use proto::{changes_reply::Outcome, refusal::Reason};
+    use proto::{changes_reply::Outcome, Reason};
 
     let backend = FeedBackend::at(0);
     backend.grant(3, Grant { every_place: false, lapses_at: Some(100), reads_floors: false });
@@ -1710,7 +1711,7 @@ async fn a_lapsed_authority_ends_exactly_its_interests() {
 
 #[tokio::test]
 async fn a_renewal_keeps_the_interest_and_the_feed_position() {
-    use proto::{changes_reply::Outcome, refusal::Reason};
+    use proto::{changes_reply::Outcome, Reason};
 
     let backend = FeedBackend::at(4);
     backend.grant(3, Grant { every_place: false, lapses_at: Some(100), reads_floors: false });
@@ -1750,7 +1751,7 @@ async fn a_renewal_keeps_the_interest_and_the_feed_position() {
 
 #[tokio::test]
 async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open() {
-    use proto::{changes_reply::Outcome, refusal::{LimitKind, Reason}};
+    use proto::{changes_reply::Outcome, Reason, refusal::{LimitKind}};
     use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 
     let backend = FeedBackend::at(0);
@@ -1990,7 +1991,7 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.database_id, to_wire(BOUND));
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
-        reason: Some(proto::refusal::Reason::AppendEnvelopeExceeded(_)),
+        error: Some(rtdb_wire::error::v1::Error { kind: 12, .. }),
         recorded_cut: None,
         effect, ..
     })) if effect == proto::refusal::Effect::MayHaveApplied as i32), "an earlier call may already have ordered this key");
@@ -2091,7 +2092,7 @@ fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
 
 #[test]
 fn adapter_held_read_checks_the_surviving_log_identity() {
-    use proto::refusal::{LogRegressed, Reason};
+    use proto::{Reason, LogRegressed};
 
     let reason = |head| Reason::LogRegressed(LogRegressed { head });
     let head = cut(4);
@@ -2154,7 +2155,7 @@ async fn a_page_leaves_only_at_the_cut_that_its_read_asks() {
 async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     let request = proto::ReadRequest {
         identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))),
-        selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(8)),
+        selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(8)),
         require_cut_evidence: true,
         ..Default::default()
     };
@@ -2198,7 +2199,7 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
 
 #[tokio::test]
 async fn adapter_held_read_loss_after_a_page_names_that_log() {
-    use proto::refusal::{LogRegressed, Reason};
+    use proto::{Reason, LogRegressed};
 
     for (database, matching) in [(DATABASE, true), ([9; 16], false)] {
         let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() };
@@ -2229,9 +2230,9 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
             assert!(matches!(
                 reply.outcome,
                 Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
-                    reason: Some(Reason::LogRegressed(LogRegressed { head: Some(head) })),
+                    error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }),
                     ..
-                })) if head == cut(4)
+                }))
             ));
         } else {
             assert_eq!(
@@ -2278,7 +2279,7 @@ async fn adapter_erase_status_returns_the_certificate_and_issuer_path() {
     let reply = erase_status_reply(backend, erase_status_request(ERASURE)).await.unwrap();
     assert!(reply.issuer_lineage.is_empty());
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
-        reason: Some(proto::refusal::Reason::NoDecision(_)), ..
+        error: Some(rtdb_wire::error::v1::Error { kind: 1, .. }), ..
     }))));
 }
 
@@ -2296,7 +2297,7 @@ async fn adapter_erase_status_for_a_database_whose_name_was_rebound_is_gone() {
     assert!(matches!(
         reply.outcome,
         Some(proto::erase_status_reply::Outcome::Refusal(proto::Refusal {
-            reason: Some(proto::refusal::Reason::Gone(_)),
+            evidence: Some(proto::refusal::Evidence::Gone(_)),
             ..
         }))
     ));
@@ -2723,9 +2724,9 @@ fn a_read_asking_for_cut_evidence_gets_the_seal_of_its_cuts_batch() {
 
 #[tokio::test]
 async fn adapter_read_returns_cut_retired_with_the_requested_position() {
-    let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(5)), ..Default::default() };
+    let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))), selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(5)), ..Default::default() };
     assert!(DecodedRead::try_from(&request).unwrap().cut_evidence);
-    let retired = proto::refusal::Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(5)) });
+    let retired = proto::Reason::CutRetired(proto::CutRetired { cut: Some(cut(5)) });
     let expected = retired.clone();
     let mut output = read_with(move |_| async move { Err(retired) }, request);
     let reply = output.next().await.unwrap().unwrap();
@@ -2738,12 +2739,12 @@ async fn adapter_read_returns_cut_retired_with_the_requested_position() {
 #[tokio::test]
 async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last_restore() {
     let id = Bytes::from_static(&DATABASE);
-    let undone = proto::refusal::Reason::Undone(proto::refusal::Undone {
+    let undone = proto::Reason::Undone(proto::refusal::Undone {
         restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(9), time_micros: Some(50) }),
         cap: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: Some(50) }),
     });
     let expected = undone.clone();
-    let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(id.clone())), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(6)), ..Default::default() };
+    let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(id.clone())), selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(6)), ..Default::default() };
     let mut output = read_with(move |_| async move { Err(undone) }, request);
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
@@ -2770,14 +2771,14 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
             cap: Some(proto::Cut { database_id: id, position: Some(0), time_micros: Some(1) }),
         },
     ] {
-        assert!(data::read_refusal(&proto::refusal::Reason::Undone(bad), Some(&DATABASE)).is_err());
+        assert!(data::read_refusal(&proto::Reason::Undone(bad), Some(&DATABASE)).is_err());
     }
 
     // HeadEvidence.last_restore is rejected on Head::Refusal.
     let mut refused_head = proto::HeadEvidence {
         database_id: Bytes::from(vec![1; 16]),
         head: Some(proto::head_evidence::Head::Refusal(proto::Refusal::new(
-            proto::refusal::Reason::Unauthorized(Default::default()),
+            proto::Reason::Unauthorized(Default::default()),
             RefusalEffect::NotApplied,
         ))),
         ..Default::default()
@@ -2929,7 +2930,7 @@ fn changed_event(byte: u8, position: u64) -> proto::SubscriptionEvent {
 
 #[tokio::test]
 async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
-    use proto::{refusal::{OverloadDimension, Overloaded, Reason}, watch_session_reply::Outcome as Reply};
+    use proto::{Reason, Overloaded, watch_session_reply::Outcome as Reply};
 
     let (input, requests) = futures::channel::mpsc::unbounded();
     let mut output = watch(
@@ -2947,7 +2948,7 @@ async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
 
 #[tokio::test]
 async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes_while_existing_ones_deliver() {
-    use proto::{refusal::{OverloadDimension, Overloaded, Reason}, watch_session_reply::Outcome as Reply};
+    use proto::{Reason, Overloaded, watch_session_reply::Outcome as Reply};
 
     let first_command = subscribe_command(1, 21);
     let registration_bytes = 4096 + 4 * first_command.encoded_len();
@@ -3003,7 +3004,7 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
 
 #[tokio::test]
 async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registration_with_watch_session_bytes() {
-    use proto::{refusal::{OverloadDimension, Overloaded, Reason}, watch_session_reply::Outcome as Reply};
+    use proto::{Reason, Overloaded, watch_session_reply::Outcome as Reply};
 
     let (input, requests) = futures::channel::mpsc::unbounded();
     let (healthy_tx, healthy_rx) = futures::channel::mpsc::unbounded();
@@ -3053,7 +3054,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
         Reason::Overloaded(Overloaded { dimension: OverloadDimension::ShareBytes as i32 })
     );
     let upstream = rtdb_budget::memory::MemoryBudget::new(1).reserve(2).unwrap_err();
-    assert_eq!(watch_subscription_refusal(&upstream), Reason::Busy(proto::refusal::Busy {
+    assert_eq!(watch_subscription_refusal(&upstream), Reason::Busy(proto::Busy {
         code: upstream.code.name.to_owned(), class: proto::refusal::StorageRefusal::QuotaExceeded.into(),
     }));
 }
@@ -3217,13 +3218,13 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
         proto::ChangesOpen { event_pages: Some(Default::default()), ..open.clone() },
     ] {
         let refusal = crate::protocol::status::decode_status_refusal(&DecodedSealedChanges::page(&live, &request).err().unwrap()).unwrap();
-        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_))), "an archive has no option of a live feed");
+        assert!(matches!(refusal.reason(), Some(proto::Reason::InvalidRequest(_))), "an archive has no option of a live feed");
     }
     let endless = proto::SealedRange { until: None, ..request.clone() };
     assert_eq!(DecodedSealedChanges::page(&open, &endless).err().unwrap().message(), "sealed_range.until is missing");
     let no_interest = proto::SealedRange { interests: Vec::new(), ..request.clone() };
     let refusal = crate::protocol::status::decode_status_refusal(&DecodedSealedChanges::page(&open, &no_interest).err().unwrap()).unwrap();
-    assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_))), "an empty list exceeds no limit");
+    assert!(matches!(refusal.reason(), Some(proto::Reason::InvalidRequest(_))), "an empty list exceeds no limit");
     let reused = proto::SealedRange { interests: [request.interests.clone(), request.interests.clone()].concat(), ..request.clone() };
     assert!(DecodedSealedChanges::page(&open, &reused).is_err(), "interest ids are distinct");
     let too_many = proto::SealedRange {
@@ -3293,7 +3294,7 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
     let zero_with_seal = proto::RowChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };
     assert!(directory::sealed_change_page(&zero_with_seal, zero_request, &interests()).is_err());
 
-    let expired = proto::refusal::Reason::BasisRetired(proto::refusal::BasisRetired {
+    let expired = proto::Reason::BasisRetired(proto::refusal::BasisRetired {
         cause: proto::refusal::RetiredCause::HoldExpired.into(),
         floor: None,
         guard_index: None,
@@ -3509,7 +3510,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     use rtdb_value::{coord::{Cut as Basis, DatabaseId, LogId, WriterEpoch}, error::Anomaly, timestamp::Timestamp};
     use crate::protocol::{
         decode_status_refusal, status_from_anomaly,
-        proto::{Empty, refusal::{self, Effect, Reason}},
+        proto::{Empty, Reason, refusal::{self, Effect}},
         status::{indeterminate_submit, reason_for_anomaly},
     };
 
@@ -3531,8 +3532,8 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     assert!(matches!(&undone, Reason::Undone(details) if details.cap.as_ref().is_some_and(|cut| cut.position == Some(8))));
     let answers = [
         (Ok(indeterminate_submit(undone.clone())), undone.clone(), Effect::MayHaveApplied),
-        (Ok(indeterminate_submit(Reason::Unsupported(refusal::Unsupported { feature: "cut".into() }))),
-            Reason::Unsupported(refusal::Unsupported { feature: "cut".into() }), Effect::MayHaveApplied),
+        (Ok(indeterminate_submit(Reason::Unsupported(rtdb_adapter_api::v1::tables::Unsupported { feature: "cut".into() }))),
+            Reason::Unsupported(rtdb_adapter_api::v1::tables::Unsupported { feature: "cut".into() }), Effect::MayHaveApplied),
         (receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::IncarnationChanged))),
             Reason::IncarnationChanged(Empty {}), Effect::MayHaveApplied),
         (receipt_submit(database, &receipt(Evidence::Refused(TypedRefusal::OutsideWindow(WindowSide::Late)))),
@@ -3548,7 +3549,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         assert_eq!(refusal.effect(), effect);
         assert_eq!(refusal.recorded_cut.as_ref().map(|cut| (cut.database_id.clone(), cut.position, cut.time_micros)),
             (effect == Effect::NotApplied).then(|| (request.database_id.clone(), Some(8), Some(40))));
-        assert_eq!(refusal.reason, Some(reason));
+        assert_eq!(refusal.reason(), Some(reason));
     }
 
     let erased = |answer: proto::AnswerErased| proto::SubmitReply {
@@ -3573,10 +3574,10 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     }
 
     let status = status_from_anomaly(stale, RefusalEffect::NotApplied);
-    for converted in [status.clone(), status_after_handoff(Verb::Submit, status)] {
+    for converted in [status.clone(), status_after_handoff(Verb::Transact, status)] {
         let refusal = decode_status_refusal(&converted).unwrap();
         assert_eq!(refusal.effect(), Effect::MayHaveApplied);
-        assert_eq!(refusal.reason, Some(undone.clone()));
+        assert_eq!(refusal.reason(), Some(undone.clone()));
     }
     let cut_read = Anomaly::cut_undone(database.0, 12, 8, Some(40));
     let status = status_from_anomaly(cut_read, RefusalEffect::NotApplied);

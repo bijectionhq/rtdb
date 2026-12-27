@@ -27,7 +27,7 @@ use rtdb_value::error::Result;
 use super::answer::{self, Origin};
 use super::certificate::{required, told_cut};
 use super::reply::ReplyVerifier;
-use crate::{cell::v1 as cell, data::v1 as proto};
+use crate::{admin::observation::v1 as cell, v1::tables as proto};
 pub use judge::CutStanding;
 use judge::{SignedTip, continues, reaches};
 
@@ -126,9 +126,9 @@ fn signed_tip(signed: &proto::SignedCut, segment: &CertifiedSegment, seal: &[u8]
 /// commits they hold, no quorum signs that list, and the signing node could shorten it. A database a page has named is also
 /// read at its own head once a period (`rtdb_pool_feed::HeadReads`), which bounds such an omission for it.
 pub fn pool_page<'p>(
-    page: &'p cell::PoolWatchPage, registered: &cell::PoolWatchRequest, held: Option<&cell::PoolWatchPosition>,
+    page: &'p crate::peer::directory::v1::PoolWatchPage, registered: &crate::peer::directory::v1::PoolWatchRequest, held: Option<&crate::peer::directory::v1::PoolWatchPosition>,
     origin: Origin<'_>, slot: &PoolSignerSlot,
-) -> Result<&'p cell::PoolWatchPosition> {
+) -> Result<&'p crate::peer::directory::v1::PoolWatchPosition> {
     let position = required(&page.position)?;
     if !cut_step::feed_matches(registered.pool == origin.pool, position.cell == origin.cell, position.pool == origin.pool) {
         return Err(Invalid::Identity.anomaly());
@@ -170,12 +170,12 @@ mod tests {
         let (signer, origin) = (PoolSigner::new(1, &[7; 32]), Origin { cell: "cell", pool: "pool" });
         let slot = signer.slot();
         let interval = |start: &'static [u8]| proto::FeedKeyInterval { start: Bytes::from_static(start), end: None };
-        let registered = cell::PoolWatchRequest { pool: "pool".into(), intervals: vec![interval(b"a"), interval(b"b")], ..Default::default() };
-        let position = |at: &'static [u8], intervals: &[proto::FeedKeyInterval]| cell::PoolWatchPosition {
+        let registered = crate::peer::directory::v1::PoolWatchRequest { pool: "pool".into(), intervals: vec![interval(b"a"), interval(b"b")], ..Default::default() };
+        let position = |at: &'static [u8], intervals: &[proto::FeedKeyInterval]| crate::peer::directory::v1::PoolWatchPosition {
             cell: "cell".into(), pool: "pool".into(), intervals: intervals.to_vec(), feed_position: Bytes::from_static(at), ..Default::default()
         };
         let page = |from: &'static [u8], to: &'static [u8], intervals: &[proto::FeedKeyInterval]| {
-            let mut page = cell::PoolWatchPage {
+            let mut page = crate::peer::directory::v1::PoolWatchPage {
                 position: Some(position(to, intervals)), from_feed_position: Bytes::from_static(from), ..Default::default()
             }.counted();
             answer::seal_pool_page(&mut page, &registered.intervals, origin, &signer).unwrap();
@@ -193,7 +193,7 @@ mod tests {
         assert!(pool_page(&dropped, &registered, Some(held), origin, &slot).is_err(), "the statement binds the whole page");
         assert!(pool_page(&first, &registered, None, Origin { cell: "elsewhere", ..origin }, &slot).is_err());
         assert!(pool_page(&first, &registered, None, origin, &PoolSigner::new(2, &[7; 32]).slot()).is_err());
-        let unsigned = cell::PoolWatchPage { seal: Bytes::new(), ..first };
+        let unsigned = crate::peer::directory::v1::PoolWatchPage { seal: Bytes::new(), ..first };
         assert!(pool_page(&unsigned, &registered, None, origin, &slot).is_err());
     }
 }

@@ -147,7 +147,7 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
     ] {
         let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
         assert_eq!(bound.database_route(database).await.unwrap_err(),
-            Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }));
+            Reason::Unsupported(proto::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }));
         assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_domain::scope::ScopeFilter::Unrestricted);
     }
 }
@@ -625,10 +625,10 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     assert_eq!(reader.seals_after(wrong_base.try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
 
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 2, time_micros: Some(2) }, logkeeper_contract::Lsn(2)).await.unwrap();
-    assert_eq!(reader.seals_after(from_genesis(&anchor.genesis).try_into().unwrap()).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
+    assert_eq!(reader.seals_after(from_genesis(&anchor.genesis).try_into().unwrap()).await, Err(Reason::CutRetired(proto::CutRetired {
         cut: Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: None }),
     })));
-    assert_eq!(reader.seals_after(request.try_into().unwrap()).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
+    assert_eq!(reader.seals_after(request.try_into().unwrap()).await, Err(Reason::CutRetired(proto::CutRetired {
         cut: Some(proto::Cut { database_id: id, position: Some(2), time_micros: None }),
     })));
 }
@@ -1107,7 +1107,7 @@ async fn history_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 
         start: Some(Start::Genesis(proto::GenesisStart::new(&[7; 16], &[0; 32], 0))),
     };
     [
-        refusal.reason.unwrap(),
+        refusal.reason().unwrap(),
         bound.seals_after(seals.try_into().unwrap()).await.map(drop).unwrap_err(),
         bound.restore_chain(proto::RestoreChainRequest { database_id: id, from_marker: None, writer_epoch: None }.try_into().unwrap())
             .await.map(drop).unwrap_err(),
@@ -1701,11 +1701,11 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     assert_eq!(genesis.predecessor_end(), Lsn(0));
     assert_eq!(heads[0].cut.as_ref().unwrap().position.unwrap(), 0);
     assert!(matches!(&heads[1].head, Some(Kind::Parked(head)) if head.through == 0 && head.proof.as_ref().unwrap().parked_fields().unwrap()[0] == EMPTY_CHAIN));
-    assert_eq!(heads[2].head, Some(refused(Reason::CutRetired(proto::refusal::CutRetired {
+    assert_eq!(heads[2].head, Some(refused(Reason::CutRetired(proto::CutRetired {
         cut: Some(proto::Cut { database_id: queries[2].database_id.clone(), position: Some(0), time_micros: None }),
     }))));
-    assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if refusal.reason == Some(gone(GoneCause::Unspecified))), "one database the principal may not read");
-    assert!(matches!(&heads[4].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Gone(_)))), "an id no name binds");
+    assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if refusal.reason() == Some(gone(GoneCause::Unspecified))), "one database the principal may not read");
+    assert!(matches!(&heads[4].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason(), Some(Reason::Gone(_)))), "an id no name binds");
     assert!(heads[..2].iter().all(|head| head.version > 0));
 }
 
@@ -1813,7 +1813,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let cold = child_log.create(Bytes::from_static(b"inherited")).await.unwrap();
     let principal = reader(&["child"]).await;
     let pending = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
-    assert!(matches!(pending.head, Some(Kind::Refusal(proto::Refusal { reason: Some(Reason::Unavailable(_)), .. }))));
+    assert!(matches!(pending.head, Some(Kind::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }), .. }))));
     assert_eq!(child_log.head().await.unwrap(), cold);
 
     let (hot, writer) = child_log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
@@ -2006,7 +2006,7 @@ async fn a_grant_hears_the_incarnation_of_its_own_database_under_the_published_n
         read.heads.remove(0)
     };
     let refused = |head: proto::HeadEvidence| match head.head {
-        Some(Kind::Refusal(refusal)) => refusal.reason.unwrap(),
+        Some(Kind::Refusal(refusal)) => refusal.reason().unwrap(),
         head => panic!("expected a refusal, got {head:?}"),
     };
     let id = query(orders).database_id;
@@ -2305,7 +2305,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     let Some(Outcome::Footprint(incident)) = &incident.outcome else { panic!("{incident:?}") };
     assert_eq!(incident.bound_reason, BoundReason::WriterQuarantined as i32);
     assert_eq!(incident.retained_bytes.as_ref().unwrap().bound, Some(Bound::Unknown(Empty {})));
-    assert!(matches!(private.outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    assert!(matches!(private.outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { evidence: Some(proto::refusal::Evidence::Unauthorized(_)), .. }))));
     let Some(Outcome::Footprint(blank)) = &blank.outcome else { panic!("{blank:?}") };
     assert_eq!(blank.cut.as_ref().unwrap().position.unwrap(), 0);
     assert_eq!(blank.restorable_floor.as_ref().unwrap().position.unwrap(), 0);
@@ -2434,7 +2434,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
 }
 
 fn refused_scope(db: Db, epoch: u64) -> Kind {
-    refused(Reason::WriterEpochStale(proto::refusal::WriterEpochStale {
+    refused(Reason::WriterEpochStale(proto::WriterEpochStale {
         current_scope: Some(proto::ServingScope::placed(
             proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: epoch }, "pool", "cell",
         )),
@@ -2613,7 +2613,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     assert_eq!(route.seals_after(undone_genesis.try_into().unwrap()).await, Err(expected_undone));
 
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 5, time_micros: Some(2) }, logkeeper_contract::Lsn(5)).await.unwrap();
-    let expected_retired = Reason::CutRetired(proto::refusal::CutRetired {
+    let expected_retired = Reason::CutRetired(proto::CutRetired {
         cut: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
     });
     let retired_after = proto::SealsAfterRequest {
