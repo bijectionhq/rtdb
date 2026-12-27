@@ -4,8 +4,8 @@
 //! into it, a change of one entry leaves the others, and a search between two bounds finds the lowest entry that passes a test.
 //! The Verus areas `one_table` and `keyed_index` prove [`change_one`] and [`alter`], respectively.
 //!
-//! Their standard collection laws derive lookup, insertion and set removal from the vstd operation contracts.
-//! The map and set laws compose the same edits and lookups that the standard adapters run.
+//! The shipped tree operations expose both the vstd relation and the exact edit or lookup it gives for lawful keys.
+//! The map and set laws compose these operations over successive edits and borrowed names.
 //! They require a valid tree and a lawful order in which only identical keys tie.
 //! The borrowed-key laws derive faithful conversion when cloning the borrowed component preserves its value.
 //! Applying these laws to an adapter still requires its tree, order and clone premises.
@@ -18,10 +18,7 @@
 use std::ops::Bound;
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(verus_keep_ghost)]
-use vstd::{pervasive::strictly_cloned, prelude::*, std_specs::btree::{
-    btree_map_get_ensures, btree_map_insert_ensures,
-    btree_set_contains_ensures, btree_set_insert_ensures, btree_set_remove_ensures,
-}};
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::strictly_cloned, prelude::*, std_specs::btree::*};
 
 /// A map whose copies share their entries, so a changed copy costs what it changes. Its laws are those stated below.
 pub type SharedMap<K, V> = imbl::OrdMap<K, V>;
@@ -237,37 +234,73 @@ verus! {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    broadcast use {
+        lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq,
+        lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq,
+        lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq,
+        lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq,
+        lemma_btree_set_remove_ensures_if_obeys_cmp_concrete_eq,
+        vstd::laws_cmp::lemma_ref_obeys_cmp_spec,
+    };
+}
+
 /// Keep the library relation even for keys for which the caller has yet to establish a lawful order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures btree_map_get_ensures(map, key, out),
+    ensures
+        btree_map_get_ensures(map, key, out),
+        obeys_cmp::<K>() && obeys_cmp_concrete_eq::<K>() && btree_map_inv(map)
+            ==> owned(out) == map.held(*key),
 ))]
 pub(crate) fn map_probe<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option<&'a V> {
     map.get(key)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures btree_map_insert_ensures(old(map), final(map), key, made, out),
+    ensures
+        btree_map_insert_ensures(old(map), final(map), key, made, out),
+        obeys_cmp::<K>() && obeys_cmp_concrete_eq::<K>() && btree_map_inv(old(map)) ==> {
+            &&& btree_map_inv(final(map))
+            &&& out == old(map).held(key)
+            &&& final(map)@ == old(map)@.insert(key, made)
+        },
 ))]
 pub(crate) fn map_replace<K: Ord, V>(map: &mut BTreeMap<K, V>, key: K, made: V) -> Option<V> {
     map.insert(key, made)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures btree_set_contains_ensures(set, key, out),
+    ensures
+        btree_set_contains_ensures(set, key, out),
+        obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(set)
+            ==> out == set@.contains(*key),
 ))]
 pub(crate) fn set_probe<S: Ord>(set: &BTreeSet<S>, key: &S) -> bool {
     set.contains(key)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures btree_set_insert_ensures(old(set), final(set), key, out),
+    ensures
+        btree_set_insert_ensures(old(set), final(set), key, out),
+        obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
+            &&& btree_set_inv(final(set))
+            &&& out == !old(set)@.contains(key)
+            &&& final(set)@ == old(set)@.insert(key)
+        },
 ))]
 pub(crate) fn set_enter<S: Ord>(set: &mut BTreeSet<S>, key: S) -> bool {
     set.insert(key)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures btree_set_remove_ensures(old(set), final(set), key, out),
+    ensures
+        btree_set_remove_ensures(old(set), final(set), key, out),
+        obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
+            &&& btree_set_inv(final(set))
+            &&& out == old(set)@.contains(*key)
+            &&& final(set)@ == old(set)@.remove(*key)
+        },
 ))]
 pub(crate) fn set_leave<S: Ord>(set: &mut BTreeSet<S>, key: &S) -> bool {
     set.remove(key)

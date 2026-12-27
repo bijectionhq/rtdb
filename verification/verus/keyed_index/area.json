@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::database_numbers_are_ordered": "verification/verus/keyed_index/laws.rs",
     "alloc::collections::btree::set::BTreeSet::none": "rust/crates/value/src/keyed.rs",
     "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/value/src/keyed.rs",
     "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
@@ -45,6 +46,19 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "distinct_database_numbers_can_tie": {
+      "defect": "The purge index allows distinct database numbers to compare equal.",
+      "mutate": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "find": "obeys_cmp::<u128>(), obeys_cmp_concrete_eq::<u128>(),",
+        "replace": "obeys_cmp::<u128>(), !obeys_cmp_concrete_eq::<u128>(),"
+      }],
+      "expect": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "function": "database_numbers_are_ordered",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "an_edit_spills_into_another_group": {
       "defect": "The reader uses a decision for an item even when it came from a different group.",
       "mutate": [{

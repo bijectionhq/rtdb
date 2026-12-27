@@ -10,6 +10,15 @@ use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, obe
 
 verus! {
 
+proof fn database_numbers_are_ordered()
+    ensures obeys_cmp::<u128>(), obeys_cmp_concrete_eq::<u128>(),
+{
+    reveal(obeys_cmp);
+    reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+    reveal(vstd::laws_cmp::obeys_cmp_ord);
+    reveal(obeys_cmp_concrete_eq);
+}
+
 /// Adding events can only extend a row's history towards earlier instants.
 proof fn adding_events_never_shortens_history(
     rows: Seq<(Iid, i64)>, more: Seq<(Iid, i64)>, first: Map<Iid, i64>, second: Map<Iid, i64>, now: i64,
