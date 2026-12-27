@@ -5284,7 +5284,6 @@ dependencies = [
  "rtdb-identity",
  "rtdb-net",
  "rtdb-outbound",
- "rtdb-s3",
  "rtdb-store",
  "rtdb-value",
  "rustls",

@@ -263,7 +263,8 @@ It is the crate's only RTDB edge outside Foundation, so clients in other reposit
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
-- The AWS issuer uses the physical register namespace from `rtdb-blob` for read-only membership and pool-domain views.
+- `rtdb-identity-aws` takes `rtdb-blob::store::RegisterRead` for read-only membership and pool-domain views.
+  `rtdb-identity-issuer` supplies the bounded reader from `rtdb-s3`.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
 - `rtdb-identity-aws -> rtdb-net` binds each AWS service scope and the selected credential exchange to the injected network.
 - `rtdb-s3` uses `rtdb-outbound` for the process-provided AWS transport and may use `rtdb-net` in transport contract tests.

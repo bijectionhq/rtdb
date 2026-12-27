@@ -4,15 +4,15 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod registers_step;
 
+use rtdb_blob::store::RegisterRead;
 use rtdb_value::error::Result;
-use rtdb_s3::registers::RegisterReader;
 
 const MAX_RECORD_BYTES: i64 = 4096;
 
-pub struct S3IssuerRegisters(RegisterReader);
+pub struct S3IssuerRegisters(Box<dyn RegisterRead>);
 
 impl S3IssuerRegisters {
-    pub fn new(reader: RegisterReader) -> Self { Self(reader) }
+    pub fn new(reader: impl RegisterRead + 'static) -> Self { Self(Box::new(reader)) }
 
     pub async fn read(&self, relative_key: &str) -> Result<Option<Vec<u8>>> {
         let valid = |length| {

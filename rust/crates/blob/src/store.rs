@@ -23,6 +23,14 @@ mod store_step;
 /// Default page size for paged listings.
 pub const DEFAULT_LIST_PAGE_LIMIT: usize = 1000;
 
+/// Read-only access to complete objects in the register namespace.
+/// Check the declared size before reading and the cumulative size as bytes arrive.
+/// Only a confirmed missing key returns `None`.
+#[async_trait]
+pub trait RegisterRead: Send + Sync {
+    async fn read(&self, relative_key: &str, valid_size: fn(Option<i64>) -> bool) -> rtdb_value::error::Result<Option<Vec<u8>>>;
+}
+
 /// Passive byte-storage port implemented by every provider leaf (Pass L §3.1).
 /// Conditional reads compare the observed tag, using provider-side body avoidance where available.
 #[async_trait]

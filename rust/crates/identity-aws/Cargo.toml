@@ -23,7 +23,6 @@ verus = [
 
 [dependencies]
 aws-smithy-types = "1"
-rtdb-s3.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 http.workspace = true
