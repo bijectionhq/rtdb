@@ -57,7 +57,7 @@ pub use object::{
 };
 pub use profile::{
     Durability, Holds, LocalFile, LocalFileReader, LocalFiles, Locality, ProviderProfile,
-    RetentionHolds, StageExpiry, VersionEntry, VersionInventory, VersionPage, Versioning,
+    RetentionHolds, StageExpiry, VersionContinuation, VersionEntry, VersionInventory, VersionPage, Versioning,
 };
 pub use publish::{
     EndedUploadObservation, Published, publish, publish_staged,

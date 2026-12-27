@@ -27,6 +27,9 @@ pub struct S3Config {
     pub endpoint: Option<String>,
     #[serde(default)]
     pub path_style_access_enabled: bool,
+    /// Explicitly accept requester billing on data and listing requests.
+    #[serde(default)]
+    pub requester_pays: bool,
 }
 
 impl S3Config {
@@ -37,6 +40,7 @@ impl S3Config {
             prefix: None,
             endpoint: None,
             path_style_access_enabled: false,
+            requester_pays: false,
         }
     }
 

@@ -4,6 +4,7 @@ use rtdb_s3::S3Config;
 #[test]
 fn s3_config_validates_prefix_and_preserves_explicit_fields() {
     let mut config = S3Config::new("bucket");
+    assert!(!config.requester_pays);
     assert_eq!(StorageRoot::root().object_prefix(config.prefix.as_deref()).unwrap(), None);
     config.region = Some("eu-west-1".into());
     config.prefix = Some("deployment/db".into());

@@ -101,41 +101,74 @@ const UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-upload/v1\0");
 
 const FORK: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-fork/v1\0");
 
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+pub mod versions;
+
+#[derive(Clone)]
+pub enum Storage {
+    Unversioned(Arc<dyn Driver>),
+    /// Versioning is disabled, but older generations can still survive.
+    #[cfg(feature = "gcs")]
+    Generations(Arc<dyn versions::VersionDriver>),
+    #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+    Versioned {
+        driver: Arc<dyn versions::VersionDriver>,
+        namespace: rtdb_value::position::ObjectNamespace,
+    },
+}
+
+impl Storage {
+    #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+    fn retirement_versions(&self) -> Option<&Arc<dyn versions::VersionDriver>> {
+        match self {
+            Self::Unversioned(_) => None,
+            #[cfg(feature = "gcs")]
+            Self::Generations(driver) => Some(driver),
+            Self::Versioned { driver, .. } => Some(driver),
+        }
+    }
+
+    fn driver(&self) -> &dyn Driver {
+        match self {
+            Self::Unversioned(driver) => driver.as_ref(),
+            #[cfg(feature = "gcs")]
+            Self::Generations(driver) => driver.as_ref(),
+            #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+            Self::Versioned { driver, .. } => driver.as_ref(),
+        }
+    }
+}
+
 pub struct Provider {
-    driver: Arc<dyn Driver>,
+    storage: Storage,
     prefix: Option<ObjectKey>,
     io: Arc<IoRegion>,
-    profile: ProviderProfile,
+    namespace: NamespaceId,
+    provider: &'static str,
+    holds: String,
+    stage_expiry: crate::StageExpiry,
 }
 
 impl Provider {
     pub fn remote(
-        driver: Arc<dyn Driver>, prefix: Option<ObjectKey>, io: Arc<IoRegion>, namespace: NamespaceId,
+        storage: Storage, prefix: Option<ObjectKey>, io: Arc<IoRegion>, namespace: NamespaceId,
         provider: &'static str, holds: String, stage_expiry: crate::StageExpiry,
-    ) -> Result<Arc<Self>> {
-        let profile = ProviderProfile {
-            namespace,
-            versioning: crate::Versioning::Unversioned { observed: format!("{provider}:unversioned") },
-            holds: crate::Holds::None { observed: holds },
-            locality: crate::Locality::Remote { observed: provider.into() },
-            durability: crate::Durability::ProviderDurable { observed: provider.into() },
-            stage_expiry,
-        };
-        Ok(Arc::new(Self { driver, prefix, io, profile }))
+    ) -> Arc<Self> {
+        Arc::new(Self { storage, prefix, io, namespace, provider, holds, stage_expiry })
     }
 
     fn fork_upload(&self, token: &ForkUploadToken) -> Result<UploadToken> {
-        token.verify_namespace(&self.profile.namespace)?;
+        token.verify_namespace(&self.namespace)?;
         let nonce = token.body(FORK).and_then(|b| uuid::Uuid::from_slice(b).ok())
             .ok_or_else(|| Error::Unsent("Invalid fork allocation".into()))?;
         let id = token.id().0;
         let digest = sha256(&[id.as_bytes().as_slice(), nonce.as_bytes().as_slice()].concat());
         let (handle, _) = digest.split_at(16);
-        Ok(UploadToken::mint(self.profile.namespace.clone(), token.key().clone(), UPLOAD, handle))
+        Ok(UploadToken::mint(self.namespace.clone(), token.key().clone(), UPLOAD, handle))
     }
 
     fn stage_key(&self, token: &UploadToken) -> Result<ObjectKey> {
-        token.verify_namespace(&self.profile.namespace)?;
+        token.verify_namespace(&self.namespace)?;
         let id = token.body(UPLOAD).and_then(|bytes| uuid::Uuid::from_slice(bytes).ok())
             .ok_or_else(|| Error::Unsent("Invalid upload handle".into()))?;
         let key = self.physical(token.key())?;
@@ -144,7 +177,24 @@ impl Provider {
     }
 
     pub fn open(self: Arc<Self>, root: &StorageRoot) -> Result<OpenedProvider> {
-        OpenedProvider::from_probed(Arc::clone(self.io.monotonic()), self.profile.clone(), self.clone(), self, root)
+        let versioning = match &self.storage {
+            Storage::Unversioned(_) => crate::Versioning::Unversioned { observed: format!("{}:unversioned", self.provider) },
+            #[cfg(feature = "gcs")]
+            Storage::Generations(_) => crate::Versioning::Unversioned { observed: format!("{}:versioning-disabled", self.provider) },
+            #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+            Storage::Versioned { driver, namespace } => crate::Versioning::Versioned(Arc::new(versions::Inventory {
+                provider: self.clone(), driver: driver.clone(), namespace: namespace.clone(), root: root.clone(),
+            })),
+        };
+        let profile = ProviderProfile {
+            namespace: self.namespace.clone(),
+            versioning,
+            holds: crate::Holds::None { observed: self.holds.clone() },
+            locality: crate::Locality::Remote { observed: self.provider.into() },
+            durability: crate::Durability::ProviderDurable { observed: self.provider.into() },
+            stage_expiry: self.stage_expiry.clone(),
+        };
+        OpenedProvider::from_probed(Arc::clone(self.io.monotonic()), profile, self.clone(), self, root)
     }
 
     pub fn retirement(self: Arc<Self>, root: &StorageRoot) -> Result<RetirementHandle> {
@@ -161,8 +211,8 @@ impl Provider {
         F: FnOnce(Arc<dyn ObjectStore>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T>> + Send + 'static,
     {
-        let driver = self.driver.clone();
-        self.io.run_async_sized(ctx, cost, async move { work(driver.objects().await?).await }).await
+        let storage = self.storage.clone();
+        self.io.run_async_sized(ctx, cost, async move { work(storage.driver().objects().await?).await }).await
     }
 
     async fn inventory(&self, prefix: Option<&ObjectKey>, ctx: &ReadContext) -> Result<Vec<ObjectKey>> {
@@ -241,7 +291,7 @@ fn published_receipt<'a>(key: &ObjectKey, receipt: &'a [u8]) -> Result<Option<Pu
 
 #[async_trait]
 impl BlobStore for Provider {
-    fn namespace(&self) -> &NamespaceId { &self.profile.namespace }
+    fn namespace(&self) -> &NamespaceId { &self.namespace }
     fn certifies_tagged_absence(&self) -> bool { false }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
@@ -252,7 +302,7 @@ impl BlobStore for Provider {
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        self.driver.check_precondition(tag)?;
+        self.storage.driver().check_precondition(tag)?;
         let key = self.physical(key)?;
         let tag = tag.clone();
         self.run(&ReadContext::foreground(), bytes.len() as u64, move |store| async move {
@@ -261,7 +311,7 @@ impl BlobStore for Provider {
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        self.driver.check_precondition(tag)?;
+        self.storage.driver().check_precondition(tag)?;
         let key = self.physical(key)?;
         let tag = tag.clone();
         self.run(&ReadContext::foreground(), 0, move |store| async move {
@@ -288,7 +338,7 @@ impl BlobStore for Provider {
     }
 
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
-        self.driver.check_precondition(known)?;
+        self.storage.driver().check_precondition(known)?;
         let key = self.physical(key)?;
         let known = known.clone();
         self.run(ctx, 0, move |store| async move {
@@ -333,7 +383,7 @@ impl BlobStore for Provider {
             return Err(Error::MessageTooLarge { size: usize::try_from(size).unwrap_or(usize::MAX), maximum: WHOLE_OBJECT_BYTES - 1 });
         }
         let nonce = UploadOperationId::mint();
-        let token = ForkUploadToken::mint(id, self.profile.namespace.clone(), key.clone(), FORK, nonce.0.as_bytes());
+        let token = ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), FORK, nonce.0.as_bytes());
         let stage = self.stage_key(&self.fork_upload(&token)?)?;
         self.run(&ReadContext::foreground(), 1, move |store| async move {
             store.put_if_none_match(stage.as_str(), Bytes::from_static(b"F")).await.map_err(|e| failure(stage.as_str(), e))
@@ -373,7 +423,7 @@ impl BlobStore for Provider {
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
         let id = UploadOperationId::mint();
-        let token = UploadToken::mint(self.profile.namespace.clone(), key.clone(), UPLOAD, id.0.as_bytes());
+        let token = UploadToken::mint(self.namespace.clone(), key.clone(), UPLOAD, id.0.as_bytes());
         let stage = self.stage_key(&token)?;
         let ready = ready_body(payload.0)?;
         self.run(&ReadContext::foreground(), ready.len() as u64, move |store| async move {
@@ -443,12 +493,24 @@ impl BlobStore for Provider {
 
 #[async_trait]
 impl BlobRetirement for Provider {
-    fn namespace(&self) -> &NamespaceId { &self.profile.namespace }
+    fn namespace(&self) -> &NamespaceId { &self.namespace }
 
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
         let key = self.physical(key)?;
-        self.run(&ReadContext::foreground(), 0, move |store| async move {
-            store.delete(key.as_str(), None).await.map_err(|e| failure(key.as_str(), e))?;
+        let ctx = ReadContext::foreground();
+        #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+        if let Some(driver) = self.storage.retirement_versions() {
+            let driver = driver.clone();
+            return self.io.run_async(&ctx, async move { versions::erase(driver.as_ref(), key.as_str()).await }).await;
+        }
+        self.run(&ctx, 0, move |store| async move {
+            let name = key.as_str();
+            if let Some((_, tag)) = store.get(name).await.map_err(|e| failure(name, e))? {
+                store.delete(name, Some(tag)).await.map_err(|e| failure(name, e))?;
+                if store.get(name).await.map_err(|e| failure(name, e).after_change())?.is_some() {
+                    return Err(Error::Remote { key: name.into(), message: "Object remains after retirement".into() });
+                }
+            }
             Ok(EraseOutcome::Settled)
         }).await
     }
@@ -503,11 +565,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unversioned_retirement_is_scoped_and_repeatable() {
+        let backend = Arc::new(TestDriver(Arc::default()));
+        let provider = Provider::remote(Storage::Unversioned(backend.clone()), Some(ObjectKey::new("deployment").unwrap()),
+            IoRegion::new(rtdb_effects::system::monotonic()), NamespaceId::from_probe("test"), "memory",
+            "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) });
+        let key = ObjectKey::new("immutable/one").unwrap();
+        let other = ObjectKey::new("immutable/one-more").unwrap();
+        for name in [&key, &other] {
+            provider.create(name, Bytes::from_static(b"bytes")).await.unwrap();
+        }
+        for _ in 0..2 {
+            assert_eq!(provider.erase(&key).await.unwrap(), EraseOutcome::Settled);
+        }
+        assert!(backend.0.get("deployment/immutable/one").await.unwrap().is_none());
+        assert!(backend.0.get("deployment/immutable/one-more").await.unwrap().is_some());
+    }
+
+    #[tokio::test]
     async fn upload_fence_and_receipt_survive_reopening_the_driver() {
         let backend = Arc::new(TestDriver(Arc::default()));
-        let open = || Provider::remote(backend.clone(), Some(ObjectKey::new("deployment").unwrap()),
+        let open = || Provider::remote(Storage::Unversioned(backend.clone()), Some(ObjectKey::new("deployment").unwrap()),
             IoRegion::new(rtdb_effects::system::monotonic()), NamespaceId::from_probe("test"), "memory",
-            "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) }).unwrap();
+            "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) });
         let key = ObjectKey::new("immutable/one").unwrap();
         let bytes = Bytes::from_static(b"one");
         let revoked = open().stage(&key, StagePayload(bytes.clone())).await.unwrap();

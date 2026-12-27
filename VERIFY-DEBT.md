@@ -897,6 +897,17 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- **build(storage): activate Cut #69b on Logkeeper f1d2d1eca (unverified)**
+  Reviewed source and diffs only against `f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401`.
+  Both lockfiles were edited by hand.
+  Run `python3 dev/check-logkeeper-pin.py`, `cargo metadata --locked --format-version 1` and `cargo metadata --locked --manifest-path bench/Cargo.toml --format-version 1`.
+  Run the Cut #69b checks below plus `cargo test --locked -p rtdb-client connections`, `cargo test --locked -p rtdb-testkit --test hosted`, `cargo test --locked -p rtdb-blob --features s3,gcs,azure provider`, `cargo test --locked -p rtdb-gcs --test outbound`, `cargo test --locked -p rtdb-azure --test outbound` and `cargo test --locked -p rtdb-azure connection`.
+  Check each driver alone and together, pinned roots and client certificates on reconnect, requester billing through credential rotation, S3-compatible path-style endpoints, signed lock probes and refusal of partial GCS write receipts.
+  Qualify scoped version cursors, repeated pages, late writes, mutable S3 null slots, exact delete markers, partial retirement and the final empty inventory under the retirement grant.
+  Confirm the deployment excludes soft deletion, snapshots and backups outside the provider inventory and supplies the Azure versioning, immutability and legal hold flags.
+  Verify staging records and historical payloads expire on versioned mounts and check the new version traversal against I/O and memory budgets.
+  Reconcile the storage rights, census, Verus and link inventories, run the pinned Lean and proof gates and qualify the release and keeper fleet against the linked revision.
+
 - `refactor(wire): unify data RPCs and caller errors (unverified)`
   From `rust/`, run `cargo test --locked -p rtdb-wire error_codec`, `cargo test --locked -p rtdb-adapter-api --features grpc`, `cargo test --locked -p rtdb-adapter-services`, `cargo test --locked -p rtdb-native-api grpc`, `cargo test --locked -p rtdb-client-api`, `cargo test --locked -p rtdb-client` and `cargo test --locked -p rtdb-host --test flight`.
   Regenerate and inspect descriptors during qualification, then exercise SQL and typed frames, wrong-arm and unread-field admission, guarded writes, AtomicAdd, Retract, proof verification, interrupted receipts, scoped feed renewal and internal peer failover.
@@ -986,21 +997,17 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Check the lockfile and proof mounts, concurrent refresh, file rotation, malformed material and transient provider failures at expiry.
 
 - **refactor(storage): consume shared outbound and object stores (unverified)** Cut #69b received source and diff review only.
-  The coordinated pin pass must move the Logkeeper git dependencies together from `e23eef9cca6d08275183978c546b99b1952fb451` to landed Cut #69a `b5c7e597e368b54a3150739e31e3a2886e618985` or its integrating descendant, reconcile the effects and primitives package names and regenerate `Cargo.lock`.
-  The existing pin lacks both new packages.
-  Cut #69a alone still lacks the public `HttpClient::with_dialer(policy, Option<TransportSecurity>, clock, dial)` used here.
-  The callback takes the remaining duration and returns the admitted asynchronous byte stream in an I/O result.
-  Preserve the injected network, validate every resolved address before dialing and never substitute host sockets in simulation.
-  Expose the foundation's `TransportSecurity::config` for raw protocol upgrades and tonic and `S3Objects::new(client, bucket, clock)` for the supplied endpoint, path style and issuer grant.
-  Until those interfaces land the consuming crates cannot compile.
-  After the pin pass run `cargo test --locked -p rtdb-outbound --features aws,grpc,test-support`, `cargo test --locked -p rtdb-s3 invalid_preconditions_are_unsent`, `cargo test --locked -p rtdb-blob --features test-support`, `cargo test --locked -p rtdb-s3 --test outbound`, `cargo test --locked -p rtdb-s3 --test config`, `cargo test --locked -p rtdb-gcs --test config` and `cargo test --locked -p rtdb-azure --test config`.
+  Logkeeper `f1d2d1eca` supplies the injected dialer, TLS configuration, gRPC channel and object drivers.
+  Verify that every address is admitted before dialing and simulation never substitutes host sockets.
+  Run `cargo test --locked -p rtdb-outbound --features aws,grpc,test-support`, `cargo test --locked -p rtdb-s3 invalid_preconditions_are_unsent`, `cargo test --locked -p rtdb-blob --features test-support`, `cargo test --locked -p rtdb-s3 --test outbound`, `cargo test --locked -p rtdb-s3 --test config`, `cargo test --locked -p rtdb-gcs --test config` and `cargo test --locked -p rtdb-azure --test config`.
   Exercise the changed simulation call sites with `cargo test --locked -p rtdb-store-fs blob_store`, `cargo test --locked -p rtdb-cell node_dues` and `cargo test --locked -p rtdb-cell-registers records`.
   Qualify bounded whole responses, memory accounting during collection, AWS response-head deadlines, mutual TLS, DNS and metadata isolation, tonic reconnects and credential refresh.
   Reconcile storage rights and the MinIO and HTTP contract suites with the shared drivers before running `python3 verification/storage_rights.py` and `dev/s3-contract-minio.sh`.
   Retarget the verification mounts and specifications for the removed blob-http, provider, memory, egress and pool steps before running the affected Verus and link proofs.
   Qualify exact conditional delete outcomes under concurrent removal, paged inventory and range integrity, operation identity under tag reuse and ambiguous multipart completion, and expiry and permissions for the separate staging records.
   Native multipart expiry alone does not expire those records.
-  Restore physical version inventory, holds, all-version retirement and requester-pays billing through foundation capabilities before admitting those profiles.
+  The pin enables version inventory, version-specific retirement and explicit requester billing.
+  Hold placement remains unavailable through the shared read-only retention interfaces, so mounts requiring it must still be refused.
   Verify that absent versioning headers and soft deletion cannot be treated as evidence of physical erasure.
 
 - refactor(ffi): isolate the directory ABI from the SQL embedding (unverified) — Build the C libraries separately and inspect resolved features and linked objects. Run directory ABI layout and ownership tests, then ffi-core SQL conformance, ephemeral SQL and limit tests. Verify both exported symbols, C headers, packaging and platform install names.

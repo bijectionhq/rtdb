@@ -21,7 +21,7 @@ verus = [
 rtdb-identity.workspace = true
 bijection-object-store = { workspace = true, features = ["s3"] }
 bijection-effects.workspace = true
-rtdb-blob.workspace = true
+rtdb-blob = { workspace = true, features = ["s3"] }
 rtdb-outbound = { workspace = true, features = ["aws"] }
 rtdb-value.workspace = true
 serde.workspace = true

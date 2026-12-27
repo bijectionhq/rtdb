@@ -144,6 +144,9 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A configured EC2 or ECS metadata service has a typed Infrastructure target that URL admission cannot produce.
 -- Every HTTPS exchange verifies the server under explicitly configured trust anchors.
 -- The transport admits the entire DNS resolution before dialing any address and dials only addresses from that resolution.
+-- Resolution preserves the admitted port and any literal IP address.
+-- Lazy gRPC connections and reconnects use the same injected network, exact origin, trust anchors and client identity.
+-- Plaintext gRPC requires a loopback literal.
 -- Outbound HTTP response bytes are bounded and requests do not follow redirects.
 -- An HTTP connection may be reused within its original grant, origin and TLS settings after its response body is consumed.
 -- A transient proactive cloud credential refresh failure may use the cached credential only while it is still live.

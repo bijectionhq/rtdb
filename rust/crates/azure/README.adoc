@@ -1,7 +1,8 @@
 = RTDB Azure Blob Storage
 
 The process supplies a storage account, an existing container, an origin grant, rotating credentials, a wall clock and entropy.
-The mount uses shared bearer or Shared Key signing to probe the container.
-It refuses an account mismatch or reported versioning, immutability or legal holds.
+The shared driver signs the container metadata probe with a bearer token or Shared Key.
+The mount requires an account match, an explicit versioning state and negative immutability and legal hold flags.
+Retirement uses native version IDs on versioned containers and a strong ETag on unversioned ones.
 The shared Azure driver owns block uploads and byte requests.
 RTDB supplies the deployment prefix, storage root and upload receipts.

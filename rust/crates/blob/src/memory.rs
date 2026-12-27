@@ -14,7 +14,7 @@ use crate::{
     DeleteOutcome, Durability, EraseOutcome, Error, ExpectedObject, ForkCancellation, ForkReply,
     ForkUploadId, ForkUploadToken, Holds, ListContinuation, ListPage, Locality, NamespaceId, ObjectKey,
     OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome, Result, RetentionHolds, RetirementHandle,
-    StageExpiry, StagePayload, StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage,
+    StageExpiry, StagePayload, StorageRoot, Tag, UploadToken, VersionContinuation, VersionEntry, VersionInventory, VersionPage,
     Versioning, provider, sha256,
 };
 
@@ -351,13 +351,19 @@ impl VersionInventory for MemoryBlobStore {
         Ok((bytes, meta.version.clone()))
     }
 
-    async fn list_versions(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize) -> Result<VersionPage> {
+    async fn list_versions(&self, prefix: Option<&ObjectKey>, continuation: Option<&VersionContinuation>, limit: usize) -> Result<VersionPage> {
+        let continuation = match continuation {
+            None => None,
+            Some(VersionContinuation::Memory(cursor)) => Some(cursor),
+            #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+            Some(VersionContinuation::Cloud(_)) => return Err(Error::InvalidInventory { key: self.namespace.to_string() }),
+        };
         let page = self.list_page(prefix, continuation, limit, &ReadContext::foreground()).await?;
         let entries = page.entries.into_iter().map(|meta| {
             let version = meta.version.ok_or_else(|| Error::InvalidInventory { key: meta.key.to_string() })?;
-            Ok(VersionEntry { key: meta.key, version, size: meta.size, is_latest: true, is_delete_marker: false })
+            Ok(VersionEntry { key: meta.key, version, size: meta.size, is_latest: Some(true), is_delete_marker: false })
         }).collect::<Result<_>>()?;
-        Ok(VersionPage { entries, next: page.next })
+        Ok(VersionPage { entries, next: page.next.map(VersionContinuation::Memory) })
     }
 }
 

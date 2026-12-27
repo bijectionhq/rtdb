@@ -1,7 +1,9 @@
 = RTDB S3
 
 The mount supplies a region, endpoint, path style, explicit credentials and a granted Smithy transport.
-It requires a never-versioned bucket, no object lock and an enabled lifecycle rule for incomplete multipart uploads.
+It requires a known versioning state, no object lock and an enabled lifecycle rule for incomplete multipart uploads.
+Requester billing requires explicit opt-in.
+A versioned mount lists physical versions and delete markers and refuses retirement of a mutable null version.
 The shared S3 driver owns conditional mutations, multipart publication, ranges and byte listings.
 RTDB retains deployment probes, issuer register reads and recovery point reads.
 

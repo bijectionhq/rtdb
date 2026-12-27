@@ -47,7 +47,7 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         let mut connection = listener.accept().await.unwrap()
             .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
         let versioning = "<VersioningConfiguration/>";
-        let lock = "<ObjectLockConfiguration/>";
+        let lock = "<Error><Code>ObjectLockConfigurationNotFoundError</Code></Error>";
         let lifecycle = concat!(
             "<LifecycleConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
             "<Rule><ID>abort</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status>",
@@ -61,7 +61,7 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         };
         let mut replies = vec![
             ("GET /test-bucket?versioning", "200 OK", "", versioning, None),
-            ("GET /test-bucket?object-lock", "200 OK", "", lock, None),
+            ("GET /test-bucket?object-lock", "404 Not Found", "", lock, None),
             ("GET /test-bucket?lifecycle", status, "", lifecycle, None),
         ];
         if matches!(reply, Lifecycle::Complete) {
@@ -91,6 +91,9 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
                     .map(|(_, value)| value.trim()).collect::<Vec<_>>();
                 assert_eq!(values, [expected], "{name}");
             }
+            if path.starts_with("/test-bucket/registers/") {
+                assert!(head.contains("\r\nx-amz-request-payer: requester\r\n"));
+            }
             if method == "put" {
                 assert!(head.contains("\r\ncontent-length: 4\r\n"));
                 let mut payload = [0; 4];
@@ -105,6 +108,7 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
     let exercise = async {
         let mut config = S3Config::new("test-bucket");
         config.endpoint = Some(origin);
+        config.requester_pays = true;
         let missing_region = config.open(http.clone(), Arc::new(TestCredentials), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await;
         assert!(matches!(missing_region, Err(Error::ProbeRefused { .. })));
         config.region = Some("us-east-1".into());

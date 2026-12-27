@@ -128,7 +128,7 @@ impl Infrastructure {
     }
 }
 
-fn configured(host: &str) -> EgressPolicy {
+pub(crate) fn configured(host: &str) -> EgressPolicy {
     EgressPolicy {
         allow_private: true,
         allow_loopback: true,
@@ -139,10 +139,6 @@ fn configured(host: &str) -> EgressPolicy {
 
 pub(crate) fn check_host(destination: &Destination) -> Result<()> {
     configured(destination.host()).check_destination(destination)
-}
-
-pub(crate) fn check_ip(address: SocketAddr) -> Result<()> {
-    configured(&address.ip().to_string()).admit_socket_addr(address)
 }
 
 #[cfg(test)]

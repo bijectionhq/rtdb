@@ -8,18 +8,21 @@ publish.workspace = true
 
 [dependencies]
 bijection-outbound = { workspace = true, features = ["azure"] }
-bytes.workspace = true
-http.workspace = true
 base64.workspace = true
 bijection-object-store = { workspace = true, features = ["azure"] }
 bijection-effects.workspace = true
 rtdb-outbound.workspace = true
-rtdb-blob.workspace = true
+rtdb-blob = { workspace = true, features = ["azure"] }
 rtdb-value.workspace = true
 serde.workspace = true
 url.workspace = true
 async-trait.workspace = true
 zeroize = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-outbound = { workspace = true, features = ["test-support"] }
+tokio.workspace = true
 
 [lints]
 workspace = true

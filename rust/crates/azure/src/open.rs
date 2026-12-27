@@ -2,13 +2,14 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use bijection_object_store::{Cloud, ObjectStore, azure::{Authorization, Azure}};
-use bijection_outbound::signing::{azure_date, azure_shared_key, bearer};
-use bytes::Bytes;
-use http::Request;
+use bijection_object_store::{Cloud, ObjectStore, VersionedObjects, azure::{Authorization, Azure}};
 use bijection_effects::{Entropy, WallClock};
-use rtdb_blob::{Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, StorageRoot, WHOLE_OBJECT_BYTES, provider::{Driver, Provider}};
+use rtdb_blob::{
+    Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, StorageRoot, WHOLE_OBJECT_BYTES,
+    provider::{Driver, Provider, Storage, versions::VersionDriver},
+};
 use rtdb_outbound::{HttpClient, Infrastructure};
+use rtdb_value::position::ObjectNamespace;
 use url::Url;
 use zeroize::Zeroizing;
 
@@ -45,33 +46,24 @@ impl Container {
         })
     }
 
-    async fn probe(&self) -> Result<()> {
-        let mut url = self.url.clone();
-        url.query_pairs_mut().append_pair("restype", "container");
-        let mut request = Request::get(url.as_str()).header("x-ms-version", "2023-11-03")
-            .body(Bytes::new()).map_err(refused)?;
-        azure_date(&mut request, self.ports.wall.now()).map_err(refused)?;
-        match self.authorization().await? {
-            Authorization::Bearer(token) => bearer(&mut request, &token),
-            Authorization::SharedKey { account, key } => azure_shared_key(&mut request, &account, &key),
-        }.map_err(refused)?;
-        let response = self.client.send(request, TIMEOUT, 1 << 20).await.map_err(refused)?;
-        if !response.status().is_success() { return Err(refused(response.status())); }
-        for name in ["x-ms-has-immutability-policy", "x-ms-versioning-enabled", "x-ms-has-legal-hold"] {
-            if response.headers().get(name).is_some_and(|v| !v.as_bytes().eq_ignore_ascii_case(b"false")) {
-                return Err(refused("Container requires physical version or retention operations"));
-            }
-        }
-        Ok(())
+    async fn cloud(&self, limit: usize) -> Result<Cloud<Azure>> {
+        let driver = Azure::new(self.url.clone(), self.authorization().await?, self.ports.wall.clone(), self.ports.entropy.clone())
+            .map_err(|e| Error::Unsent(format!("{e:?}")))?;
+        Ok(Cloud::new(driver, self.client.clone(), TIMEOUT, limit))
     }
 }
 
 #[async_trait]
 impl Driver for Container {
     async fn objects(&self) -> Result<Arc<dyn ObjectStore>> {
-        let driver = Azure::new(self.url.clone(), self.authorization().await?, self.ports.wall.clone(), self.ports.entropy.clone())
-            .map_err(|e| Error::Unsent(format!("{e:?}")))?;
-        Ok(Arc::new(Cloud::new(driver, self.client.clone(), TIMEOUT, WHOLE_OBJECT_BYTES)))
+        Ok(Arc::new(self.cloud(WHOLE_OBJECT_BYTES).await?))
+    }
+}
+
+#[async_trait]
+impl VersionDriver for Container {
+    async fn versions(&self) -> Result<Arc<dyn VersionedObjects>> {
+        Ok(Arc::new(self.cloud(WHOLE_OBJECT_BYTES).await?))
     }
 }
 
@@ -83,12 +75,25 @@ pub(super) async fn probe(
     let prefix = StorageRoot::root().object_prefix(config.prefix.as_deref())?;
     let client = http.for_origin(resolved.endpoint.as_str()).map_err(refused)?;
     let namespace = NamespaceId::from_probe(format!("azure:{}:{}:{}", resolved.endpoint, resolved.account, config.container));
-    let mut url = resolved.endpoint;
+    let mut url = resolved.endpoint.clone();
     url.path_segments_mut().map_err(|_| refused("Invalid endpoint"))?.pop_if_empty().push(&config.container);
     let driver = Arc::new(Container { client, credentials, url, account: resolved.account, ports });
     let container = driver.clone();
-    io.run_async(&ReadContext::foreground(), async move { container.probe().await }).await?;
-    Provider::remote(driver, prefix, io, namespace, "azure", "azure:no-immutability".into(), StageExpiry {
+    let meta = io.run_async(&ReadContext::foreground(), async move {
+        container.cloud(1 << 20).await?.container_metadata().await.map_err(|e| refused(format!("{e:?}")))
+    }).await?;
+    if meta.has_immutability_policy != Some(false) || meta.has_legal_hold != Some(false) {
+        return Err(refused("Container must report no immutability policy and no legal hold"));
+    }
+    let storage = match meta.versioning_enabled {
+        Some(true) => Storage::Versioned {
+            driver,
+            namespace: ObjectNamespace { bucket: config.container.clone(), endpoint: Some(resolved.endpoint.to_string()), region: None },
+        },
+        Some(false) => Storage::Unversioned(driver),
+        None => return Err(refused("Unknown container versioning state")),
+    };
+    Ok(Provider::remote(storage, prefix, io, namespace, "azure", "azure:no-immutability".into(), StageExpiry {
         observed: "azure:uncommitted-blocks:7d".into(), max_age: Duration::from_secs(7 * 86400),
-    })
+    }))
 }

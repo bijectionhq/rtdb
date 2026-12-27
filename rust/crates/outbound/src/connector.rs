@@ -73,19 +73,25 @@ impl External {
         security: &TransportSecurity,
         handshake_timeout: NonZeroTimeout,
     ) -> Result<NetStream> {
-        secure(stream, destination, security, &[], handshake_timeout).await
+        let (config, server_name) = security.build_rustls_config(destination.host())?;
+        stream.secure_client(server_name, config, handshake_timeout.as_duration()).await
+            .map_err(|error| transport_error(format!("TLS handshake failed for {}: {error}", destination.authority())))
     }
 }
 
 fn validate_resolved_addresses(
     addresses: &[rtdb_net::NetAddress],
-    expected_port: u16,
+    destination: &Destination,
     check: impl Fn(std::net::SocketAddr) -> Result<()>,
 ) -> Result<()> {
+    let literal = destination.host().parse::<std::net::IpAddr>().ok();
     for address in addresses {
         if let Some(socket) = address.as_tcp() {
-            if !crate::outbound_step::resolved_port_matches(socket.port(), expected_port) {
+            if !crate::outbound_step::resolved_port_matches(socket.port(), destination.port()) {
                 return Err(crate::egress::egress_denied("Resolved address changed the admitted port"));
+            }
+            if literal.is_some_and(|ip| ip != socket.ip()) {
+                return Err(crate::egress::egress_denied("Resolution changed the admitted IP address"));
             }
             check(socket)?;
         }
@@ -125,22 +131,8 @@ pub(crate) async fn dial_resolved(
     let deadline = network.monotonic().now().saturating_add(within);
     let addresses = network.resolve(destination.host(), destination.port(), within).await
         .map_err(|error| transport_error(format!("DNS lookup failed for {authority}: {error}")))?;
-    validate_resolved_addresses(&addresses, destination.port(), check)?;
+    validate_resolved_addresses(&addresses, destination, check)?;
     dial_addresses(network, addresses, deadline, &authority).await
-}
-
-/// Runs the TLS handshake of `stream`. The peer selects one of `protocols`, or none where the list is empty.
-pub(crate) async fn secure(
-    stream: NetStream,
-    destination: &Destination,
-    security: &TransportSecurity,
-    protocols: &[&[u8]],
-    timeout: NonZeroTimeout,
-) -> Result<NetStream> {
-    let (mut config, server_name) = security.build_rustls_config(destination.host())?;
-    Arc::make_mut(&mut config).alpn_protocols = protocols.iter().map(|protocol| protocol.to_vec()).collect();
-    stream.secure_client(server_name, config, timeout.as_duration()).await
-        .map_err(|error| transport_error(format!("TLS handshake failed for {}: {error}", destination.authority())))
 }
 
 pub(crate) fn transport_error(message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -183,6 +175,15 @@ mod tests {
             assert_eq!(address, &NetAddress::from("203.0.113.8:443".parse::<std::net::SocketAddr>().unwrap()));
             self.dials.fetch_add(1, Ordering::SeqCst);
             Ok(NetStream::plain(tokio::io::duplex(128).0, address.clone(), self.clock.clone()))
+        }
+    }
+
+    #[test]
+    fn resolution_cannot_redirect_a_loopback_literal_or_change_the_port() {
+        let local = Destination::parse_http("http://127.0.0.1:7000").unwrap();
+        for answer in ["10.0.0.1:7000", "127.0.0.1:7001"] {
+            let addresses = [NetAddress::Tcp(answer.parse().unwrap())];
+            assert!(validate_resolved_addresses(&addresses, &local, |_| Ok(())).is_err());
         }
     }
 

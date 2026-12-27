@@ -1,16 +1,17 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use bijection_object_store::{Cloud, ObjectStore, gcs::Gcs};
-use bytes::Bytes;
-use http::Request;
-use rtdb_blob::{Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, StorageRoot, WHOLE_OBJECT_BYTES, provider::{Driver, Provider}};
+use bijection_object_store::{Cloud, ObjectStore, VersionedObjects, gcs::{BucketMetadata, Gcs}};
+use rtdb_blob::{
+    Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, StorageRoot, WHOLE_OBJECT_BYTES,
+    provider::{Driver, Provider, Storage, versions::VersionDriver},
+};
 use rtdb_outbound::{HttpClient, Infrastructure};
-use serde::Deserialize;
+use rtdb_value::position::ObjectNamespace;
 use url::Url;
 use zeroize::Zeroizing;
 
-use crate::{GcsConfig, credential_port::GcsCredentialPort};
+use crate::{GcsConfig, credential_port::{GcsCredential, GcsCredentialPort}};
 
 const DEFAULT_GCS_ENDPOINT: &str = "https://storage.googleapis.com";
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -19,7 +20,7 @@ pub(crate) fn resolve_endpoint(configured: Option<&str>) -> Result<Url> {
     let raw = configured.unwrap_or(DEFAULT_GCS_ENDPOINT);
     let url = Url::parse(raw)
         .map_err(|_| Error::probe_refused("gcs", format!("invalid GCS endpoint URL: {raw}")))?;
-    if !matches!(url.scheme(), "http" | "https")
+    if url.scheme() != "https"
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
@@ -28,34 +29,10 @@ pub(crate) fn resolve_endpoint(configured: Option<&str>) -> Result<Url> {
     {
         return Err(Error::probe_refused(
             "gcs",
-            "GCS endpoint must be an HTTP(S) URL without credentials, query, or fragment",
+            "GCS endpoint must be an HTTPS URL without credentials, query, or fragment",
         ));
     }
     Ok(url)
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GcsBucketMeta {
-    #[serde(default)]
-    location: Option<String>,
-    #[serde(default)]
-    versioning: Option<GcsBucketVersioning>,
-    #[serde(default)]
-    object_retention: Option<GcsBucketRetention>,
-}
-
-#[derive(Deserialize)]
-struct GcsBucketVersioning {
-    #[serde(default)]
-    enabled: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GcsBucketRetention {
-    #[serde(default)]
-    mode: Option<String>,
 }
 
 struct Google {
@@ -66,22 +43,43 @@ struct Google {
 }
 
 impl Google {
-    async fn token(&self) -> Result<Zeroizing<String>> {
-        let credential = self.credentials.credential().await.map_err(|e| Error::Unsent(e.to_string()))?;
-        if credential.user_project.is_some() {
-            return Err(Error::probe_refused("gcs", "Requester-pays billing requires a user project on every request"));
+    async fn credential(&self) -> Result<GcsCredential> {
+        self.credentials.credential().await.map_err(|e| Error::Unsent(e.to_string()))
+    }
+
+    fn cloud(&self, credential: &GcsCredential, limit: usize) -> Result<Cloud<Gcs>> {
+        let token = Zeroizing::new(credential.bearer_token.clone());
+        let mut driver = Gcs::new(self.endpoint.clone(), self.bucket.clone(), token)
+            .map_err(|e| Error::Unsent(format!("{e:?}")))?;
+        if let Some(project) = &credential.user_project {
+            driver = driver.with_user_project(project.as_str()).map_err(|e| Error::Unsent(format!("{e:?}")))?;
         }
-        Ok(Zeroizing::new(credential.bearer_token.clone()))
+        Ok(Cloud::new(driver, self.client.clone(), TIMEOUT, limit))
     }
 }
 
 #[async_trait]
 impl Driver for Google {
     async fn objects(&self) -> Result<Arc<dyn ObjectStore>> {
-        let driver = Gcs::new(self.endpoint.clone(), self.bucket.clone(), self.token().await?)
-            .map_err(|e| Error::Unsent(format!("{e:?}")))?;
-        Ok(Arc::new(Cloud::new(driver, self.client.clone(), TIMEOUT, WHOLE_OBJECT_BYTES)))
+        Ok(Arc::new(self.cloud(&self.credential().await?, WHOLE_OBJECT_BYTES)?))
     }
+}
+
+#[async_trait]
+impl VersionDriver for Google {
+    async fn versions(&self) -> Result<Arc<dyn VersionedObjects>> {
+        Ok(Arc::new(self.cloud(&self.credential().await?, WHOLE_OBJECT_BYTES)?))
+    }
+}
+
+fn location(meta: &BucketMetadata) -> Result<&str> {
+    if meta.object_retention.is_some() || meta.retention_policy.is_some()
+        || meta.default_event_based_hold == Some(true)
+        || meta.soft_delete_policy.as_ref().is_some_and(|policy| policy.retention_duration_seconds != "0")
+    {
+        return Err(refused("Bucket retains deleted objects or requires retention operations"));
+    }
+    meta.location.as_deref().filter(|s| !s.is_empty()).ok_or_else(|| refused("Missing bucket location"))
 }
 
 fn refused(e: impl std::fmt::Display) -> Error { Error::probe_refused("gcs", e.to_string()) }
@@ -96,21 +94,25 @@ pub(super) async fn probe(
     let driver = Arc::new(Google { client, credentials, endpoint: endpoint.clone(), bucket: config.bucket.clone() });
     let google = driver.clone();
     let meta = io.run_async(&ReadContext::foreground(), async move {
-        let mut url = google.endpoint.clone();
-        url.path_segments_mut().map_err(|_| refused("Invalid endpoint"))?
-            .pop_if_empty().extend(["storage", "v1", "b", &google.bucket]);
-        let mut request = Request::get(url.as_str()).body(Bytes::new()).map_err(refused)?;
-        bijection_outbound::signing::bearer(&mut request, google.token().await?.as_str()).map_err(refused)?;
-        let response = google.client.send(request, TIMEOUT, 1 << 20).await.map_err(refused)?;
-        if !response.status().is_success() { return Err(refused(response.status())); }
-        serde_json::from_slice::<GcsBucketMeta>(response.body()).map_err(refused)
+        let credential = google.credential().await?;
+        let cloud = google.cloud(&credential, 1 << 20)?;
+        let meta = cloud.bucket_metadata().await.map_err(|e| refused(format!("{e:?}")))?;
+        if meta.billing.as_ref().is_some_and(|billing| billing.requester_pays) && credential.user_project.is_none() {
+            return Err(refused("Requester-pays bucket requires a billing project"));
+        }
+        Ok(meta)
     }).await?;
-    if meta.versioning.is_some_and(|v| v.enabled) || meta.object_retention.is_some_and(|r| r.mode.is_some()) {
-        return Err(refused("Bucket requires physical version or retention operations"));
-    }
-    let location = meta.location.filter(|s| !s.is_empty()).ok_or_else(|| refused("Missing bucket location"))?;
+    let location = location(&meta)?;
     let namespace = NamespaceId::from_probe(format!("gcs:{endpoint}:{}:{location}:{}", config.project_id, config.bucket));
-    Provider::remote(driver, prefix, io, namespace, "gcs", "gcs:no-object-retention".into(), StageExpiry {
+    let storage = if meta.versioning.as_ref().is_some_and(|v| v.enabled) {
+        Storage::Versioned {
+            driver,
+            namespace: ObjectNamespace { bucket: config.bucket.clone(), endpoint: Some(endpoint.to_string()), region: Some(location.into()) },
+        }
+    } else {
+        Storage::Generations(driver)
+    };
+    Ok(Provider::remote(storage, prefix, io, namespace, "gcs", "gcs:no-object-retention".into(), StageExpiry {
         observed: "gcs:resumable:7d".into(), max_age: Duration::from_secs(7 * 86400),
-    })
+    }))
 }

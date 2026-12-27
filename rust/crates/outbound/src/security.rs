@@ -86,16 +86,15 @@ impl TransportSecurity {
 
     pub(crate) fn foundation(&self) -> Result<Option<bijection_outbound::TransportSecurity>> {
         let Self::VerifiedTls { anchors, client_identity, .. } = self else { return Ok(None) };
-        let mut roots = rustls::RootCertStore::empty();
-        for der in &anchors.certificates_der {
-            roots.add(CertificateDer::from(der.clone())).map_err(|e|
-                Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid trust anchor: {e}")))?;
-        }
-        let identity = client_identity.as_ref().map(|id| bijection_outbound::ClientIdentity {
-            chain: id.certificate_chain_der.iter().cloned().map(CertificateDer::from).collect(),
-            key: PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.private_key_pkcs8_der.to_vec())),
-        });
-        Ok(Some(bijection_outbound::TransportSecurity { roots, identity }))
+        let roots = anchors.certificates_der.iter().cloned().map(CertificateDer::from);
+        let tls = bijection_outbound::TransportSecurity::from_roots(roots).map_err(crate::errors::outbound)?;
+        Ok(Some(match client_identity {
+            None => tls,
+            Some(id) => tls.with_identity(bijection_outbound::ClientIdentity {
+                chain: id.certificate_chain_der.iter().cloned().map(CertificateDer::from).collect(),
+                key: PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.private_key_pkcs8_der.to_vec())),
+            }),
+        }))
     }
 
     /// The raw protocol and tonic connectors share the foundation's TLS policy.

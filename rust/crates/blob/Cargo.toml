@@ -10,6 +10,9 @@ publish.workspace = true
 verify = true
 
 [features]
+s3 = ["bijection-object-store/s3"]
+gcs = ["bijection-object-store/gcs"]
+azure = ["bijection-object-store/azure"]
 test-support = ["rtdb-effects/deterministic"]
 verus = ["logkeeper-primitives/verus", "bijection-object-store/verus", "bijection-effects/verus", "logkeeper-proto/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 

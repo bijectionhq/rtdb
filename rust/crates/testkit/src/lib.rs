@@ -188,7 +188,7 @@ fn endpoint(
     let origin = Origin::loopback(network, address)?;
     let connections = Arc::new(Connections::new(&origin, Effects {
         clock: effects.monotonic().clone(), entropy: effects.entropy().clone(),
-    }));
+    })?);
     Ok(Endpoint {
         connections, entry: PoolName::try_from(POOL.to_owned())?, login: Login::password(ROOT_USERNAME, PASSWORD)?,
         evidence, client, consultation: consultation.clone(),

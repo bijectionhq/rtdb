@@ -91,9 +91,10 @@ impl Lane {
 }
 
 impl Lanes {
-    fn open(origin: &GrpcOrigin, count: usize) -> Self {
-        let rest = (0..step::further(count)).map(|_| origin.channel()).collect();
-        Self { first: origin.channel(), rest, next: AtomicUsize::new(0) }
+    fn open(origin: &GrpcOrigin, count: usize) -> Result<Self, Anomaly> {
+        let first = origin.channel()?;
+        let rest = (0..step::further(count)).map(|_| origin.channel()).collect::<Result<_, _>>()?;
+        Ok(Self { first, rest, next: AtomicUsize::new(0) })
     }
 
     fn turn(&self) -> Lane { Lane(self.next.fetch_add(1, Ordering::Relaxed)) }
@@ -112,8 +113,8 @@ struct Channels {
 }
 
 impl Channels {
-    pub fn open(origin: &Origin) -> Self {
-        Self { calls: Lanes::open(&origin.0, CALL_CONNECTIONS), feeds: Lanes::open(&origin.0, FEED_CONNECTIONS) }
+    fn open(origin: &Origin) -> Result<Self, Anomaly> {
+        Ok(Self { calls: Lanes::open(&origin.0, CALL_CONNECTIONS)?, feeds: Lanes::open(&origin.0, FEED_CONNECTIONS)? })
     }
 
     pub fn feed(&self) -> Channel { self.feeds.channel(self.feeds.turn()) }
@@ -138,12 +139,12 @@ impl Connections {
         let effects = Effects::system();
         let network = Arc::new(crate::TcpNetwork::new(effects.clock.clone()));
         let origin = Origin::tls(network, uri, anchors.tls(identity))?;
-        Ok(Arc::new(Self::new(&origin, effects)))
+        Ok(Arc::new(Self::new(&origin, effects)?))
     }
 
     /// Connects to nothing yet. Call it inside a Tokio runtime, which then drives the connections.
-    pub fn new(origin: &Origin, effects: Effects) -> Self {
-        Self { channels: Channels::open(origin), hedges: Hedges::new(), submit_hedges: Hedges::new(), effects }
+    pub fn new(origin: &Origin, effects: Effects) -> Result<Self, Anomaly> {
+        Ok(Self { channels: Channels::open(origin)?, hedges: Hedges::new(), submit_hedges: Hedges::new(), effects })
     }
 
     pub(crate) fn turn(&self) -> Lane { self.channels.calls.turn() }

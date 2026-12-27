@@ -426,6 +426,10 @@
 -- The old identity is fenced before its replacement may vote.
 
 -- Azure Blob and Google Cloud Storage serve domain objects under the domain root through a pinned HTTPS origin.
+-- The GCS credential supplies the requester billing project on every billed request, including the bucket probe.
+-- S3 data and listing requests accept requester billing only when the mount opts in.
+-- The mount refuses active retention, legal holds and reported soft deletion.
+-- An Azure container must report its versioning state and explicitly exclude immutability and legal holds.
 -- Only the node opens the separate retirement handle.
 -- Retirement requires the same provider namespace and the entire configured storage root.
 -- The register mount determines that root for durable retirement, and the lease mount determines it for leases.
@@ -571,7 +575,12 @@
 -- Every listed version key, delete marker key and nonempty next key marker must start with the requested S3 prefix.
 -- S3 erasure validates the page before deleting any listed version or delete marker for the exact key.
 -- Missing keys or missing or empty identifiers on matching entries refuse erasure.
--- The literal null version is an explicit delete selector only.
+-- A version cursor stays bound to its provider and physical directory, including the configured prefix and storage root.
+-- Version retirement completes the inventory before its first delete and leaves an identified current version or marker until last.
+-- Acknowledgement of a version delete requires another complete inventory before reporting the exact key empty.
+-- This evidence covers versions exposed by the provider and assumes no separate soft deletion, snapshots or backups.
+-- GCS retirement checks generations even after versioning is disabled.
+-- A mutable S3 null version refuses retirement without exclusive write admission.
 -- An empty exact inventory settles without an unqualified delete that could create a marker.
 -- Version pages cannot return a key earlier than the previous physical boundary or repeat its version.
 -- A key-only boundary excludes that entire key.

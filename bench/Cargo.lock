@@ -186,7 +186,7 @@ dependencies = [
 [[package]]
 name = "bijection-effects"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=1da2852fb137d224092eb9fefac233753567dcb0#1da2852fb137d224092eb9fefac233753567dcb0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401#f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401"
 dependencies = [
  "bytes",
  "getrandom 0.4.3",
@@ -384,7 +384,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fault-sites"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=1da2852fb137d224092eb9fefac233753567dcb0#1da2852fb137d224092eb9fefac233753567dcb0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401#f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401"
 
 [[package]]
 name = "find-msvc-tools"
@@ -672,7 +672,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=1da2852fb137d224092eb9fefac233753567dcb0#1da2852fb137d224092eb9fefac233753567dcb0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401#f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401"
 dependencies = [
  "logkeeper-primitives",
 ]
@@ -680,7 +680,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-primitives"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=1da2852fb137d224092eb9fefac233753567dcb0#1da2852fb137d224092eb9fefac233753567dcb0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401#f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401"
 dependencies = [
  "zeroize",
 ]

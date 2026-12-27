@@ -27,15 +27,29 @@ pub struct VersionEntry {
     pub key: ObjectKey,
     pub version: PhysicalObjectVersion,
     pub size: u64,
-    pub is_latest: bool,
+    pub is_latest: Option<bool>,
     pub is_delete_marker: bool,
+}
+
+/// Native version cursors can carry more than one marker and are bound to their origin.
+#[derive(Clone, PartialEq, Eq)]
+pub enum VersionContinuation {
+    Memory(ListContinuation),
+    #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+    Cloud(bijection_object_store::VersionCursor),
+}
+
+impl std::fmt::Debug for VersionContinuation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VersionContinuation(..)")
+    }
 }
 
 /// One page of provider version evidence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VersionPage {
     pub entries: Vec<VersionEntry>,
-    pub next: Option<ListContinuation>,
+    pub next: Option<VersionContinuation>,
 }
 
 /// Passive port carried by [`Versioning::Versioned`] for reading provider-neutral version evidence.
@@ -50,7 +64,7 @@ pub trait VersionInventory: Send + Sync {
     async fn list_versions(
         &self,
         prefix: Option<&ObjectKey>,
-        continuation: Option<&ListContinuation>,
+        continuation: Option<&VersionContinuation>,
         limit: usize,
     ) -> Result<VersionPage>;
 }

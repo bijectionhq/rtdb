@@ -13,7 +13,7 @@ verify = true
 default = []
 aws = ["bijection-outbound/aws", "dep:aws-credential-types", "dep:aws-smithy-runtime-api"]
 # The channels of gRPC over the network port.
-grpc = ["bijection-outbound/grpc", "dep:tonic", "dep:tower"]
+grpc = ["bijection-outbound/grpc", "dep:tonic"]
 # An HTTPS origin in memory, for the tests of the crates that call a service.
 test-support = ["aws", "dep:rcgen", "dep:rtdb-effects"]
 verus = [
@@ -47,13 +47,13 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-# No TLS feature: the network port secures the stream before tonic has it.
+# No TLS feature: the shared dialer secures the stream before tonic has it.
 tonic = { version = "=0.14.5", default-features = false, features = ["channel"], optional = true }
-tower = { version = "=0.5.3", features = ["util"], optional = true }
 url.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+tower = { version = "=0.5.3", features = ["util"] }
 aws-smithy-types = { version = "1", features = ["http-body-1-x"] }
 rtdb-outbound = { path = ".", features = ["grpc"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

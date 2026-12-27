@@ -21,7 +21,7 @@ pub(crate) fn resolve_endpoint(config: &AzureConfig) -> Result<ResolvedEndpoint>
         .unwrap_or_else(|| format!("https://{}.blob.core.windows.net", config.storage_account));
     let url = Url::parse(&raw)
         .map_err(|_| Error::probe_refused("azure", "invalid Azure endpoint URL"))?;
-    if !matches!(url.scheme(), "http" | "https")
+    if url.scheme() != "https"
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
@@ -30,7 +30,7 @@ pub(crate) fn resolve_endpoint(config: &AzureConfig) -> Result<ResolvedEndpoint>
     {
         return Err(Error::probe_refused(
             "azure",
-            "Azure endpoint must be an HTTP(S) URL without credentials, query, or fragment",
+            "Azure endpoint must be an HTTPS URL without credentials, query, or fragment",
         ));
     }
     Ok(ResolvedEndpoint { account: config.storage_account.clone(), endpoint: url })
@@ -48,11 +48,14 @@ mod tests {
         assert_eq!(resolved.endpoint.as_str(), "https://acct.blob.core.windows.net/");
 
         let mut custom = AzureConfig::new("acct", "cont");
-        custom.storage_account_endpoint = Some("http://127.0.0.1:10000/devstoreaccount1".into());
+        custom.storage_account_endpoint = Some("https://127.0.0.1:10000/devstoreaccount1".into());
         assert_eq!(
             resolve_endpoint(&custom).unwrap().endpoint.as_str(),
-            "http://127.0.0.1:10000/devstoreaccount1"
+            "https://127.0.0.1:10000/devstoreaccount1"
         );
+
+        custom.storage_account_endpoint = Some("http://127.0.0.1:10000/devstoreaccount1".into());
+        assert!(resolve_endpoint(&custom).is_err());
 
         let mut bad = AzureConfig::new("acct", "cont");
         bad.storage_account_endpoint = Some("https://user:pass@example.com".into());

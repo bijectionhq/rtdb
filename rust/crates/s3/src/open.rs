@@ -14,12 +14,13 @@ use aws_sdk_s3::{
     Client,
     config::{BehaviorVersion, Region},
     error::{ProvideErrorMetadata, SdkError},
-    types::{ExpirationStatus, ObjectLockEnabled},
+    types::ExpirationStatus,
 };
-use bijection_object_store::{Bucket, ObjectStore, Versioning, s3::{CompleteS3Read, S3Objects}};
-use rtdb_blob::{StorageRoot, provider::{Driver, Provider}};
+use bijection_object_store::{Bucket, ObjectStore, VersionedObjects, Versioning, s3::{CompleteS3Read, S3Objects}};
+use rtdb_blob::{StorageRoot, provider::{Driver, Provider, Storage, versions::VersionDriver}};
 use rtdb_blob::{Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, Tag};
 use rtdb_outbound::AwsHttpClient;
+use rtdb_value::position::ObjectNamespace;
 use url::Url;
 
 use crate::{S3Config, acts, credential_port::S3CredentialPort};
@@ -93,32 +94,6 @@ fn build_sdk_client(
     Client::from_conf(builder.build())
 }
 
-async fn probe_object_lock(client: &Client, bucket: &str) -> Result<(bool, String)> {
-    // Probe 2: GetObjectLockConfiguration — establish Holds dimension.
-    match acts::get_object_lock_configuration(client)
-        .bucket(bucket)
-        .customize().interceptor(CompleteS3Read)
-        .send()
-        .await
-    {
-        Ok(out) => {
-            let enabled = out
-                .object_lock_configuration()
-                .and_then(|c| c.object_lock_enabled())
-                == Some(&ObjectLockEnabled::Enabled);
-            let observed = if enabled { "s3:object-lock:enabled" } else { "s3:object-lock:disabled" };
-            Ok((enabled, observed.into()))
-        }
-        Err(error) if missing_response(&error, &["ObjectLockConfigurationNotFoundError"]) => {
-            Ok((false, "s3:object-lock:not-configured".into()))
-        }
-        Err(error) => Err(Error::probe_refused(
-            "s3",
-            format!("GetObjectLockConfiguration failed for {bucket}: {}", describe_sdk_error(&error)),
-        )),
-    }
-}
-
 async fn probe_lifecycle(client: &Client, bucket: &str) -> Result<StageExpiry> {
     // Probe 3: GetBucketLifecycleConfiguration — require AbortIncompleteMultipartUpload expiry (Pass L §3.1).
     let lifecycle = acts::get_bucket_lifecycle_configuration(client)
@@ -155,12 +130,6 @@ fn sdk_status<E>(error: &SdkError<E>) -> Option<u16> {
     error.raw_response().map(|response| response.status().as_u16())
 }
 
-fn missing_response<E: ProvideErrorMetadata>(error: &SdkError<E>, absent_codes: &[&str]) -> bool {
-    match (sdk_status(error), error.as_service_error().and_then(ProvideErrorMetadata::code)) {
-        (Some(400 | 404), Some(code)) => absent_codes.contains(&code),
-        _ => false,
-    }
-}
 fn describe_sdk_error<E: ProvideErrorMetadata + std::fmt::Debug>(error: &SdkError<E>) -> String {
     let status = sdk_status(error);
     let code = error.as_service_error().and_then(ProvideErrorMetadata::code);
@@ -177,13 +146,32 @@ impl Driver for S3 {
     async fn objects(&self) -> Result<Arc<dyn ObjectStore>> { Ok(self.0.clone()) }
 }
 
-async fn probe_bucket(client: Client, objects: Arc<S3Objects>) -> Result<(String, StageExpiry)> {
-    if !matches!(objects.versioning().await, Ok(Versioning::Unversioned)) {
-        return Err(Error::probe_refused("s3", "Need evidence of a never-versioned bucket"));
+#[async_trait::async_trait]
+impl VersionDriver for S3 {
+    async fn versions(&self) -> Result<Arc<dyn VersionedObjects>> { Ok(self.0.clone()) }
+
+    fn check_selector(&self, version: &str) -> Result<()> {
+        // A suspended bucket can replace the null slot between inventory and delete.
+        if version == "null" {
+            return Err(Error::Unsent("S3 null version requires exclusive write admission".into()));
+        }
+        Ok(())
     }
-    let (locked, observed) = probe_object_lock(&client, objects.name()).await?;
-    if locked { return Err(Error::probe_refused("s3", "Bucket requires physical retention operations")); }
-    Ok((observed, probe_lifecycle(&client, objects.name()).await?))
+}
+
+async fn probe_bucket(client: Client, objects: Arc<S3Objects>) -> Result<(Versioning, String, StageExpiry)> {
+    let versioning = objects.versioning().await
+        .map_err(|e| Error::probe_refused("s3", format!("GetBucketVersioning failed: {e:?}")))?;
+    let lock = objects.object_lock_configuration().await
+        .map_err(|e| Error::probe_refused("s3", format!("GetObjectLockConfiguration failed: {e:?}")))?;
+    let observed = match lock {
+        None => "s3:object-lock:not-configured",
+        Some(config) if config.object_lock_enabled().is_some() => {
+            return Err(Error::probe_refused("s3", "Bucket requires physical retention operations"));
+        }
+        Some(_) => "s3:object-lock:disabled",
+    };
+    Ok((versioning, observed.into(), probe_lifecycle(&client, objects.name()).await?))
 }
 
 pub(super) async fn probe(
@@ -196,9 +184,21 @@ pub(super) async fn probe(
     let prefix = StorageRoot::root().object_prefix(config.prefix.as_deref())?;
     let namespace = NamespaceId::from_probe(format!("s3:{}:{region}:{}", endpoint.as_ref().map_or("aws", Url::as_str), config.bucket));
     let client = build_sdk_client(config, http, region, endpoint.as_ref(), credentials);
-    let objects = Arc::new(S3Objects::new(client.clone(), config.bucket.clone(), Arc::clone(io.monotonic())));
-    let (holds, expiry) = io.run_async(&ReadContext::foreground(), probe_bucket(client, Arc::clone(&objects))).await?;
-    Provider::remote(Arc::new(S3(objects)), prefix, io, namespace, "s3", holds, expiry)
+    let objects = S3Objects::new(client.clone(), config.bucket.clone(), Arc::clone(io.monotonic()));
+    let objects = Arc::new(if config.requester_pays { objects.with_requester_pays() } else { objects });
+    let (versioning, holds, expiry) = io.run_async(&ReadContext::foreground(), probe_bucket(client, objects.clone())).await?;
+    let driver = Arc::new(S3(objects));
+    let storage = match versioning {
+        Versioning::Unversioned => Storage::Unversioned(driver),
+        Versioning::Versioned => Storage::Versioned {
+            driver,
+            namespace: ObjectNamespace {
+                bucket: config.bucket.clone(), endpoint: endpoint.map(|url| url.to_string()), region: Some(region.into()),
+            },
+        },
+        Versioning::Unknown => return Err(Error::probe_refused("s3", "Unknown bucket versioning state")),
+    };
+    Ok(Provider::remote(storage, prefix, io, namespace, "s3", holds, expiry))
 }
 
 fn conditional_etag(tag: &Tag) -> Result<()> {

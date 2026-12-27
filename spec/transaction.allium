@@ -1450,6 +1450,7 @@ rule FailSessionTransaction {
 -- Its definition uses the same catalog placement SQL PLACE BY declares, PlaceBy over the key's first component.
 -- The presence-only place_by names no column; the key selects the place for the table and each index.
 -- A table defined without place_by stores its keys at Home.
+-- The client opens separate lazy channels for calls and feeds and returns any channel construction refusal to its caller.
 -- Typed tables are served by the gRPC service rtdb.v1.Rtdb on the pool's one listener, routed by path.
 -- R87 R91: Place on a typed base-row storage key derives its cell from the same placer the writer uses.
 -- The response uses one captured catalog to answer the cell, including for a key the writer has never seen.
