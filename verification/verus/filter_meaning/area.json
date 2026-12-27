@@ -125,6 +125,26 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "cells_rejects_a_resolved_column": {
+      "defect": "Refuses a column even after finding its array.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    Ok(cells)\n}", "replace": "    Err(Refused::Column)\n}"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "of", "category": "postcondition not satisfied"}]
+    },
+    "cells_a_present_column_is_missing": {
+      "defect": "Discards the completed validity mask.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    Some(Mask { held })", "replace": "    None"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "valid", "category": "postcondition not satisfied"}]
+    },
+    "cells_a_matching_span_is_refused": {
+      "defect": "Refuses a span even after matching every member.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "        if !agrees { return false; }\n        i += 1;\n    }\n    true", "replace": "        if !agrees { return false; }\n        i += 1;\n    }\n    false"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "matches_span", "category": "postcondition not satisfied"}]
+    },
+    "cells_aligned_units_are_refused": {
+      "defect": "Refuses a page after every unit span matches.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    Ok(lists)\n}", "replace": "    Err(Refused::Column)\n}"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "units", "category": "postcondition not satisfied"}]
+    },
     "cells_unchecked_lists": {
       "defect": "A page with the wrong number of spans is accepted.",
       "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "if lists.spans.len() != page.count || page.unit_rows.len() != page.count {\n        return Err(Refused::Column);", "replace": "if lists.spans.len() != page.count || page.unit_rows.len() != page.count {\n        return Ok(lists);"}],

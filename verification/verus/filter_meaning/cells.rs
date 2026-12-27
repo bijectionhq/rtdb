@@ -366,8 +366,12 @@ fn has_value(data: &Array<'_>, at: usize) -> (out: bool)
 }
 
 pub fn of<'a>(page: &Page<'a>, column: &Column) -> (out: Result<Cells<'a>>)
-    ensures out matches Ok(cells) ==> cells.count() == rows(*page)
-        && forall|i: int| 0 <= i < rows(*page) ==> #[trigger] cells.at(i) == row(*page, i)(*column),
+    ensures
+        out is Ok <==> (array_of(*page, *column) matches Some(Array::Typed(data))
+            && data.count() == rows(*page)
+            && ((*column is Id) ==> forall|i: int| 0 <= i < rows(*page) ==> (#[trigger] page.ids@[i]) is Some)),
+        out matches Ok(cells) ==> cells.count() == rows(*page)
+            && forall|i: int| 0 <= i < rows(*page) ==> #[trigger] cells.at(i) == row(*page, i)(*column),
 {
     let cells = match array(page, column) {
         Some(Array::Typed(data)) => data,
@@ -379,6 +383,7 @@ pub fn of<'a>(page: &Page<'a>, column: &Column) -> (out: Result<Cells<'a>>)
         let mut i = 0usize;
         while i < page.count
             invariant
+                *column is Id,
                 page.ids@.len() == page.count,
                 i <= page.count,
                 forall|j: int| 0 <= j < i ==> (#[trigger] page.ids@[j]) is Some,
@@ -401,6 +406,8 @@ pub fn of<'a>(page: &Page<'a>, column: &Column) -> (out: Result<Cells<'a>>)
 pub fn valid(page: &Page<'_>, column: &Column) -> (out: Option<Mask>)
     requires !(*column is ValidFrom),
     ensures
+        out is Some <==> ((*column is Id) || (*column is Units)
+            || (array_of(*page, *column) matches Some(data) && data.count() == rows(*page))),
         out matches Some(mask) ==> mask.bits() == Seq::new(rows(*page), |i: int| !null(row(*page, i)(*column))),
         out is None ==> forall|i: int| 0 <= i < rows(*page) ==> null(#[trigger] row(*page, i)(*column)),
 {
@@ -507,7 +514,7 @@ pub fn compared(op: Compare, cells: &Cells<'_>, value: &Value) -> (out: Result<M
 /// A sliced batch can start anywhere in the child array.
 fn matches_span(units: &Units<'_>, at: usize, items: &Vec<Value>) -> (out: bool)
     requires at < units.spans@.len(),
-    ensures out ==> {
+    ensures out <==> {
         let (start, end) = units.spans@[at as int];
         start <= end <= units.members@.len() && units.shows(items@, at as int)
     },
@@ -519,27 +526,36 @@ fn matches_span(units: &Units<'_>, at: usize, items: &Vec<Value>) -> (out: bool)
     let mut i = 0usize;
     while i < items.len()
         invariant
+            at < units.spans@.len(),
+            (start, end) == units.spans@[at as int],
             start <= end <= units.members@.len(),
             items@.len() == end - start,
             i <= items@.len(),
             forall|j: int| 0 <= j < i ==> #[trigger] units.shows_one(items@, start as int, j),
         decreases items@.len() - i,
     {
-        match (&items[i], &units.members[start + i]) {
-            (Value::Binary(bytes), Some(own)) => {
-                if !crate::byte_match::same_bytes(bytes.as_slice(), own.as_slice()) { return false; }
-            },
-            _ => return false,
-        }
-        assert(units.shows_one(items@, start as int, i as int));
+        let agrees = match (&items[i], &units.members[start + i]) {
+            (Value::Binary(bytes), Some(own)) => crate::byte_match::same_bytes(bytes.as_slice(), own.as_slice()),
+            _ => false,
+        };
+        assert(agrees == units.shows_one(items@, start as int, i as int));
+        if !agrees { return false; }
         i += 1;
     }
     true
 }
 
 pub fn units<'a>(page: &Page<'a>) -> (out: Result<Units<'a>>)
-    ensures out matches Ok(units) ==> units.well() && units.spans@.len() == rows(*page)
-        && forall|i: int| 0 <= i < rows(*page) ==> #[trigger] units.shows(units_of(*page, i)@, i),
+    ensures
+        out is Ok <==> {
+            let lists = Units { spans: page.spans, members: page.members };
+            &&& lists.spans@.len() == rows(*page)
+            &&& page.unit_rows@.len() == rows(*page)
+            &&& lists.well()
+            &&& forall|i: int| 0 <= i < rows(*page) ==> #[trigger] lists.shows(units_of(*page, i)@, i)
+        },
+        out matches Ok(units) ==> units.well() && units.spans@.len() == rows(*page)
+            && forall|i: int| 0 <= i < rows(*page) ==> #[trigger] units.shows(units_of(*page, i)@, i),
 {
     let lists = Units { spans: page.spans, members: page.members };
     if lists.spans.len() != page.count || page.unit_rows.len() != page.count {
@@ -549,13 +565,17 @@ pub fn units<'a>(page: &Page<'a>) -> (out: Result<Units<'a>>)
     while at < page.count
         invariant
             at <= page.count,
+            lists.spans == page.spans, lists.members == page.members,
             lists.spans@.len() == page.count,
             page.unit_rows@.len() == page.count,
             forall|i: int| 0 <= i < at ==> (#[trigger] lists.spans@[i]).0 <= lists.spans@[i].1 <= lists.members@.len(),
             forall|i: int| 0 <= i < at ==> #[trigger] lists.shows(units_of(*page, i)@, i),
         decreases page.count - at,
     {
-        if !matches_span(&lists, at, &page.unit_rows[at]) { return Err(Refused::Column); }
+        if !matches_span(&lists, at, &page.unit_rows[at]) {
+            assert(!lists.well() || !lists.shows(units_of(*page, at as int)@, at as int));
+            return Err(Refused::Column);
+        }
         at += 1;
     }
     assert(lists.well());
