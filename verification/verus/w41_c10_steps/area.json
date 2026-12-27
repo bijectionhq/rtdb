@@ -23,6 +23,28 @@
     "proof::decide_w41_step::claim_clock": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
     "proof::decide_w41_step::in_claim_range": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
     "proof::decide_w41_step::is_changed": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
+    "proof::rebind_step::plain_fences": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_publication": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_evidence": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::empty_adoption": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_turn": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_holds": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::same_version_guard": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::same_row_shape": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::same_delete": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_definition": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_request": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_transaction": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_write": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::no_maintenance": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_put": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::plain_delete": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::frame_put": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::clean_outcome": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::home_batch": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::data_header": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::data_delete": "rust/crates/tx/src/transact/state/rebind_step.rs",
+    "proof::rebind_step::changes_consumed": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::state_w41_step::stands_on": "rust/crates/tx/src/transact/state/state_w41_step.rs",
     "proof::state_w41_step::keeps_grant": "rust/crates/tx/src/transact/state/state_w41_step.rs",
     "proof::movement_w41_step::found_at": "rust/crates/cell/src/lifecycle/seats/movement_w41_step.rs",
@@ -42,6 +64,380 @@
     "proof::laws::a_table_has_a_version_where_a_client_puts_rows": "verification/verus/w41_c10_steps/laws.rs"
   },
   "controls": {
+    "tx_rebind_plain_fences": {
+      "defect": "Rebinding ignores an actor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_claims && no_incarnation && no_gate && no_admission && no_read_count && no_actor\n",
+          "replace": "    no_claims && no_incarnation && no_gate && no_admission && no_read_count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_fences",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_publication": {
+      "defect": "Rebinding ignores a deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_manifest && no_intent && no_settlement && no_deadline\n",
+          "replace": "    no_manifest && no_intent && no_settlement\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_evidence": {
+      "defect": "Rebinding ignores recorded answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_unchanged && no_absent && no_witnesses && no_answers\n",
+          "replace": "    no_unchanged && no_absent && no_witnesses\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_empty_adoption": {
+      "defect": "Rebinding ignores unavailable births.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_frontiers && no_births && no_probes && no_unavailable_births\n",
+          "replace": "    no_frontiers && no_births && no_probes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "empty_adoption",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_turn": {
+      "defect": "Rebinding ignores closed ancestors.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_attempt && !closed_ancestors\n",
+          "replace": "    no_attempt\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_holds": {
+      "defect": "Rebinding ignores held copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_family && no_copies\n",
+          "replace": "    no_family\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_same_version_guard": {
+      "defect": "Rebinding ignores a different expected version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    same_table && same_id && same_time && same_expectation\n",
+          "replace": "    same_table && same_id && same_time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "same_version_guard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_same_row_shape": {
+      "defect": "Rebinding ignores a different row width.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    same_id && same_interval && same_width\n",
+          "replace": "    same_id && same_interval\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "same_row_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_same_delete": {
+      "defect": "Rebinding ignores different deleted IDs.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    same_table && same_interval && same_ids\n",
+          "replace": "    same_table && same_interval\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "same_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_definition": {
+      "defect": "Rebinding ignores groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    live && no_ttl && no_indexes && no_side && no_staged && no_constraints && no_groups\n",
+          "replace": "    live && no_ttl && no_indexes && no_side && no_staged && no_constraints\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_definition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_request": {
+      "defect": "Rebinding ignores an otherwise branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_require && no_guards && no_requires && empty_then && empty_otherwise\n",
+          "replace": "    no_require && no_guards && no_requires && empty_then\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_transaction": {
+      "defect": "Rebinding ignores a namespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_metadata && no_dated_units && no_namespace\n",
+          "replace": "    no_metadata && no_dated_units\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_transaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_write": {
+      "defect": "Rebinding ignores expiries.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_registration && no_renewal && no_index_changes && no_expiries\n",
+          "replace": "    no_registration && no_renewal && no_index_changes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_no_maintenance": {
+      "defect": "Rebinding ignores index expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    no_sweep && no_reclaim && no_seed && no_index_expiry\n",
+          "replace": "    no_sweep && no_reclaim && no_seed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "no_maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_put": {
+      "defect": "Rebinding ignores a put expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    !bound && no_start && no_end && no_expiry\n",
+          "replace": "    !bound && no_start && no_end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_plain_delete": {
+      "defect": "Rebinding ignores delete units.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    !bound && no_units\n",
+          "replace": "    !bound\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "plain_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_frame_put": {
+      "defect": "Rebinding ignores an unreferenced frame put.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    all_time && no_expiry && referenced\n",
+          "replace": "    all_time && no_expiry\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "frame_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_clean_outcome": {
+      "defect": "Rebinding ignores erasures.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    has_writes && no_bindings && no_deadlines && no_cancellations && no_erasures\n",
+          "replace": "    has_writes && no_bindings && no_deadlines && no_cancellations\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "clean_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_home_batch": {
+      "defect": "Rebinding ignores declarations.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    table_home && write_home && no_declarations\n",
+          "replace": "    table_home && write_home\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "home_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_data_header": {
+      "defect": "Rebinding ignores a time-limited data header.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    (put || delete) && all_time\n",
+          "replace": "    (put || delete)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "data_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_data_delete": {
+      "defect": "Rebinding ignores a time-limited data delete.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    data && all_time\n",
+          "replace": "    data\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "data_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_rebind_changes_consumed": {
+      "defect": "Rebinding ignores unconsumed effects.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "find": "    staged_empty && effects_empty\n",
+          "replace": "    staged_empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
+          "function": "changes_consumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_claim_clock": {
       "defect": "Ignore a statement's explicitly chosen clock.",
       "mutate": [
