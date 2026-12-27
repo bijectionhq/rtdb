@@ -75,9 +75,12 @@ impl LifecycleDesk {
         let held = match (receipt, order) {
             (None, _) => false,
             (Some(receipt), OwnOrder::Request(request)) => receipt.request_fingerprint == request.fingerprint()?,
-            (Some(receipt), OwnOrder::SuspendDatabase(database)) =>
-                receipt.suspension_plan.is_some_and(|plan| plan.database_id == database.0),
-            (Some(receipt), OwnOrder::Drop(database)) => receipt.drop_plan.is_some_and(|plan| plan.database == database),
+            (Some(receipt), OwnOrder::SuspendDatabase(database)) => step::plan_database_step(
+                receipt.suspension_plan.map(|plan| plan.database_id.as_u128()), database.0.as_u128(),
+            ),
+            (Some(receipt), OwnOrder::Drop(database)) => step::plan_database_step(
+                receipt.drop_plan.map(|plan| plan.database.0.as_u128()), database.0.as_u128(),
+            ),
             (Some(receipt), OwnOrder::Fork { parent, child }) => matches!(receipt.outcome,
                 Some(LifecycleOutcome::Forked { child: forked, parent: from, .. }) if admission_step::fork_answer(forked == child, from == parent)),
         };

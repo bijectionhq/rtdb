@@ -259,18 +259,19 @@ async fn totals_at(
 ) -> Result<RecordedRead> {
     let TerminalCut { position, time_micros } = recorded_cut(observed);
     let at = |version| TotalsCut { version, log_position: Some(Lsn(position)), time_micros };
-    if position == 0
-        && matches!(observed.head.value, Head::Sealed { .. })
-        && let store = inventory.ok_or_else(no_inventory)?.0.store()
-        && let Some(image) = StoredRoots(store.as_ref()).image_of_head(&log.db, &observed.head).await?
-        && let ColdRoot::Empty { lost: None, .. } = image.decode()?
-    {
-        let totals = totals.then(|| RecordedTotals {
-            tables: TableTotals::new(), moment_time: Timestamp::MIN, reader: None,
-        });
-        return Ok(RecordedRead { cut: at(Version(0)), totals });
+    let opener = &inventory.ok_or_else(no_inventory)?.0;
+    if totals_step::inspect_birth_step(position, matches!(observed.head.value, Head::Sealed { .. })) {
+        let store = opener.store();
+        if let Some(image) = StoredRoots(store.as_ref()).image_of_head(&log.db, &observed.head).await?
+            && let ColdRoot::Empty { lost: None, .. } = image.decode()?
+        {
+            let totals = totals.then(|| RecordedTotals {
+                tables: TableTotals::new(), moment_time: Timestamp::MIN, reader: None,
+            });
+            return Ok(RecordedRead { cut: at(Version(0)), totals });
+        }
     }
-    let reader = inventory.ok_or_else(no_inventory)?.0.recorded_reader_at_head(log.clone(), observed.head.clone()).await?;
+    let reader = opener.recorded_reader_at_head(log.clone(), observed.head.clone()).await?;
     let cut = at(reader.applied_frontier().await?.version);
     if !totals { return Ok(RecordedRead { cut, totals: None }); }
     let (tables, moment_time) = reader.table_totals_at(time_micros.map(Timestamp)).await?;

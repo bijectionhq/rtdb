@@ -31,6 +31,7 @@
     "proof::record_payload_step::is_record": "rust/crates/record-payload/src/record_payload_step.rs",
     "proof::node_step::age_millis": "rust/crates/cell/src/peer/node/node_step.rs",
     "proof::node_step::offered": "rust/crates/cell/src/peer/node/node_step.rs",
+    "proof::totals_step::inspect_birth_step": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
     "proof::totals_step::is_asked_head": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
     "proof::totals_step::read_time": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
     "proof::totals_step::stood_still": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
@@ -70,6 +71,23 @@
     "proof::window_step::numeric_rank": "rust/crates/query-operators/src/window/window_step.rs"
   },
   "controls": {
+    "cell_totals_birth_after_origin": {
+      "defect": "Allows an empty birth image to answer at a nonzero log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
+          "find": "position == 0 && sealed",
+          "replace": "sealed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
+          "function": "inspect_birth_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w18_c06_record_compressible": {
       "defect": "Compresses a body that is too short to gain by it.",
       "mutate": [

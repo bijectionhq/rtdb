@@ -10703,6 +10703,7 @@
         "rtdb_cell::head_access::head_access_step::target": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::unnamed_belongs_to_database": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_w34_step::tell_failure": "rust/crates/cell/src/head_access/head_access_w34_step.rs",
+        "rtdb_cell::head_access::table_storage_totals::totals_step::inspect_birth_step": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
         "rtdb_cell::head_access::table_storage_totals::totals_step::head_fate": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
         "rtdb_cell::head_access::table_storage_totals::totals_step::is_asked_head": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
         "rtdb_cell::head_access::table_storage_totals::totals_step::read_time": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
@@ -10822,6 +10823,7 @@
         "rtdb_cell::lifecycle::birth_maintenance::birth_maintenance_w47_step::probe_expiry": "rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs",
         "rtdb_cell::lifecycle::birth_maintenance::birth_maintenance_w47_step::read_root": "rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs",
         "rtdb_cell::lifecycle::caller_step::caller_step": "rust/crates/cell/src/lifecycle/caller_step.rs",
+        "rtdb_cell::lifecycle::desk::admission::admission_step::plan_database_step": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_step::birth_attempt": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_step::expired_through": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_step::fork_answer": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
@@ -12004,6 +12006,13 @@
           "file": "rust/crates/cell/src/cut_views_step.rs",
           "find": "        Some(at) => at,",
           "replace": "        Some(at) => head,"
+        },
+        "cell_plan_accepts_foreign_database": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::plan_database_step",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "Some(database) => database == requested,",
+          "replace": "Some(database) => database != requested,",
+          "defect": "Treats the plan of another database as the caller\u2019s order."
         },
         "cell_birth_attempt": {
           "function": "rtdb_cell::lifecycle::desk::admission::admission_step::birth_attempt",
@@ -14646,6 +14655,13 @@
           "file": "rust/crates/cell/src/analytical_pool/analytical_pool_step.rs",
           "find": "    if eligible <= most as usize { eligible } else { most as usize }\n",
           "replace": "    eligible\n"
+        },
+        "cell_totals_birth_after_origin": {
+          "function": "rtdb_cell::head_access::table_storage_totals::totals_step::inspect_birth_step",
+          "file": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
+          "find": "position == 0 && sealed",
+          "replace": "sealed",
+          "defect": "Allows an empty birth image to answer at a nonzero log position."
         },
         "w18_c06_census_head_fate": {
           "function": "rtdb_cell::head_access::table_storage_totals::totals_step::head_fate",

@@ -6,6 +6,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// An outsider can claim a suspension or drop only under a plan naming the requested database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> planned == Some(requested)))]
+pub(super) fn plan_database_step(planned: Option<u128>, requested: u128) -> bool {
+    match planned {
+        Some(database) => database == requested,
+        None => false,
+    }
+}
+
 /// The issue time up to which receipts may be gone. A pool without a watermark deleted none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -64,4 +73,14 @@ pub(super) fn remove_unfinished(fresh: bool, moving: bool) -> bool {
 pub(super) fn birth_attempt(held: bool, fresh: bool, continued: bool) -> (bool, bool) {
     let first = fresh && !continued;
     (first, held && first)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn absent_and_foreign_plans_do_not_identify_an_outsider_order() {
+        assert!(!super::plan_database_step(None, 0));
+        assert!(!super::plan_database_step(Some(1 << 100), 0));
+        assert!(super::plan_database_step(Some(7), 7));
+    }
 }

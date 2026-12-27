@@ -6166,7 +6166,7 @@ rust/crates/cell/src/head_access/table_storage_totals.rs	recorded_cut	shell	name
 rust/crates/cell/src/head_access/table_storage_totals.rs	recorded_totals	shell	read_time and stood_still decide; the fence is durable before the head is read again
 rust/crates/cell/src/head_access/table_storage_totals.rs	release	shell	is_final decides; the masks are confirmed last
 rust/crates/cell/src/head_access/table_storage_totals.rs	table_storage_totals	shell	reads the head at most three times until it stands still
-rust/crates/cell/src/head_access/table_storage_totals.rs	totals_at	shell	reads an empty birth root from its image and every other cut from its reader
+rust/crates/cell/src/head_access/table_storage_totals.rs	totals_at	shell	Checks the birth image only at the sealed origin selected by inspect_birth_step and reads all other cuts through the recorded reader.
 rust/crates/cell/src/head_access/table_storage_totals.rs	totals_of_head	shell	is_asked_head decides; an awake and a recorded head are each read their own way
 rust/crates/cell/src/head_access/table_storage_totals.rs	unknown_totals	shell	names the cut of a quarantined head without totals
 rust/crates/cell/src/head_access/table_storage_totals.rs	unread_totals	shell	names the refusal of totals that were not read
@@ -6510,7 +6510,7 @@ rust/crates/cell/src/lifecycle/desk/admission.rs	keeps_every_receipt	shell	hands
 rust/crates/cell/src/lifecycle/desk/admission.rs	left_unborn	shell	projects the record of the child; left_unborn and another_reservation decide
 rust/crates/cell/src/lifecycle/desk/admission.rs	never_born	shell	reads the record and the head of the kept fork
 rust/crates/cell/src/lifecycle/desk/admission.rs	of	shell	copies the fork that a preparation asks for, and answers none for any other request
-rust/crates/cell/src/lifecycle/desk/admission.rs	outsider	shell	compares the receipt with the order that the caller names; outsider_step decides
+rust/crates/cell/src/lifecycle/desk/admission.rs	outsider	shell	Projects the named order into plan_database_step or fork_answer, then reads the watermark for outsider_step.
 rust/crates/cell/src/lifecycle/desk/admission.rs	owns_unborn_discard	shell	asks AskedFork about record, target and fence and passes on to discard_answered; left_unborn and same_fork decide
 rust/crates/cell/src/lifecycle/desk/admission.rs	planned	shell	gives the database that each claim plans
 rust/crates/cell/src/lifecycle/desk/admission.rs	prepare_fork_expiry	shell	reads the recorded end of the reservation or records the one that reservation_end gives

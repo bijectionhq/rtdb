@@ -26,6 +26,12 @@ pub(super) open spec fn later(one: i64, other: i64) -> i64 { if one >= other { o
 
 }
 
+/// Only a sealed head at the origin can supply totals from an empty birth image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (sealed && position == 0)))]
+pub(super) fn inspect_birth_step(position: u64, sealed: bool) -> bool {
+    position == 0 && sealed
+}
+
 /// Whether the head is the one that was asked for. Without a version every head is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (expected is None || expected == Some(version))))]
 pub(super) fn is_asked_head(expected: Option<u64>, version: u64) -> bool {
@@ -58,5 +64,15 @@ pub(super) fn head_fate(elsewhere: bool, ended: bool) -> HeadFate {
         HeadFate::Ended
     } else {
         HeadFate::Here
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_a_sealed_origin_needs_its_birth_image() {
+        assert!(super::inspect_birth_step(0, true));
+        assert!(!super::inspect_birth_step(1, true));
+        assert!(!super::inspect_birth_step(0, false));
     }
 }
