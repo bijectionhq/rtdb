@@ -75035,7 +75035,8 @@
         "rtdb_log::wall_gap::wall_gap_step::least_passed": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
         "rtdb_log::wall_gap::wall_gap_step::most_passed": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
         "rtdb_log::writer_seal::codec::decode": "rust/crates/log/src/writer_seal/codec.rs",
-        "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
+        "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs",
+        "rtdb_log::served::journal::laws::replay_bytes": "rust/crates/log/src/served/journal/laws.rs"
       },
       "controls": {
         "a_move_allows_an_unfenced_write": {
@@ -78269,6 +78270,20 @@
           "find": " && registered.barrier == asked.barrier\n        && registered.limit == asked.limit\n",
           "replace": " && registered.barrier == asked.barrier\n",
           "defect": "A key registered under another limit counts as covered."
+        },
+        "replay_discards_complete_ledger": {
+          "function": "rtdb_log::served::journal::laws::replay_bytes",
+          "file": "rust/crates/log/src/served/journal/laws.rs",
+          "find": "    Some(ledger)\n}",
+          "replace": "    None\n}",
+          "defect": "Discards the finished ledger after an exact replay."
+        },
+        "durable_ignores_checkpoint": {
+          "function": "rtdb_log::served::ledger::tail_end::TailEnd::in_durable",
+          "file": "rust/crates/log/src/served/ledger/tail_end.rs",
+          "find": "DurablePoint::Checkpoint(cp) => Self::in_checkpoint(segment, &**cp, name, roster),",
+          "replace": "DurablePoint::Checkpoint(_) => TailEnd::Unrelated,",
+          "defect": "Treats a durable checkpoint for the served segment as unrelated."
         }
       }
     },
@@ -95315,6 +95330,13 @@
           "find": "Turn::Checkpoint { interval: lap.interval * 2 }",
           "replace": "Turn::Checkpoint { interval: lap.interval }",
           "defect": "Never lengthens the interval, so a longer circle is never found."
+        },
+        "selection_names_another_checkpoint": {
+          "function": "rtdb_reclaim_ledger::collection::basis::Selected::checkpoint",
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "*out == self.named()))]\n    pub(super) fn checkpoint",
+          "replace": "*out != self.named()))]\n    pub(super) fn checkpoint",
+          "defect": "Claims the checkpoint differs from the one chosen by the root register."
         }
       },
       "areas_only": [

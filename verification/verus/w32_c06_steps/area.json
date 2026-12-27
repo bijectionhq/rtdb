@@ -633,6 +633,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "repeated_ordinal_continues": {
+      "defect": "Accepts a repeated ordinal as a continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "find": "ordinal == at + 1\n}",
+          "replace": "ordinal == at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_does_not_advance": {
+      "defect": "Repeats the previous position below the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "find": "Some(position + 1) } else { None }",
+          "replace": "Some(position) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "function": "next_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

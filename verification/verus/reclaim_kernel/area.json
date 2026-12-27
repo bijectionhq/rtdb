@@ -1921,6 +1921,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "clear_barrier_lost": {
+      "defect": "Drops the matching barrier after completing the settlement scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "    position\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "clear_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [

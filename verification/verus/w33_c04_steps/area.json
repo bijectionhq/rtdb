@@ -308,6 +308,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "receipt_excludes_head": {
+      "defect": "Rejects the first post-birth witness when it is the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "Some(pos) if at < pos && pos <= head",
+          "replace": "Some(pos) if at < pos && pos < head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "function": "witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -321,6 +321,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "destruction_family_version_changed": {
+      "defect": "Opens the destruction marker under another register version.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/destruction_family.rs",
+          "find": "\"destroyed-keeper-store\", 1)",
+          "replace": "\"destroyed-keeper-store\", 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/destruction_family.rs",
+          "function": "keeper_destruction_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -285,6 +285,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "resend_superseded_delete": {
+      "defect": "Resends a delete after a different predecessor took its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "Some(false) => DeleteProof::Superseded,\n    }\n}",
+          "replace": "Some(false) => DeleteProof::Resend,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "settle_tagged_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

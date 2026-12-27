@@ -689,6 +689,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_verb_needs_witness": {
+      "defect": "Promises that even a read needs no witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "returns needs_witness(verb)",
+          "replace": "returns false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "needs_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -658,6 +658,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "all_work_is_read_only": {
+      "defect": "Classifies every change as read-only in the refusal contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "find": "returns work(verb)",
+          "replace": "returns Work::Reads"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "function": "work",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

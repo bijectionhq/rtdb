@@ -207,6 +207,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "all_calls_need_floor_grant": {
+      "defect": "Promises the floor grant and scope even for row placement and feed pins.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "find": "returns needs(call)",
+          "replace": "returns needs(WriterVerb::RaiseFloor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

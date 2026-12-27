@@ -225,6 +225,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "table_differs_from_placement": {
+      "defect": "Promises a different table from the one placed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "find": "*out == self.inner()",
+          "replace": "*out != self.inner()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/table_class.rs",
+          "function": "table",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
