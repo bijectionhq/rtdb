@@ -110146,7 +110146,6 @@
       ],
       "in_part": [
         "rust/crates/value/src/calendar.rs",
-        "rust/crates/value/src/error.rs",
         "rust/crates/value/src/error/after_apply.rs",
         "rust/crates/value/src/error/public.rs",
         "rust/crates/value/src/error/write_end.rs",
@@ -110478,14 +110477,6 @@
         "rtdb_value::epoch_timestamp::epoch_timestamp_step::whole_micros": "rust/crates/value/src/epoch_timestamp_step.rs",
         "rtdb_value::epoch_timestamp::epoch_timestamp_step::within_second": "rust/crates/value/src/epoch_timestamp_step.rs",
         "rtdb_value::epoch_timestamp::no_following_chronon": "rust/crates/value/src/epoch_timestamp.rs",
-        "rtdb_value::error::Anomaly::effect": "rust/crates/value/src/error.rs",
-        "rtdb_value::error::Anomaly::from_code": "rust/crates/value/src/error.rs",
-        "rtdb_value::error::Anomaly::in_place_of": "rust/crates/value/src/error.rs",
-        "rtdb_value::error::Anomaly::prior_use_unknown": "rust/crates/value/src/error.rs",
-        "rtdb_value::error::Anomaly::then": "rust/crates/value/src/error.rs",
-        "rtdb_value::error::Anomaly::with_context": "rust/crates/value/src/error.rs",
-        "rtdb_value::error::Anomaly::with_key": "rust/crates/value/src/error.rs",
-        "rtdb_value::error::Anomaly::with_prior_use_unknown": "rust/crates/value/src/error.rs",
         "rtdb_value::error::after_apply::MayStand::behind": "rust/crates/value/src/error/after_apply.rs",
         "rtdb_value::error::after_apply::MayStand::into_anomaly": "rust/crates/value/src/error/after_apply.rs",
         "rtdb_value::error::after_apply::after_apply_step::behind": "rust/crates/value/src/error/after_apply_step.rs",
@@ -110497,6 +110488,14 @@
         "rtdb_value::error::after_apply::after_apply_step::to_mark": "rust/crates/value/src/error/after_apply_step.rs",
         "rtdb_value::error::after_apply::after_apply_step::write": "rust/crates/value/src/error/after_apply_step.rs",
         "rtdb_value::error::after_apply::behind_what_stands": "rust/crates/value/src/error/after_apply.rs",
+        "rtdb_value::error::anomaly::Anomaly::effect": "rust/crates/value/src/error/anomaly.rs",
+        "rtdb_value::error::anomaly::Anomaly::from_code": "rust/crates/value/src/error/anomaly.rs",
+        "rtdb_value::error::anomaly::Anomaly::in_place_of": "rust/crates/value/src/error/anomaly.rs",
+        "rtdb_value::error::anomaly::Anomaly::prior_use_unknown": "rust/crates/value/src/error/anomaly.rs",
+        "rtdb_value::error::anomaly::Anomaly::then": "rust/crates/value/src/error/anomaly.rs",
+        "rtdb_value::error::anomaly::Anomaly::with_context": "rust/crates/value/src/error/anomaly.rs",
+        "rtdb_value::error::anomaly::Anomaly::with_key": "rust/crates/value/src/error/anomaly.rs",
+        "rtdb_value::error::anomaly::Anomaly::with_prior_use_unknown": "rust/crates/value/src/error/anomaly.rs",
         "rtdb_value::error::carriage_step::carries_doubt": "rust/crates/value/src/error/carriage_step.rs",
         "rtdb_value::error::carriage_step::context_as_text": "rust/crates/value/src/error/carriage_step.rs",
         "rtdb_value::error::carriage_step::diagnostic_fields": "rust/crates/value/src/error/carriage_step.rs",
@@ -111917,8 +111916,8 @@
           "replace": "from_code(crate::errors::INVALID_INSTANT, \"Timestamp has"
         },
         "a_later_place_takes_the_doubt_back": {
-          "function": "rtdb_value::error::Anomaly::then",
-          "file": "rust/crates/value/src/error.rs",
+          "function": "rtdb_value::error::anomaly::Anomaly::then",
+          "file": "rust/crates/value/src/error/anomaly.rs",
           "find": "OutcomeEffect::MayHaveApplied => later.with_prior_use_unknown(),",
           "replace": "OutcomeEffect::MayHaveApplied => later,"
         },
@@ -112139,8 +112138,8 @@
           "replace": "Key::Compared"
         },
         "a_replaced_refusal_loses_its_doubt": {
-          "function": "rtdb_value::error::Anomaly::in_place_of",
-          "file": "rust/crates/value/src/error.rs",
+          "function": "rtdb_value::error::anomaly::Anomaly::in_place_of",
+          "file": "rust/crates/value/src/error/anomaly.rs",
           "find": "self.with_key(Key::after(refusal.prior_use_unknown()))",
           "replace": "self.with_key(Key::Compared)"
         },
@@ -112352,7 +112351,7 @@
           "function": "rtdb_value::error::after_apply::MayStand::into_anomaly",
           "file": "rust/crates/value/src/error/after_apply.rs",
           "find": "        self.0\n    }",
-          "replace": "        Anomaly::from_code(self.0.code, self.0.message.unwrap_or_default())\n    }"
+          "replace": "        Anomaly::from_code(self.0.code, \"changed\")\n    }"
         },
         "after_apply_key_conflict_is_told_as_not_applied": {
           "function": "rtdb_value::error::after_apply::MayStand::behind",
@@ -112685,32 +112684,32 @@
           "replace": "read_of(round, a) == read_of(round, b),"
         },
         "error_context_changes_the_kind": {
-          "function": "rtdb_value::error::Anomaly::with_context",
-          "file": "rust/crates/value/src/error.rs",
+          "function": "rtdb_value::error::anomaly::Anomaly::with_context",
+          "file": "rust/crates/value/src/error/anomaly.rs",
           "find": "self.context.insert(key.worded(), value);",
-          "replace": "self.context.insert(key.worded(), value); self.kind = Kind::Fault(FaultKind::Internal);"
+          "replace": "self.context.insert(key.worded(), value); self.kind = Kind::Fault(crate::error::FaultKind::Internal);"
         },
         "error_doubt_is_not_marked": {
-          "function": "rtdb_value::error::Anomaly::with_prior_use_unknown",
-          "file": "rust/crates/value/src/error.rs",
+          "function": "rtdb_value::error::anomaly::Anomaly::with_prior_use_unknown",
+          "file": "rust/crates/value/src/error/anomaly.rs",
           "find": "        self.diagnostics.mark_prior_use_unknown();\n",
           "replace": ""
         },
         "error_doubt_is_read_as_none": {
-          "function": "rtdb_value::error::Anomaly::prior_use_unknown",
-          "file": "rust/crates/value/src/error.rs",
+          "function": "rtdb_value::error::anomaly::Anomaly::prior_use_unknown",
+          "file": "rust/crates/value/src/error/anomaly.rs",
           "find": "        self.diagnostics.prior_use_unknown()\n",
           "replace": "        false\n"
         },
         "error_effect_forgets_the_doubt": {
-          "function": "rtdb_value::error::Anomaly::effect",
-          "file": "rust/crates/value/src/error.rs",
+          "function": "rtdb_value::error::anomaly::Anomaly::effect",
+          "file": "rust/crates/value/src/error/anomaly.rs",
           "find": "self.kind.effect_under(self.prior_use_unknown())",
           "replace": "self.kind.effect()"
         },
         "error_from_code_doubts_an_earlier_use": {
-          "function": "rtdb_value::error::Anomaly::from_code",
-          "file": "rust/crates/value/src/error.rs",
+          "function": "rtdb_value::error::anomaly::Anomaly::from_code",
+          "file": "rust/crates/value/src/error/anomaly.rs",
           "find": "Diagnostics { retry_after: None, prior_use_unknown: false,",
           "replace": "Diagnostics { retry_after: None, prior_use_unknown: true,"
         },
@@ -113075,8 +113074,8 @@
           "replace": "chosen(before, after, shown, shown_after, Some(after))"
         },
         "the_state_of_the_key_is_ignored": {
-          "function": "rtdb_value::error::Anomaly::with_key",
-          "file": "rust/crates/value/src/error.rs",
+          "function": "rtdb_value::error::anomaly::Anomaly::with_key",
+          "file": "rust/crates/value/src/error/anomaly.rs",
           "find": "        key.left(self, Self::with_prior_use_unknown)\n",
           "replace": "        self\n"
         },
@@ -116716,7 +116715,7 @@
           "function": "rtdb_value::error::write_end::WriteEnd::answered",
           "file": "rust/crates/value/src/error/write_end.rs",
           "find": "Self(answer)",
-          "replace": "Self(Anomaly::from_code(answer.code, answer.message.unwrap_or_default()))"
+          "replace": "Self(Anomaly::from_code(answer.code, \"changed\"))"
         },
         "write_end_effect_always_not_applied": {
           "function": "rtdb_value::error::write_end::WriteEnd::effect",

@@ -33,7 +33,7 @@ pub fn behind_what_stands<T>(stands: bool, ended: super::Result<T>) -> super::Re
 }
 
 /// A failure that says that the write may stand. It is made only of an [`Anomaly`], which it marks.
-#[derive(Debug)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 pub struct MayStand(Anomaly);
 
@@ -67,10 +67,12 @@ impl MayStand {
     }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl From<Anomaly> for MayStand {
     fn from(failed: Anomaly) -> Self { Self::behind(failed) }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl From<MayStand> for Anomaly {
     fn from(failed: MayStand) -> Self { failed.into_anomaly() }
 }

@@ -54,6 +54,33 @@ mod carried {
 #[path = "../../../rust/crates/value/src/error/code.rs"]
 mod code;
 
+// Context entries cross this boundary without any inspection of JSON.
+extern crate self as serde_json;
+pub struct Value(Vec<u8>);
+
+#[path = "../../../rust/crates/value/src/ending.rs"]
+pub mod ending;
+#[path = "../../../rust/crates/value/src/error/reading.rs"]
+mod reading;
+#[path = "../../../rust/crates/value/src/error/key.rs"]
+mod key;
+#[path = "../../../rust/crates/value/src/error/diagnostics.rs"]
+mod diagnostics;
+#[path = "../../../rust/crates/value/src/error/anomaly.rs"]
+mod anomaly;
+#[path = "../../../rust/crates/value/src/error/after_apply.rs"]
+mod after_apply;
+#[path = "../../../rust/crates/value/src/error/write_end.rs"]
+mod write_end;
+
+use after_apply::MayStand;
+use anomaly::{Anomaly, Result};
+use code::Code;
+use diagnostics::Diagnostics;
+use key::Key;
+use kind::Kind;
+use outcome::OutcomeEffect;
+
 mod laws;
 
 fn main() {}

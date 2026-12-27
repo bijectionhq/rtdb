@@ -22,6 +22,9 @@ pub use key::Key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod class;
 pub use class::ErrorClass;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod anomaly;
+pub use anomaly::{Anomaly, Result, Wording};
 mod after_apply;
 pub use after_apply::{AfterApply, MayStand, behind_what_stands};
 mod write_end;
@@ -33,8 +36,6 @@ mod reading;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod same_kind;
 use same_kind::same_kind;
-#[cfg(verus_keep_ghost)]
-use same_kind::{a_clone_is_of_one_kind, one_kind};
 use facts::ROOT_VERSION;
 pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -59,8 +60,6 @@ mod error_w43_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod error_w46_step;
 use error_w46_step::{Identity, KindName};
-
-pub type Result<T> = std::result::Result<T, Anomaly>;
 
 /// The code of the refusal that says the named database or database id no longer exists here: the caller
 /// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
@@ -211,59 +210,6 @@ pub struct RejectedGrantRoot<'a> {
     pub pool: Option<&'a str>,
 }
 
-/// The kind determines the fate of a send. The public detail identifies the refusal within that kind.
-/// The producer name and message are diagnostic.
-/// The kind supplies the default effect and retry action. A keyed refusal can also attest that prior use is unknown.
-/// `code` is the declared code it was raised from, whose kind is `kind` (a route or overload code carries the route's
-/// payload or the dimension in it). A decoded anomaly holds the canonical [`Code::public_code`].
-/// The declared Busy code can travel as a diagnostic without becoming a local `Code`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(into = "Carried", try_from = "Carried")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
-pub struct Anomaly {
-    pub kind: Kind,
-    pub code: Code,
-    pub message: Option<String>,
-    pub context: BTreeMap<String, Value>,
-    pub diagnostics: Diagnostics,
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-impl Anomaly {
-    /// It says what `code` says: the code, its kind, and nothing that a caller would have to resolve. The words of the
-    /// message are for people, and nothing is claimed of them.
-    pub open spec fn raised_by(self, code: Code) -> bool {
-        &&& self.refuses_with(code)
-        &&& self.context@ == Map::<String, Value>::empty()
-    }
-
-    /// As [`Self::raised_by`], whatever its context holds.
-    pub open spec fn refuses_with(self, code: Code) -> bool {
-        &&& self.code == code
-        &&& one_kind(code.kind, self.kind)
-        &&& self.waits_for_nothing()
-        &&& self.without_doubt()
-    }
-
-    /// It names no time after which to try again.
-    pub closed spec fn waits_for_nothing(self) -> bool { self.diagnostics.retry_after is None }
-
-    /// Somebody doubts an earlier use of the key.
-    pub closed spec fn is_doubted(self) -> bool { self.diagnostics.prior_use_unknown }
-
-    /// Its reader has to take the attempt, or an earlier one under the key, for one that may have applied.
-    pub closed spec fn leaves_open(self) -> bool { self.diagnostics.prior_use_unknown || self.kind.may_have_applied() }
-
-    /// Nobody doubts an earlier use of the key, and no other producer named the refusal.
-    pub closed spec fn without_doubt(self) -> bool {
-        !self.diagnostics.prior_use_unknown && self.diagnostics.busy_code is None
-    }
-}
-
-}
-
 /// The serde carriage of an anomaly. `code` carries the producer's Busy diagnostic or the public name.
 #[derive(Serialize, Deserialize)]
 struct Carried {
@@ -321,51 +267,6 @@ mod context {
         BTreeMap::<String, String>::deserialize(deserializer)?.into_iter()
             .map(|(key, text)| serde_json::from_str(&text).map(|value| (key, value)).map_err(D::Error::custom))
             .collect()
-    }
-}
-
-/// A text, borrowed or owned: what a refusal says, or a name. Only strings have it, so no conversion with a decision of its
-/// own runs between a caller and the text it gives.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Wording {
-    fn worded(self) -> String;
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Wording for String {
-    fn worded(self) -> String { self }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Wording for &String {
-    fn worded(self) -> String { self.clone() }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Wording for &str {
-    fn worded(self) -> String { self.to_owned() }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Anomaly {
-    /// One typed construction point binding an owner-declared `Code` (and its fixed `Kind`) to a message.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(code), out.message is Some))]
-    pub fn from_code(code: Code, message: impl Wording) -> Self {
-        let kind = code.kind.clone();
-        #[cfg(verus_keep_ghost)]
-        proof! { a_clone_is_of_one_kind(code.kind, kind); }
-        Self { kind, code, message: Some(message.worded()), context: BTreeMap::new(),
-            diagnostics: Diagnostics { retry_after: None, prior_use_unknown: false, busy_code: None } }
-    }
-
-    /// A fact beside the message. It changes nothing of what is refused.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.kind == self.kind, out.code == self.code, out.message == self.message,
-        out.waits_for_nothing() == self.waits_for_nothing(), out.without_doubt() == self.without_doubt(),
-    ))]
-    pub fn with_context(mut self, key: impl Wording, value: Value) -> Self {
-        self.context.insert(key.worded(), value);
-        self
     }
 }
 
@@ -524,65 +425,6 @@ impl Anomaly {
         self.kind.retry_under(self.prior_use_unknown())
     }
 
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Anomaly {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.is_doubted()))]
-    pub fn prior_use_unknown(&self) -> bool {
-        self.diagnostics.prior_use_unknown()
-    }
-
-    /// Preserves the refusal's reason and marks the outcome of the key indeterminate.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.is_doubted(), out.leaves_open(), out.kind == self.kind, out.code == self.code, out.message == self.message,
-        out.context == self.context, out.waits_for_nothing() == self.waits_for_nothing(),
-    ))]
-    pub fn with_prior_use_unknown(mut self) -> Self {
-        self.diagnostics.mark_prior_use_unknown();
-        self
-    }
-
-    /// This refusal as the end of a request whose key stands at `key`: marked exactly where nobody compared it. It takes no
-    /// mark away.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        key is Uncompared ==> out.is_doubted() && out.leaves_open(),
-        !(key is Uncompared) ==> out == self,
-        out.kind == self.kind, out.code == self.code, out.message == self.message, out.context == self.context,
-    ))]
-    pub fn with_key(self, key: Key) -> Self {
-        key.left(self, Self::with_prior_use_unknown)
-    }
-
-    /// This refusal in the place of `refusal`, which the writer answered: whoever hears it learns as much of the key.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        refusal.is_doubted() ==> out.is_doubted(),
-        !refusal.is_doubted() ==> out == self,
-        out.kind == self.kind, out.code == self.code, out.message == self.message, out.context == self.context,
-    ))]
-    pub fn in_place_of(self, refusal: &Self) -> Self {
-        self.with_key(Key::after(refusal.prior_use_unknown()))
-    }
-
-    /// The end of a write that was sent to one place after another: this end, and then `later`. The caller hears the reason of
-    /// the later one. What an earlier place may have done is not taken back by what a later one says, so the write is told as
-    /// not applied only where both ends say so. Every loop that sends one write on joins its ends here.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.leaves_open() <==> self.leaves_open() || later.leaves_open(),
-        !self.leaves_open() ==> out == later,
-        out.kind == later.kind, out.code == later.code, out.message == later.message, out.context == later.context,
-    ))]
-    pub fn then(self, later: Self) -> Self {
-        match self.effect() {
-            OutcomeEffect::MayHaveApplied => later.with_prior_use_unknown(),
-            OutcomeEffect::NotApplied => later,
-        }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is MayHaveApplied <==> self.leaves_open()))]
-    pub fn effect(&self) -> OutcomeEffect {
-        self.kind.effect_under(self.prior_use_unknown())
-    }
 }
 
 impl Anomaly {

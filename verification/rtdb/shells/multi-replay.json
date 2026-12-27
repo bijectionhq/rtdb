@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/error.rs"
+        "rust/crates/value/src/error/anomaly.rs"
       ],
       "require": {
         "anomaly uncertainty is carried by the original diagnostics": "(?s)pub fn prior_use_unknown\\(&self\\) -> bool \\{\\s*self\\.diagnostics\\.prior_use_unknown\\(\\)\\s*\\}.*?pub fn with_prior_use_unknown\\(mut self\\) -> Self \\{\\s*self\\.diagnostics\\.mark_prior_use_unknown\\(\\);\\s*self\\s*\\}"
