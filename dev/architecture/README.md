@@ -199,6 +199,7 @@ No crate of Foundation takes one of these.
 The fault decorators of `rtdb-blob`, `rtdb-net` and `rtdb-keys` compile only under `cfg(test)` or their `test-support` feature, `rtdb-log`'s keeper decorators only under `test-fixtures`, and `rtdb-identity`'s only for its own tests, so no fault-injection path is compiled into a release artifact.
 `rtdb-net` owns the member address contract: member traffic is IPv6 only, and an advertised literal names one unicast address, a nonzero port and no zone id.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
+Its feature `grpc` owns the channel of gRPC to one origin (`grpc::GrpcOrigin`): the dial, the TLS, and the windows and pings of HTTP/2 that every client of a service shares.
 Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins, using that same client; EC2 and ECS credentials use typed metadata exchanges owned by `rtdb-identity-aws`.
 `rtdb-identity::network_caps` issues scoped capabilities for membership gossip, the job and cache endpoints, and admitted Cell peer channels.
 `rtdb-net::tls` owns PEM encoding and key-material loading and the certificate path validation used by outbound HTTPS and node identity.
@@ -481,6 +482,7 @@ The adapter bindings share the internal `protocol` module for request checks, re
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
 `rtdb-client` answers `rtdb-client-api::Database` over `rtdb.data.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds, the interests that share one, retries, Arrow scans and the orders of `rtdb.admin.v1`.
 It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, from `rtdb-trust` the capability header, the narrowing of a chain and the names of rights and orders, and from `rtdb-identity` the authority that certifies the writers of a cell.
+It opens its channels with `rtdb-outbound::grpc` over the `rtdb-net` network that its host gives it, so a simulated network carries it as a socket does.
 Its module `evidence` is the one judge of a cell's evidence for another repository, which names neither `rtdb-history` nor `rtdb-identity`.
 Control alone serves `Operator` and data nodes receive its internal maintenance calls on the peer plane.
 The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
