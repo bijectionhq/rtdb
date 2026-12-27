@@ -13,14 +13,29 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/receipts.rs",
-        "rust/crates/tx/src/transact/entry.rs",
         "rust/crates/tx-contract/src/receipt_status.rs"
       ],
       "require": {
-        "disclosure joins the original outcome and exact adapter evidence": "(?s)fn same_recorded_decision\\(.*?self\\.key == other\\.key && self\\.basis == other\\.basis && self\\.system_time == other\\.system_time.*?self\\.outcome == other\\.outcome && self\\.adapter == other\\.adapter",
-        "an entry's receipt carries exactly the admission its owner section commits": "(?s)fn check_write_admission\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.receipt\\.admission != self\\.write_admission \\{ return Err\\(invalid_record\\(\\)\\); \\}",
-        "the receipt row holds its receipt's admission and a read returns the row's": "(?s)fn row\\(&self, units: &BTreeSet<Vec<u8>>\\) -> Result<ReceiptRow> \\{.*?admission: receipt\\.admission\\.clone\\(\\),.*?fn find_receipt_at\\(.*?stored\\.receipt\\.admission = admission\\.map\\(rtdb_schema_vocab::event::EventAdmission::from_encoded\\)\\.transpose\\(\\)\\?;"
+        "disclosure joins the original outcome and exact adapter evidence": "fn same_recorded_decision\\(&self, other: &Self\\) -> bool \\{\\s*receipt_status_w41_step::same_decision\\(\\s*self\\.key == other\\.key && self\\.basis == other\\.basis && self\\.system_time == other\\.system_time,\\s*self\\.outcome == other\\.outcome && self\\.adapter == other\\.adapter,\\s*self\\.erasure == other\\.erasure,\\s*self\\.decision == other\\.decision,\\s*\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "a receipt binding requires a recorded typed outcome": "(?s)fn check_owner_sections\\(&self\\) -> Result<\\(\\)> \\{.*?if self\\.receipt\\.decision\\.is_some\\(\\) && self\\.decision_outcome\\(\\)\\.is_none\\(\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}\\s*Ok\\(\\(\\)\\)",
+        "an entry carries the checked receipt binding in its owner section": "(?s)fn encode_tx_entry\\([^\\n]*\\{\\s*tx\\.check_owner_sections\\(\\)\\?;.*?let mut entry = sections\\.encode\\(\\)\\?;\\s*if let Some\\(binding\\) = tx\\.receipt\\.decision \\{\\s*entry\\.push\\(Framed::encode\\(&DecisionBinding\\(binding\\.to_bytes\\(\\)\\)\\)\\?\\);\\s*\\}",
+        "opening an application batch restores the receipt binding before checking the owner sections": "(?s)fn open_application_batch\\([^\\n]*\\{.*?tx\\.receipt\\.decision = entry\\.decode_section::<DecisionBinding>\\(\\)\\?\\.map\\(\\|binding\\| rtdb_typed_model::submit::decision::Binding::from_bytes\\(&binding\\.0\\)\\);\\s*tx\\.check_owner_sections\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "the receipt row stores the decision binding of the encoded receipt": "(?s)fn row\\(&self, units: &BTreeSet<Vec<u8>>\\) -> Result<ReceiptRow> \\{\\s*let receipt: &Receipt = self\\.receipt\\.borrow\\(\\);\\s*Ok\\(ReceiptRow \\{[^}]*encoded: self\\.encode\\(\\)\\?,[^}]*decision: receipt\\.decision,\\s*\\}\\)",
+        "the selected row restores its decision binding on the decoded receipt": "(?s)fn receipt_row_at\\([^\\n]*\\{.*?retained::selected_row\\(reads\\.cut\\(\\) == reads\\.head\\(\\)\\.cut\\(\\), lagging, read, \\|\\(\\(body, decision\\), position, system_time\\)\\| \\{\\s*let mut stored = StoredReceipt::decode\\(body, anchor\\)\\?;\\s*stored\\.receipt\\.decision = decision;"
       }
     },
     {

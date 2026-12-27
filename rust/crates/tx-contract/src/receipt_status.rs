@@ -16,8 +16,8 @@ pub fn optional_receipt<T>(result: Result<T>) -> Result<Option<T>> {
 }
 
 impl Receipt {
-    /// Compare the durable decision before projection. Replay and request-local
-    /// reservation guards are observations; the admission the row holds is compared apart.
+    /// Compare the durable decision, including erasure and the frame binding, before projection.
+    /// Replay and reservation guards are request-local observations.
     pub fn same_recorded_decision(&self, other: &Self) -> bool {
         receipt_status_w41_step::same_decision(
             self.key == other.key && self.basis == other.basis && self.system_time == other.system_time,

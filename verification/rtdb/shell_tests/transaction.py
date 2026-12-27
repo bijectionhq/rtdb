@@ -32,6 +32,26 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_receipt_binding_survives_the_entry_and_the_selected_row(self):
+        for law, original, mutant in (
+            ("disclosure joins the original outcome and exact adapter evidence",
+             "self.decision == other.decision,", "true,"),
+            ("disclosure joins the original outcome and exact adapter evidence",
+             "self.erasure == other.erasure,", "true,"),
+            ("a receipt binding requires a recorded typed outcome",
+             "self.receipt.decision.is_some() && self.decision_outcome().is_none()", "false"),
+            ("an entry carries the checked receipt binding in its owner section",
+             "entry.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);", ""),
+            ("opening an application batch restores the receipt binding before checking the owner sections",
+             "tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;",
+             "tx.receipt.decision = None;\n        tx.check_owner_sections()?;"),
+            ("the receipt row stores the decision binding of the encoded receipt",
+             "decision: receipt.decision,", "decision: None,"),
+            ("the selected row restores its decision binding on the decoded receipt",
+             "stored.receipt.decision = decision;", "stored.receipt.decision = None;"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
+
     def test_stored_refusals_reject_partial_disclosure_and_oversized_owners(self):
         bound = "the stored capacity disclosure validates both contributor lists and withholds only the empty message"
         stage = "a held stage checks the stored owner against the lease limit before returning the refusal"

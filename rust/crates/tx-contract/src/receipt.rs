@@ -24,8 +24,8 @@ pub struct Receipt {
     /// Request-local evidence of the common guard that refused an adapter submission.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     pub reservation_guard: Option<rtdb_typed_model::submit::Guard>,
-    /// What the commitment in the decision's frame header binds besides the outcome, for a typed decision. Its record
-    /// carries it in the entry's owner section and its receipt row in the row's decision column, as they carry the admission.
+    /// What the frame header commits to beside the typed outcome.
+    /// The entry stores the binding in its owner section and the receipt row stores it in the decision column.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     pub decision: Option<rtdb_typed_model::submit::decision::Binding>,
 }
@@ -70,7 +70,7 @@ impl Receipt {
     }
 
     /// Whether this receipt can be an original at the named cut.
-    /// The caller still compares the recorded request and its admission.
+    /// The caller still compares the recorded request.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (!self.request_local() && self.basis.database.0 == database
             && self.basis.version.0 == position),
