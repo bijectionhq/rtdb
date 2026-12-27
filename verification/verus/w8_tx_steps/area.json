@@ -30,6 +30,8 @@
     "proof::family_typed_step::folded_expiry_key_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::retract_interval_nonempty": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::end_expiries_nonempty": "rust/crates/tx/src/family/typed_step.rs",
+    "proof::log_entry_step::empty_loss_origin": "rust/crates/tx/src/log_entry_step.rs",
+    "proof::log_entry_step::header_agreement": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::erasure_write": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::removed_model_taint": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::independent_commit": "rust/crates/tx/src/log_entry_step.rs",
@@ -121,6 +123,40 @@
     "proof::laws::state_rebind_order_advances_cut_and_matches_batch": "verification/verus/w8_tx_steps/laws.rs"
   },
   "controls": {
+    "tx_empty_loss_origin": {
+      "defect": "Open an empty loss after the first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    same_birth && no_point && at == 1\n",
+          "replace": "    same_birth && no_point\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "empty_loss_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_header_agreement": {
+      "defect": "Accept matching commitments with contradictory timing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    carrier && commitment\n",
+          "replace": "    commitment\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "header_agreement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_erasure_write": {
       "defect": "Treat deletion of a derived table row as an erasure put.",
       "mutate": [

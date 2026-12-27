@@ -553,48 +553,58 @@ pub fn agrees_with_header(
     match (body, header) {
         (OpenedBody::Created(_), FrameHeader::Genesis { birth: Birth::Created { .. }, .. }) =>
             created_header_matches(database, Lsn(at), epoch, header),
-        (OpenedBody::EmptyLoss(body_birth, _), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
-            body_birth == header_birth
-                && header_birth.child().0 == database.into_bytes()
-                && header_birth.point().is_none()
-                && at == 1
-                && header.coordinates()?.version(Lsn(at))?.0 == 1,
-        ),
-        (OpenedBody::Imported(cut, _), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
-            header_birth.child().0 == database.into_bytes()
-                && header_birth.open_import(at, header.coordinates()?.place()) == Some(*cut),
-        ),
-        (OpenedBody::Forked { genesis, opening, .. }, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) => Ok(
-            *birth == genesis.origin() && birth.child().0 == database.into_bytes()
-                && birth.opens_line(at, header.coordinates()?.place())
-                && opening.as_ref().is_none_or(|opening| *opening.salt() == fork_salt()),
-        ),
-        (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
-            if matches!(next.time, ContinuingTime::Idle(_)) {
-                return Ok(sections.is_empty() && next.idle_only_commitment());
-            }
-            // This trust carrier's signed mode is fixed. Positioned replay checks its exact predecessor before
-            // opening terminal rows and agreeing on their database cell.
-            if purpose == rtdb_log::segment_log::commitment::OpeningPurpose::OrderedReplay
-                && crate::transact::has_trust_batch(sections)?
-            {
-                return Ok(next.time == ContinuingTime::Untimed && next.commitment.is_none());
-            }
-            let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
-            let (time, decision) = sections_facts(sections, basis)?;
-            if next.time != time { return Ok(false); }
-            if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
-                return Ok(next.restore_digest() == Some(restore_digest(&fields)?));
-            }
-            Ok(names_decision(&next.commitment, decision))
-        }
+        (_, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) if birth.child().0 == database.into_bytes() =>
+            fork_header_agrees(at, body, header, birth, fork_salt),
+        (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) =>
+            section_header_agrees(database, at, sections, next, purpose, restore_digest),
         (OpenedBody::Reservation(_, sections), FrameHeader::Continuing(next)) => {
             let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
             let (time, decision) = sections_facts(sections, basis)?;
-            Ok(next.time == time && names_decision(&next.commitment, decision))
+            Ok(log_entry_step::header_agreement(next.time == time, names_decision(&next.commitment, decision)))
         }
         _ => Ok(false),
     }
+}
+
+fn fork_header_agrees(
+    at: u64, body: &OpenedBody, header: &FrameHeader,
+    birth: &rtdb_history::lineage::ForkedBirth, fork_salt: impl FnOnce() -> [u8; 32],
+) -> Result<bool> {
+    match body {
+        OpenedBody::EmptyLoss(body_birth, _) => Ok(
+            log_entry_step::empty_loss_origin(body_birth == birth, birth.point().is_none(), at)
+                && header.coordinates()?.version(Lsn(at))?.0 == 1,
+        ),
+        OpenedBody::Imported(cut, _) => Ok(birth.open_import(at, header.coordinates()?.place()) == Some(*cut)),
+        OpenedBody::Forked { genesis, opening, .. } => Ok(
+            *birth == genesis.origin() && birth.opens_line(at, header.coordinates()?.place())
+                && opening.as_ref().is_none_or(|opening| *opening.salt() == fork_salt()),
+        ),
+        OpenedBody::Created(_) | OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => Ok(false),
+    }
+}
+
+fn section_header_agrees(
+    database: uuid::Uuid, at: u64, sections: &HistoryEntry, next: &rtdb_frame_evidence::frame_header::ContinuingHeader,
+    purpose: rtdb_log::segment_log::commitment::OpeningPurpose,
+    restore_digest: impl FnOnce(&rtdb_frame_evidence::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
+) -> Result<bool> {
+    if matches!(next.time, ContinuingTime::Idle(_)) {
+        return Ok(log_entry_step::header_agreement(sections.is_empty(), next.idle_only_commitment()));
+    }
+    // Positioned replay checks the trust carrier against its exact predecessor.
+    if purpose == rtdb_log::segment_log::commitment::OpeningPurpose::OrderedReplay
+        && crate::transact::has_trust_batch(sections)?
+    {
+        return Ok(log_entry_step::header_agreement(next.time == ContinuingTime::Untimed, next.commitment.is_none()));
+    }
+    let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
+    let (time, decision) = sections_facts(sections, basis)?;
+    if next.time != time { return Ok(false); }
+    if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
+        return Ok(next.restore_digest() == Some(restore_digest(&fields)?));
+    }
+    Ok(names_decision(&next.commitment, decision))
 }
 
 /// Whether any section in `sections` masks older cuts.

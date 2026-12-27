@@ -104790,6 +104790,8 @@
         "rtdb_tx::ledger::ledger_step::visible_position": "rust/crates/tx/src/ledger_step.rs",
         "rtdb_tx::ledger::ledger_step::window_fits": "rust/crates/tx/src/ledger_step.rs",
         "rtdb_tx::ledger::ledger_step::window_micros": "rust/crates/tx/src/ledger_step.rs",
+        "rtdb_tx::log_entry_step::empty_loss_origin": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::log_entry_step::header_agreement": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::erasure_write": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::removed_model_taint": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::independent_commit": "rust/crates/tx/src/log_entry_step.rs",
@@ -105748,6 +105750,18 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_empty_loss_origin": {
+          "function": "rtdb_tx::log_entry_step::empty_loss_origin",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    same_birth && no_point && at == 1\n",
+          "replace": "    same_birth && no_point\n"
+        },
+        "tx_header_agreement": {
+          "function": "rtdb_tx::log_entry_step::header_agreement",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "    carrier && commitment\n",
+          "replace": "    commitment\n"
+        },
         "tx_erasure_write": {
           "function": "rtdb_tx::log_entry_step::erasure_write",
           "file": "rust/crates/tx/src/log_entry_step.rs",

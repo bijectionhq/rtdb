@@ -51,6 +51,22 @@ pub(crate) fn independent_commit(commits: bool, derived: bool) -> bool {
     commits && !derived
 }
 
+/// An empty loss starts a fresh line with no inherited fork point.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_birth && no_point && at == 1),
+))]
+pub(crate) fn empty_loss_origin(same_birth: bool, no_point: bool, at: u64) -> bool {
+    same_birth && no_point && at == 1
+}
+
+/// Neither a valid carrier nor a matching commitment is sufficient alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!carrier || !commitment),
+))]
+pub(crate) fn header_agreement(carrier: bool, commitment: bool) -> bool {
+    carrier && commitment
+}
+
 /// Encoding route for `WalBatchCodec::encode_table_batch_default`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

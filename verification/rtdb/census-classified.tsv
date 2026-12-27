@@ -34427,6 +34427,7 @@ rust/crates/tx/src/ledger.rs	conflicting_key_with	shell	translates a durable out
 rust/crates/tx/src/ledger.rs	from	shell	attaches the retry refusal fields to their typed anomalies
 rust/crates/tx/src/ledger.rs	project	shell	reads the label-scoped position and rebuilds the receipt cut
 rust/crates/tx/src/ledger.rs	retry_unverifiable	shell	constructs the typed conflict for an erased receipt body
+rust/crates/tx/src/log_entry.rs	agrees_with_header	shell	Dispatch signed births and continuing bodies to their opening checks and pair reservation timing with its decision commitment.
 rust/crates/tx/src/log_entry.rs	capture_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	changes_beyond_erasure	shell	log_entry_step judges the generation floors and whether the effects need the erasure check.
 rust/crates/tx/src/log_entry.rs	check_idle_witness	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -34472,6 +34473,7 @@ rust/crates/tx/src/log_entry.rs	erases_stored_versions	shell	thin log-entry fram
 rust/crates/tx/src/log_entry.rs	erases_versions	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	erasure_derived_tables	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	folds_witness	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
+rust/crates/tx/src/log_entry.rs	fork_header_agrees	shell	Check empty_loss_origin before reading coordinates, open imported points and lines through the signed birth, and verify any fork salt.
 rust/crates/tx/src/log_entry.rs	forked_genesis	shell	Joins the lineage sections of a fork with its qualifiers.
 rust/crates/tx/src/log_entry.rs	frame_transaction	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	gated	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -34494,6 +34496,7 @@ rust/crates/tx/src/log_entry.rs	reset_segment	shell	thin log-entry framing and W
 rust/crates/tx/src/log_entry.rs	resolve_table_schema	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	restored_control_fields	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	router_taint	shell	Decode router generation puts and pass their state and erased-model membership to removed_model_taint.
+rust/crates/tx/src/log_entry.rs	section_header_agrees	shell	Check idle and ordered trust carriers through header_agreement and compare the dated section facts with the restore digest or named decision.
 rust/crates/tx/src/log_entry.rs	sections_facts	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	sections_masking	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	transaction_holds	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
