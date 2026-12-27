@@ -7101,6 +7101,12 @@
           "find": "    asks.named || asks.seal_evidence || asks.event_pages\n",
           "replace": "    asks.named || asks.event_pages\n"
         },
+        "sealed_range_ignores_database_name": {
+          "function": "rtdb_adapter_services::protocol::decode::data_step::asks_live_feed",
+          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+          "find": "    asks.named || asks.seal_evidence || asks.event_pages\n",
+          "replace": "    asks.seal_evidence || asks.event_pages\n"
+        },
         "w8_decode_staged_ignores_child": {
           "function": "rtdb_adapter_services::protocol::decode::data_step::query_has_staged_edits",
           "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
@@ -10087,6 +10093,12 @@
           "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
           "find": "    put && units\n",
           "replace": "    put\n"
+        },
+        "ordinary_posting_ignores_put": {
+          "function": "rtdb_catalog::unit_filter::unit_filter_step::ordinary_posting",
+          "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
+          "find": "    put && units\n",
+          "replace": "    units\n"
         },
         "w13_c03_unit_filter_probe_stride": {
           "function": "rtdb_catalog::unit_filter::unit_filter_step::probe_stride",
