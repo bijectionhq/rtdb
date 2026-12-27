@@ -155,3 +155,11 @@ pub(super) fn sweep_result<E>(permanent: Option<E>, sweep: Result<(), E>) -> Res
         (_, result) => result,
     }
 }
+
+/// A prepared retirement is local to both the observed segment and the published root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_segment && same_root),
+))]
+pub(super) fn sweep_evidence_matches(same_segment: bool, same_root: bool) -> bool {
+    same_segment && same_root
+}

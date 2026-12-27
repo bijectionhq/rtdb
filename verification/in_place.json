@@ -117096,6 +117096,7 @@
         "rtdb_writer::pipeline::flush::plan_step::root_erasure_is_current": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
         "rtdb_writer::pipeline::flush::plan_step::same_table_cut": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
         "rtdb_writer::pipeline::flush::plan_step::should_eager_catalog_publish": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+        "rtdb_writer::pipeline::flush::plan_step::sweep_evidence_matches": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
         "rtdb_writer::pipeline::flush::plan_step::sweep_result": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
         "rtdb_writer::pipeline::flush::plan_step::sweep_scope_valid": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
         "rtdb_writer::pipeline::flush::plan_step::sweep_seat_valid": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
@@ -121816,6 +121817,13 @@
           "find": "    current >= prior && recorded == actual\n}",
           "replace": "    recorded == actual\n}",
           "defect": "Permits a suffix timestamp to go backwards."
+        },
+        "writer_sweep_evidence_matches": {
+          "function": "rtdb_writer::pipeline::flush::plan_step::sweep_evidence_matches",
+          "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+          "find": "    same_segment && same_root\n}",
+          "replace": "    same_segment || same_root\n}",
+          "defect": "Reuse prepared retirement evidence after either the segment or the published root changes."
         },
         "writer_sweep_result": {
           "function": "rtdb_writer::pipeline::flush::plan_step::sweep_result",

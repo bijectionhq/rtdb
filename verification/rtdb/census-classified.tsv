@@ -42405,6 +42405,7 @@ rust/crates/writer/src/pipeline/flow.rs	observe_turn	shell	Converts elapsed time
 rust/crates/writer/src/pipeline/flow.rs	threshold	shell	Passes the publication forecast from arriving to cut_threshold.
 rust/crates/writer/src/pipeline/flow.rs	window	shell	Converts the slot count and returns the bounded count from group_window on the free room of this estimate.
 rust/crates/writer/src/pipeline/flush.rs	accept_job	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	advance	shell	Loads the scoped cursor, retires one page, recovers leases and persists or clears the cursor as selected by sweep_step.
 rust/crates/writer/src/pipeline/flush.rs	advance_history_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_restorable_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	anchored_chain	shell	chain_start decides; builds the chain or the refusal
@@ -42449,9 +42450,12 @@ rust/crates/writer/src/pipeline/flush.rs	compaction_horizon	shell	thin delegatio
 rust/crates/writer/src/pipeline/flush.rs	complete_boundary	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	complete_empty_boundary	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	confirm_root	shell	thin shell; delegates decision to verified drain_run
+rust/crates/writer/src/pipeline/flush.rs	continue_sweep	shell	Obtains the current checkpoint and advances the residual page only under goes_on, retaining the continuation it reports.
 rust/crates/writer/src/pipeline/flush.rs	cover_before_park	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	cover_rolled	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	covering	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	current_limit	shell	Observes the seated log and root register, verifies the checkpoint and returns only a limit admitted by sweep_seat_valid and sweep_scope_valid.
+rust/crates/writer/src/pipeline/flush.rs	cursor_scope	shell	Copies the authorized barrier, writer, checkpoint and limit into the ledger cursor key.
 rust/crates/writer/src/pipeline/flush.rs	cut_boundary	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	cut_in_progress	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	cut_owed_boundary	shell	thin async I/O orchestration shell
@@ -42471,8 +42475,10 @@ rust/crates/writer/src/pipeline/flush.rs	drop_tail	shell	Executes the covered ta
 rust/crates/writer/src/pipeline/flush.rs	due	shell	thin shell; verified plan_step::flush_due_now, has_live_work decides
 rust/crates/writer/src/pipeline/flush.rs	epoch	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	erase_basis	shell	reads the newest erase of the table of a derived record
+rust/crates/writer/src/pipeline/flush.rs	execute	shell	Rechecks scoped restore and trim evidence and supplies the authorized basis and limit to the sweep port.
 rust/crates/writer/src/pipeline/flush.rs	finish_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	finish_raised_floor	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	finish_sweep	shell	Installs clearing or unnamed-root state, propagates evidence and log failures, and refreshes registrations when floor_rose.
 rust/crates/writer/src/pipeline/flush.rs	flush	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	flush_as	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	flush_chain_scan_error	shell	thin variant projection or dispatch over enum
@@ -42496,6 +42502,7 @@ rust/crates/writer/src/pipeline/flush.rs	judged	shell	thin delegation and state 
 rust/crates/writer/src/pipeline/flush.rs	key	shell	thin shell; delegates decision to verified segment_sweep
 rust/crates/writer/src/pipeline/flush.rs	late_job	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	lease	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	limits	shell	Reads retirements and supplies boundaries, tail IDs and predecessor evidence to drop_through, owed_outside, owes_barrier and drop_pass_needed.
 rust/crates/writer/src/pipeline/flush.rs	log_punctures	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	look	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	matches	shell	thin delegation and state projection shell
@@ -42562,6 +42569,7 @@ rust/crates/writer/src/pipeline/flush.rs	require_told_root	shell	constructs type
 rust/crates/writer/src/pipeline/flush.rs	resident	shell	the predecessor and require_same_erases decide; takes the catalog of the publication
 rust/crates/writer/src/pipeline/flush.rs	resolve_flush_erasures	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	resolved_upload	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	retire_page	shell	Registers and journals listed segments before arming collection, marks a lost writer fenced and reports other page errors through failed_key_sweep.
 rust/crates/writer/src/pipeline/flush.rs	retirement	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	retirement_owners	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	retirement_owners_leased	shell	thin async I/O orchestration shell
@@ -42572,15 +42580,19 @@ rust/crates/writer/src/pipeline/flush.rs	root_erasure_current	shell	thin shell; 
 rust/crates/writer/src/pipeline/flush.rs	root_falls_behind	shell	idle_root and leaves_tail decide; reads the state of the newest root
 rust/crates/writer/src/pipeline/flush.rs	run_drain	shell	drives drain_run with the borrowed writer and forwards failures as Told::Failed
 rust/crates/writer/src/pipeline/flush.rs	run_root	shell	root_run decides each step; answer_root carries it out
+rust/crates/writer/src/pipeline/flush.rs	run_sweep	shell	Drives the segment_sweep plan with port answers and returns its clearing state or translates the refusal.
 rust/crates/writer/src/pipeline/flush.rs	seal_tip	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	segment_scan	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	select	shell	Collects published-cut and local parked checkpoint evidence and projects the coverage selected by rests_on.
 rust/crates/writer/src/pipeline/flush.rs	send	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	settle_page	shell	Reads the segment journal and settles only entries admitted by settles_before_barrier.
 rust/crates/writer/src/pipeline/flush.rs	settled_authority	shell	thin shell; delegates decision to verified acknowledged
 rust/crates/writer/src/pipeline/flush.rs	settled_for_flush	shell	passes the two epochs to the verified may_cut; open callees: settled_authority (this file)
 rust/crates/writer/src/pipeline/flush.rs	sketch_drops	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	stage_cut	shell	stages the root of a cut and names it
 rust/crates/writer/src/pipeline/flush.rs	stage_prepared_root	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	stage_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	sweep_prepared_segments	shell	Rechecks prepared evidence with sweep_evidence_matches before recovering leases and driving a continuing or newly covered pass.
 rust/crates/writer/src/pipeline/flush.rs	tell_time_ahead	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	tracked_tag	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	trimmed	shell	plan_step::needs_deadline_trim decides; trims the cuts through the deadline index

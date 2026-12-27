@@ -516,10 +516,43 @@ impl ResidualSweep {
     async fn advance(&mut self, database: &WriterCore) -> Result<bool> {
         use logkeeper_contract::SegmentId;
         use rtdb_reclaim_ledger::collection::{
-            COLLECTION_FORMAT, KeySweepCursor, KeySweepScope, SweepStep, settles_before_barrier, sweep_step,
+            COLLECTION_FORMAT, KeySweepCursor, SweepStep, sweep_step,
         };
         let records = CollectionRecords::new(database.store.as_ref());
         let seat = database.db_log.seat().ok_or_else(no_writer)?;
+        let log = &seat.log;
+        let db = log.database();
+        let Some(drop_limit) = self.current_limit(database, seat, &records).await? else { return Ok(false) };
+        let scope = self.cursor_scope(drop_limit);
+        let observed_cursor = records.key_sweep_cursor(db).await?;
+        let tag = observed_cursor.as_ref().map(|(_, tag)| tag);
+        let saved = observed_cursor.as_ref().map(|(entry, _)| entry).filter(|entry| entry.scope == scope);
+        let after = saved.and_then(|entry| entry.after).map(|id| SegmentId(id.as_u128()));
+        let mut attempted = after;
+        let retired = self.retire_page(database, seat, &records, drop_limit, tag, &mut attempted).await?;
+        records.recover_segment_leases(log).await?;
+        let step = sweep_step(
+            saved.is_some_and(|entry| entry.saw_work), retired.reconciliation_complete, retired.next_after.is_some(),
+            retired.more_remaining, attempted != after,
+        );
+        if let SweepStep::Save { saw_work, again } = step {
+            records.save_key_sweep_cursor(db, tag, KeySweepCursor {
+                format: COLLECTION_FORMAT, scope,
+                after: retired.next_after.map(|id| uuid::Uuid::from_u128(id.0)),
+                saw_work,
+            }).await?;
+            // Keep incremental reachability verification alive. At a dirty wrap give
+            // journal recovery a turn before starting another discovery round.
+            return Ok(again);
+        }
+        self.settle_page(log, &records, drop_limit).await?;
+        records.clear_key_sweep_cursor(db, tag).await?;
+        Ok(false)
+    }
+
+    async fn current_limit(
+        &self, database: &WriterCore, seat: &rtdb_log::segment_log::SeatedLog, records: &CollectionRecords<'_>,
+    ) -> Result<Option<Lsn>> {
         let log = &seat.log;
         let db = log.database();
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
@@ -542,11 +575,14 @@ impl ResidualSweep {
         } else {
             false
         };
-        if !plan_step::sweep_scope_valid(same_head_version, same_drop_limit, same_register, checkpoint_verified) {
-            return Ok(false);
-        }
+        Ok(plan_step::sweep_scope_valid(same_head_version, same_drop_limit, same_register, checkpoint_verified)
+            .then_some(drop_limit))
+    }
+
+    fn cursor_scope(&self, drop_limit: Lsn) -> rtdb_reclaim_ledger::collection::KeySweepScope {
+        use rtdb_reclaim_ledger::collection::KeySweepScope;
         let barrier = self.auth.barrier();
-        let scope = KeySweepScope::LivePreBarrier {
+        KeySweepScope::LivePreBarrier {
             barrier: uuid::Uuid::from_u128(barrier.segment.0),
             head_segment: uuid::Uuid::from_u128(self.auth.head_segment().0),
             head_version: self.auth.head_version().0,
@@ -557,13 +593,17 @@ impl ResidualSweep {
             drop_limit: drop_limit.0,
             barrier_base: barrier.base.0,
             barrier_end: barrier.end.0,
-        };
-        let observed_cursor = records.key_sweep_cursor(db).await?;
-        let tag = observed_cursor.as_ref().map(|(_, tag)| tag);
-        let saved = observed_cursor.as_ref().map(|(entry, _)| entry).filter(|entry| entry.scope == scope);
-        let after = saved.and_then(|entry| entry.after).map(|id| SegmentId(id.as_u128()));
-        let mut attempted = after;
-        let ledger = &records;
+        }
+    }
+
+    async fn retire_page(
+        &self, database: &WriterCore, seat: &rtdb_log::segment_log::SeatedLog, ledger: &CollectionRecords<'_>,
+        drop_limit: Lsn, tag: Option<&rtdb_blob::Tag>, attempted: &mut Option<logkeeper_contract::SegmentId>,
+    ) -> Result<rtdb_log::PreBarrierRetirement> {
+        let log = &seat.log;
+        let db = log.database();
+        let barrier = self.auth.barrier();
+        let after = *attempted;
         let page = log.retire_pre_barrier_keys(
             &self.auth,
             |id| register_segment_for_collection(ledger, db, id, barrier.base, drop_limit, |registration| async move {
@@ -574,31 +614,25 @@ impl ResidualSweep {
                 reporter.arm_erase_collection(db).await?;
                 Ok(receipt)
             }),
-            &mut attempted, rtdb_log::MAX_KEY_DISCOVERY_PAGE, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
+            attempted, rtdb_log::MAX_KEY_DISCOVERY_PAGE, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
         ).await;
-        let retired = match page {
+        match page {
             Err(error) if error.code == rtdb_log::errors::NO_WRITER => {
                 seat.stand().mark_fenced();
-                return Err(error);
+                Err(error)
             }
-            Err(error) => return Err(records.failed_key_sweep(db, tag, scope, after, attempted, error).await),
-            Ok(page) => page,
-        };
-        records.recover_segment_leases(log).await?;
-        let step = sweep_step(
-            saved.is_some_and(|entry| entry.saw_work), retired.reconciliation_complete, retired.next_after.is_some(),
-            retired.more_remaining, attempted != after,
-        );
-        if let SweepStep::Save { saw_work, again } = step {
-            records.save_key_sweep_cursor(db, tag, KeySweepCursor {
-                format: COLLECTION_FORMAT, scope,
-                after: retired.next_after.map(|id| uuid::Uuid::from_u128(id.0)),
-                saw_work,
-            }).await?;
-            // Keep incremental reachability verification alive. At a dirty wrap give
-            // journal recovery a turn before starting another discovery round.
-            return Ok(again);
+            Err(error) => Err(ledger.failed_key_sweep(db, tag, self.cursor_scope(drop_limit), after, *attempted, error).await),
+            Ok(page) => Ok(page),
         }
+    }
+
+    async fn settle_page(
+        &self, log: &rtdb_log::DatabaseLog, records: &CollectionRecords<'_>, drop_limit: Lsn,
+    ) -> Result<()> {
+        use logkeeper_contract::SegmentId;
+        use rtdb_reclaim_ledger::collection::settles_before_barrier;
+        let db = log.database();
+        let barrier = self.auth.barrier();
         // Never reconstruct missing extents from key names. A subsequent
         // ordinary pass must establish the complete tile before dropping more.
         for (id, rec) in records.segment_retirements(db).await? {
@@ -606,8 +640,7 @@ impl ResidualSweep {
                 records.settle_pre_barrier_drop(log, SegmentId(id.as_u128()), rec.extent).await?;
             }
         }
-        records.clear_key_sweep_cursor(db, tag).await?;
-        Ok(false)
+        Ok(())
     }
 }
 
@@ -2306,128 +2339,58 @@ impl FlushWriter<'_> {
         let continuing = self.database.residual_sweep.take();
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let SegmentEvidence { segment, published, coverage, settled, resumed } = evidence;
-        if seat.segment().id != segment || self.database.require_prefix()?.newest_root().map(|root| (root.at, root.root)) != published {
-            return resumed;
-        }
+        let same_segment = seat.segment().id == segment;
+        let same_root = same_segment && self.database.require_prefix()?.newest_root().map(|root| (root.at, root.root)) == published;
+        if !plan_step::sweep_evidence_matches(same_segment, same_root) { return resumed; }
         CollectionRecords::new(self.database.store.as_ref()).recover_segment_leases(&seat.log).await?;
-        if let Some(mut sweep) = continuing {
+        if let Some(sweep) = continuing {
             let stand = seat.stand();
-            let current = match coverage.as_ref() {
-                Some(current) => Some(current.checkpoint()),
-                None => match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
-                    logkeeper_contract::Predecessor::Checkpoint(cp) => Some(cp.as_ref()),
-                    _ => None,
-                },
-            };
-            let same_root = current == Some(sweep.basis.checkpoint());
-            if goes_on(sweep.epoch == writer_epoch.epoch, sweep.auth.head_segment() == segment, same_root)
-                && sweep.advance(self.database).await?
-            {
-                self.database.residual_sweep = Some(sweep);
-            }
+            self.continue_sweep(writer_epoch, segment, &stand, coverage.as_ref(), sweep).await?;
             return resumed;
         }
         seat.writer.forget(&settled);
-        use rtdb_log::segment_log::DropCoveredError;
         let stand = seat.stand();
         let floor_before = stand.floor();
-        // A deferred park uses the same predecessor probe and oldest-first
-        // sweep as every other covered segment. Its checkpoint remains usable
-        // before the woken writer publishes its first root.
-        let seat_db = self.database.db_log.seat().ok_or_else(no_writer)?.log.db.clone();
-        let parked_fallback_checkpoint = match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
-            logkeeper_contract::Predecessor::Checkpoint(cp) if rtdb_log::log_address::names(&cp.log_ref, &seat_db) => Some(cp.as_ref()),
-            _ => None,
-        };
         let records = CollectionRecords::new(self.database.store.as_ref());
         let root_register = records.read_root_register(self.database.options.database).await?;
-        let carried = coverage;
-        let published_cut = match (carried.as_ref(), root_register.as_ref()) {
-            (Some(published), Some(register)) => published.published_cut(register),
-            _ => None,
-        };
-        let sealed = parked_fallback_checkpoint
-            .map(|seal| root_register.as_ref().is_some_and(|register| register.selects_seal(seal)));
-        let coverage = match rests_on(carried.as_ref().map(|_| published_cut.is_some()), sealed) {
-            Rest::Root => carried.as_ref().map(PublishedCheckpoint::checkpoint),
-            Rest::Seal => parked_fallback_checkpoint,
-            Rest::Nothing => None,
-        };
-        let Some(coverage) = coverage else { return resumed };
-        let protected_bases: BTreeSet<_> = root_register.iter()
-            .flat_map(|register| register.root_published())
-            .map(|(through, _)| Lsn(through))
-            .collect();
-        let boundaries: Vec<_> = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
-            .take(stand.tail.len())
-            .map(|segment| segment.genesis.predecessor_end())
-            .map(|end| Boundary { end: end.0, protected: protected_bases.contains(&end) })
-            .collect();
-        let drop_limit = Lsn(drop_end(coverage.through.0, self.database.drop_limit()?.0));
-        // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
-        let through = drop_through(published_cut.is_some(), &boundaries, drop_limit.0).map(Lsn);
-        let tail_ids: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
-        let retirements = records.segment_retirements(self.database.options.database).await?;
-        let has_extra_outstanding = retirements.iter().any(|(segment, record)| {
-            let in_tail = tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()));
-            owed_outside(record.state.deadline().is_some(), in_tail, record.extent.end, drop_limit.0)
-        });
-        let immediate_pred = immediate_covered_predecessor(&stand, &seat_db);
-        let check_purged_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
-            flush_step::owes_barrier(pred_end, drop_limit.0, rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
-                &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
-            ))
-        });
-        if !plan_step::drop_pass_needed(through.is_some(), has_extra_outstanding, check_purged_barrier) {
+        let Some(pass) = CoveredPass::select(&stand, &seat.log.db, coverage.as_ref(), root_register.as_ref()) else {
             return resumed;
+        };
+        let Some(limits) = pass.limits(self.database, &records, &seat.log.db).await? else { return resumed };
+        let result = pass.execute(self.database, writer_epoch, &records, limits).await?;
+        self.finish_sweep(writer_epoch, floor_before, published, resumed, result).await
+    }
+
+    async fn continue_sweep(
+        &mut self, writer_epoch: AppendAuthority, segment: logkeeper_contract::SegmentId,
+        stand: &rtdb_log::seat::Stand, coverage: Option<&PublishedCheckpoint>, mut sweep: ResidualSweep,
+    ) -> Result<()> {
+        let current = match coverage {
+            Some(current) => Some(current.checkpoint()),
+            None => match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
+                logkeeper_contract::Predecessor::Checkpoint(cp) => Some(cp.as_ref()),
+                _ => None,
+            },
+        };
+        let same_root = current == Some(sweep.basis.checkpoint());
+        if goes_on(sweep.epoch == writer_epoch.epoch, sweep.auth.head_segment() == segment, same_root)
+            && sweep.advance(self.database).await?
+        {
+            self.database.residual_sweep = Some(sweep);
         }
-        if seat.log.scoped_heads().is_some() {
-            let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-            self.database.require_settled_restore(&observed)?;
-        }
-        let trimmed = match carried.as_ref() {
-            Some(published) => published.trim_evidence(),
-            None => TrimEvidence::Parked(coverage.clone()),
+        Ok(())
+    }
+
+    async fn finish_sweep(
+        &mut self, writer_epoch: AppendAuthority, floor_before: Lsn, published: Option<(Lsn, ObjectRef)>,
+        resumed: Result<()>, outcome: SweepOutcome,
+    ) -> Result<()> {
+        use rtdb_log::segment_log::DropCoveredError;
+        let SweepOutcome::Ran(result) = outcome else {
+            // A root cut now lies in the head's own segment, which names it.
+            self.database.unnamed_root = published.map(|(at, _)| at);
+            return resumed;
         };
-        let descriptions = super::cut_evidence::segment_descriptions(self.database.store.as_ref(), &self.database.options);
-        let unheld = descriptions.source(&seat.log);
-        let decided = self.database.write_view().trim_decision(&seat.log, trimmed, &unheld).await?;
-        let basis = &match decided {
-            Ok(basis) => basis,
-            // The records stay under this root for good. A root cut now lies in the head's own segment, which names it.
-            Err(TrimRefusal::Unnamed) if carried.is_some() => {
-                self.database.unnamed_root = published.map(|(at, _)| at);
-                return resumed;
-            }
-            Err(refusal) => return Err(super::cut_evidence::records_kept(refusal)),
-        };
-        let drop_limit = basis.limit(drop_limit);
-        // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        let result: std::result::Result<(Pass, Option<ResidualSweep>), DropCoveredError> = {
-            let database = &*self.database;
-            let port = SweepPort {
-                database, writer_epoch, records: &records, stand: &stand, basis, coverage, drop_limit, through,
-                published_cut: published_cut.as_ref(), register: root_register.as_ref(), parked: parked_fallback_checkpoint,
-                log: &database.db_log.seat().ok_or_else(no_writer)?.log,
-                descriptions, unheld: &unheld,
-                walk: DownwardWalk::below(&stand), extents: BTreeMap::new(), described: None, clearing: None,
-            };
-            let Ok((end, port)) = drive(
-                lent(segment_sweep::begin(drop_limit.0, check_purged_barrier, through.is_some()), port),
-                |(ask, mut port)| async move {
-                    let told = port.answer(ask).await.unwrap_or_else(segment_sweep::Told::Failed);
-                    Ok::<_, Infallible>((told, port))
-                },
-            ).await;
-            end.map(|pass| (pass, port.clearing)).map_err(|refusal| match refusal {
-                segment_sweep::Refusal::Failed(error) => error,
-                segment_sweep::Refusal::Disordered => DropCoveredError::Evidence(Anomaly::from_code(crate::errors::FLUSH,
-                    "The journal of the segment drops was not read oldest first")),
-                segment_sweep::Refusal::Stray => DropCoveredError::Evidence(Anomaly::from_code(crate::errors::FLUSH,
-                    "A step of the segment drops answered another one")),
-            })
-        };
-        drop(unheld);
         match result {
             Ok((Pass::Clearing, clearing)) => {
                 self.database.residual_sweep = clearing;
@@ -2741,6 +2704,138 @@ struct SweepPort<'a> {
 type SweepAnswer = std::result::Result<
     segment_sweep::Told<rtdb_log::segment_log::DropCoveredError>, rtdb_log::segment_log::DropCoveredError,
 >;
+
+struct CoveredPass<'a> {
+    stand: &'a rtdb_log::seat::Stand,
+    carried: Option<&'a PublishedCheckpoint>,
+    parked: Option<&'a logkeeper_contract::Checkpoint>,
+    coverage: &'a logkeeper_contract::Checkpoint,
+    published_cut: Option<logkeeper_contract::SealedCut>,
+    register: Option<&'a rtdb_reclaim_ledger::collection::RootRegister>,
+}
+
+struct SweepLimits {
+    drop_limit: Lsn,
+    through: Option<Lsn>,
+    check_purged_barrier: bool,
+}
+
+type SweepResult = std::result::Result<(Pass, Option<ResidualSweep>), rtdb_log::segment_log::DropCoveredError>;
+
+enum SweepOutcome {
+    Unnamed,
+    Ran(SweepResult),
+}
+
+impl<'a> CoveredPass<'a> {
+    fn select(
+        stand: &'a rtdb_log::seat::Stand, seat_db: &rtdb_domain::placement::DbRef,
+        carried: Option<&'a PublishedCheckpoint>, root_register: Option<&'a rtdb_reclaim_ledger::collection::RootRegister>,
+    ) -> Option<Self> {
+        // A deferred park uses the same predecessor probe and oldest-first
+        // sweep as every other covered segment. Its checkpoint remains usable
+        // before the woken writer publishes its first root.
+        let parked_fallback_checkpoint = match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
+            logkeeper_contract::Predecessor::Checkpoint(cp) if rtdb_log::log_address::names(&cp.log_ref, seat_db) => Some(cp.as_ref()),
+            _ => None,
+        };
+        let published_cut = carried.zip(root_register).and_then(|(published, register)| published.published_cut(register));
+        let sealed = parked_fallback_checkpoint
+            .map(|seal| root_register.is_some_and(|register| register.selects_seal(seal)));
+        let coverage = match rests_on(carried.map(|_| published_cut.is_some()), sealed) {
+            Rest::Root => carried.map(PublishedCheckpoint::checkpoint),
+            Rest::Seal => parked_fallback_checkpoint,
+            Rest::Nothing => None,
+        };
+        Some(Self { stand, carried, parked: parked_fallback_checkpoint, coverage: coverage?, published_cut, register: root_register })
+    }
+
+    async fn limits(
+        &self, database: &WriterCore, records: &CollectionRecords<'_>, seat_db: &rtdb_domain::placement::DbRef,
+    ) -> Result<Option<SweepLimits>> {
+        let (stand, root_register, coverage, published_cut) = (self.stand, self.register, self.coverage, &self.published_cut);
+        let protected_bases: BTreeSet<_> = root_register.iter()
+            .flat_map(|register| register.root_published())
+            .map(|(through, _)| Lsn(through))
+            .collect();
+        let boundaries: Vec<_> = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
+            .take(stand.tail.len())
+            .map(|segment| segment.genesis.predecessor_end())
+            .map(|end| Boundary { end: end.0, protected: protected_bases.contains(&end) })
+            .collect();
+        let drop_limit = Lsn(drop_end(coverage.through.0, database.drop_limit()?.0));
+        // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
+        let through = drop_through(published_cut.is_some(), &boundaries, drop_limit.0).map(Lsn);
+        let tail_ids: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
+        let retirements = records.segment_retirements(database.options.database).await?;
+        let has_extra_outstanding = retirements.iter().any(|(segment, record)| {
+            let in_tail = tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()));
+            owed_outside(record.state.deadline().is_some(), in_tail, record.extent.end, drop_limit.0)
+        });
+        let immediate_pred = immediate_covered_predecessor(stand, seat_db);
+        let check_purged_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
+            flush_step::owes_barrier(pred_end, drop_limit.0, rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+                &retirements, uuid::Uuid::from_u128(pred_id.0), pred_base, pred_end,
+            ))
+        });
+        Ok(plan_step::drop_pass_needed(through.is_some(), has_extra_outstanding, check_purged_barrier)
+            .then_some(SweepLimits { drop_limit, through, check_purged_barrier }))
+    }
+
+    async fn execute(
+        &self, database: &WriterCore, writer_epoch: AppendAuthority, records: &CollectionRecords<'_>, limits: SweepLimits,
+    ) -> Result<SweepOutcome> {
+        let seat = database.db_log.seat().ok_or_else(no_writer)?;
+        let SweepLimits { drop_limit, through, check_purged_barrier } = limits;
+        let (carried, coverage, stand) = (self.carried, self.coverage, self.stand);
+        if seat.log.scoped_heads().is_some() {
+            let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
+            database.require_settled_restore(&observed)?;
+        }
+        let trimmed = match carried {
+            Some(published) => published.trim_evidence(),
+            None => TrimEvidence::Parked(coverage.clone()),
+        };
+        let descriptions = super::cut_evidence::segment_descriptions(database.store.as_ref(), &database.options);
+        let unheld = descriptions.source(&seat.log);
+        let decided = database.write_view().trim_decision(&seat.log, trimmed, &unheld).await?;
+        let basis = &match decided {
+            Ok(basis) => basis,
+            Err(TrimRefusal::Unnamed) if carried.is_some() => return Ok(SweepOutcome::Unnamed),
+            Err(refusal) => return Err(super::cut_evidence::records_kept(refusal)),
+        };
+        let drop_limit = basis.limit(drop_limit);
+        // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
+        let port = SweepPort {
+            database, writer_epoch, records, stand, basis, coverage, drop_limit, through,
+            published_cut: self.published_cut.as_ref(), register: self.register, parked: self.parked,
+            log: &seat.log, descriptions, unheld: &unheld,
+            walk: DownwardWalk::below(stand), extents: BTreeMap::new(), described: None, clearing: None,
+        };
+        Ok(SweepOutcome::Ran(port.run_sweep(check_purged_barrier).await))
+    }
+}
+
+impl SweepPort<'_> {
+    async fn run_sweep(self, check_purged_barrier: bool) -> SweepResult {
+        use rtdb_log::segment_log::DropCoveredError;
+        let (drop_limit, through) = (self.drop_limit, self.through);
+        let Ok((end, port)) = drive(
+            lent(segment_sweep::begin(drop_limit.0, check_purged_barrier, through.is_some()), self),
+            |(ask, mut port)| async move {
+                let told = port.answer(ask).await.unwrap_or_else(segment_sweep::Told::Failed);
+                Ok::<_, Infallible>((told, port))
+            },
+        ).await;
+        end.map(|pass| (pass, port.clearing)).map_err(|refusal| match refusal {
+            segment_sweep::Refusal::Failed(error) => error,
+            segment_sweep::Refusal::Disordered => DropCoveredError::Evidence(Anomaly::from_code(crate::errors::FLUSH,
+                "The journal of the segment drops was not read oldest first")),
+            segment_sweep::Refusal::Stray => DropCoveredError::Evidence(Anomaly::from_code(crate::errors::FLUSH,
+                "A step of the segment drops answered another one")),
+        })
+    }
+}
 
 impl SweepPort<'_> {
     async fn answer(&mut self, ask: segment_sweep::Ask) -> SweepAnswer {
