@@ -56,12 +56,6 @@ struct PageChanges {
 }
 
 impl PageChanges {
-    fn counter_scopes(&self) -> impl Iterator<Item = &proto::ServingScope> {
-        self.by_database.values().filter_map(|change| {
-            pool_watch_step::counter_scope(change.value.committed.is_some(), change.value.scope.as_ref())
-        })
-    }
-
     fn check_transport(&self, encoded_len: usize) -> Reply<()> {
         if pool_watch_step::transport_fits(encoded_len, MAX_GRPC_MESSAGE_BYTES) {
             return Ok(());
@@ -285,7 +279,7 @@ impl PoolWatch {
         let cursors = database_cursors(request.databases);
         let ranges = key_ranges(&request.feed.intervals)?;
         if !principal.is_capability() { return Err(Reason::Forbidden(Empty {})); }
-        let read = self.poll_interval(node, principal, request.feed, None, &cursors, request.owner_counters).await?;
+        let read = self.poll_interval(node, principal, request.feed, None, &cursors).await?;
         let release = self.release_feed(node, node.renewed(principal).await?, &ranges)?;
         Ok((read.closure.over(read.page), release))
     }
@@ -350,7 +344,7 @@ impl PoolWatch {
         principal: &'a Principal,
         request: PoolWatchSelection,
         database: Option<uuid::Uuid>,
-        cursors: &'a DatabaseCursors, owner_counters: bool,
+        cursors: &'a DatabaseCursors,
     ) -> futures::future::BoxFuture<'a, Reply<ReadPage>> {
         Box::pin(async move {
             let ranges = &request.intervals;
@@ -399,12 +393,6 @@ impl PoolWatch {
             } else {
                 Cleared::unerasable(RowDues::default(), NoErasable::Directory)
             }.split();
-            let owner_counters_asked = owner_counters;
-            let owner_counters = if owner_counters {
-                Some(owner_counters::watch_wakes(node, principal, &self.pool, changes.counter_scopes()).await)
-            } else {
-                None
-            };
             capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
             let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|change| change.value).collect();
             let mut page = proto::PoolWatchPage {
@@ -414,7 +402,6 @@ impl PoolWatch {
                 row_dues: row_dues.events,
                 clipped_row_due_databases: row_dues.clipped,
                 not_covered: Vec::new(),
-                owner_counters,
                 // One poll reads no head of its own, so it has nothing to hold an owner's completeness against.
                 shard_horizons: wire_horizons(&applied.horizons, &HeadSweeps::new()),
                 from_feed_position: position_bytes(applied.from.as_ref())?,
@@ -423,7 +410,7 @@ impl PoolWatch {
             }.counted();
             // One database's part is read for a subscription, whose events carry their own evidence.
             if database.is_none() {
-                self.state_page(node, &capability, &mut page, owner_counters_asked)?;
+                self.state_page(node, &capability, &mut page)?;
             }
             changes.check_transport(prost::encoding::message::encoded_len(1, &page))?;
             Ok(ReadPage { page, closure, full, position: applied.position, first: changes.first })
@@ -432,13 +419,13 @@ impl PoolWatch {
 
     /// Has the pool signer state `page` for the intervals its position names, which are the registered ones.
     fn state_page(
-        &self, node: &NodeHeads, capability: &AdmittedCapability, page: &mut proto::PoolWatchPage, owner_counters: bool,
+        &self, node: &NodeHeads, capability: &AdmittedCapability, page: &mut proto::PoolWatchPage,
     ) -> Reply<()> {
         use rtdb_adapter_api::evidence::answer::{Origin, seal_pool_page};
         let Some(signer) = capability.stating_signer().map_err(|error| refusal(&error))? else { return Ok(()) };
         let registered = page.position.as_ref().map(|position| position.intervals.clone()).unwrap_or_default();
         let origin = Origin { cell: node.access.cell(), pool: &self.pool };
-        seal_pool_page(page, &registered, owner_counters, origin, &signer).map_err(|error| refusal(&error))
+        seal_pool_page(page, &registered, origin, &signer).map_err(|error| refusal(&error))
     }
 
     /// Applies one head change to its database's cursor and to the page.

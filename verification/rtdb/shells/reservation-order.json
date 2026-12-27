@@ -68,14 +68,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "Submit redeems its deciding conflict through the common hosted path": "let reserve_dedicated_turn_before = order\\.reserve_dedicated_turn_before;[\\s\\S]+?self\\.add_conflict_reservation\\(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply\\)\\.await\\s*\\.map_err\\(WriteRefused::settled\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
@@ -162,39 +154,6 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_tokens.rs"
-      ],
-      "require": {
-        "a reservation opens the deciding conflict only under its original authority and a retained predecessor": "(?s)pub async fn open_reservation_conflict\\(.*?open_read_token::<ReservationConflictToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;.*?evidence\\.principal != principal.*?evidence\\.scope != scope\\.read_fingerprint\\(\\) \\|\\| evidence\\.incarnation != incarnation.*?!retained\\.contains\\(&evidence\\.position\\).*?AfterConflict::admitted\\(evidence, footprint\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard": "let Some\\(Evidence::Unrecorded\\(Refusal::AssertFailed \\{ guard, \\.\\. \\}\\)\\) = &receipt\\.adapter else \\{ return None; \\};\\s*let failed = receipt\\.reservation_guard\\.as_ref\\(\\)\\?;[\\s\\S]+?let incarnation = head\\.reservation_incarnation\\(receipt\\.basis\\)\\?;[\\s\\S]+?position: receipt\\.basis\\.position\\(\\), attempt, guard: \\*guard,[\\s\\S]+?seal_reservation_conflict\\(evidence, failed, &scope,",
-        "the hosted conflict returns a ticket only from a durable redemption": "let turn = attachment\\.redeem_adapter_conflict\\(epoch, evidence, deadline, &self\\.cancellation\\)\\s*\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*failed\\.dedicated_turn = Some\\(proto::DedicatedTurnGrant \\{\\s*ticket: Some\\(typed_wire::dedicated_turn_to_wire\\(&turn\\.ticket\\)\\),\\s*lease_micros: turn\\.lease_micros,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/read_tokens.rs"
-      ],
-      "require": {
-        "a hosted conflict seal binds the authenticated answer dependency and effective authority": "(?s)evidence\\.database != \\*self\\.database_id\\.as_bytes\\(\\) \\|\\| evidence\\.scope != scope\\.read_fingerprint\\(\\).*?Guard::Answer \\{ sealed, recipe \\}.*?open_adapter_answer\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &self\\.answers, sealed, recipe\\)\\.await\\?;.*?witness\\.check_context\\(evidence\\.database, evidence\\.incarnation, scope\\)\\?;.*?dependency: witness\\.footprint\\(\\)\\.clone\\(\\).*?seal_read_token::<ReservationConflictToken>"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "the hosted submit orders under exactly its decoded dedicated ticket": "let turn = order\\.turn\\?;[\\s\\S]+?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, turn,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
@@ -244,20 +203,6 @@
         "an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)": "self\\.vouch_for_wall\\(\\)\\.await\\?;\\s*let now = self\\.reservation_now\\(\\);[\\s\\S]*?let reservations = judged\\.reservation_register\\(\\);\\s*let mut book = reservations\\.reopen_local_book\\(now, incarnation\\)\\?;",
         "an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)": "let mut book = head\\.meta\\.reservation_register\\(\\)\\.reopen_local_book\\(now, incarnation\\)\\?;[\\s\\S]*?let own = book\\.admit\\(basis\\.database_id\\(\\), \\*principal, turn\\.attempt\\.as_ref\\(\\), now\\)",
         "a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)": "book\\.reserve\\(basis\\.database_id\\(\\), incarnation, conflict, now, deadline, limits\\.turn_limits\\(\\)\\)"
-      }
-    },
-    {
-      "paths": ["rust/crates/adapter-api/src/typed/submit.rs"],
-      "require": {
-        "the dedicated ticket carries its exact owner sequence and lapse through both wire directions": "pub fn dedicated_turn_to_wire\\([^\n]+\\{\\s*let \\(database, sequence, lapse_micros\\) = submit_step::ticket_fields\\(ticket\\.database\\(\\), ticket\\.sequence\\(\\), ticket\\.lapse\\(\\)\\.0\\);\\s*proto::DedicatedTurnTicket \\{\\s*database_id: Bytes::copy_from_slice\\(&database\\),\\s*sequence,\\s*lapse_micros,\\s*\\}\\s*\\}[\\s\\S]*?pub fn dedicated_turn_from_wire\\([^\n]+\\{\\s*let database = wire\\.database_id\\.as_ref\\(\\)\\.try_into\\(\\)\\.ok\\(\\);\\s*let \\(id, sequence, lapse\\) = submit_step::open_ticket\\(database, wire\\.sequence, wire\\.lapse_micros\\)\\?;\\s*Some\\(rtdb_typed::reservation::Ticket::new\\(id, sequence, Timestamp\\(lapse\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
-      ],
-      "require": {
-        "hosted submit decodes its exact dedicated ticket once": "turn: dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\),[\\s\\S]+?fn dedicated_turn\\([^\\n]+\\{\\s*let invalid = \\|\\| proto::refusal::Reason::InvalidRequest\\(Default::default\\(\\)\\);\\s*let attempt = ticket\\.map\\(\\|wire\\| typed_wire::dedicated_turn_from_wire\\(wire\\)\\.ok_or_else\\(invalid\\)\\)\\.transpose\\(\\)\\?;\\s*Ok\\(Turn \\{ attempt \\}\\)"
       }
     },
     {
@@ -365,14 +310,6 @@
       ],
       "require": {
         "a birth record's ordering provision cannot be replaced under its current tag (P11)": "(?s)async fn write_named\\(&self, cell: &Cell, db: Db, record: &NamedRecord\\) -> Result<CasOutcome> \\{(?:(?!\\n    \\}).)*?self\\.name_bindings\\(\\)\\.create\\(&key, &record\\)\\.await\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)": "let options = rtdb_tx::adapter::AdapterSubmitOptions \\{[\\s\\S]*?require_dedicated_turn: authority_step::requires_turn\\(turn\\.attempt\\.is_some\\(\\), reserve_dedicated_turn_before\\.is_some\\(\\)\\),[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, grant,\\s*visibility, turn, work, options,"
       }
     },
     {

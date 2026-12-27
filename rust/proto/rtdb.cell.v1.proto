@@ -51,7 +51,6 @@ service Cell {
   rpc FeedPosition(FeedPositionRequest) returns (FeedPositionReply);
   rpc PoolWatch(PoolWatchRequest) returns (PoolWatchReply);
   rpc ArmedDeadlines(ArmedDeadlinesRequest) returns (ArmedDeadlinesReply);
-  rpc PendingOwnerCounterWakes(PendingOwnerCounterWakesRequest) returns (PendingOwnerCounterWakesPage);
   rpc FiredDeadlines(FiredDeadlinesRequest) returns (FiredDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
   rpc WriterContinuation(WriterContinuationRequest) returns (WriterContinuationReply);

@@ -9,7 +9,6 @@ mod delivery_step;
 mod family_member;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_wait;
-mod owner_counters;
 mod observations;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod role;
@@ -17,7 +16,6 @@ mod role;
 pub(crate) mod serving_step;
 pub use access::AttachmentAccess;
 pub use role::ServingRole;
-pub use owner_counters::CounterCoverage;
 pub use family_member::{
     FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectWork,
 };
@@ -53,7 +51,7 @@ use crate::{
     read_tokens::ReadTokens,
     transaction::OrderedTransaction,
 };
-use cut_step::{can_be_recorded, page_end_at_birth, standing_incarnation, tip_answers};
+use cut_step::{can_be_recorded, page_end_at_birth, tip_answers};
 use feed_wait::{FeedWait, Found, Window};
 
 type TypedCut = cut_step::TypedCut<bijection_effects::Tick>;
@@ -158,12 +156,6 @@ impl AdapterWitnessHead {
 
     pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure, at: rtdb_value::coord::Version) -> Result<()> {
         self.head.fold().check_answer_erasure(erasure, at)
-    }
-
-    /// The deciding predecessor must be visible and in this incarnation before it can authorize a reservation.
-    pub fn reservation_incarnation(&self, basis: Basis) -> Option<u64> {
-        let covered = basis.order(self.cut.basis).is_some_and(std::cmp::Ordering::is_le);
-        standing_incarnation(covered, self.head.incarnation_at(basis.position()), self.incarnation())
     }
 }
 
@@ -1344,7 +1336,7 @@ impl HostedDatabase {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, Default::default(), None, Default::default(), Default::default(), None, None, None, cancellation).await
+        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), None, None, None, cancellation).await
     }
 
     /// Runs a write of the adapter. The writer may have applied it when the call is cancelled, and nothing compared the
@@ -1356,23 +1348,15 @@ impl HostedDatabase {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: rtdb_tx::adapter::AdapterSubmitOptions,
+        work: Option<rtdb_typed::submit::SubmitWork>, options: rtdb_tx::adapter::AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(
-            epoch, principal, submit, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader,
+            epoch, principal, submit, grant, visibility, Default::default(), work, options, fences, custody_edep, write_admission, descendant_reader,
         )).await
-    }
-
-    pub async fn redeem_adapter_conflict(
-        &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
-        deadline: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<rtdb_typed::reservation::Grant> {
-        cancellation.run_until_cancelled(self.handle.redeem_adapter_conflict(epoch, conflict, deadline))
-            .await.ok_or_else(interrupted)?
     }
 
     pub async fn recorded_adapter_answer(

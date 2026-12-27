@@ -49,7 +49,6 @@ static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
         data::RowChangePage,
         data::WitnessInvalidated,
         data::FamilyMemberPageReply,
-        data::OwnerCounterPage,
         data::PlaceCensusReply,
     ];
     let descriptors: [(&[u8], &[(&str, usize)]); 2] = [
@@ -183,7 +182,6 @@ mod tests {
             [
                 check_reply(data::PlaceCensusReply { cut: cut.clone(), edep_evidence: edep_evidence.clone(), ..Default::default() }),
                 check_reply(data::FamilyMemberPageReply { ceiling: Some(0), edep_evidence: edep_evidence.clone(), ..Default::default() }),
-                check_reply(data::OwnerCounterPage { through: cut.clone(), edep_evidence: edep_evidence.clone(), ..Default::default() }),
                 check_reply(data::ChangesReply {
                     outcome: Some(data::changes_reply::Outcome::WitnessInvalidated(data::WitnessInvalidated {
                         observed: cut, edep_evidence: edep_evidence.clone(), ..Default::default()
@@ -215,7 +213,6 @@ mod tests {
         };
         assert_unsupported_cut(check_request_fields::<data::PlaceCensusReply>(&field(8, &placed)).unwrap_err());
         assert_unsupported_cut(check_request_fields::<data::FamilyMemberPageReply>(&field(10, &placed)).unwrap_err());
-        assert_unsupported_cut(check_request_fields::<data::OwnerCounterPage>(&field(10, &placed)).unwrap_err());
         assert_unsupported_cut(check_request_fields::<data::WitnessInvalidated>(&field(5, &placed)).unwrap_err());
         assert_unsupported_cut(check_request_fields::<data::Refusal>(&field(141, &placed)).unwrap_err());
     }

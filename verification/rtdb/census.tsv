@@ -106,9 +106,6 @@ rust/crates/adapter-api/src/typed/fences.rs	rust/crates/adapter-api	kernel+test	
 rust/crates/adapter-api/src/typed/fences/fences_step.rs	rust/crates/adapter-api	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w15_c07_steps
 rust/crates/adapter-api/src/typed/outcome.rs	rust/crates/adapter-api	kernel+test	9	0	0	0	0	0	0	7	2	0	0	0	-
 rust/crates/adapter-api/src/typed/outcome_step.rs	rust/crates/adapter-api	kernel	4	3	0	0	0	0	0	0	0	1	3	0	w23_c01_steps
-rust/crates/adapter-api/src/typed/owner_counter.rs	rust/crates/adapter-api	kernel+test	7	0	0	0	0	0	0	6	1	0	0	0	-
-rust/crates/adapter-api/src/typed/owner_counter/identity.rs	rust/crates/adapter-api	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w21_c07_steps
-rust/crates/adapter-api/src/typed/owner_counter_step.rs	rust/crates/adapter-api	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w24_c13_steps
 rust/crates/adapter-api/src/typed/purge.rs	rust/crates/adapter-api	kernel+test	37	0	0	0	0	0	0	31	6	0	0	0	-
 rust/crates/adapter-api/src/typed/purge_step.rs	rust/crates/adapter-api	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w23_c01_steps
 rust/crates/adapter-api/src/typed/reply_bytes.rs	rust/crates/adapter-api	kernel+test	10	0	0	1	0	0	0	6	3	0	0	0	-
@@ -159,8 +156,6 @@ rust/crates/adapter-server/src/cell/heads/route/database_end.rs	rust/crates/adap
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	rust/crates/adapter-server	kernel	28	0	0	1	0	0	0	26	0	1	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs	rust/crates/adapter-server	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w16_c03_steps
 rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs	rust/crates/adapter-server	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	unjudged_lasting
-rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	rust/crates/adapter-server	kernel	6	0	0	1	0	0	0	5	0	0	0	0	-
-rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs	rust/crates/adapter-server	kernel+test	14	9	0	0	0	0	0	0	5	0	9	0	directory_reach;w24_c11_steps
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	rust/crates/adapter-server	kernel+test	62	0	0	2	0	0	0	45	14	1	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs	rust/crates/adapter-server	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w10_admr_steps
 rust/crates/adapter-server/src/cell/heads/route/page_step.rs	rust/crates/adapter-server	kernel+test	25	15	0	0	0	0	0	0	5	5	15	0	directory_page;w24_c07_steps
@@ -227,7 +222,6 @@ rust/crates/adapter-server/src/data/service/fences.rs	rust/crates/adapter-server
 rust/crates/adapter-server/src/data/service/fences_step.rs	rust/crates/adapter-server	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w22_c12_steps
 rust/crates/adapter-server/src/data/service/index_step.rs	rust/crates/adapter-server	kernel	6	3	0	0	0	0	0	0	0	3	3	0	peer_read_index
 rust/crates/adapter-server/src/data/service/observation.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	0	0	1	1	0	0	0	-
-rust/crates/adapter-server/src/data/service/owner_counters.rs	rust/crates/adapter-server	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
 rust/crates/adapter-server/src/data/service/page_release.rs	rust/crates/adapter-server	kernel	8	0	0	1	0	0	0	7	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/wakeup_lanes.rs	rust/crates/adapter-server	kernel	3	0	0	0	0	0	0	2	0	1	0	0	-
 rust/crates/adapter-server/src/data/service/recovery.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
@@ -1251,7 +1245,6 @@ rust/crates/database/src/serving/cut_step.rs	rust/crates/database	kernel+test	15
 rust/crates/database/src/serving/delivery_step.rs	rust/crates/database	kernel	2	1	0	0	0	0	0	0	0	1	1	0	answer_delivery
 rust/crates/database/src/serving/family_member.rs	rust/crates/database	kernel+test	7	0	0	1	0	2	0	1	1	2	0	0	-
 rust/crates/database/src/serving/feed_wait.rs	rust/crates/database	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	feed_wait
-rust/crates/database/src/serving/owner_counters.rs	rust/crates/database	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
 rust/crates/database/src/serving/role.rs	rust/crates/database	kernel	2	1	0	0	0	0	0	0	0	1	1	0	attachment_access
 rust/crates/database/src/serving/serving_step.rs	rust/crates/database	kernel	15	11	0	0	0	0	0	0	0	4	11	0	w7_db_cell_sql_steps
 rust/crates/database/src/transaction.rs	rust/crates/database	kernel+test	27	0	0	13	0	0	0	12	2	0	0	0	-

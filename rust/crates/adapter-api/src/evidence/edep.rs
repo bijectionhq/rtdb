@@ -80,7 +80,6 @@ admit_coordinate_evidence!(
     wire::WitnessInvalidated => |reply| position(reply.observed.as_ref())?,
     wire::PlaceCensusReply => |reply| position(reply.cut.as_ref())?,
     wire::FamilyMemberPageReply => |reply| looked_to(reply.ceiling, false).map_err(flawed)?,
-    wire::OwnerCounterPage => |reply| position(reply.through.as_ref())?,
 );
 
 /// The position that a reply's cut names. A reply that names none is refused.
@@ -200,7 +199,6 @@ mod tests {
         observed!(data, Refusal, [0xea, 8]);
         observed!(data, PlaceCensusReply, [0x42]);
         observed!(data, FamilyMemberPageReply, [0x52]);
-        observed!(data, OwnerCounterPage, [0x52]);
     }
 
     #[test]

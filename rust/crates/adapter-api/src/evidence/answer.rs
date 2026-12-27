@@ -163,27 +163,27 @@ pub(super) fn selection(intervals: &[proto::FeedKeyInterval]) -> [u8; 32] {
     digest(encoded.iter().map(Vec::as_slice))
 }
 
-fn pool_watch(page: &cell::PoolWatchPage, registered: &[proto::FeedKeyInterval], owner_counters: bool) -> Stated {
+fn pool_watch(page: &cell::PoolWatchPage, registered: &[proto::FeedKeyInterval]) -> Stated {
     let answer = cell::PoolWatchPage { seal: Bytes::new(), ..page.clone() };
     Stated {
         kind: Kind::PoolWatch,
-        subject: digest([selection(registered).as_slice(), &[answer_step::counters_byte(owner_counters)]]),
+        subject: digest([selection(registered).as_slice()]),
         content: digest([answer.encode_to_vec().as_slice()]),
     }
 }
 
 /// Signs `page` as the changes of the `registered` intervals after its start and through its position.
 pub fn seal_pool_page(
-    page: &mut cell::PoolWatchPage, registered: &[proto::FeedKeyInterval], owner_counters: bool, origin: Origin<'_>, signer: &PoolSigner,
+    page: &mut cell::PoolWatchPage, registered: &[proto::FeedKeyInterval], origin: Origin<'_>, signer: &PoolSigner,
 ) -> Result<()> {
-    page.seal = pool_watch(page, registered, owner_counters).sign(origin, signer)?;
+    page.seal = pool_watch(page, registered).sign(origin, signer)?;
     Ok(())
 }
 
 pub(super) fn verify_pool_page(
     page: &cell::PoolWatchPage, registered: &cell::PoolWatchRequest, origin: Origin<'_>, slot: &PoolSignerSlot,
 ) -> Result<()> {
-    pool_watch(page, &registered.intervals, registered.owner_counters).verify(&page.seal, origin, slot)
+    pool_watch(page, &registered.intervals).verify(&page.seal, origin, slot)
 }
 
 /// Signs `answer`, the pending status of `erasure` in `database`, which already carries its cut's evidence.

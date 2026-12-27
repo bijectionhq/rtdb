@@ -33,7 +33,6 @@ pub mod data_paths {
     pub const DESCENDANT_BINDING_PROBE: &str = "/rtdb.data.v1.Data/DescendantBindingProbe";
     pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
     pub const READ_FENCES: &str = "/rtdb.data.v1.Data/ReadFences";
-    pub const OWNER_COUNTER_PAGE: &str = "/rtdb.data.v1.Data/OwnerCounterPage";
     pub const OBSERVE_TRANSITIONS: &str = "/rtdb.data.v1.Data/ObserveTransitions";
     pub const LIST_FENCE_ENROLLMENTS: &str = "/rtdb.data.v1.Data/ListFenceEnrollments";
     pub const SWAP_FENCE_LINEAGE: &str = "/rtdb.data.v1.Data/SwapFenceLineage";
@@ -72,7 +71,6 @@ pub mod cell_paths {
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
     pub const POOL_WATCH: &str = "/rtdb.cell.v1.Cell/PoolWatch";
     pub const ARMED_DEADLINES: &str = "/rtdb.cell.v1.Cell/ArmedDeadlines";
-    pub const PENDING_OWNER_COUNTER_WAKES: &str = "/rtdb.cell.v1.Cell/PendingOwnerCounterWakes";
     pub const FIRED_DEADLINES: &str = "/rtdb.cell.v1.Cell/FiredDeadlines";
     pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
     pub const WRITER_CONTINUATION: &str = "/rtdb.cell.v1.Cell/WriterContinuation";
@@ -293,7 +291,6 @@ where
     unary!(lookup_wakeup_layout, data_paths::LOOKUP_REACTION_LAYOUT, data::LookupReactionLayoutRequest, data::LookupReactionLayoutReply);
     unary!(wakeup_debt, data_paths::REACTION_DEBT, data::ReactionDebtRequest, data::ReactionDebtReply);
     unary!(lookup_wakeup_lane, data_paths::LOOKUP_REACTION_LANE, data::LookupReactionLaneRequest, data::LookupReactionLaneReply);
-    unary!(owner_counter_page, data_paths::OWNER_COUNTER_PAGE, data::OwnerCounterPageRequest, data::OwnerCounterPage);
     unary!(observe_transitions, data_paths::OBSERVE_TRANSITIONS, data::ObserveTransitionsRequest, data::ObserveTransitionsReply);
     unary!(list_fence_enrollments, data_paths::LIST_FENCE_ENROLLMENTS, data::ListFenceEnrollmentsRequest, data::ListFenceEnrollmentsReply);
     unary!(swap_fence_lineage, data_paths::SWAP_FENCE_LINEAGE, data::SwapFenceLineageRequest, data::SwapFenceLineageReply);
@@ -368,8 +365,6 @@ where
         /// One page of the pool's fired, unclaimed row deadlines of one table and purpose under a row-key prefix.
         fired_deadlines, cell_paths::FIRED_DEADLINES, cell::FiredDeadlinesRequest, cell::FiredDeadlinesReply
     );
-    unary!(pending_owner_counter_wakes, cell_paths::PENDING_OWNER_COUNTER_WAKES,
-        cell::PendingOwnerCounterWakesRequest, cell::PendingOwnerCounterWakesPage);
     unary!(serving_scope, cell_paths::SERVING_SCOPE, cell::ServingScopeRequest, cell::ServingScopeReply);
     unary!(
         /// Whether the writer that serves a database continues the one that the caller knew.

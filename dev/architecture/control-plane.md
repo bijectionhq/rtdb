@@ -1309,7 +1309,7 @@ The digest shows that the order was written after the quarantine. That the holds
 Two other heads take an order without a fence, because nothing can suspend them either, and there the whole order of events is a premise.
 One has no head version left for a park. The other lost an erase entry, and its drop is refused if anything was committed under the epoch that it names.
 An ordered drop is refused while the database owes owner counters (`rtdb.multi/terminal-counters-pending`). Their receiver adds up a total over many databases, and nothing would tell it that a part is missing.
-The question comes before the suspension is marked, so the caller can resume the database, settle the counters and order the drop again.
+The question comes before the suspension is marked, so the caller can order the drop again, and state that the counters are given up. No request of the wire settles one.
 A counter that the caller parks or retires is no longer owed.
 Owed counters are reported, and they never decide over a deletion for good. The order can say that they are given up (`owed_counters_abandoned`, kept as `DropRecord.counters.abandoned`), and then nothing about them refuses it.
 Without that statement a drop is refused only if the counters were read and one is owed, or if the read failed in any way that does not say that the history is lost or damaged. An order can always be repeated with the statement, and the refusal names it.

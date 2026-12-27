@@ -157,7 +157,6 @@ pub(super) enum Needed {
     Nothing,
     OwnerFeeds,
     FamilySubjects,
-    OwnerCounters,
 }
 
 /// What a listener has beside the common features.
@@ -167,20 +166,18 @@ pub(super) enum Needed {
 pub(super) struct Listener {
     pub(super) owner_feeds: bool,
     pub(super) family_subjects: bool,
-    pub(super) owner_counters: bool,
 }
 
 /// Whether the listener serves the feature. It advertises the same ones that it lets a request require.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (needed is Nothing || needed is OwnerFeeds && listener.owner_feeds
-        || needed is FamilySubjects && listener.family_subjects || needed is OwnerCounters && listener.owner_counters),
+        || needed is FamilySubjects && listener.family_subjects),
 ))]
 pub(super) fn has(listener: Listener, needed: Needed) -> bool {
     match needed {
         Needed::Nothing => true,
         Needed::OwnerFeeds => listener.owner_feeds,
         Needed::FamilySubjects => listener.family_subjects,
-        Needed::OwnerCounters => listener.owner_counters,
     }
 }
 
@@ -257,75 +254,6 @@ pub(super) fn recovery_request(database: bool, named: bool, epoch: u64, challeng
     if epoch == 0 { return RecoveryRequest::Epoch; }
     if challenge != 32 { return RecoveryRequest::Challenge; }
     RecoveryRequest::Accept
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (epoch > 0 && cursor <= bound),
-))]
-// lean-link: data_call_step = RTDB.Read.DataAdmission.sweepScope
-pub(super) fn sweep_scope(epoch: u64, cursor: usize, bound: usize) -> bool {
-    epoch != 0 && cursor <= bound
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum SweepRequest {
-    InvalidWake,
-    InvalidScope,
-    Due(i64),
-}
-
-/// Check the wake first, even when the writer or continuation is invalid.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is InvalidWake <==> (wake is None || wake->0 < 0),
-    out is InvalidScope <==> wake is Some && wake->0 >= 0 && (epoch == 0 || cursor > bound),
-    out is Due <==> wake is Some && wake->0 >= 0 && epoch > 0 && cursor <= bound,
-    out matches SweepRequest::Due(at) ==> wake == Some(at),
-))]
-pub(super) fn sweep_request(wake: Option<i64>, epoch: u64, cursor: usize, bound: usize) -> SweepRequest {
-    let Some(at) = wake else { return SweepRequest::InvalidWake; };
-    if at < 0 { return SweepRequest::InvalidWake; }
-    if !sweep_scope(epoch, cursor, bound) { return SweepRequest::InvalidScope; }
-    SweepRequest::Due(at)
-}
-
-/// What a cursor of a counter sweep was sealed for, against the sweep that presents it.
-#[derive(Clone, Copy)]
-pub(super) struct Sweep {
-    pub(super) writer_epoch: u64,
-    pub(super) owner: u32,
-    pub(super) owner_epoch: u64,
-    pub(super) due_through: i64,
-}
-
-/// OwnerCounterCursor fields in wire order. The incarnation and exclusive address are opaque.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (Some(after), incarnation, sweep.writer_epoch, sweep.owner, sweep.owner_epoch, sweep.due_through),
-))]
-pub(super) fn write_sweep<I, A>(sweep: Sweep, incarnation: I, after: A) -> (Option<A>, I, u64, u32, u64, i64) {
-    (Some(after), incarnation, sweep.writer_epoch, sweep.owner, sweep.owner_epoch, sweep.due_through)
-}
-
-/// Only an absent cursor starts a sweep. A cursor without its address cannot do so.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> after is Some,
-    out matches Some((sweep, life, at)) ==> after == Some(at) && life == incarnation
-        && sweep.writer_epoch == writer_epoch && sweep.owner == owner
-        && sweep.owner_epoch == owner_epoch && sweep.due_through == due_through,
-))]
-pub(super) fn read_sweep<I, A>(
-    after: Option<A>, incarnation: I, writer_epoch: u64, owner: u32, owner_epoch: u64, due_through: i64,
-) -> Option<(Sweep, I, A)> {
-    let after = after?;
-    Some((Sweep { writer_epoch, owner, owner_epoch, due_through }, incarnation, after))
-}
-
-/// Whether a cursor goes on in this sweep. `same_life` says that both name one incarnation of the database.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_life && sealed == now)))]
-pub(super) fn sweeps_on(same_life: bool, sealed: Sweep, now: Sweep) -> bool {
-    same_life && sealed.writer_epoch == now.writer_epoch && sealed.owner == now.owner
-        && sealed.owner_epoch == now.owner_epoch && sealed.due_through == now.due_through
 }
 
 /// A release window can only tighten an existing cutoff on the same clock.
@@ -469,32 +397,6 @@ mod tests {
         assert_eq!(opening_ceiling(false, Some(7)), Ceiling::Skip);
         assert_eq!(opening_ceiling(true, Some(i64::MIN)), Ceiling::Announced(i64::MIN));
         assert_eq!(opening_ceiling(true, None), Ceiling::Sample);
-    }
-
-    #[test]
-    fn a_sweep_cursor_keeps_the_address_and_both_epochs() {
-        let sweep = Sweep { writer_epoch: 7, owner: 0, owner_epoch: u64::MAX, due_through: 0 };
-        let (after, life, writer, owner, epoch, due) = write_sweep(sweep, [3, 5], 13);
-        assert_eq!((after, life, writer, owner, epoch, due), (Some(13), [3, 5], 7, 0, u64::MAX, 0));
-        let (sealed, prior, address) = read_sweep(after, life, writer, owner, epoch, due).unwrap();
-        assert_eq!((prior, address), (life, 13));
-        assert!(sweeps_on(true, sealed, sweep));
-        assert!(!sweeps_on(false, sealed, sweep));
-        assert!(!sweeps_on(true, sealed, Sweep { writer_epoch: 8, ..sweep }));
-        assert!(!sweeps_on(true, sealed, Sweep { owner_epoch: 7, ..sweep }));
-        assert!(read_sweep(None::<u8>, life, writer, owner, epoch, due).is_none());
-    }
-
-    #[test]
-    fn a_sweep_requires_a_due_wake_before_the_writer_and_cursor_are_checked() {
-        use SweepRequest::*;
-        assert_eq!(sweep_request(None, 0, 9, 8), InvalidWake);
-        assert_eq!(sweep_request(Some(-1), 0, 9, 8), InvalidWake);
-        assert_eq!(sweep_request(Some(i64::MIN), 1, 0, 8), InvalidWake);
-        assert_eq!(sweep_request(Some(0), 0, 8, 8), InvalidScope);
-        assert_eq!(sweep_request(Some(0), 1, 9, 8), InvalidScope);
-        assert_eq!(sweep_request(Some(0), 1, 8, 8), Due(0));
-        assert_eq!(sweep_request(Some(i64::MAX), u64::MAX, 0, 0), Due(i64::MAX));
     }
 
     #[test]

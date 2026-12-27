@@ -147,13 +147,6 @@ impl DatabaseHandle {
         Ok((adapter_answer(receipt), seal))
     }
 
-    pub async fn redeem_adapter_conflict(
-        &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
-        deadline: Timestamp,
-    ) -> Result<rtdb_typed::reservation::Grant> {
-        self.writes.redeem_reservation_conflict(epoch, conflict, deadline).await
-    }
-
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.writes.adapter_handoff(from_epoch).await
     }

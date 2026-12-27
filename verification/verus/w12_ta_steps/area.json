@@ -31,7 +31,6 @@
     "proof::model_step::ungranted_is_uncovered": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::cell_resolution_kind": "rust/crates/tx/src/model/model_step.rs",
     "proof::service_step::call_dispatch_group": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::service_step::owner_counter_wakes_valid": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::service_step::rotation_from_version_valid": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::service_step::rotation_cancel_outcome": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::service_step::watch_command_is_too_large": "rust/crates/adapter-server/src/cell/service/service_step.rs",
@@ -333,23 +332,6 @@
         {
           "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
           "function": "call_dispatch_group",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_owner_counter_wakes_allows_zero_epoch": {
-      "defect": "owner_counter_wakes_valid allows writer_epoch == 0.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "find": "    writer_epoch > 0 && continuation_len <= max_cursor_bytes",
-          "replace": "    continuation_len <= max_cursor_bytes"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "function": "owner_counter_wakes_valid",
           "category": "postcondition not satisfied"
         }
       ]

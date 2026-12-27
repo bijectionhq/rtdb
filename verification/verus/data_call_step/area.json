@@ -1,13 +1,12 @@
 {
-  "summary": "What the data service decides about a call beside its port: which certificate of the writer a read carries, how a reply leaves, which features the listener serves, when a suspended head is read from the parked one, and which pages and cursors a sweep takes.",
+  "summary": "What the data service decides about a call beside its port: which certificate of the writer a read carries, how a reply leaves, which features the listener serves, and when a suspended head is read from the parked one.",
   "caller_sources": [
     "rust/crates/adapter-server/src/ingress.rs",
     "rust/crates/adapter-server/src/data/service.rs",
     "rust/crates/adapter-server/src/data/service/family.rs",
     "rust/crates/adapter-server/src/data/service/fences.rs",
     "rust/crates/adapter-server/src/data/service/page_release.rs",
-    "rust/crates/adapter-server/src/data/service/recovery.rs",
-    "rust/crates/adapter-server/src/data/service/owner_counters.rs"
+    "rust/crates/adapter-server/src/data/service/recovery.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -37,20 +36,11 @@
     "proof::call_step::reads_parked": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::enters_scoped": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::page_fits": "rust/crates/adapter-server/src/data/service/call_step.rs",
-    "proof::call_step::sweep_scope": "rust/crates/adapter-server/src/data/service/call_step.rs",
-    "proof::call_step::sweep_request": "rust/crates/adapter-server/src/data/service/call_step.rs",
-    "proof::laws::a_full_sweep_cursor_keeps_the_wake": "verification/verus/data_call_step/laws.rs",
-    "proof::call_step::write_sweep": "rust/crates/adapter-server/src/data/service/call_step.rs",
-    "proof::call_step::read_sweep": "rust/crates/adapter-server/src/data/service/call_step.rs",
-    "proof::laws::sweep_round_trip": "verification/verus/data_call_step/laws.rs",
-    "proof::laws::sweep_reencodes": "verification/verus/data_call_step/laws.rs",
-    "proof::call_step::sweeps_on": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::only_a_peer_certifies": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_signed_cut_was_asked_for": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_page_leaves_under_its_grant": "verification/verus/data_call_step/laws.rs",
     "proof::laws::a_read_at_an_epoch_wants_its_writer": "verification/verus/data_call_step/laws.rs",
     "proof::laws::another_pool_enters_by_scope_alone": "verification/verus/data_call_step/laws.rs",
-    "proof::laws::a_sweep_does_not_outlive_its_epoch": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::time_left": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::opening": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::lane_named": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -67,26 +57,6 @@
       "defect": "The opening page substitutes a local keeper sample for the origin round.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"Some(hi) => Ceiling::Announced(hi),","replace":"Some(_) => Ceiling::Sample,"}],
       "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"opening_ceiling","category":"postcondition not satisfied"}]
-    },
-    "sweep_loses_address": {
-      "defect": "The next cursor omits its exclusive address.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"    (Some(after), incarnation, sweep.writer_epoch,","replace":"    (None, incarnation, sweep.writer_epoch,"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"write_sweep","category":"postcondition not satisfied"}]
-    },
-    "sweep_defaults_owner": {
-      "defect": "A sealed cursor for a distinct owner is attributed to Home.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"Some((Sweep { writer_epoch, owner, owner_epoch, due_through }, incarnation, after))","replace":"Some((Sweep { writer_epoch, owner: 0, owner_epoch, due_through }, incarnation, after))"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"read_sweep","category":"postcondition not satisfied"}]
-    },
-    "sweep_uses_an_absent_writer": {
-      "defect": "A full continuation passes without a writer epoch.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"epoch != 0 && cursor <= bound","replace":"cursor <= bound"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"sweep_scope","category":"postcondition not satisfied"}]
-    },
-    "sweep_moves_the_wake": {
-      "defect": "A positive due time is silently moved to zero.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"    SweepRequest::Due(at)\n}","replace":"    SweepRequest::Due(0)\n}"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"sweep_request","category":"postcondition not satisfied"}]
     },
     "charge_queries_as_cursors": {
       "defect": "The caller reserves only the continuation rate for the expanded query.",
@@ -361,40 +331,6 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "function": "page_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_sweep_goes_on_under_another_owner_epoch": {
-      "defect": "A cursor of an earlier tenure of the owner goes on.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "find": "        && sealed.owner_epoch == now.owner_epoch && sealed.due_through",
-          "replace": "        && sealed.due_through"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "function": "sweeps_on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_sweep_goes_on_after_a_rebirth": {
-      "defect": "A cursor of another incarnation of the database goes on.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "find": "    same_life && sealed.writer_epoch",
-          "replace": "    sealed.writer_epoch"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "function": "sweeps_on",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::call_step::{carried, enters_scoped, leaves, reads_parked, sweeps_on, Carried, Leaves, ReplyKind, Sweep, Values};
+use crate::call_step::{carried, enters_scoped, leaves, reads_parked, Carried, Leaves, ReplyKind, Values};
 
 verus! {
 
@@ -87,45 +87,6 @@ pub(crate) fn a_read_at_an_epoch_wants_its_writer(suspended: bool, head: bool, c
 /// A request through another pool without the scope of an owner gets in nowhere.
 pub(crate) fn another_pool_enters_by_scope_alone() {
     let out = enters_scoped(true, false);
-    assert(!out);
-}
-
-/// A full cursor at the first positive writer keeps the wake, including zero.
-pub(crate) fn a_full_sweep_cursor_keeps_the_wake(wake: i64, bound: usize)
-    requires wake >= 0,
-{
-    let request = crate::call_step::sweep_request(Some(wake), 1, bound, bound);
-    assert(request == crate::call_step::SweepRequest::Due(wake));
-}
-
-/// M59 for the sweep cursor fields before protobuf serialization and authenticated sealing.
-pub(crate) fn sweep_round_trip<I, A>(sweep: Sweep, incarnation: I, after: A) {
-    let (at, life, writer, owner, epoch, due) = crate::call_step::write_sweep(sweep, incarnation, after);
-    let opened = crate::call_step::read_sweep(at, life, writer, owner, epoch, due);
-    assert(opened == Some((sweep, incarnation, after)));
-    if let Some((sealed, _, _)) = opened {
-        let resumes = sweeps_on(true, sealed, sweep);
-        assert(resumes);
-    }
-}
-
-pub(crate) fn sweep_reencodes<I, A>(
-    after: Option<A>, incarnation: I, writer: u64, owner: u32, epoch: u64, due: i64,
-) {
-    let opened = crate::call_step::read_sweep(after, incarnation, writer, owner, epoch, due);
-    if let Some((sweep, life, at)) = opened {
-        let fields = crate::call_step::write_sweep(sweep, life, at);
-        assert(fields == (after, incarnation, writer, owner, epoch, due));
-    } else {
-        assert(after is None);
-    }
-}
-
-/// A cursor of an earlier writer epoch starts the sweep anew.
-pub(crate) fn a_sweep_does_not_outlive_its_epoch(sealed: Sweep, now: Sweep)
-    requires sealed.writer_epoch != now.writer_epoch || sealed.owner_epoch != now.owner_epoch,
-{
-    let out = sweeps_on(true, sealed, now);
     assert(!out);
 }
 

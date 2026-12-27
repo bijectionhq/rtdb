@@ -1662,7 +1662,7 @@ This section records how release is gated, the endgame in which every release sp
   - `SealsAfter`, `RestoreChain`, `ServingScope` and each confirmed scope use `BoundHeads::directory_release` after the observation, including any recovery coverage.
     It confirms the pool and obtains the current database permit or whole configured grant.
     `ForkFilterOpening` rechecks the child's pool and takes the child's birth key only for a member that the audience of the child admits, or that of its parent before the attach.
-  - `WakeupDebt`, `PendingRowDues` (including restored and redacted results) and `PendingOwnerCounterWakes` consume `BoundHeads::sealed_read_release` after the read and its scope checks.
+  - `WakeupDebt` and `PendingRowDues` (including restored and redacted results) consume `BoundHeads::sealed_read_release` after the read and its scope checks.
     `ListFenceEnrollments` reports disposal observed at database heads, so it revalidates the principal and releases the listing under the same stable actor that selected the lineage.
   - `ArmedDeadlines` and `FiredDeadlines` check the admitted pool and every disclosed database birth again after selection.
     Even an empty page needs a directory release.
@@ -1675,7 +1675,7 @@ This section records how release is gated, the endgame in which every release sp
     `DataService::released_directory` spends the release through `released_reply` after evidence validation.
   - `RestorableFloorsAdvanced` and `RetainedFloorAdvanced` from the joint release of the interest authorities that `BoundHeads::floors_sealer` admits after the observation.
     `FeedPort::floor_delivery` selects one admitting capability's pool signer when available and retains every admitting authority's window.
-  - The writer-port unary reads (`ReadFences`, `OwnerCounterPage`, `LookupReactionLane`, `LookupReactionLayout`), from `ReadCall::answer_release` after the capture.
+  - The writer-port unary reads (`ReadFences`, `LookupReactionLane`, `LookupReactionLayout`), from `ReadCall::answer_release` after the capture.
     `unary_writer_read` accepts only a `UnaryAnswer`, and `ReadRecoveryCertificate` returns no answer.
     A reply relayed from a peer writer carries the witness its origin took for it (`UnaryAnswer::relay_cutoff`, then `origin_witness`).
     The relaying hop judges that witness from its own anchor, spends the resulting release on the call's egress (`RelayAnswer`), and forwards the witness only on a routed call.

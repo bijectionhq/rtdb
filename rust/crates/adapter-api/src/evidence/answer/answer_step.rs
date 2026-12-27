@@ -12,8 +12,6 @@ verus! {
 /// The digests that a claim names: its scope, what was asked, and the whole answer.
 pub(crate) open spec fn digests() -> int { 3 }
 
-pub(crate) open spec fn counters_mark(shown: bool) -> u8 { if shown { 1 } else { 0 } }
-
 }
 
 /// The items of the array that a claim is written as: the activation of its signer, and its digests.
@@ -32,10 +30,4 @@ pub(super) fn is_claim(items: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as int == length as int))]
 pub(super) fn part_word(length: usize) -> u64 {
     length as u64
-}
-
-/// The byte that says whether a page of the pool feed also shows the counters of its owner.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == counters_mark(shown)))]
-pub(super) fn counters_byte(shown: bool) -> u8 {
-    if shown { 1 } else { 0 }
 }

@@ -143,8 +143,6 @@ fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), St
         Some(Op::ConfirmFences(wire)) => {
             super::fences::confirm(wire)?;
         }
-        Some(Op::AddOwnerCounter(wire)) => { super::owner_counter::add_from_wire(wire)?; }
-        Some(Op::SettleOwnerCounter(wire)) => { super::owner_counter::settlement_from_wire(wire)?; }
         Some(Op::LineageStamp(wire)) => {
             super::fences::stamp_write(wire)?;
         }

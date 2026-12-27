@@ -134,12 +134,6 @@ fn all_reasons() -> Vec<Reason> {
         Reason::LeadsTooFar(Empty {}),
         Reason::AssertFailed(refusal::AssertFailed {
             guard_index: Some(0),
-            dedicated_turn: Some(proto::DedicatedTurnGrant {
-                ticket: Some(proto::DedicatedTurnTicket {
-                    database_id: Bytes::from_static(&[9; 16]), sequence: 4, lapse_micros: Some(30),
-                }),
-                lease_micros: 10,
-            }),
             competitor_version: None,
         }),
         Reason::KeyConflict(Empty {}),

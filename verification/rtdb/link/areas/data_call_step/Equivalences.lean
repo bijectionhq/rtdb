@@ -22,11 +22,6 @@ theorem no_unscoped_forwarding (crossPool : Bool) :
   rw [link_enters_scoped]
   exact RTDB.Read.DataAdmission.missing_owner_stays_local
 
-theorem link_sweep_scope (epoch cursor bound : Nat) :
-    sweep_scope epoch cursor bound ↔ RTDB.Read.DataAdmission.sweepScope epoch cursor bound := by
-  unfold sweep_scope RTDB.Read.DataAdmission.sweepScope
-  omega
-
 theorem link_is_of_database (valid : Bool) (expected : Option Bool) :
     is_of_database valid expected ↔ RTDB.Read.DataAdmission.surviving valid expected := by
   simp [is_of_database, RTDB.Read.DataAdmission.surviving]
@@ -54,9 +49,6 @@ theorem surviving_prefix {marker cap horizon : Option Nat} {database time valid 
 #print axioms surviving_prefix
 #print axioms link_enters_scoped
 #print axioms no_unscoped_forwarding
-#print axioms link_sweep_scope
-#print axioms RTDB.Read.DataAdmission.full_sweep_cursor
-#print axioms RTDB.Read.DataAdmission.no_writer_admits_an_oversized_sweep_cursor
 #print axioms link_revision_set_admits
 #print axioms RTDB.Read.DataAdmission.a_malformed_commit_blocks_the_set
 #print axioms RTDB.Read.DataAdmission.adding_a_new_build

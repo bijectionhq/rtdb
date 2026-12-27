@@ -29,7 +29,6 @@ macro_rules! verbs {
 
 verbs! {
     ReadFences,
-    OwnerCounterPage,
     ObserveTransitions,
     ListFenceEnrollments,
     SwapFenceLineage,
@@ -84,7 +83,6 @@ verbs! {
     FeedPosition,
     PoolWatch,
     ArmedDeadlines,
-    PendingOwnerCounterWakes,
     FiredDeadlines,
     ServingScope,
     WriterContinuation,

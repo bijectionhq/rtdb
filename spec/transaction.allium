@@ -281,7 +281,7 @@
 -- The listener's admission reads that deadline once for every admitted Data, Cell, Admin and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
 -- The `statementTimeout` of the node ends each native Query and Transact and each Flight SQL statement in the same way, counted from the arrival of the request head and through the last row of the answer; the shorter of it and the call's own deadline ends the call.
 -- A watch, a change feed, the lookup of a receipt, a login and every typed Data call run no statement, and that time never ends them.
--- The `typedReadTimeout` of the node ends each typed Data call that reads rows and answers: a Read, a join plan, a sealed read, a family member page, a placement and its census, a page of owner counters and the lookups of a wakeup. The default is five minutes and it cannot be switched off, because such a call holds memory, its cut and a scan permit until it ends, and its caller may state no deadline.
+-- The `typedReadTimeout` of the node ends each typed Data call that reads rows and answers: a Read, a join plan, a sealed read, a family member page, a placement and its census and the lookups of a wakeup. The default is five minutes and it cannot be switched off, because such a call holds memory, its cut and a scan permit until it ends, and its caller may state no deadline.
 -- It counts like the statement time, from the arrival of the request head through the last page of the answer, and the shorter of it and the call's own deadline ends the call. The refusal has the code `rtdb.adapter/read-time`, `DEADLINE_EXCEEDED` and `NOT_APPLIED`.
 -- A family scan ends after its own time. A typed feed and a typed write have no limit of the node.
 -- An answer that always has its next part ready ends there as well.
@@ -894,8 +894,8 @@ rule CommitTransaction {
 -- The deciding writer's failed guard evidence binds database, caller, read scope, incarnation, predecessor and conflicting attempt.
 -- The journal consumes that identity in the same record as the ordered grant and its charged lease.
 -- A failed publication uses the guard from the exact assembled manifest it judged, including a common guard from a staged part.
--- On a successful grant after AssertFailed, the reply includes its durable ticket and admitted lease duration.
--- The client passes the ticket unchanged in the next attempt.
+-- A grant returns its durable ticket and admitted lease duration, and the next attempt passes the ticket unchanged.
+-- No request of the wire asks for a grant or carries a ticket.
 -- The lease is also bounded by an earlier submission deadline or workload grant expiry.
 -- A grant receipt survives settlement and lapse, including checkpoint and replay, and replaying its redemption cannot reopen the turn.
 -- Shared databases refuse a dedicated ticket or request to reserve a turn before consulting the ordering journal.
@@ -2481,6 +2481,7 @@ rule RefuseIncompatibleDefinition {
 
 -- === R126 deciding-owner counters ===
 --
+-- No request of the wire adds, settles or reads a counter, and no page of the pool feed names one.
 -- The selected arm's valid blind adds fold in the same ordered record as its row effects and retry receipt.
 -- The counter address is the logical database, deciding owner, writer tenure, stable actor, window end and opaque metering scope.
 -- The caller chooses the scope, and no erase reaches it. It must therefore hold no row key, no name and nothing else about a person, and no unkeyed hash of one. Nothing refuses such a scope.
@@ -2488,7 +2489,6 @@ rule RefuseIncompatibleDefinition {
 -- An add names no actor and takes its caller's, so nobody raises, closes or uses up the counter of another actor.
 -- A caller without a stable actor adds to no counter.
 -- Every delegate of one actor shares that actor's counters.
--- The sweep page names the actor of each counter to an unrestricted reader alone, and a settlement repeats that name.
 -- One actor holds at most 1024 pending counters in a database, and an add that would open another is refused Busy.
 -- A replay does not ask that bound again.
 -- A stored counter without an actor belongs to a superseded schema identity.
@@ -2499,12 +2499,9 @@ rule RefuseIncompatibleDefinition {
 -- Adds must order before the window end and agree on the counter's closure time.
 --
 -- A counter becomes deliverable under an authenticated time floor through its closure instant, or when its original tenure seals.
--- A bounded sweep admits one current serving owner and reads a bounded number of addresses even when every address is open or retired.
--- A sweep selects counters due through the wake deadline while using only the authenticated time floor for closure.
--- The sweep continuation binds the database incarnation, both the serving and owner tenures, and the wake deadline.
+-- A page of due counters reads a bounded number of addresses even when every address is open or retired.
+-- It selects counters due through the wake deadline while using only the authenticated time floor for closure.
 -- An empty page with a continuation leaves more addresses to visit.
--- The committed keeper feed exposes the owner's earliest owed deadline to the subscriber.
--- Recovery pages the same durable pending ranges, including after a feed gap.
 -- A counter's first wake is owed by its append and a retry wakes at its ordered deadline.
 --
 -- The successor of a declared loss takes over each counter that the lost database owed at the birth cut, and so does a regional replacement.

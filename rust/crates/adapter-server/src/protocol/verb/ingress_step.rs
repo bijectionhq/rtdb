@@ -261,7 +261,6 @@ pub(crate) fn key_claim(keyed: bool, sent: bool) -> KeyClaim {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum WriterRead {
     ReadFences,
-    OwnerCounterPage,
     ObserveTransitions,
     LookupReactionLane,
     LookupReactionLayout,
@@ -272,7 +271,6 @@ pub(crate) enum WriterRead {
 pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
     match read {
         WriterRead::ReadFences => Verb::ReadFences,
-        WriterRead::OwnerCounterPage => Verb::OwnerCounterPage,
         WriterRead::ObserveTransitions => Verb::ObserveTransitions,
         WriterRead::LookupReactionLane => Verb::LookupReactionLane,
         WriterRead::LookupReactionLayout => Verb::LookupReactionLayout,
@@ -284,7 +282,7 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns needs_witness(verb)))]
 pub(crate) fn needs_witness(verb: Verb) -> bool {
     match verb {
-        Verb::Read | Verb::PlaceCensus | Verb::ReadFences | Verb::OwnerCounterPage
+        Verb::Read | Verb::PlaceCensus | Verb::ReadFences
         | Verb::ObserveTransitions | Verb::LookupReactionLane
         | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,
         Verb::ListFenceEnrollments | Verb::SwapFenceLineage | Verb::ReadFenceActor
@@ -298,7 +296,7 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
         | Verb::ResolveFenceActor | Verb::RebuildFenceRegisters | Verb::ReadFenceRebuild
         | Verb::DisposeFenceRebuildMember | Verb::WatchSession | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
         | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::RotateGrantRoot | Verb::FeedPosition | Verb::PoolWatch
-        | Verb::ArmedDeadlines | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines
+        | Verb::ArmedDeadlines | Verb::FiredDeadlines
         | Verb::ServingScope | Verb::WriterContinuation | Verb::Route | Verb::DatabaseEnd | Verb::RetirePool | Verb::RouteChanges
         | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes | Verb::Create | Verb::Drop | Verb::Fork
         | Verb::DiscardFork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::Suspend
@@ -415,7 +413,7 @@ mod tests {
     #[test]
     fn a_writer_read_has_the_verb_of_its_name() {
         for read in [
-            WriterRead::ReadFences, WriterRead::OwnerCounterPage, WriterRead::ObserveTransitions,
+            WriterRead::ReadFences, WriterRead::ObserveTransitions,
             WriterRead::LookupReactionLane, WriterRead::LookupReactionLayout, WriterRead::ReadRecoveryCertificate,
         ] {
             assert_eq!(format!("{read:?}"), format!("{:?}", writer_read_verb(read)));

@@ -40,7 +40,6 @@ pub const DATABASE_END_VECTORS: &str = include_str!("../../adapter-api/testdata/
 /// Cases that require a hosted fixture alongside the portable vector corpus.
 #[derive(Clone, Copy, Debug)]
 pub enum HostedCase {
-    OwnerCounter,
     ReadRequestBytes,
     ByteBudgetedSelectors,
     /// Owner, lineage and placement scope of hosted dues; the embedded engine has no placement to address.
@@ -64,8 +63,8 @@ pub enum HostedCase {
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 14] = [
-        Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::ErasedAddress,
+    pub const ALL: [Self; 13] = [
+        Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::ErasedAddress,
         Self::RefusalQueryWork, Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
         Self::OrderedUnitBindingProposals, Self::UnitBindingLineage, Self::UnitBindingAdoption,
         Self::FamilySubjectHits, Self::FamilyMemberRelay,
@@ -79,7 +78,6 @@ impl HostedCase {
 
     pub const fn features(self) -> &'static [&'static str] {
         match self {
-            Self::OwnerCounter => &[rtdb_typed::owner_counter::FEATURE],
             Self::ReadRequestBytes => &["typed.read-request-bytes"],
             Self::ByteBudgetedSelectors => &["typed.byte-budgeted-selectors"],
             Self::DueScope => &["typed.pending-dues-scope", "typed.row-due-owner-lineage"],

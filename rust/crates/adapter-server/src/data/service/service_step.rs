@@ -104,15 +104,6 @@ pub fn certify_read_index_admitted(relayed: bool, has_routing: bool) -> CertifyA
     }
 }
 
-/// Whether a pool listener supports an optional heads-backed capability (owner feeds or counters).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (is_pool && heads_support),
-))]
-pub fn listener_heads_feature_supported(is_pool: bool, heads_support: bool) -> bool {
-    is_pool && heads_support
-}
-
 /// Whether a relayed page's database id agrees with the certified basis (when one was supplied).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

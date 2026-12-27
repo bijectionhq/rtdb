@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WATCH_REPLY_RESERVE_OVERHEAD: usize = 512;
 
-/// Dispatch group partitioning the 33 `CellCall` RPCs into bounded routing tables.
+/// Dispatch group partitioning the 32 `CellCall` RPCs into bounded routing tables.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -43,43 +43,30 @@ pub enum WatchFrameDelivery {
     Released,
 }
 
-/// Maps a dense `CellCall` ordinal (`0..33`) to its bounded dispatch group.
+/// Maps a dense `CellCall` ordinal (`0..32`) to its bounded dispatch group.
 #[cfg_attr(verus_keep_ghost, verus_spec(group =>
     ensures
         group is PublicAndWatch <==> ordinal <= 2u8,
         group is DirectoryCore <==> (ordinal >= 3u8 && ordinal <= 8u8),
-        group is DirectoryControl <==> (ordinal >= 9u8 && ordinal <= 14u8),
-        group is DirectoryRouting <==> (ordinal >= 15u8 && ordinal <= 19u8),
-        group is LifecycleCore <==> (ordinal >= 20u8 && ordinal <= 26u8),
-        group is LifecycleControl <==> ordinal >= 27u8,
+        group is DirectoryControl <==> (ordinal >= 9u8 && ordinal <= 13u8),
+        group is DirectoryRouting <==> (ordinal >= 14u8 && ordinal <= 18u8),
+        group is LifecycleCore <==> (ordinal >= 19u8 && ordinal <= 25u8),
+        group is LifecycleControl <==> ordinal >= 26u8,
 ))]
 pub fn call_dispatch_group(ordinal: u8) -> CellDispatchGroup {
     if ordinal <= 2 {
         CellDispatchGroup::PublicAndWatch
     } else if ordinal <= 8 {
         CellDispatchGroup::DirectoryCore
-    } else if ordinal <= 14 {
+    } else if ordinal <= 13 {
         CellDispatchGroup::DirectoryControl
-    } else if ordinal <= 19 {
+    } else if ordinal <= 18 {
         CellDispatchGroup::DirectoryRouting
-    } else if ordinal <= 26 {
+    } else if ordinal <= 25 {
         CellDispatchGroup::LifecycleCore
     } else {
         CellDispatchGroup::LifecycleControl
     }
-}
-
-/// Whether `PendingOwnerCounterWakesRequest` carries a non-zero writer epoch and bounded cursor.
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        valid == (writer_epoch > 0u64 && continuation_len <= max_cursor_bytes),
-))]
-pub fn owner_counter_wakes_valid(
-    writer_epoch: u64,
-    continuation_len: usize,
-    max_cursor_bytes: usize,
-) -> bool {
-    writer_epoch > 0 && continuation_len <= max_cursor_bytes
 }
 
 /// Whether `RotateGrantRootRequest.from_version` is strictly positive.

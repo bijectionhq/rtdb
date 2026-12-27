@@ -49,7 +49,6 @@
     "proof::pool_watch_step::split_children": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::resumed_writer_bound": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::split_roster": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::pool_watch_step::counter_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::retry_limit": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::due_limit": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -582,23 +581,6 @@
       "defect": "The checkpoint supplies the expected position on a different chain.",
       "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"through == at && same_chain && sealed","replace":"through == at && sealed"}],
       "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"checkpoint_at","category":"postcondition not satisfied"}]
-    },
-    "w13_c10_pool_watch_counter_scope": {
-      "defect": "counter_scope returns `None` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "find": "    if committed { scope } else { None }\n}",
-          "replace": "    None\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-          "function": "counter_scope",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "w13_c10_pool_watch_transport_fits": {
       "defect": "transport_fits returns `length < limit` instead of enforcing its decision rule.",

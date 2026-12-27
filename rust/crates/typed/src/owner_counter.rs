@@ -28,7 +28,6 @@ impl Add {
     }
 }
 
-pub const FEATURE: &str = "typed.owner-counters";
 pub const PAGE_SIZE: usize = 64;
 /// The counters that one actor may hold pending in one database.
 pub const MAX_ACTOR_COUNTERS: usize = 1024;

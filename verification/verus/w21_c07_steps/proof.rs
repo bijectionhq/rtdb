@@ -40,9 +40,6 @@ pub mod fence { pub use crate::actor::{FenceActor, actors_are_ordered}; }
 pub mod address;
 #[path = "../../../rust/crates/typed/src/owner_counter/admission.rs"]
 mod counter_admission;
-pub mod owner_counter { pub use crate::address::Tenure; }
-#[path = "../../../rust/crates/adapter-api/src/typed/owner_counter/identity.rs"]
-mod counter_identity;
 
 #[path = "../../../rust/crates/cell-records/src/records/drop/drop_step.rs"]
 mod drop_step;

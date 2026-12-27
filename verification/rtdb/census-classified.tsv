@@ -17,7 +17,7 @@ rust/crates/adapter-api/src/evidence/answer.rs	decode_cbor	shell	reads the items
 rust/crates/adapter-api/src/evidence/answer.rs	digest	shell	hashes each part behind its length; answer_step::part_word gives the word
 rust/crates/adapter-api/src/evidence/answer.rs	encode_cbor	shell	writes the four items of a claim; answer_step::claim_items counts them
 rust/crates/adapter-api/src/evidence/answer.rs	pending	shell	gathers what the statement over a pending erase binds
-rust/crates/adapter-api/src/evidence/answer.rs	pool_watch	shell	gathers what the statement over a page binds; answer_step::counters_byte marks the counters
+rust/crates/adapter-api/src/evidence/answer.rs	pool_watch	shell	gathers what the statement over a page binds
 rust/crates/adapter-api/src/evidence/answer.rs	register	shell	gathers what the statement over a register binds
 rust/crates/adapter-api/src/evidence/answer.rs	seal_pending	shell	signs the statement over the answer and keeps its seal
 rust/crates/adapter-api/src/evidence/answer.rs	seal_pool_page	shell	signs the statement over the page and keeps its seal; open callees: pool_watch (this file)
@@ -750,12 +750,6 @@ rust/crates/adapter-api/src/typed/outcome.rs	cancelled	shell	maps the fields of 
 rust/crates/adapter-api/src/typed/outcome.rs	edited	shell	maps the fields of a deadline edit; a missing outcome is refused
 rust/crates/adapter-api/src/typed/outcome.rs	fixed	shell	converts bytes into an array of the width that the caller asks for
 rust/crates/adapter-api/src/typed/outcome.rs	minimum	shell	maps the wire arm of a deadline minimum; an unspecified or unknown one is refused
-rust/crates/adapter-api/src/typed/owner_counter.rs	add_from_wire	shell	copies the key and asks checked_addition to admit the result of typed validation
-rust/crates/adapter-api/src/typed/owner_counter.rs	add_to_wire	shell	copies scope bytes and packs the window, close time and amount from add_fields
-rust/crates/adapter-api/src/typed/owner_counter.rs	address_from_wire	shell	fixed widths use try_into and read_identity checks tenure after Key::valid from typed/src/owner_counter.rs, which remains open
-rust/crates/adapter-api/src/typed/owner_counter.rs	address_to_wire	shell	packs the key and the tenure and actor fields of write_identity into the protobuf
-rust/crates/adapter-api/src/typed/owner_counter.rs	settlement_from_wire	shell	decodes required fields and translates settle refusals after typed validation
-rust/crates/adapter-api/src/typed/owner_counter.rs	settlement_to_wire	shell	maps the outcome payload and packs the explicit owner and required envelope
 rust/crates/adapter-api/src/typed/purge.rs	admit_wire	shell	decodes once and delegates physical admission to PurgeEvidence::report_at
 rust/crates/adapter-api/src/typed/purge.rs	discharge_from_wire	shell	maps each wire discharge to its variant
 rust/crates/adapter-api/src/typed/purge.rs	discharge_to_wire	shell	names each discharge on the wire
@@ -866,8 +860,6 @@ rust/crates/adapter-api/src/typed/submit.rs	column_type_of	shell	certified: vect
 rust/crates/adapter-api/src/typed/submit.rs	commit_term	shell	builds one commit term
 rust/crates/adapter-api/src/typed/submit.rs	condition_to_wire	shell	maps each kind of condition to its wire kind
 rust/crates/adapter-api/src/typed/submit.rs	deadline_to_wire	shell	maps each deadline edit to its wire kind
-rust/crates/adapter-api/src/typed/submit.rs	dedicated_turn_from_wire	shell	Projects the fixed-width owner and wire fields into open_ticket and constructs its admitted ticket.
-rust/crates/adapter-api/src/typed/submit.rs	dedicated_turn_to_wire	shell	Copies the issued owner, sequence and lapse from ticket_fields to protobuf.
 rust/crates/adapter-api/src/typed/submit.rs	enrollment_to_wire	shell	copies an interest to the wire, with its key where it has one
 rust/crates/adapter-api/src/typed/submit.rs	erase_to_wire	shell	certified: reach decides whether a hold spares rows; copies the erasure to the wire
 rust/crates/adapter-api/src/typed/submit.rs	generation_unit_to_wire	shell	certified: unit_form gives the form; copies it to the wire
@@ -1195,11 +1187,6 @@ rust/crates/adapter-server/src/cell/heads/route/footprint.rs	retained_history_fl
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	seal	shell	seals with the signer, if one is held
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	seal_retained	shell	seals with the signer, if one is held
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	told_bound	shell	gives each bound its wire form and reason
-rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	counter_archive	shell	opens the owner archive through the installed sealed reader and maps the storage error
-rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	incomplete	shell	constructs the typed IncompleteHistory refusal for an unreadable wake cursor or binding
-rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	pending_owner_counter_wakes	shell	Opens and seals archive cursors under counter_reach, counter_writer and counter_resume, then checks the serving epoch and confirm_reader before release
-rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	wake_page	shell	unpacks the scope and reads the home tenure due time only on the visit selected by owner_counters_step::visits_home
-rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	watch_wakes	shell	reads admitted scopes and owner archives, forwarding reader, pool, visit budget, writer and recovery clipping to owner_counters_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	admit	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	admit_authority	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	admit_held_witness	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -1251,7 +1238,6 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	advance_cursor	she
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	apply_feed_change	shell	checks read authority and needs_audience, opens the cursor and birth evidence, then publishes under the rechecked capability and passes the page verdict to notify_due
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	cell_item_bytes_refusal	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	check_transport	shell	maps the transport limit and first-item verdict to a feed refusal
-rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	counter_scopes	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	cursor	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	cursor_head	shell	reopens typed head fields through cursor_scope, open_terminal and bounded distinct split checks, validates genesis and delegates authentication to verify_head at the recorded cut
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	database_cursors	shell	assembles directory feed fields and maps keeper results to wire answers
@@ -1529,7 +1515,6 @@ rust/crates/adapter-server/src/cell/service.rs	lookup_cell_call	shell	Cell gRPC 
 rust/crates/adapter-server/src/cell/service.rs	next	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	open_watch_subscription	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	parse_rotation	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	pending_owner_counter_wakes	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	pool_envelope	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	pool_watch	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	refusal	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
@@ -1551,7 +1536,6 @@ rust/crates/adapter-server/src/cell/service.rs	watch_reply	shell	Cell gRPC servi
 rust/crates/adapter-server/src/cell/service.rs	watch_session	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	write_state	shell	write_of decides
 rust/crates/adapter-server/src/cell/service.rs	writer_continuation	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/data/adapter.rs	add_conflict_reservation	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	admit_census_footprint	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	admit_change	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	admit_describe	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -1616,7 +1600,6 @@ rust/crates/adapter-server/src/data/adapter.rs	release_feed_pin	shell	runs the c
 rust/crates/adapter-server/src/data/adapter.rs	right_of	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	scope_at	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	scoped_pin_account	shell	builds the value from its own arguments
-rust/crates/adapter-server/src/data/adapter.rs	seal_failed_guard	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	seal_purged_outcome	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	seal_receipt	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	serving	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -1626,7 +1609,7 @@ rust/crates/adapter-server/src/data/adapter.rs	span_for_guard	shell	thin adapter
 rust/crates/adapter-server/src/data/adapter.rs	submit	shell	obtains the caller permits, runs submit_bound and checks the original erasure basis and live writer and reader only for an eligible refusal_work report
 rust/crates/adapter-server/src/data/adapter.rs	submit_admission	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	submit_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-server/src/data/adapter.rs	submit_decided	shell	binds submit_actor, submission_epochs and requires_turn to the ordered writer call and dispatches submit_failure before exact receipt disclosure and conflict redemption
+rust/crates/adapter-server/src/data/adapter.rs	submit_decided	shell	binds submit_actor and submission_epochs to the ordered writer call and dispatches submit_failure before exact receipt disclosure
 rust/crates/adapter-server/src/data/adapter.rs	submit_grant	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	submit_receipt	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	suspended_reader	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -1809,7 +1792,6 @@ rust/crates/adapter-server/src/data/service.rs	set_relay_witness	shell	thin data
 rust/crates/adapter-server/src/data/service.rs	statement_time	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	stopped	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	submit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	supports_owner_counters	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	supports_owner_feeds	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	to_wire_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	unbound	shell	builds the value from its own arguments
@@ -1883,7 +1865,6 @@ rust/crates/adapter-server/src/data/service/fences.rs	read_fence_actor	shell	Rea
 rust/crates/adapter-server/src/data/service/fences.rs	read_fences	shell	Decodes identifiers, invokes the confirmed read and releases a reply accepted by reply_fits.
 rust/crates/adapter-server/src/data/service/fences.rs	swap_fence_lineage	shell	the authority permits the swap; one call carries it out; open callees: unary_request (adapter-server/src/data/service/unary.rs), lineage_name (adapter-server/src/protocol/fences.rs), fence_actor (adapter-server/src/data/service.rs), run_until (adapter-server/src/data/service.rs), fence_ledger_name (adapter-server/src/cell/heads/route.rs), writer (adapter-server/src/data/service.rs), permit_change (adapter-server/src/data/adapter.rs), permit_lineage_swap (adapter-server/src/data/adapter.rs), check (adapter-server/src/data/service.rs or adapter-server/src/data/service/family_subjects.rs), fence_lineage (adapter-server/src/data/service.rs or adapter-server/src/protocol/native.rs), reply (adapter-server/src/protocol/fences.rs)
 rust/crates/adapter-server/src/data/service/observation.rs	observe_transitions	shell	checks the length of the nonce and of the selection and reads the export at the writer; open callees: unary_writer_read (this service)
-rust/crates/adapter-server/src/data/service/owner_counters.rs	owner_counter_page	shell	opens the authenticated address with read_sweep and compares sweeps_on with the captured tenure, then seals write_sweep and renews authority for release
 rust/crates/adapter-server/src/data/service/page_release.rs	announce	shell	uses page_route to require a cutoff and takes a keeper witness only for that cutoff on a routed reply
 rust/crates/adapter-server/src/data/service/page_release.rs	announce_page	shell	hands the transport deadline and routing bit to routed_answer_cutoff before meeting the freshly read authority and announcing
 rust/crates/adapter-server/src/data/service/page_release.rs	announce_refusal	shell	supplies no custody deadline to routed_answer_cutoff and passes its result to announce
@@ -2158,7 +2139,6 @@ rust/crates/adapter-server/src/protocol/native.rs	decode	shell	converts between 
 rust/crates/adapter-server/src/protocol/native.rs	decode_client_admission_tag	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	decode_generation_lease	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	decode_transaction	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-server/src/protocol/native.rs	dedicated_turn	shell	Transposes the optional ticket decoder and maps a malformed present ticket to InvalidRequest.
 rust/crates/adapter-server/src/protocol/native.rs	expected_incarnation	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	fence_lineage	shell	Parses the name and projects fence writes from both arms into write_lineage, preserving its name or refusal.
 rust/crates/adapter-server/src/protocol/native.rs	from	shell	converts between native submit fields and the typed transaction representation
@@ -8980,7 +8960,6 @@ rust/crates/database/src/adapter.rs	read_parked_cut_opening	shell	asks the write
 rust/crates/database/src/adapter.rs	receipt_answer	shell	asks whether the receipt holds the ordinal; adapter_step::is_recorded decides
 rust/crates/database/src/adapter.rs	recorded_adapter_answer	shell	asks the writer for the receipt of the key and for its frame; open callees: reopen_adapter_frame (writer/src/pipeline/adapter_submit.rs)
 rust/crates/database/src/adapter.rs	recorded_erase	shell	reads the entry of the ledger, then the receipt; entry_answer and receipt_answer decide
-rust/crates/database/src/adapter.rs	redeem_adapter_conflict	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	unrecorded	shell	builds one fixed refusal
 rust/crates/database/src/adapter.rs	update_cursor_pin	shell	passes the pin to the writer
 rust/crates/database/src/attached.rs	cancel_all	shell	cancels each attachment
@@ -9621,23 +9600,18 @@ rust/crates/database/src/read_tokens.rs	open_claim	shell	passes the claim to tok
 rust/crates/database/src/read_tokens.rs	open_count_answer	shell	opens both tokens, charges the bytes and leaves the binding to open_recorded
 rust/crates/database/src/read_tokens.rs	open_family_subject_cursor	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
 rust/crates/database/src/read_tokens.rs	open_held_answer_witness	shell	opens both tokens, charges the bytes and leaves the binding to open_live_witness and check_context
-rust/crates/database/src/read_tokens.rs	open_owner_counter_cursor	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
 rust/crates/database/src/read_tokens.rs	open_pending_dues	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
 rust/crates/database/src/read_tokens.rs	open_place_census_cursor	shell	open_read_token decides whether the token is authentic; PlaceCensusCursor::decode reads it; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
-rust/crates/database/src/read_tokens.rs	open_reservation_conflict	shell	compares the authority and the retained range; is_decided decides on the footprints
 rust/crates/database/src/read_tokens.rs	open_section_cursor	shell	open_read_token decides whether the token is authentic; compares the cut
 rust/crates/database/src/read_tokens.rs	open_witness	shell	open_derived_witness decides whether the token is authentic and check_context whether it fits the reader; open callees: check_context (index-witness/src/witness.rs)
-rust/crates/database/src/read_tokens.rs	predicate_footprint	shell	resolves a literal union; a membership is refused
 rust/crates/database/src/read_tokens.rs	reserve_answers	shell	passes the call to the custody
 rust/crates/database/src/read_tokens.rs	resume_page_in	shell	passes the token to tokens::resume_page_in, which decides
 rust/crates/database/src/read_tokens.rs	seal_answer	shell	is_own decides; holds the body before its address is sealed
 rust/crates/database/src/read_tokens.rs	seal_claim	shell	passes the evidence to tokens::seal_claim
 rust/crates/database/src/read_tokens.rs	seal_family_subject_cursor	shell	seals the payload and returns it only after check_readable
-rust/crates/database/src/read_tokens.rs	seal_owner_counter_cursor	shell	seals the payload and returns it only after check_readable
 rust/crates/database/src/read_tokens.rs	seal_page_in	shell	seals the page with the issuer
 rust/crates/database/src/read_tokens.rs	seal_pending_dues	shell	seals the payload with the issuer
 rust/crates/database/src/read_tokens.rs	seal_place_census_cursor	shell	is_own decides; seals the payload and returns it only after check_readable
-rust/crates/database/src/read_tokens.rs	seal_reservation_conflict	shell	compares the authority and gives each guard its footprint; predicate_footprint and check_context refuse
 rust/crates/database/src/read_tokens.rs	seal_scoped_claim	shell	seals the claim with the current issuer
 rust/crates/database/src/read_tokens.rs	seal_section_cursor	shell	is_own decides; seals the payload and returns it only after check_readable
 rust/crates/database/src/read_tokens.rs	seal_witness	shell	is_own decides; seals the payload and returns it only after check_readable
@@ -9799,7 +9773,6 @@ rust/crates/database/src/serving.rs	raise_floor	shell	passes the requested floor
 rust/crates/database/src/serving.rs	recheck_family_on_read_err	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	record_router_activity	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	recorded_adapter_answer	shell	runs the call of the handle under the caller's cancellation
-rust/crates/database/src/serving.rs	redeem_adapter_conflict	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	refuse_pin_request	shell	passes the key to the handle
 rust/crates/database/src/serving.rs	region_exposure	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	relay_witness	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -9809,7 +9782,6 @@ rust/crates/database/src/serving.rs	require_current	shell	thin serving wrapper d
 rust/crates/database/src/serving.rs	require_declared_key_history	shell	passes the call to the writer, which decides
 rust/crates/database/src/serving.rs	require_keyed_history	shell	require_keyed_history of the linearizable head decides; open callees: require_keyed_history (database/src/confirmed_head.rs)
 rust/crates/database/src/serving.rs	require_writable	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	reservation_incarnation	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	resolve_place_census_start	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	run_typed_read_inner	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	runtime_now	shell	reads the clock
@@ -9844,9 +9816,6 @@ rust/crates/database/src/serving/observations.rs	page	shell	reads one page at th
 rust/crates/database/src/serving/observations.rs	read	shell	asks one page and refuses an answer that holds no rows
 rust/crates/database/src/serving/observations.rs	refused	shell	renders the refusal of an observation as its typed anomaly
 rust/crates/database/src/serving/observations.rs	stamp	shell	reads the cut of an admitted position; observations_step::stamps decides
-rust/crates/database/src/serving/owner_counters.rs	capture_counter_page	shell	applies counter_owner and counter_floor to the requested ordinal and confirmed head and passes its erasure evidence to coverage
-rust/crates/database/src/serving/owner_counters.rs	coverage	shell	projects incarnation and restore coverage at the same captured version and delegates page selection to DbHead::owner_counter_page
-rust/crates/database/src/serving/owner_counters.rs	owner_counter_page	shell	advances from the position selected by counter_refresh and captures the same request once more
 rust/crates/database/src/transaction.rs	decides_restricted	shell	reads the visibility and the request; transaction_step::decides_restricted decides
 rust/crates/database/src/transaction.rs	encode_peer	shell	transaction_step::forward decides; then the refusal it names or the peer encoding
 rust/crates/database/src/transaction.rs	from_native	shell	takes the client anchor out of the request; native_transaction builds the rest

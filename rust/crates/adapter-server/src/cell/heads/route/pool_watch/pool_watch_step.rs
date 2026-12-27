@@ -252,13 +252,6 @@ pub(crate) open spec fn failure<T>(first: Option<T>) -> TransportFailure<T> {
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if committed { scope } else { None },
-))]
-pub(crate) fn counter_scope<T>(committed: bool, scope: Option<T>) -> Option<T> {
-    if committed { scope } else { None }
-}
-
 /// A cursor never lowers the starting cut, and a seal never lowers the recorded end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match observed {

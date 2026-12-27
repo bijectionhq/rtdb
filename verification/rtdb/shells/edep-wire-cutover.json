@@ -48,14 +48,6 @@
     },
     {
       "paths": [
-        "rust/proto/data/fences_and_generations.proto"
-      ],
-      "require": {
-        "D5 OwnerCounterPage retires 9 and carries 10": "(?s)message\\s+OwnerCounterPage\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;"
-      }
-    },
-    {
-      "paths": [
         "rust/proto/data/evidence.proto"
       ],
       "require": {

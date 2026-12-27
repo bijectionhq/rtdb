@@ -34,26 +34,4 @@ theorem link_wait_allowed (terms : Terms) (limit : Nat) :
 #print axioms CounterSweep.new_retry_has_bounded_delay
 #print axioms CounterSweep.earlier_retry_remains_replayable
 
-theorem link_serves_counter (owner home : Nat) :
-    serves_counter owner home ↔ CounterSweep.serves owner home := by
-  simp [serves_counter, CounterSweep.serves]
-
-theorem link_closure_floor (cut : Int) (witness : Option Int) :
-    closure_floor cut witness = CounterSweep.floor cut witness := by
-  cases witness with
-  | none => rfl
-  | some lower =>
-    simp only [closure_floor, CounterSweep.floor]
-    by_cases h : cut < lower
-    · simp [h, show ¬ lower ≤ cut by omega]
-    · simp [h, show lower ≤ cut by omega]
-
-theorem link_refresh_from (version : Nat) (pending : Option Int) :
-    refresh_from version pending = CounterSweep.refresh version pending := by
-  cases pending <;> rfl
-
-#print axioms link_serves_counter
-#print axioms link_closure_floor
-#print axioms link_refresh_from
-
 end RTDB.Link.counter_sweep

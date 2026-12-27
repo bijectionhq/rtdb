@@ -499,14 +499,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs"
-      ],
-      "require": {
-        "owner counter recovery releases after checking the epoch and sealed scope again": "let\\s+current\\s+=\\s+self\\.serving_scope\\(database\\)\\.await\\?;\\s+if\\s+current\\s+!=\\s+serving[\\s\\S]*?self\\.confirm_reader\\(id, admitted, &pool, &scope\\)\\.await\\?;\\s+let\\s+release\\s+=\\s+self\\.sealed_read_release\\(id\\)\\.await\\?;\\s+Ok\\(\\(proto::PendingOwnerCounterWakesPage\\s+\\{\\s+wakes,\\s+continuation\\s+\\},\\s+release\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
       ],
       "require": {
@@ -519,7 +511,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
       ],
       "require": {
-        "each queued pool feed page carries its own release after dues and owner counters": "let\\s+\\(row_dues,\\s+closure\\)\\s+=\\s+match\\s+watch\\.row_dues\\(node,\\s+principal,\\s+\\&changes\\)\\.await[\\s\\S]*?Some\\(owner_counters::watch_wakes\\(node,\\s+principal,\\s+pool,\\s+changes\\.counter_scopes\\(\\)\\)\\.await\\)[\\s\\S]*?Renewed::within\\(principal,\\s+RENEWAL_PATIENCE,[\\s\\S]*?let\\s+release\\s+=\\s+match\\s+renewed\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\.and_then\\(\\|renewed\\|\\s+watch\\.release_feed\\(node,\\s+renewed,\\s+target_ranges\\)\\)\\s+\\{\\s+Ok\\(release\\)\\s+=>\\s+release,\\s+Err\\(reason\\)\\s+=>\\s+\\{\\s+let\\s+_\\s+=\\s+tx\\.send\\(Err\\(reason\\)\\)\\.await;\\s+return\\s+false;\\s+\\}\\s+\\};[\\s\\S]*?tx\\.send\\(Ok\\(\\(closure\\.over\\(page\\),\\s+release\\)\\)\\)\\.await\\.is_ok\\(\\)"
+        "each queued pool feed page carries its own release after dues": "let\\s+\\(row_dues,\\s+closure\\)\\s+=\\s+match\\s+watch\\.row_dues\\(node,\\s+principal,\\s+\\&changes\\)\\.await[\\s\\S]*?Renewed::within\\(principal,\\s+RENEWAL_PATIENCE,[\\s\\S]*?let\\s+release\\s+=\\s+match\\s+renewed\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\.and_then\\(\\|renewed\\|\\s+watch\\.release_feed\\(node,\\s+renewed,\\s+target_ranges\\)\\)\\s+\\{\\s+Ok\\(release\\)\\s+=>\\s+release,\\s+Err\\(reason\\)\\s+=>\\s+\\{\\s+let\\s+_\\s+=\\s+tx\\.send\\(Err\\(reason\\)\\)\\.await;\\s+return\\s+false;\\s+\\}\\s+\\};[\\s\\S]*?tx\\.send\\(Ok\\(\\(closure\\.over\\(page\\),\\s+release\\)\\)\\)\\.await\\.is_ok\\(\\)"
       }
     },
     {
@@ -547,7 +539,7 @@
       ],
       "require": {
         "watch session spends a release on each database event and pool page": "while\\s+let\\s+Some\\(\\(id,\\s+frame\\)\\)\\s+=\\s+next\\(\\&admitted,\\s+\\&mut\\s+replies\\)\\.await\\?\\s+\\{\\s+let\\s+reply\\s+=\\s+watch_reply\\(id,\\s+frame,\\s+Arc::clone\\(\\&monotonic\\),\\s+Arc::clone\\(\\&wall\\)\\)\\?;[\\s\\S]*?yield\\s+reply;[\\s\\S]*?WatchFrame::Event\\(event,\\s+release\\)\\s+=>\\s+\\(Cleared::unerasable\\(Outcome::Event\\(event\\),\\s+NoErasable::Directory\\),\\s+release\\),\\s+WatchFrame::Page\\(page,\\s+release\\)\\s+=>\\s+\\{\\s+let\\s+\\(page,\\s+closure\\)\\s+=\\s+page\\.split\\(\\);\\s+\\(closure\\.over\\(Outcome::PoolFeed\\(verbs::pool_watch_reply\\(Ok\\(page\\)\\)\\)\\),\\s+release\\)\\s+\\}\\s+\\};\\s+let\\s+\\(outcome,\\s+closure\\)\\s+=\\s+outcome\\.split\\(\\);\\s+released_reply\\(UnaryAnswer::cleared\\(closure\\.over\\(wire\\(outcome\\)\\),\\s+release\\),\\s+monotonic,\\s+wall\\)",
-        "every cell directory answer reaches the shared unary spend": "fn\\s+released<T>\\(\\&self,\\s+answer:\\s+UnaryAnswer<T>\\)[\\s\\S]*?Ok\\(Response::new\\(released_reply\\(answer,\\s+Arc::clone\\(\\&self\\.0\\.monotonic\\),\\s+Arc::clone\\(\\&self\\.0\\.wall\\)\\)\\?\\)\\)[\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::heads\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::seals_after\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::restore_chain\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::fork_filter_opening\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::feed_position\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::pool_watch\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::armed_deadlines\\([\\s\\S]*?let\\s+\\(page,\\s+release\\)\\s+=\\s+run\\(\\&admitted,\\s+backend\\.pending_owner_counter_wakes\\(body\\)[\\s\\S]*?self\\.released\\(UnaryAnswer::cleared\\(Cleared::unerasable\\(page, NoErasable::OwnerCounters\\), release\\)\\)[\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::fired_deadlines\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::serving_scope\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::database_route\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::route_changes\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::route_snapshot\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::confirm_scopes\\("
+        "every cell directory answer reaches the shared unary spend": "fn\\s+released<T>\\(\\&self,\\s+answer:\\s+UnaryAnswer<T>\\)[\\s\\S]*?Ok\\(Response::new\\(released_reply\\(answer,\\s+Arc::clone\\(\\&self\\.0\\.monotonic\\),\\s+Arc::clone\\(\\&self\\.0\\.wall\\)\\)\\?\\)\\)[\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::heads\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::seals_after\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::restore_chain\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::fork_filter_opening\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::feed_position\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::pool_watch\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::armed_deadlines\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::fired_deadlines\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::serving_scope\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::database_route\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::route_changes\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::route_snapshot\\([\\s\\S]*?self\\.released\\(run\\(\\&admitted,\\s+verbs::confirm_scopes\\("
       }
     },
     {

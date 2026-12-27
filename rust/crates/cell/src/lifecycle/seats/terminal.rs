@@ -45,7 +45,7 @@ pub(in crate::lifecycle) fn counters_unread(db: Db, mut error: Anomaly) -> Anoma
 
 pub(in crate::lifecycle) fn counters_pending(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING,
-        format!("{db} still owes owner counters, which nobody would deliver after its end; settle them first. A suspended database has to be resumed for that"))
+        format!("{db} still owes owner counters, which nobody would deliver after its end. A drop gives them up with `owed_counters_abandoned`"))
 }
 
 /// The checked head of a branch that is bound and served where its route says, or none.

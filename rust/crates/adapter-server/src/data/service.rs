@@ -14,7 +14,6 @@ use crate::dispatch::{streaming_route, unary_route};
 
 mod fences;
 mod observation;
-mod owner_counters;
 mod wakeup_lanes;
 mod recovery;
 mod family;
@@ -29,7 +28,7 @@ mod index_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_step;
 mod directory;
-use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Sweep, Values, carried, enters_scoped, has, leaves, page_fits, reads_parked, sweeps_on};
+use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Values, carried, enters_scoped, has, leaves, page_fits, reads_parked};
 use index_step::{Asked, Named, Served, serve};
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
 use unary::{UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
@@ -212,7 +211,7 @@ impl AdmittedRoutes for DataService {
             | data_paths::READ_PIN_REGISTER | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
                 => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
-            | data_paths::OWNER_COUNTER_PAGE | data_paths::OBSERVE_TRANSITIONS
+            | data_paths::OBSERVE_TRANSITIONS
             | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
@@ -245,7 +244,7 @@ impl AdmittedRoutes for DataService {
     /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
     fn statement_time(&self, path: &str) -> Option<Duration> {
         matches!(path, data_paths::READ | data_paths::SEALED_READ | data_paths::FAMILY_MEMBER_PAGE
-            | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OWNER_COUNTER_PAGE | data_paths::OBSERVE_TRANSITIONS
+            | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OBSERVE_TRANSITIONS
             | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT).then_some(self.0.read_time)
     }
 }
@@ -533,20 +532,19 @@ async fn read_release(admitted: &Admitted, call: &ReadCall) -> Result<AnswerRele
 fn needed(feature: &str) -> Needed {
     match feature {
         OWNER_RELAY_FEATURE => Needed::OwnerFeeds,
-        rtdb_typed::owner_counter::FEATURE => Needed::OwnerCounters,
         FAMILY_RELAY_FEATURE | family_subjects::FEATURE | "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => Needed::FamilySubjects,
         _ => Needed::Nothing,
     }
 }
 
-fn advertised_capabilities(owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> proto::Capabilities {
+fn advertised_capabilities(owner_feeds: bool, family_subjects: bool) -> proto::Capabilities {
     let mut reply = verbs::capabilities();
-    reply.features.retain(|name| has(Listener { owner_feeds, family_subjects, owner_counters }, needed(name)));
+    reply.features.retain(|name| has(Listener { owner_feeds, family_subjects }, needed(name)));
     reply
 }
 
-fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> Result<(), Status> {
-    require_data_features(metadata.as_ref(), |name| has(Listener { owner_feeds, family_subjects, owner_counters }, needed(name)))
+fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: bool) -> Result<(), Status> {
+    require_data_features(metadata.as_ref(), |name| has(Listener { owner_feeds, family_subjects }, needed(name)))
 }
 
 /// Opens a data client over the peer relay to the writer's node.
@@ -864,20 +862,12 @@ impl DataService {
         matches!(&self.0.routes, DataRoutes::Pool(routes) if routes.heads.supports_owner_feeds())
     }
 
-    fn supports_owner_counters(&self) -> bool {
-        let (is_pool, supported) = match &self.0.routes {
-            DataRoutes::Pool(routes) => (true, routes.heads.supports_owner_counters()),
-            DataRoutes::Catalog => (false, false),
-        };
-        service_step::listener_heads_feature_supported(is_pool, supported)
-    }
-
     fn family_member_routing(&self) -> Option<&dyn crate::data::adapter::FamilyMemberRouting> {
         self.0.family_subjects.as_ref().and_then(FamilySubjects::routing)
     }
 
     fn require_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
-        require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())
+        require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some())
     }
 
     pub(super) fn admit_controls(&self, admitted: &Admitted, metadata: &MetadataMap, acquire_scan_permit: bool) -> Result<RequestControls, Status> {
@@ -2100,14 +2090,14 @@ impl DataService {
         rtdb_grpc::admission::PublicCall::of(&request)?;
         self.require_features(request.metadata())?;
         let family_subjects = self.family_member_routing().is_some();
-        Ok(Response::new(advertised_capabilities(false, family_subjects, false)))
+        Ok(Response::new(advertised_capabilities(false, family_subjects)))
     }
 
     async fn capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let _controls = self.admit_controls(&admitted, request.metadata(), false)?;
-        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())))
+        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())))
     }
 }
 
@@ -2215,7 +2205,7 @@ fn route_group_code(path: &str) -> u8 {
         | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::SEALED_READ => 1,
         data_paths::READ_FENCES | data_paths::LIST_FENCE_ENROLLMENTS
         | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR
-        | data_paths::OWNER_COUNTER_PAGE | data_paths::OBSERVE_TRANSITIONS
+        | data_paths::OBSERVE_TRANSITIONS
         | data_paths::LOOKUP_REACTION_LAYOUT | data_paths::LOOKUP_REACTION_LANE => 2,
         data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
         | data_paths::READ_PIN_REGISTER | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
@@ -2345,7 +2335,6 @@ impl DataService {
     fn dispatch_wakeups(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
-            data_paths::OWNER_COUNTER_PAGE => unary_route!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
             data_paths::OBSERVE_TRANSITIONS => unary_route!(service, request, observe_transitions, proto::ObserveTransitionsRequest, proto::ObserveTransitionsReply),
             data_paths::LOOKUP_REACTION_LAYOUT => unary_route!(service, request, lookup_wakeup_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
             data_paths::LOOKUP_REACTION_LANE => unary_route!(service, request, lookup_wakeup_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
@@ -2594,7 +2583,7 @@ mod tests {
         for verb in [
             Verb::Place, Verb::PlaceCensus, Verb::Changes, Verb::ReadFences,
             Verb::LookupReactionLayout, Verb::LookupReactionLane, Verb::ObserveTransitions,
-            Verb::OwnerCounterPage, Verb::EraseStatus,
+            Verb::EraseStatus,
             Verb::ReadRecoveryCertificate,
         ] {
             for peer in [Status::unavailable("disconnected"), Status::cancelled("stream reset")] {
@@ -2651,11 +2640,11 @@ mod tests {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_HEADER, "typed.describe, typed.stage-lease, typed.speculative-read, typed.submit-epochs".parse().unwrap());
         metadata.append(REQUIRE_HEADER, OWNER_RELAY_FEATURE.parse().unwrap());
-        require_features(&metadata, true, false, false).unwrap();
+        require_features(&metadata, true, false).unwrap();
         metadata.append(REQUIRE_HEADER, "typed.total-frame, typed.future".parse().unwrap());
 
         let forwarded = relayed(&metadata, ());
-        let error = require_features(forwarded.metadata(), true, false, false).unwrap_err();
+        let error = require_features(forwarded.metadata(), true, false).unwrap_err();
         assert_eq!(error.code(), tonic::Code::FailedPrecondition);
         let wire = error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
         let detail = rtdb_wire::error::v1::Error::decode(wire).unwrap();
@@ -2669,14 +2658,14 @@ mod tests {
     fn a_relayed_call_carries_every_requirement_and_the_receiver_judges_each() {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_HEADER, "typed.describe".parse().unwrap());
-        require_features(relayed(&metadata, ()).metadata(), false, false, false).unwrap();
+        require_features(relayed(&metadata, ()).metadata(), false, false).unwrap();
 
         // A build is no feature, so a caller cannot be held to one.
         metadata.append(REQUIRE_HEADER, format!("admission.served-revision={}", "a".repeat(40)).parse().unwrap());
         metadata.append(REQUIRE_HEADER, "typed.future".parse().unwrap());
         let forwarded = relayed(&metadata, ());
         assert_eq!(forwarded.metadata().get_all(REQUIRE_HEADER).iter().count(), 3);
-        let error = require_features(forwarded.metadata(), false, false, false).unwrap_err();
+        let error = require_features(forwarded.metadata(), false, false).unwrap_err();
         assert_eq!(error.code(), tonic::Code::FailedPrecondition);
     }
 
@@ -2882,19 +2871,17 @@ mod tests {
             assert_eq!(DataService::route(path), Some(route));
         }
 
-        for owner_counters in [false, true] {
-            let reply = advertised_capabilities(true, false, owner_counters);
-            let wire = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
-            assert_eq!(wire.features.iter().filter(|name| name.as_str() == OWNER_RELAY_FEATURE).count(), 1);
-            require_features(&metadata, true, false, owner_counters).unwrap();
+        let reply = advertised_capabilities(true, false);
+        let wire = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(wire.features.iter().filter(|name| name.as_str() == OWNER_RELAY_FEATURE).count(), 1);
+        require_features(&metadata, true, false).unwrap();
 
-            let reply = advertised_capabilities(false, false, owner_counters);
-            assert!(reply.features.iter().all(|name| name != OWNER_RELAY_FEATURE));
-            let error = require_features(&metadata, false, false, owner_counters).unwrap_err();
-            let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
-            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == OWNER_RELAY_FEATURE));
-            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-        }
+        let reply = advertised_capabilities(false, false);
+        assert!(reply.features.iter().all(|name| name != OWNER_RELAY_FEATURE));
+        let error = require_features(&metadata, false, false).unwrap_err();
+        let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+        assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == OWNER_RELAY_FEATURE));
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
     #[test]
@@ -2905,10 +2892,10 @@ mod tests {
             assert_eq!(DataService::route(path), Some(Route::FamilyMember));
             assert_eq!(rtdb_adapter_api::pool_relay::authorized_pool_feature(path), Some(FAMILY_RELAY_FEATURE));
         }
-        require_features(&metadata, false, true, false).unwrap();
-        assert!(advertised_capabilities(false, true, false).features.iter().any(|name| name == FAMILY_RELAY_FEATURE));
-        assert!(advertised_capabilities(true, false, false).features.iter().all(|name| name != FAMILY_RELAY_FEATURE));
-        let error = require_features(&metadata, true, false, false).unwrap_err();
+        require_features(&metadata, false, true).unwrap();
+        assert!(advertised_capabilities(false, true).features.iter().any(|name| name == FAMILY_RELAY_FEATURE));
+        assert!(advertised_capabilities(true, false).features.iter().all(|name| name != FAMILY_RELAY_FEATURE));
+        let error = require_features(&metadata, true, false).unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == FAMILY_RELAY_FEATURE));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
@@ -2928,7 +2915,7 @@ mod tests {
     fn ranked_read_and_change_requirements_reach_direct_and_relayed_owners() {
         let required = "typed.delete-before-image,typed.change-projection,typed.change-transition,typed.vector-closed-distance";
         for owner in [false, true] {
-            let reply = advertised_capabilities(owner, false, false);
+            let reply = advertised_capabilities(owner, false);
             let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
             let mut metadata = MetadataMap::new();
             metadata.append(REQUIRE_HEADER, required.parse().unwrap());
@@ -2941,7 +2928,7 @@ mod tests {
                 assert!(forwarded.metadata().get_all(REQUIRE_HEADER).iter()
                     .any(|value| value.to_str().unwrap().split(',').any(|feature| feature == name)));
             }
-            require_features(forwarded.metadata(), owner, false, false).unwrap();
+            require_features(forwarded.metadata(), owner, false).unwrap();
         }
     }
 

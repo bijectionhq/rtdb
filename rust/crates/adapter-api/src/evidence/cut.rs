@@ -200,8 +200,7 @@ pub fn pool_page<'p>(
         return Err(Invalid::Feed.anomaly());
     }
     answer::verify_pool_page(page, registered, origin, slot)?;
-    page.whole().and_then(|()| page.owner_counters.as_ref().map_or(Ok(()), cell::OwnerCounterWakes::whole))
-        .map_err(|_| Invalid::Malformed.anomaly())?;
+    page.whole().map_err(|_| Invalid::Malformed.anomaly())?;
     Ok(position)
 }
 
@@ -243,7 +242,7 @@ mod tests {
             let mut page = cell::PoolWatchPage {
                 position: Some(position(to, intervals)), from_feed_position: Bytes::from_static(from), ..Default::default()
             }.counted();
-            answer::seal_pool_page(&mut page, &registered.intervals, false, origin, &signer).unwrap();
+            answer::seal_pool_page(&mut page, &registered.intervals, origin, &signer).unwrap();
             page
         };
         let all = &registered.intervals;
@@ -256,8 +255,6 @@ mod tests {
         let mut dropped = page(b"2", b"3", all);
         dropped.shard_horizons.push(Default::default());
         assert!(pool_page(&dropped, &registered, Some(held), origin, &slot).is_err(), "the statement binds the whole page");
-        let counters = cell::PoolWatchRequest { owner_counters: true, ..registered.clone() };
-        assert!(pool_page(&first, &counters, None, origin, &slot).is_err(), "the counters it registered were not answered");
         assert!(pool_page(&first, &registered, None, Origin { cell: "elsewhere", ..origin }, &slot).is_err());
         assert!(pool_page(&first, &registered, None, origin, &PoolSigner::new(2, &[7; 32]).slot()).is_err());
         let unsigned = cell::PoolWatchPage { seal: Bytes::new(), ..first };

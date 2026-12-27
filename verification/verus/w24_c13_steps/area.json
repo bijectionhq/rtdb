@@ -1,12 +1,11 @@
 {
-  "summary": "Compaction cohorts, clock offsets, companion writes, scoped cuts, database attachments and owner counters.",
+  "summary": "Compaction cohorts, clock offsets, companion writes, scoped cuts and database attachments.",
   "caller_sources": [
     "rust/crates/maintenance/src/compact/step.rs",
     "rust/crates/value/src/zone/offsets.rs",
     "rust/crates/deploy/src/providers/key_home/companion.rs",
     "rust/crates/fold-persisted/src/persisted/read_demand.rs",
-    "rust/crates/session/src/node_runtime/database.rs",
-    "rust/crates/adapter-api/src/typed/owner_counter.rs"
+    "rust/crates/session/src/node_runtime/database.rs"
   ],
   "flags": [
     "--edition",
@@ -55,36 +54,13 @@
     "proof::database_step::initial_counters": "rust/crates/session/src/node_runtime/database_step.rs",
     "proof::database_step::origins": "rust/crates/session/src/node_runtime/database_step.rs",
     "proof::database_step::opening": "rust/crates/session/src/node_runtime/database_step.rs",
-    "proof::owner_counter_step::add_fields": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-    "proof::owner_counter_step::checked_addition": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-    "proof::owner_counter_step::retry_fields": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-    "proof::owner_counter_step::header": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-    "proof::owner_counter_step::read_header": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-    "proof::laws::counter_retry_round_trip": "verification/verus/w24_c13_steps/laws.rs",
-    "proof::laws::counter_header_readback": "verification/verus/w24_c13_steps/laws.rs",
-    "proof::owner_counter_step::envelope": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-    "proof::owner_counter_step::required": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-    "proof::owner_counter_step::wait": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-    "proof::owner_counter_step::settle": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
     "proof::laws::erase_suppresses_every_later_fragment": "verification/verus/w24_c13_steps/laws.rs",
     "proof::laws::the_search_contains_every_candidate": "verification/verus/w24_c13_steps/laws.rs",
     "proof::laws::an_identical_retry_never_writes": "verification/verus/w24_c13_steps/laws.rs",
     "proof::laws::a_projected_probe_preserves_the_last_eligible_position": "verification/verus/w24_c13_steps/laws.rs",
-    "proof::laws::an_attachment_opens_without_charges_even_when_read_only": "verification/verus/w24_c13_steps/laws.rs",
-    "proof::laws::a_settlement_carries_both_required_fields": "verification/verus/w24_c13_steps/laws.rs",
-    "proof::laws::malformed_settlements_take_precedence_over_the_retry_bound": "verification/verus/w24_c13_steps/laws.rs"
+    "proof::laws::an_attachment_opens_without_charges_even_when_read_only": "verification/verus/w24_c13_steps/laws.rs"
   },
   "controls": {
-    "counter_defaults_the_serving_owner": {
-      "defect": "An absent serving owner is accepted as owner zero.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/typed/owner_counter_step.rs","find":"let serving = required(owner)?;","replace":"let serving = match owner { Some(id) => id, None => 0 };"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/typed/owner_counter_step.rs","function":"read_header","category":"postcondition not satisfied"}]
-    },
-    "counter_attempt_replaces_owner": {
-      "defect": "The retry count displaces the serving owner in the settlement header.",
-      "mutate": [{"file":"verification/verus/w24_c13_steps/laws.rs","find":"owner_counter_step::header(revision, serving)","replace":"owner_counter_step::header(revision, attempt)"}],
-      "expect": [{"file":"verification/verus/w24_c13_steps/laws.rs","function":"counter_retry_round_trip","category":"assertion failed"}]
-    },
     "w24_c13_resolution_fresh": {
       "defect": "Starts a new entity behind an erase.",
       "mutate": [
@@ -665,142 +641,6 @@
         {
           "file": "rust/crates/session/src/node_runtime/database_step.rs",
           "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c13_owner_counter_add_fields": {
-      "defect": "Exchanges the window end and close time.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "find": "    (end, close, amount)\n",
-          "replace": "    (close, end, amount)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "function": "add_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c13_owner_counter_checked_addition": {
-      "defect": "Admits an invalid counter addition.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "find": "    if valid { Ok(addition) } else { Err(()) }\n",
-          "replace": "    if !valid { Ok(addition) } else { Err(()) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "function": "checked_addition",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c13_owner_counter_retry_fields": {
-      "defect": "Drops the retry attempt.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "find": "    (delay, attempt)\n",
-          "replace": "    (delay, 0)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "function": "retry_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c13_owner_counter_header": {
-      "defect": "Omits the explicit serving owner.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "find": "    (revision, Some(owner))\n",
-          "replace": "    (revision, None)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "function": "header",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c13_owner_counter_envelope": {
-      "defect": "Omits the settlement outcome.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "find": "    (Some(address), Some(outcome))\n",
-          "replace": "    (Some(address), None)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "function": "envelope",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c13_owner_counter_required": {
-      "defect": "Treats a present wire field as absent.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "find": "    match wire { Some(value) => Ok(value), None => Err(()) }\n",
-          "replace": "    match wire { Some(value) => Err(()), None => Err(()) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "function": "required",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c13_owner_counter_wait": {
-      "defect": "Allows an excessive retry delay.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "find": "    if bounded { Ok(()) } else { Err(Problem::TooLate) }\n",
-          "replace": "    if !bounded { Ok(()) } else { Err(Problem::TooLate) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "function": "wait",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c13_owner_counter_settle": {
-      "defect": "Ignores the delay bound on a valid settlement.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "find": "    if valid { wait(bounded) } else { Err(Problem::Invalid) }\n",
-          "replace": "    if valid { Ok(()) } else { Err(Problem::Invalid) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-          "function": "settle",
           "category": "postcondition not satisfied"
         }
       ]

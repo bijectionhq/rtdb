@@ -248,6 +248,14 @@ The features `typed.global-generations-at-cut`, `typed.global-guard-ordinal` and
 Keep a generation that the callers share in a row of a typed table, and guard that row.
 The embedded library still writes and guards a named global.
 
+=== No caller of the wire reaches an owner counter or a dedicated turn
+
+`OwnerCounterPage` is gone from `rtdb.data.v1.Data` and `PendingOwnerCounterWakes` from `rtdb.cell.v1.Cell`, with their messages.
+A `Mutation` has no `add_owner_counter` and no `settle_owner_counter`. `PoolWatchRequest` and `PoolWatchPage` have no `owner_counters`.
+A `SubmitRequest` has no `dedicated_turn` and no `reserve_dedicated_turn_before_micros`, and `AssertFailed` offers no turn.
+A request that still has one of these fields is refused. The feature `typed.owner-counters` is gone.
+Keep a total in a row of a typed table and add to it with a field delta. Retry a refused guard with a new attempt.
+
 === A family's erasure fence is stored under new keys
 
 The step is a reset for a cell whose databases have forked, or have placed or lost a retention hold.
@@ -2154,13 +2162,6 @@ The first erase by unit after the upgrade drops these sketches, so the planner e
 A maintenance rewrite may have removed the row since. Erase the unit again to obtain a receipt that covers it.
 No ledger entry names the row and no change feed tells of it, so a copy that a feed built keeps it. Rebuild such a copy, or delete the row by its id before the erase.
 A SQL `UPDATE` or `PATCH` of such a row is refused with `rtdb.error/reserved-column`, since it would store the unit again. The error text says what to do: delete the row, and put its content again through a typed submission.
-
-=== The scope of an owner counter must be opaque
-
-`OwnerCounterAdd.scope` is chosen by the client, and no erase reaches it.
-Give it a random identifier. It must not hold a row key, a name, an address or anything else about a person, and no unkeyed hash of one.
-The Store does not check this, and nothing changed in how it treats a scope.
-Check the scopes that your client writes today. One that breaks the rule stays until its counter is retired and its history has passed.
 
 === Old history and the cold archive
 

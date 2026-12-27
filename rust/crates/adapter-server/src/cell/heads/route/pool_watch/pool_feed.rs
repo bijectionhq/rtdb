@@ -68,7 +68,6 @@ impl PoolWatch {
         }
         let ranges = selection.feed.intervals;
         let cursors = database_cursors(selection.databases);
-        let owner_counters = selection.owner_counters;
         let by_id = selection.follow;
         let intervals_wire: Vec<_> = ranges.iter().cloned().map(super::subscription::store_interval).collect();
         let pool = self.pool.clone();
@@ -98,7 +97,7 @@ impl PoolWatch {
                 node: Arc::clone(&node), principal: Arc::clone(&principal), capability: Arc::clone(&capability),
                 verifier: Arc::clone(&verifier), ranges: ranges.clone(), target_ranges: target_ranges.clone(),
                 intervals: intervals_wire.clone(), pool: pool.clone(), memory: Arc::clone(&memory),
-                state: Arc::clone(&state), tx: tx.clone(), owner_counters, by_id,
+                state: Arc::clone(&state), tx: tx.clone(), by_id,
             };
             let run = subscription
                 .run(cancellation, |feed_page| {
@@ -155,7 +154,7 @@ impl PoolWatch {
                                             watch, node: &node, principal: &principal, capability: &capability,
                                             pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                                             memory: &memory, position_memory: &mut *position_memory, cursors: &mut *cursors, pages: &mut *pages, tx: &tx,
-                                            shard_horizons: Vec::new(), owner_counters, not_covered: Vec::new(),
+                                            shard_horizons: Vec::new(), not_covered: Vec::new(),
                                         }, full, delivered.as_ref(), delivered.as_ref()).await;
                                         if !sent {
                                             return false;
@@ -172,7 +171,7 @@ impl PoolWatch {
                             watch, node: &node, principal: &principal, capability: &capability,
                             pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                             memory: &memory, position_memory, cursors, pages, tx: &tx,
-                            shard_horizons: wire_horizons(&feed_page.horizons, sweeps), owner_counters, not_covered: Vec::new(),
+                            shard_horizons: wire_horizons(&feed_page.horizons, sweeps), not_covered: Vec::new(),
                         }, changes, delivered.as_ref(), Some(&feed_page.position)).await;
                         if sent {
                             *delivered = Some(feed_page.position.clone());
@@ -245,7 +244,6 @@ struct HeadSweep {
     memory: Arc<MemoryBudget>,
     state: Arc<tokio::sync::Mutex<FeedState>>,
     tx: mpsc::Sender<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>,
-    owner_counters: bool,
     /// The databases the reader asked for by id.
     by_id: BTreeSet<uuid::Uuid>,
 }
@@ -356,7 +354,7 @@ impl HeadSweep {
             watch, node: &self.node, principal: &self.principal, capability: &self.capability,
             pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
             memory: &self.memory, position_memory, cursors, pages, tx: &self.tx,
-            shard_horizons, owner_counters: self.owner_counters, not_covered: Vec::new(),
+            shard_horizons, not_covered: Vec::new(),
         }, PageChanges::default(), delivered.as_ref(), delivered.as_ref()).await
     }
 
@@ -393,7 +391,7 @@ impl HeadSweep {
             watch, node: &self.node, principal: &self.principal, capability: &self.capability,
             pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
             memory: &self.memory, position_memory, cursors, pages, tx: &self.tx,
-            shard_horizons: Vec::new(), owner_counters: self.owner_counters,
+            shard_horizons: Vec::new(),
             not_covered: databases.iter().map(|database| Bytes::copy_from_slice(database.as_bytes())).collect(),
         }, PageChanges::default(), delivered.as_ref(), delivered.as_ref()).await
     }
@@ -463,7 +461,7 @@ impl HeadSweep {
                 watch, node: &self.node, principal: &self.principal, capability: &self.capability,
                 pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
                 memory: &self.memory, position_memory, cursors: &mut *cursors, pages, tx: &self.tx,
-                shard_horizons: Vec::new(), owner_counters: self.owner_counters, not_covered: Vec::new(),
+                shard_horizons: Vec::new(), not_covered: Vec::new(),
             }, changes, delivered.as_ref(), delivered.as_ref()).await;
             if !sent {
                 return false;
@@ -522,13 +520,12 @@ struct Delivery<'a> {
     shard_horizons: Vec<proto::PoolFeedShardHorizon>,
     /// The databases asked for by id that this page says are not covered.
     not_covered: Vec<Bytes>,
-    owner_counters: bool,
 }
 
 /// Sends `changes` as one wire page that starts at `from`, the position delivered last, and ends at `position`. It holds each
 /// delivered database cursor for the next page. Returns whether the subscription goes on.
 async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosition>, position: Option<&FeedPosition>) -> bool {
-    let Delivery { watch, node, principal, capability, pool, intervals, target_ranges, memory, position_memory, cursors, pages, tx, shard_horizons, not_covered, owner_counters } = to;
+    let Delivery { watch, node, principal, capability, pool, intervals, target_ranges, memory, position_memory, cursors, pages, tx, shard_horizons, not_covered } = to;
     let (from, encoded) = match position_bytes(from).and_then(|from| Ok((from, position_bytes(position)?))) {
         Ok(positions) => positions,
         Err(reason) => {
@@ -556,12 +553,6 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
             return false;
         }
     };
-    let owner_counters_asked = owner_counters;
-    let owner_counters = if owner_counters {
-        Some(owner_counters::watch_wakes(node, principal, pool, changes.counter_scopes()).await)
-    } else {
-        None
-    };
     // The page is ready and stays here until the caller's account is known to hold.
     let renewed = tokio::select! {
         biased;
@@ -585,12 +576,11 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         clipped_row_due_databases: row_dues.clipped,
         not_covered,
         shard_horizons,
-        owner_counters,
         from_feed_position: from,
         seal: Bytes::new(),
         listed: None,
     }.counted();
-    if let Err(reason) = watch.state_page(node, capability, &mut page, owner_counters_asked) {
+    if let Err(reason) = watch.state_page(node, capability, &mut page) {
         let _ = tx.send(Err(reason)).await;
         return false;
     }

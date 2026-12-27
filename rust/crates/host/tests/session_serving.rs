@@ -7494,7 +7494,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         let mut submit = typed_submit(driver.database_id(), retry, Vec::new());
         submit.guards.push(held.clone().guard());
         driver.adapter_submit_ordered(epoch, [4; 32], submit, None,
-            DecisionScope::unrestricted(), Default::default(), None,
+            DecisionScope::unrestricted(), None,
             rtdb_tx::adapter::AdapterSubmitOptions { is_writer_bound, ..Default::default() },
             Default::default(), None, None, None, &cancel)
     };

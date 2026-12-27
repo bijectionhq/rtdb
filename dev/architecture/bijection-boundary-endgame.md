@@ -22,9 +22,9 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The six gRPC services declare 103 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 33, `rtdb.cell.v1.Cell` 31, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 104.
+The six gRPC services declare 101 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 32, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 102.
 
 ## The six primitives
 
@@ -52,7 +52,7 @@ No primitive names a pool, a member, a shard or a route.
 | `Submit` | Commit. A large batch is [one request](#one-submit-for-every-batch) of the stream. |
 | `SwapFenceLineage`, `Place` | Commit, as edits of a system table. |
 | `Read`, `ReadIndex`, `SealedRead` | Read. A sealed database is a cut that no longer moves. |
-| `ReadFences`, `ListFenceEnrollments`, `OwnerCounterPage`, `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
+| `ReadFences`, `ListFenceEnrollments`, `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
 | `ReadFenceActor` | Read, over the row of the caller itself. |
 | `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
 | `Changes`, `SealedChanges`, `ObserveTransitions` | Watch. |
@@ -70,7 +70,7 @@ No primitive names a pool, a member, a shard or a route.
 | `ReadSuspension`, `ListForks`, `Heads`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening`, `ServingScope`, `ConfirmScopes`, `WriterContinuation` | Read, over the system table of databases. |
 | `DatabaseEnd` | Attest. |
 | `WatchSession` | Watch, as its transport. |
-| `ArmedDeadlines`, `FiredDeadlines`, `PendingOwnerCounterWakes` | Read over the table of pending deadlines, then Watch. The caller names databases or a feed-key interval, never a pool. |
+| `ArmedDeadlines`, `FiredDeadlines` | Read over the table of pending deadlines, then Watch. The caller names databases or a feed-key interval, never a pool. |
 | `PoolWatch`, `FeedPosition`, `Route`, `RouteChanges`, `RouteSnapshot`, `PoolEnvelope` | Peer. The [router](#the-router) is their only reader. |
 | `GrantRoots`, `RotateGrantRoot` | Operator surface. |
 
@@ -144,7 +144,8 @@ Not every word that sounds like Bijection is Bijection's. These stay.
 | --- | --- |
 | `rtdb_value::held::Held` | One SQL value as Verus contracts see it. It has nothing to do with a hold. |
 | `CellAccount` and its three operator calls | An AWS account in which RTDB may run pools, with the revision that guards its certificate issuance. It is no tenant and no installation. |
-| `owner_counter`, `bound`, `fence` | Commit-local counters, escrowed limits and actor fences. Each has to be judged in the commit, and none names an application concept. |
+| `bound`, `fence` | Escrowed limits and actor fences. Each has to be judged in the commit, and none names an application concept. |
+| `owner_counter` | A commit-local counter that the storage still holds. No request reaches it, and it leaves with the next reset of the stored forms. |
 | `custody` in `unit-store`, `store` and `log` | Who answers for a stored key or object. It is a storage term. The custody of a unit's lineage is the other meaning, and leaves. |
 
 ## The order of the cut
@@ -161,7 +162,7 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    [`PoolTarget` stays](#the-router) for the calls that name no single database, and until the last caller has stopped finding pools.
    The seven topology calls move to the peer plane once Bijection has stopped reading them.
 3. **One table of deadlines.**
-   `ArmedDeadlines`, `FiredDeadlines`, `PendingRowDues` and `PendingOwnerCounterWakes` become one system table and one Watch.
+   `ArmedDeadlines`, `FiredDeadlines` and `PendingRowDues` become one system table and one Watch.
 4. **Interests in place of reactions.**
    RTDB keeps a declared selector that arms a deadline in the matching commit.
    Lanes, layouts, repartition and debt go to Bijection, with the three lookup calls.

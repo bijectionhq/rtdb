@@ -4803,8 +4803,8 @@ class TransactionShellTests(ShellCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "visibility, turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation",
-             "ScopeFilter::Unrestricted.for_decision(), turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation"),
+             "visibility, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation",
+             "ScopeFilter::Unrestricted.for_decision(), work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 

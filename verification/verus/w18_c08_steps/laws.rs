@@ -1,15 +1,9 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{answer_step, read_step, suspension_step};
+use crate::{read_step, suspension_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// The statement over a page that shows its owner's counters never opens for a page that does not.
-proof fn a_mark_tells_whether_counters_are_shown(one: bool, other: bool)
-    ensures answer_step::counters_mark(one) == answer_step::counters_mark(other) <==> one == other,
-{
-}
 
 /// A watermark that moved on forgets every receipt that it had forgotten before, and those that are forgotten without one.
 proof fn a_later_watermark_forgets_no_less(earlier: Option<i64>, later: i64, issued: i64)

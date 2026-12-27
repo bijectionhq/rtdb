@@ -1,6 +1,5 @@
 //! Laws over the steps of a sort, a nested column, a set of anchors, a counter address and a key cell.
 
-use crate::{address::Tenure, counter_identity::{Problem, read_identity, write_identity}, fence::{FenceActor, actors_are_ordered}};
 use crate::{address::{self, Address}, flat_keys_step, logical::ScalarType, order_step, sort_step};
 use crate::counter_admission::{Terms, counter_add, counter_key, settlement, wait_allowed};
 use std::cmp::Ordering;
@@ -24,35 +23,6 @@ fn retry_wait_is_decision_only(delay: u64, attempt: u32, limit: u64) {
     let fresh = wait_allowed(terms, limit);
     assert((replay && fresh) == (0 < delay <= limit && attempt > 0));
     assert(attempt > 0 && delay > limit ==> replay && !fresh);
-}
-
-/// M59: all tenure and actor fields survive writing and reading, including owner zero.
-fn counter_identity_round_trip(
-    tenure: Tenure, actor: FenceActor, key_valid: bool,
-) -> (out: Result<(Tenure, FenceActor), Problem>)
-    ensures out == (if key_valid && tenure.epoch > 0 { Ok((tenure, actor)) } else { Err(Problem::InvalidAddress) }),
-{
-    let fields = write_identity(tenure, actor);
-    let out = read_identity(fields, key_valid);
-    proof {
-        if let Ok(identity) = out {
-            actors_are_ordered();
-            assert(identity.1.bytes() == actor.bytes());
-            assert(identity.1 == actor);
-            assert(identity.0 == tenure);
-        }
-    }
-    out
-}
-
-/// A valid add on a live tenure passes the same key check when its identity is read back.
-fn admitted_counter_round_trip(
-    tenure: Tenure, actor: FenceActor, end: i64, scope: usize, cap: usize, amount: u64, close: i64,
-) {
-    let add = counter_add(amount, end, scope, cap, close);
-    let key = counter_key(end, scope, cap);
-    let read = counter_identity_round_trip(tenure, actor, key);
-    assert(add && tenure.epoch > 0 ==> read == Ok((tenure, actor)));
 }
 
 /// Even one fallible scalar rules out discarding the tail of a partially sorted block.

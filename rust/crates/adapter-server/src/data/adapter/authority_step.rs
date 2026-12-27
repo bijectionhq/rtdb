@@ -112,12 +112,6 @@ pub(super) fn guard(every: bool, at_epoch: bool, held: Held) -> Guard {
     }
 }
 
-/// A fresh reservation requires the same writer support as exercising an existing ticket.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !ticket && !reserve))]
-pub(super) fn requires_turn(ticket: bool, reserve: bool) -> bool {
-    ticket || reserve
-}
-
 /// Whether a call may describe a table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held.hands_off || (at_epoch && held.writes))))]
 pub(super) fn describes(at_epoch: bool, held: Held) -> bool {

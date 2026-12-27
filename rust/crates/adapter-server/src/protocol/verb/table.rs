@@ -13,7 +13,6 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Verb {
     ReadFences,
-    OwnerCounterPage,
     ObserveTransitions,
     ListFenceEnrollments,
     SwapFenceLineage,
@@ -68,7 +67,6 @@ pub enum Verb {
     FeedPosition,
     PoolWatch,
     ArmedDeadlines,
-    PendingOwnerCounterWakes,
     FiredDeadlines,
     ServingScope,
     WriterContinuation,
@@ -130,7 +128,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
-        Verb::ReadFences | Verb::OwnerCounterPage | Verb::ObserveTransitions
+        Verb::ReadFences | Verb::ObserveTransitions
         | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
         | Verb::Place | Verb::PlaceCensus | Verb::Changes | Verb::SealedChanges
@@ -141,7 +139,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::ListCellAccounts | Verb::ResolveFenceActor | Verb::ReadFenceRebuild | Verb::WatchSession
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::FeedPosition | Verb::PoolWatch | Verb::ArmedDeadlines
-        | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines | Verb::ServingScope | Verb::WriterContinuation
+        | Verb::FiredDeadlines | Verb::ServingScope | Verb::WriterContinuation
         | Verb::Route | Verb::DatabaseEnd | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
         | Verb::ReadSuspension | Verb::ListForks | Verb::ReadGrantRoots => Work::Reads,
     }

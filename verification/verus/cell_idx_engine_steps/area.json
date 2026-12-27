@@ -57,7 +57,6 @@
     "proof::service_step::capability_matches_pool": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::scan_permit_expired": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::certify_read_index_admitted": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::listener_heads_feature_supported": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::relayed_page_database_matches": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::is_opening_head_read": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::counts_writer_certified_demand": "rust/crates/adapter-server/src/data/service/service_step.rs",
@@ -828,23 +827,6 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
           "function": "certify_read_index_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "service_step_heads_feature_ignores_pool": {
-      "defect": "Catalog-only listener advertises pool heads features.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    is_pool && heads_support\n}",
-          "replace": "{\n    heads_support\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "function": "listener_heads_feature_supported",
           "category": "postcondition not satisfied"
         }
       ]

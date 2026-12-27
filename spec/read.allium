@@ -2402,7 +2402,7 @@ entity FollowedRead {
     -- A native page takes its release only while the attachment it was read from is still served here and no erase that followed the read reaches it, whether the caller reads all rows or the rows of its labels, on the database itself or on an exact replica.
     -- Every successful Heads or ConfirmScopes entry contributes its release after confirmation, including any recovery coverage.
     -- Seal history, restore chains, fork openings and serving scopes recheck the answering pool and the caller's authority over the database after observation.
-    -- Pending row dues, including restore results, wakeup debt and pending owner counter wakes spend the caller's current database release.
+    -- Pending row dues, including restore results, and wakeup debt spend the caller's current database release.
     -- An enrollment page includes database disposal status and consumes a release for the revalidated actor that owns the requested lineage.
     -- Armed and fired deadline pages require current unrestricted Read in their pool and feed coverage of every disclosed birth, even when the selection yields no entries.
     -- Feed positions and pool polls require current Read over the selected intervals.
@@ -2890,9 +2890,9 @@ surface ReadSurface {
 -- D5 evidence carries the maximum admitted custody-sequencer version, including observed zero.
 -- No examined input gives no observation.
 -- The critical placed dependency arm refuses typed before any client floor changes.
--- An owner counter page and an expired owner counter cursor project the same captured restore.
--- Both omit the cap instant at position zero and at an untimed positive position.
--- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation, place census, family member page, owner counter page or refusal to the caller.
+-- An expired cursor projects the captured restore.
+-- It omits the cap instant at position zero and at an untimed positive position.
+-- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation, place census, family member page or refusal to the caller.
 -- This includes refusal details carried by gRPC status and each examined registry owner within a refusal.
 -- Refusals include each examined registry owner and the observation accumulated before refusal.
 

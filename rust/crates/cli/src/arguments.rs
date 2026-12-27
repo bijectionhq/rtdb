@@ -72,8 +72,8 @@ answers the writer_epoch to name and the digest of the quarantine. Then look at 
 drop with that writer_epoch and with holds_read_after_quarantine, the digest. By that you state that you read the holds after\n\
 the quarantine, which RTDB cannot check. A hold committed just before it is missing from an earlier look. A drop without the\n\
 digest is refused, and so is one that names a digest for a database that is not quarantined.\n\
-A drop is refused while the database owes owner counters. Resume it and settle them, or send owed_counters_abandoned: true\n\
-to give them up.\n\
+A drop is refused while the database owes owner counters. Send owed_counters_abandoned: true to give\n\
+them up.\n\
 restore undoes commits. statement names the database by its id and what you looked at:\n\
 {\"restored\":DB,\"basis\":{\"standalone\":{\"last_commit\":N}}} for a standalone database. Take last_commit from restore_points\n\
 before you look at the data. If anything was committed since, the call is refused with\n\

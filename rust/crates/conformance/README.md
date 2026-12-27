@@ -12,7 +12,7 @@ The [RTDB workflow](../../../.github/workflows/rtdb.yml) runs the memory suite a
 The manually dispatched [hosted workflow](../../../.github/workflows/typed-conformance.yml) asks Atlas to admit the signed native adapter case and supply its private fixture descriptor.
 The fixture's database credential must allow unrestricted reads, schema and row submits, erasure, fork, attach, reads of the attached child and raising the parent's history floor.
 Atlas owns the upstream TLS connection, the disposable cell and cleanup.
-The hosted cases cover the owner-counter contract, read request byte envelopes, and the placement scope, owner and lineage of pending dues, which have no embedded counterpart.
+The hosted cases cover read request byte envelopes and the placement scope, owner and lineage of pending dues, which have no embedded counterpart.
 The Bijection Store contract runs the fork retention vector once on the shared parent, where an earlier fork would change the observed floor.
 
 Run `cargo test --locked -p rtdb-acceptance --test family_conformance` for the five hosted binding and family cases.

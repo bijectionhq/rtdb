@@ -310,8 +310,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ObserveTransitions | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,",
-          "replace": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ObserveTransitions | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout => true,"
+          "find": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::ReadFences\n        | Verb::ObserveTransitions | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,",
+          "replace": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::ReadFences\n        | Verb::ObserveTransitions | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout => true,"
         },
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",

@@ -2832,8 +2832,6 @@ class HistoryShellTests(ShellCase):
             ("pool-feed", "the watch asks for batch time on every authenticated frame",
              "if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)?",
              ("if !frame.opening().header.requires_extension() && let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)?",)),
-            ("r79-applied", "conformance checks the neutral owner of the verified opening",
-             "opening.owner != address.owner", ("frame.shard() != address.owner",)),
             ("archive-floor-coordinates", "archive floor matching authenticates line then requires a Home anchor",
              "window.told(middle, found, version.0)", ("window.told(middle, Some(middle), version.0)",)),
         ):

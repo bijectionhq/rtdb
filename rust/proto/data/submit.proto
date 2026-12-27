@@ -225,8 +225,9 @@ message ScopedUnique {
 }
 
 message Mutation {
-  reserved 4, 13, 19, 20, 23, 27;
-  reserved "delete", "raise_generation_floor", "escrow_tenure", "set_global", "set_tenancy", "operator_seal_fence_range";
+  reserved 4, 13, 19, 20, 23, 24, 25, 27;
+  reserved "delete", "raise_generation_floor", "escrow_tenure", "set_global", "set_tenancy", "add_owner_counter";
+  reserved "settle_owner_counter", "operator_seal_fence_range";
   oneof op {
     TableDef define = 1;
     DropTable drop_table = 2;
@@ -249,8 +250,6 @@ message Mutation {
     Guard observe = 21;
     // Requires typed.ordered-unit-binding-proposals.
     PutBound put_bound = 22;
-    OwnerCounterAdd add_owner_counter = 24;
-    OwnerCounterSettlement settle_owner_counter = 25;
     Delete delete_row = 28;
     InstantSeriesEdit instant_series = 29;
   }
@@ -393,8 +392,8 @@ message SubmitRequest {
   reserved 26;
   reserved "edep_cover";
   optional uint64 custody_edep = 27;
-  DedicatedTurnTicket dedicated_turn = 30;
-  optional sint64 reserve_dedicated_turn_before_micros = 31;
+  reserved 30, 31;
+  reserved "dedicated_turn", "reserve_dedicated_turn_before_micros";
   rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 32;
   // Ordered generation admission evidence. Empty means absent.
   bytes generation_lease = 33;

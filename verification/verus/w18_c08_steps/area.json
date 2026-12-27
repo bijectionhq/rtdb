@@ -19,7 +19,6 @@
     "proof::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
     "proof::answer_step::is_claim": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
     "proof::answer_step::part_word": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
-    "proof::answer_step::counters_byte": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
     "proof::suspension_step::is_outlived": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
     "proof::suspension_step::is_seated_at": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
     "proof::suspension_step::is_forgotten": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
@@ -43,7 +42,6 @@
     "proof::read_step::page_charge": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
     "proof::read_step::is_taken": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
     "proof::read_step::must_evict": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
-    "proof::laws::a_mark_tells_whether_counters_are_shown": "verification/verus/w18_c08_steps/laws.rs",
     "proof::laws::a_later_watermark_forgets_no_less": "verification/verus/w18_c08_steps/laws.rs",
     "proof::laws::weights_ignore_the_order_of_leaves": "verification/verus/w18_c08_steps/laws.rs",
     "proof::laws::an_eviction_never_costs_room": "verification/verus/w18_c08_steps/laws.rs",
@@ -97,23 +95,6 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
           "function": "part_word",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c08_answer_counters_byte": {
-      "defect": "Says of a page without counters that it shows them.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
-          "find": "    if shown { 1 } else { 0 }\n}",
-          "replace": "    if shown { 0 } else { 1 }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
-          "function": "counters_byte",
           "category": "postcondition not satisfied"
         }
       ]

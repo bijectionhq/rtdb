@@ -3319,11 +3319,11 @@ class ProtocolsShellTests(ShellCase):
              "self.pool_watch.as_ref().is_some() && self.sealed_changes_reader.as_ref().is_some()",
              "self.pool_watch.as_ref().is_some()"),
             ("RX1 negotiation and advertisement use the target owner's installed feed routes",
-             "require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())",
-             "require_features(metadata, self.supports_owner_counters(), self.family_member_routing().is_some(), self.supports_owner_counters())"),
+             "require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some())",
+             "require_features(metadata, true, self.family_member_routing().is_some())"),
             ("RX1 negotiation and advertisement use the target owner's installed feed routes",
-             "advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())",
-             "advertised_capabilities(true, self.family_member_routing().is_some(), self.supports_owner_counters())"),
+             "advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())",
+             "advertised_capabilities(true, self.family_member_routing().is_some())"),
         ):
             self.check_rejected_replacements("owner-feed-routed", law, original, (mutant,))
 

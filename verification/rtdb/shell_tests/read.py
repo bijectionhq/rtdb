@@ -850,30 +850,6 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-feed-admission", law, original, (mutant,))
 
-    def test_counter_sweep_uses_the_captured_evidence(self):
-        for law, original, mutant in (
-            ("a sweep resumes only the authenticated cursor of this owner and wake",
-             "cursor.owner_epoch, cursor.due_through_micros,", "cursor.writer_epoch, cursor.due_through_micros,"),
-            ("a sweep resumes only the authenticated cursor of this owner and wake",
-             "sweeps_on(life.as_ref() == incarnation, sealed, sweep)", "sweeps_on(true, sealed, sweep)"),
-            ("a sweep resumes only the authenticated cursor of this owner and wake",
-             "call.principal.reader_scope(&body.database) != ScopeFilter::Unrestricted", "false"),
-            ("a counter page seals its exclusive address and releases under renewed scope",
-             "address_to_wire(after)", "Default::default()"),
-            ("a counter page seals its exclusive address and releases under renewed scope",
-             "let release = read_release(&admitted, &call).await?;", "let release = unchecked();"),
-            ("the sweep advances from the pending page and repeats the same selection",
-             "advance_idle_owner_time(Version(after_version),", "advance_idle_owner_time(Version(0),"),
-            ("the Home sweep closes only under the confirmed clock and its keeper witness",
-             "counter_floor(cut.system_time.0,", "counter_floor(due_through.0,"),
-            ("the Home sweep closes only under the confirmed clock and its keeper witness",
-             "counter_owner(owner, rtdb_writer::cut_evidence::HOME_OWNER)", "counter_owner(owner, owner)"),
-            ("counter coverage projects the same cut into incarnation restore and page",
-             "home.owner_counter_page(tenure, through, floor, due_through, after)",
-             "home.owner_counter_page(tenure, through, due_through, due_through, after)"),
-        ):
-            self.check_rejected_replacements("owner-family-admission", law, original, (mutant,))
-
     def test_every_owner_read_is_admitted_under_the_committed_family_mask(self):
         shell = "owner-family-admission"
         for law, original, mutants in (

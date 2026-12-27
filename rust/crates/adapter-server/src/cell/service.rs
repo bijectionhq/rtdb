@@ -106,7 +106,6 @@ const CELL_CALLS: &[(&str, CellCall)] = &[
     (cell_paths::FEED_POSITION, CellCall::FeedPosition),
     (cell_paths::POOL_WATCH, CellCall::PoolWatch),
     (cell_paths::ARMED_DEADLINES, CellCall::ArmedDeadlines),
-    (cell_paths::PENDING_OWNER_COUNTER_WAKES, CellCall::PendingOwnerCounterWakes),
     (cell_paths::FIRED_DEADLINES, CellCall::FiredDeadlines),
     (cell_paths::SERVING_SCOPE, CellCall::ServingScope),
     (cell_paths::WRITER_CONTINUATION, CellCall::WriterContinuation),
@@ -140,27 +139,26 @@ const CELL_CALL_ORDINALS: &[(CellCall, u8)] = &[
     (CellCall::FeedPosition, 7),
     (CellCall::PoolWatch, 8),
     (CellCall::ArmedDeadlines, 9),
-    (CellCall::PendingOwnerCounterWakes, 10),
-    (CellCall::FiredDeadlines, 11),
-    (CellCall::ServingScope, 12),
-    (CellCall::WriterContinuation, 13),
-    (CellCall::ConfirmScopes, 14),
-    (CellCall::Route, 15),
-    (CellCall::DatabaseEnd, 16),
-    (CellCall::RouteChanges, 17),
-    (CellCall::RouteSnapshot, 18),
-    (CellCall::PoolEnvelope, 19),
-    (CellCall::Create, 20),
-    (CellCall::Drop, 21),
-    (CellCall::Fork, 22),
-    (CellCall::DiscardFork, 23),
-    (CellCall::Attach, 24),
-    (CellCall::Restore, 25),
-    (CellCall::SealTerminal, 26),
-    (CellCall::Suspend, 27),
-    (CellCall::ReadSuspension, 28),
-    (CellCall::ListForks, 29),
-    (CellCall::Resume, 30),
+    (CellCall::FiredDeadlines, 10),
+    (CellCall::ServingScope, 11),
+    (CellCall::WriterContinuation, 12),
+    (CellCall::ConfirmScopes, 13),
+    (CellCall::Route, 14),
+    (CellCall::DatabaseEnd, 15),
+    (CellCall::RouteChanges, 16),
+    (CellCall::RouteSnapshot, 17),
+    (CellCall::PoolEnvelope, 18),
+    (CellCall::Create, 19),
+    (CellCall::Drop, 20),
+    (CellCall::Fork, 21),
+    (CellCall::DiscardFork, 22),
+    (CellCall::Attach, 23),
+    (CellCall::Restore, 24),
+    (CellCall::SealTerminal, 25),
+    (CellCall::Suspend, 26),
+    (CellCall::ReadSuspension, 27),
+    (CellCall::ListForks, 28),
+    (CellCall::Resume, 29),
 ];
 
 fn lookup_cell_call(path: &str) -> Option<CellCall> {
@@ -170,7 +168,7 @@ fn lookup_cell_call(path: &str) -> Option<CellCall> {
 fn cell_call_ordinal(call: CellCall) -> u8 {
     match CELL_CALL_ORDINALS.iter().find(|&&(known, _)| known == call) {
         Some(&(_, ordinal)) => ordinal,
-        None => 31,
+        None => 30,
     }
 }
 
@@ -335,27 +333,6 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
         self.released(run(&admitted, verbs::armed_deadlines(&backend, body), RefusalEffect::NotApplied).await??)
-    }
-
-    async fn pending_owner_counter_wakes(
-        &self, request: Request<proto::PendingOwnerCounterWakesRequest>,
-    ) -> Result<Response<proto::PendingOwnerCounterWakesPage>, Status> {
-        let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, CellCall::PendingOwnerCounterWakes)?;
-        let body = request.into_inner();
-        if !service_step::owner_counter_wakes_valid(
-            body.writer_epoch,
-            body.continuation.len(),
-            rtdb_database::read_tokens::MAX_OWNER_COUNTER_CURSOR_BYTES,
-        ) {
-            return Err(rtdb_adapter_api::status::invalid_request_status("Invalid owner counter wake scope or cursor"));
-        }
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let backend = self.directory(&admitted, None)?;
-        let (page, release) = run(&admitted, backend.pending_owner_counter_wakes(body), RefusalEffect::NotApplied).await?
-            .map_err(|reason| status_from_refusal(settled_refusal(reason),
-                "Owner counter wake recovery refused"))?;
-        self.released(UnaryAnswer::cleared(Cleared::unerasable(page, NoErasable::OwnerCounters), release))
     }
 
     /// One page of the pool's fired, unclaimed row deadlines.
@@ -695,7 +672,6 @@ fn dispatch_directory_core(service: CellService, call: CellCall, request: http::
 fn dispatch_directory_control(service: CellService, call: CellCall, request: http::Request<Body>) -> crate::dispatch::HttpReply {
     match call {
         CellCall::ArmedDeadlines => unary_route!(service, request, armed_deadlines, proto::ArmedDeadlinesRequest, proto::ArmedDeadlinesReply),
-        CellCall::PendingOwnerCounterWakes => unary_route!(service, request, pending_owner_counter_wakes, proto::PendingOwnerCounterWakesRequest, proto::PendingOwnerCounterWakesPage),
         CellCall::FiredDeadlines => unary_route!(service, request, fired_deadlines, proto::FiredDeadlinesRequest, proto::FiredDeadlinesReply),
         CellCall::ServingScope => unary_route!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply),
         CellCall::WriterContinuation => unary_route!(service, request, writer_continuation, proto::WriterContinuationRequest, proto::WriterContinuationReply),
@@ -742,10 +718,10 @@ fn dispatch_lifecycle_control(service: CellService, call: CellCall, request: htt
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 17] = [
+    const DIRECTORY: [&str; 16] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
         cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
-        cell_paths::ARMED_DEADLINES, cell_paths::PENDING_OWNER_COUNTER_WAKES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE,
+        cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE,
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
     ];

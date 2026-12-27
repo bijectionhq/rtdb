@@ -12,8 +12,6 @@ mod search;
 mod image;
 #[path = "../../../rust/crates/session/src/node_runtime/database_step.rs"]
 mod database_step;
-#[path = "../../../rust/crates/adapter-api/src/typed/owner_counter_step.rs"]
-mod owner_counter_step;
 
 mod laws;
 

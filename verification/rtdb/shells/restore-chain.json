@@ -93,14 +93,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service/owner_counters.rs"
-      ],
-      "require": {
-        "owner counter pages and expired cursors share the captured cap instant": "let\\s+last_restore\\s+=\\s+held\\.last_restore\\.map\\(ExpiredRestore::from\\);[\\s\\S]*?return\\s+Err\\(refused\\(crate::protocol::pages::cursor_expired\\(\\s+body\\.database_id,\\s+FeedEnd::Anew\\s+\\{\\s+at:\\s+held\\.cut\\.basis\\.position\\(\\)\\s+\\},\\s+None,\\s+last_restore\\.map_or\\(MissedRestores::Never,\\s+MissedRestores::Last\\),\\s+\\)\\)\\);[\\s\\S]*?last_restore:\\s+last_restore\\.map\\(crate::protocol::pages::restore_marker\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {

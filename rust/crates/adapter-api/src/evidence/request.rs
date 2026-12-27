@@ -68,8 +68,6 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         bound: Default::default(),
         basis_generation: Default::default(),
         report_work: request_step::unsigned_flag(),
-        dedicated_turn: Default::default(),
-        reserve_dedicated_turn_before_micros: Default::default(),
         generation_lease: request_step::unsigned_lease().into(),
         require_keeper_quorum: request_step::unsigned_flag(),
         expect_epochs: Default::default(),
@@ -90,13 +88,11 @@ mod tests {
             custody_edep: Some(3), within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
         let digest = submit_digest(&request);
-        let attempts: [fn(&mut proto::SubmitRequest); 9] = [
+        let attempts: [fn(&mut proto::SubmitRequest); 7] = [
             |request| request.database = "renamed".into(),
             |request| request.bound = Some(proto::submit_request::Bound::of(Some(9))),
             |request| request.basis_generation = Some(Default::default()),
             |request| request.report_work = true,
-            |request| request.dedicated_turn = Some(Default::default()),
-            |request| request.reserve_dedicated_turn_before_micros = Some(4),
             |request| request.require_keeper_quorum = true,
             |request| request.generation_lease = Bytes::from_static(b"lease"),
             |request| request.expect_epochs = Some(Default::default()),

@@ -463,8 +463,6 @@ class LogShellTests(ShellCase):
             ("a refusal says that no restore was missed only after it read the history",
              "FeedHistory::from_head(head).coverage(floor).map_or(Self::Never, |mark| Self::Last(mark.into()))",
              "Self::Never"),
-            ("owner counter pages and expired cursors share the captured cap instant",
-             "last_restore: last_restore.map(crate::protocol::pages::restore_marker),", "last_restore: None,"),
             ("the ordinary page and the cursor refusal render one marker",
              "MissedRestores::Last(restore) => Some(Restores::LastRestore(restore_marker(restore))),",
              "MissedRestores::Last(_) => Some(Restores::NoRestore(proto::Empty {})),"),

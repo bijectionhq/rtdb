@@ -295,7 +295,7 @@ A row can name several functions that ask one question.
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
 | `adapter-server/src/data/adapter.rs` | `settled_effect` | `Err(_) => NotApplied` | Was the refused pin request undone? | safe | The receipt was compared and is absent. The spec says that an unreachable writer leaves the refusal standing and the pins armed (`PinRefusalFence`). |
-| `adapter-server/src/data/adapter.rs` | `seal_failed_guard`, `signed_cut`, `erased_evidence` | `.ok()?` | Is there signed evidence? | safe | The answer carries none. |
+| `adapter-server/src/data/adapter.rs` | `signed_cut`, `erased_evidence` | `.ok()?` | Is there signed evidence? | safe | The answer carries none. |
 | `adapter-server/src/data/adapter.rs` | `submit` | `.ok()`, `.is_ok()` | May the work report be told? | safe | It is left out. |
 | `adapter-server/src/data/adapter/change_feed.rs` | `floor_delivery`, `witness_advances`, `floors_for`, `retained_floor_for` | `let Ok else`, `Unwitnessed` | May this floor or time be told? | safe | It is not told. |
 | `adapter-server/src/data/adapter/change_feed.rs` | `same_authority` | `is_ok() == is_ok()` | Did the authority change? | safe | A change reopens the feed. |
@@ -304,7 +304,6 @@ A row can name several functions that ask one question.
 | `adapter-server/src/cell/lifecycle.rs` | `bind` | `.is_ok()` | Is the caller the cell operator? | safe | The caller is judged as an ordinary one. |
 | `adapter-server/src/cell/heads/route.rs` | `database_route` | inner `Err(_)` | Is the database bound here? | cannot fail | The inner error is the typed refusal of the register. `end_or_unknown` then tells a covering grant how the database ended. Read errors propagate. |
 | `adapter-server/src/cell/heads/route/footprint.rs` | `footprint_access`, `of` | `.ok()`, inner `Err(_)` | May this caller read the footprint? | safe | `Unauthorized` follows a rights check that needs no read. A read error is `Unavailable`. |
-| `adapter-server/src/cell/heads/route/owner_counters.rs` | `watch_wakes` | `Err(_) => clipped` | Which wakes are recorded? | safe | The database is named as clipped. |
 | `adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs` | `settle` | `.ok().flatten()` | What changed? | safe | The sweep counts it as missed. |
 | `adapter-server/src/cell/heads/route/pool_watch/subscription.rs` | `read_head`, `changed` | `.ok().flatten()` | What changed? | safe | Nothing is told, and the next event reads again. |
 | `adapter-server/src/verbs/directory.rs` | `attach_recovery_coverage` | `let Ok else return` | Is the database covered? | safe | Coverage is not stated. |

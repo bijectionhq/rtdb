@@ -2731,21 +2731,11 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         assert!(matches!(submit_at(&mut client, guarded(10), Some(epoch)).await, submit_reply::Outcome::Applied(_)));
         assert!(matches!(send(&mut client, puts(11, &[row_at(b"0", b"prefix")])).await, submit_reply::Outcome::Applied(_)));
-        let offered = proto::SubmitRequest {
-            reserve_dedicated_turn_before_micros: Some(anchor.system_time.0 + 45_000_000),
-            ..guarded(12)
-        };
-        let refused = submit_at(&mut client, offered, Some(epoch)).await;
-        let submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::AssertFailed(failed)), .. }) = refused else {
-            panic!("expected a held range conflict");
-        };
-        let reservation = failed.dedicated_turn.unwrap();
-        assert!(reservation.lease_micros > 0);
+        let refused = submit_at(&mut client, guarded(12), Some(epoch)).await;
+        assert!(matches!(refused, submit_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
         seat.maintenance().retained_root(None).await.unwrap();
-        let unrelated = puts(14, &[row_at(b"0", b"already occupied"), row_at(b"e", b"outside the reserved range")]);
-        let unrelated = tokio::time::timeout(std::time::Duration::from_secs(10), submit_at(&mut client, unrelated, Some(epoch)))
-            .await.expect("unrelated writes apply before the dedicated turn lapses");
-        assert!(matches!(unrelated, submit_reply::Outcome::Applied(_)), "{unrelated:?}");
+        let unrelated = puts(14, &[row_at(b"0", b"already occupied"), row_at(b"e", b"new")]);
+        assert!(matches!(submit_at(&mut client, unrelated, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
         // The new place extends the tail scanned before the unrelated write.
         let tail = place_census(held_census(Some(Start::Continuation(cursor)), 8)).await.unwrap();
         assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d"), Bytes::from_static(b"e")]);
@@ -2765,8 +2755,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 guard: Some(proto::guard::Guard::Witnessed(refreshed.range_witness.unwrap())), ..Default::default()
             }],
             conditions: 1,
-            dedicated_turn: reservation.ticket,
-            ..puts(15, &[row_at(b"0", b"reserved attempt")])
+            ..puts(15, &[row_at(b"0", b"retried")])
         };
         assert!(matches!(submit_at(&mut client, retry, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
         running.stop().await;

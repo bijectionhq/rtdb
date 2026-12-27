@@ -101,7 +101,6 @@ import public "data/types.proto";
 
 service Data {
   rpc ReadFences(ReadFencesRequest) returns (FencePage);
-  rpc OwnerCounterPage(OwnerCounterPageRequest) returns (.rtdb.data.v1.OwnerCounterPage);
   // Private custody only. A single answer covers one captured writer head.
   rpc ObserveTransitions(ObserveTransitionsRequest) returns (ObserveTransitionsReply);
   rpc ListFenceEnrollments(ListFenceEnrollmentsRequest) returns (ListFenceEnrollmentsReply);

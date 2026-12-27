@@ -214,15 +214,14 @@ message FiredDeadlinesCursor {
 // refused InvalidRequest.
 
 message PoolWatchRequest {
-  reserved 2, 3, 7, 8, 9, 12;
-  reserved "after_name", "cursors", "wait_millis", "row_selections", "database_id", "deadline_shards";
+  reserved 2, 3, 7, 8, 9, 12, 14;
+  reserved "after_name", "cursors", "wait_millis", "row_selections", "database_id", "deadline_shards", "owner_counters";
   string pool = 1;
   PoolWatchPosition position = 4;
   // Echo the last database cursor returned for each relevant database.
   repeated PoolWatchDatabaseCursor databases = 5;
   repeated rtdb.data.v1.FeedKeyInterval intervals = 6;
   optional uint64 writer_epoch = 13;
-  bool owner_counters = 14;
   // Databases to follow from the start, also while they are idle: 16-byte ids,
   // each once, at most 1024. Only a watch session's pool-feed selection takes
   // them; PoolWatch refuses them InvalidRequest. After the feed position is
@@ -269,8 +268,8 @@ message PoolWatchReply {
 // is left out without a word, also when a later attach admits the caller: the
 // reader then hears of the database at its next advance, or at once by id.
 message PoolWatchPage {
-  reserved 1, 5, 6, 7, 12;
-  reserved "next_name", "row_changes", "snapshot_complete", "snapshot_reset", "deadline_shards";
+  reserved 1, 5, 6, 7, 10, 12;
+  reserved "next_name", "row_changes", "snapshot_complete", "snapshot_reset", "owner_counters", "deadline_shards";
   repeated PoolWatchChange changes = 2;
   PoolWatchPosition position = 3;
   repeated PoolWatchLifecycle pool_lifecycle = 4;
@@ -293,7 +292,6 @@ message PoolWatchPage {
   // nothing of it, and complete_through_us does not cover it.
   repeated bytes not_covered = 15;
   repeated PoolFeedShardHorizon shard_horizons = 9;
-  OwnerCounterWakes owner_counters = 10;
   // The feed position this page starts after: position.feed_position of the
   // page before it on this feed, or of the request. A request without a
   // position starts at a sampled tail, which the first page names here. A page
@@ -308,46 +306,9 @@ message PoolWatchPage {
   // left out: which advances lie in the range is the word of the keeper range
   // owners that node asked, and no quorum signs it.
   bytes seal = 13;
-  // How many entries the lists of this page have together, without those of owner_counters. Required, zero too: a list that got lost would read as
+  // How many entries the lists of this page have together. Required, zero too: a list that got lost would read as
   // an empty one, and the reader would take a change, a due or a gap for nothing to do.
   optional uint64 listed = 16;
-}
-
-// A committed append creates work at the earliest deadline for its owner.
-message OwnerCounterWake {
-  rtdb.data.v1.ServingScope scope = 1;
-  // Required: 0 is an owner.
-  optional uint32 owner = 2;
-  sint64 due_at_micros = 3;
-}
-
-message OwnerCounterWakes {
-  repeated OwnerCounterWake wakes = 1;
-  // A feed page could not carry the full owner range of these databases.
-  repeated bytes clipped_databases = 2;
-  // How many entries wakes and clipped_databases have together. Required, zero too: a list that got lost would read as
-  // an empty one, and the reader would not list the databases that were clipped.
-  optional uint64 listed = 3;
-}
-
-message PendingOwnerCounterWakesRequest {
-  string pool = 1;
-  bytes database_id = 2;
-  uint64 writer_epoch = 3;
-  bytes continuation = 4;
-}
-
-message PendingOwnerCounterWakesPage {
-  repeated OwnerCounterWake wakes = 1;
-  bytes continuation = 2;
-}
-
-message OwnerCounterWakeCursor {
-  uint32 after_owner = 1;
-  bytes incarnation = 2;
-  uint64 writer_epoch = 3;
-  reserved 4;
-  reserved "placement_version";
 }
 
 // A keeper feed shard is identified by its feed-key interval and birth view.

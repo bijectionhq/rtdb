@@ -931,7 +931,6 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
 
     let backend = fixture.heads.clone().bind(principal, None);
     let selection = proto::PoolWatchRequest {
-        owner_counters: false,
         pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
         ..Default::default()
     };
@@ -1007,7 +1006,6 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         writer_epoch: None,
     }.try_into().unwrap()).await.unwrap().0;
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
-        owner_counters: false,
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
         writer_epoch: None, follow: Vec::new(),
     }.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
@@ -1195,7 +1193,6 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     }.try_into().unwrap()).await.unwrap().0;
 
     let watch_req = |position| proto::PoolWatchRequest {
-        owner_counters: false,
         pool: "pool".into(), intervals: vec![interval.clone()], position,
         databases: vec![db_cursor.clone()], ..Default::default()
     };
@@ -3416,7 +3413,7 @@ async fn an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complet
         pool: "pool".into(), intervals: intervals.clone(), ..Default::default()
     }.try_into().unwrap()).await.unwrap().0;
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
-        owner_counters: false, pool: "pool".into(), intervals, position: Some(position), databases: vec![held],
+        pool: "pool".into(), intervals, position: Some(position), databases: vec![held],
         ..Default::default()
     }.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
 

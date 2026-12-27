@@ -1929,4 +1929,26 @@ mod tests {
         assert_eq!(next.groups[0].events[0].writer_receipt.as_ref().unwrap().event_key.as_ref(), &[5; 32]);
         assert!(next.through_event.is_none());
     }
+
+    #[test]
+    fn an_expired_cursor_reports_the_restore_marker_and_a_marker_without_a_time_says_so() {
+        use proto::refusal::{Reason, cursor_expired::Restores};
+        use rtdb_database::feeds::ExpiredRestore;
+        use rtdb_history::lineage::RestoreMark;
+        use rtdb_value::timestamp::Timestamp;
+
+        for (position, cap, expected) in [(0, 5, None), (3, i64::MIN, None), (3, 5, Some(5))] {
+            let captured = ExpiredRestore::from(RestoreMark { position, cap: Timestamp(cap), at: 7 });
+            let marker = restore_marker(captured);
+            assert_eq!(marker, proto::ChangesRestored { cap: Some(position), at: Some(7), cap_time_micros: expected });
+            let refusal = cursor_expired(Default::default(), FeedEnd::Anew { at: 9 }, None, MissedRestores::Last(captured));
+            let Reason::CursorExpired(expired) = refusal else { panic!("expected an expired cursor") };
+            assert_eq!(expired.restores, Some(Restores::LastRestore(marker)));
+        }
+        // A refusal claims that no restore was missed only where the history was read.
+        for (missed, expected) in [(MissedRestores::Never, Some(Restores::NoRestore(proto::Empty {}))), (MissedRestores::Unread, None)] {
+            let Reason::CursorExpired(expired) = cursor_expired(Default::default(), FeedEnd::Anew { at: 9 }, None, missed) else { panic!("expected an expired cursor") };
+            assert_eq!(expired.restores, expected);
+        }
+    }
 }

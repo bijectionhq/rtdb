@@ -46,7 +46,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-member-actor`](shells/authz-member-actor.json) | 7 | 0 | - | `adapter-api`, `adapter-server`, `crypto`, `rust/proto`, `wire` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 13 | 0 | - | `fold-persisted`, `tx` |
 | [`authz-wakeup-authority`](shells/authz-wakeup-authority.json) | 7 | 1 | - | `auth`, `trust` |
-| [`authz-read-release`](shells/authz-read-release.json) | 128 | 5 | - | `adapter-server`, `auth`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
+| [`authz-read-release`](shells/authz-read-release.json) | 127 | 5 | - | `adapter-server`, `auth`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
 | [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 60 | 3 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `maintenance`, `native-api`, `session`, `tx`, `writer`, every crate |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 8 | 1 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
@@ -116,7 +116,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`edep-publish-scoped-cover`](shells/edep-publish-scoped-cover.json) | 2 | 0 | - | `erase-ledger`, `tx` |
 | [`edep-restore-head-stamp`](shells/edep-restore-head-stamp.json) | 6 | 0 | - | `tx`, `writer` |
 | [`edep-upper-bound`](shells/edep-upper-bound.json) | 1 | 0 | - | `fold-persisted` |
-| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 23 | 0 | - | `adapter-api`, `adapter-server`, `rust/proto` |
+| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 22 | 0 | - | `adapter-api`, `adapter-server`, `rust/proto` |
 | [`edep-xact-share`](shells/edep-xact-share.json) | 6 | 0 | - | `fold-persisted`, `tx` |
 | [`embedded-reservation`](shells/embedded-reservation.json) | 15 | 0 | `positional_form` | `history`, `index`, `tx`, `typed-memory`, `typed`, `value` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell-due`, `cell`, `erasure`, `writer` |
@@ -258,7 +258,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`owner-archive-passive`](shells/owner-archive-passive.json) | 8 | 0 | - | `adapter-server`, `cell`, `database`, `host`, `writer` |
 | [`owner-catalog-maintenance`](shells/owner-catalog-maintenance.json) | 7 | 1 | - | `maintenance`, `tx`, `writer` |
 | [`owner-edep`](shells/owner-edep.json) | 5 | 0 | - | `adapter-server`, `database`, `erase-ledger`, `fold-persisted`, `tx` |
-| [`owner-family-admission`](shells/owner-family-admission.json) | 7 | 4 | - | `database`, `fold-persisted`, `session`, `writer` |
+| [`owner-family-admission`](shells/owner-family-admission.json) | 2 | 4 | - | `database`, `fold-persisted`, `session`, `writer` |
 | [`owner-feed-routed`](shells/owner-feed-routed.json) | 11 | 0 | - | `adapter-server`, `rust/release` |
 | [`owner-idle-time-floor`](shells/owner-idle-time-floor.json) | 1 | 0 | - | `adapter-server` |
 | [`owner-mask-fence`](shells/owner-mask-fence.json) | 20 | 0 | - | `cow-tree`, `erasure`, `fold-persisted`, `reclaim-ledger`, `value` |
@@ -297,7 +297,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`queries-filter`](shells/queries-filter.json) | 9 | 0 | - | `query-scan`, `query`, `session`, `value` |
 | [`quota-backstop`](shells/quota-backstop.json) | 4 | 1 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `tx`, `writer` |
 | [`r60-birth`](shells/r60-birth.json) | 2 | 0 | - | `fold-persisted`, `tx` |
-| [`r79-applied`](shells/r79-applied.json) | 2 | 0 | - | `adapter-server`, `conformance` |
+| [`r79-applied`](shells/r79-applied.json) | 1 | 0 | - | `adapter-server`, `conformance` |
 | [`r79-certified-fork`](shells/r79-certified-fork.json) | 1 | 1 | - | `cell` |
 | [`r79-lineage-head`](shells/r79-lineage-head.json) | 2 | 0 | - | `adapter-api`, `cell` |
 | [`r79-restore-certificate`](shells/r79-restore-certificate.json) | 1 | 0 | - | `adapter-server` |
@@ -321,9 +321,9 @@ Every section after this one records what became of an earlier law at the commit
 | [`registry-discovery-edep`](shells/registry-discovery-edep.json) | 5 | 0 | - | `adapter-server`, `typed` |
 | [`remote-port`](shells/remote-port.json) | 2 | 4 | - | `cell`, `writer` |
 | [`request-facts`](shells/request-facts.json) | 4 | 0 | - | `typed` |
-| [`reservation-order`](shells/reservation-order.json) | 91 | 2 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `format`, `index-witness`, `tx`, `typed`, `writer` |
+| [`reservation-order`](shells/reservation-order.json) | 82 | 2 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `format`, `index-witness`, `tx`, `typed`, `writer` |
 | [`restorable-floor`](shells/restorable-floor.json) | 91 | 2 | - | `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `reclaim-ledger`, `reclaim`, `tx`, `writer`, every crate |
-| [`restore-chain`](shells/restore-chain.json) | 39 | 0 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `writer` |
+| [`restore-chain`](shells/restore-chain.json) | 38 | 0 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `writer` |
 | [`restore-fork-cut-t-regression`](shells/restore-fork-cut-t-regression.json) | 2 | 0 | - | `fold-persisted` |
 | [`restore-mark-versions`](shells/restore-mark-versions.json) | 4 | 0 | - | `adapter-server`, `cell-records`, `cell`, `log` |
 | [`restore-receipt-coordinates`](shells/restore-receipt-coordinates.json) | 8 | 0 | - | `adapter-server`, `cell-records`, `cell`, `tx`, `writer` |
@@ -1025,7 +1025,7 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | --- | --- | --- |
 | Publish must pass its fresh writer binding before reading its receipt | **GONE BY DESIGN** | pc-d11 F1 permits only identity and serving prerequisites before classification. |
 | R60 Publish receipt replay before fresh order | **MOVED** | staged-publication and reservation-order require replay after accepted-prefix refresh and before scope, grant, epoch and turn checks. The controls reject promoting fresh gates above the lookup and dropping the indeterminate effect. |
-| P11 support for a ticket or a conflict grant request | **MOVED** | reservation-order binds both request forms to the queued turn requirement. staged-publication requires the mounted-policy check on the vacant path. |
+| P11 support for a ticket or a conflict grant request | **MOVED** | No request of the wire carries either form any more, so the hosted laws of reservation-order are gone with them. staged-publication requires the mounted-policy check on the vacant path. |
 | Hosted scope and terminal part admission | **MOVED** | staged-publication binds the requested epoch to fresh order, the current serving scope to disclosure, and the bounded terminal part to both verbs. |
 | R56 K7 and K8 masking before acknowledgement | **MOVED** | staged-sharded requires the same masking work for first settlement and replay through the indeterminate error projection. |
 

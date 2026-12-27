@@ -46,8 +46,6 @@ impl<T> Answer<T> {
 pub enum NoErasable {
     /// Raised fence numbers and confirmed incarnations under digests the fencing application derived.
     FenceRegister,
-    /// Commit metering: a scope the application chose for its meter, with a count. A meter binds no unit.
-    OwnerCounters,
     /// The declared key column's name, the lane's hash range and the change positions a wakeup has consumed.
     /// A position is a commit version with the digest of a table name, a row address and an ordinal, never of a value.
     WakeupLane,

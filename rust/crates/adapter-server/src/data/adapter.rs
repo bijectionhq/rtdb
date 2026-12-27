@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use crate::protocol::decode::data::{DecodedEraseStatus, DecodedRead};
 #[cfg(test)]
-use crate::protocol::{lower_data_submit, proto::SubmitRequest, dedicated_turn};
+use crate::protocol::{lower_data_submit, proto::SubmitRequest};
 #[cfg(test)]
 use crate::protocol::proto::ReadRequest;
 
@@ -1160,34 +1160,31 @@ impl WriteCall {
             let fences = std::mem::take(&mut transaction.fences);
             let mut submit = transaction.bind(writer.db_log);
             submit.resolve_literal_unions();
-            let turn = order.turn?;
             let writes = visibility.bound_authority() == rtdb_value::scope::BoundAuthority::Write;
             if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())) {
                 return Err(Reason::Unauthorized(Default::default()));
             }
-            // A fence lineage and an owner counter belong to a stable actor; a principal without one writes neither.
+            // A fence lineage belongs to a stable actor, so a principal without one writes no fence.
             let fence_actor = authority_step::submit_actor(submit.needs_actor(), fence_actor)
                 .map_err(|_| Reason::NoStableActor(proto::Empty {}))?;
             let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
             let span = self.span_for_guard(every)?;
-            Ok((visibility, write_admission, fences, submit, turn, fence_actor, span))
+            Ok((visibility, write_admission, fences, submit, fence_actor, span))
         };
         // The writer has not compared the key's receipt, so these refusals settle neither the key nor its armed pins.
-        let (visibility, write_admission, fences, submit, turn, fence_actor, span) = match admit() {
+        let (visibility, write_admission, fences, submit, fence_actor, span) = match admit() {
             Ok(admitted) => admitted,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };
         let (epoch, serving) = authority_step::submission_epochs(self.writer_epoch, writer.epoch.0, basis_generation.is_some());
         let grant = submit_grant(&self.principal);
-        let within = submit.within;
-        let reserve_dedicated_turn_before = order.reserve_dedicated_turn_before;
         let options = rtdb_tx::adapter::AdapterSubmitOptions {
             is_writer_bound: self.writer_epoch.is_some(),
             serving_scope: serving.map(|current| rtdb_tx::adapter::SubmitScope {
                 epoch: current,
                 pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
             }),
-            require_dedicated_turn: authority_step::requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some()),
+            require_dedicated_turn: false,
             basis_generation,
             generation_lease: order.generation_lease,
             fence_actor,
@@ -1203,7 +1200,7 @@ impl WriteCall {
         let result = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, grant,
-                visibility, turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation,
+                visibility, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation,
             ).await;
         let (receipt, exact) = match result {
             Ok(answer) => answer,
@@ -1225,14 +1222,7 @@ impl WriteCall {
         };
         // Failure to disclose an ordered receipt cannot justify refusing a pin
         // or stamping a new refusal at the current head.
-        let mut reply = match self.submit_receipt(writer.database, &receipt, exact, order.commit_requirement).await {
-            Ok(reply) => reply,
-            Err(reason) => return Ok(indeterminate_submit(reason)),
-        };
-        // It asks for a turn only after an assertion refused the submit unrecorded.
-        self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await
-            .map_err(WriteRefused::settled)?;
-        Ok(reply)
+        Ok(self.submit_receipt(writer.database, &receipt, exact, order.commit_requirement).await.unwrap_or_else(indeterminate_submit))
     }
 
     /// The answer to a submit whose erase the writer found applied and could not acknowledge in time (`late`): the recorded
@@ -1265,59 +1255,6 @@ impl WriteCall {
             Ok(_) => indeterminate_submit(unsettled_write_reason(database, late)),
             Err(reason) => indeterminate_submit(reason),
         }
-    }
-
-    async fn add_conflict_reservation(
-        &self, epoch: u64, principal: [u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, receipt: &rtdb_typed::submit::AdapterReceipt,
-        within: Option<rtdb_typed::submit::HistoryWindow>, reserve_dedicated_turn_before: Option<Timestamp>, reply: &mut SubmitResult,
-    ) -> Outcome<()> {
-        let (Some(requested), SubmitResult::Refused { recorded_at: None, reason: Reason::AssertFailed(failed), .. }) =
-            (reserve_dedicated_turn_before, reply)
-        else {
-            return Ok(());
-        };
-        let (conflict, incarnation) = self.seal_failed_guard(principal, retry_key, receipt).await
-            .ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
-        let position = receipt.basis.position();
-        let attachment = self.attachment();
-        let scope = self.reader_scope();
-        let evidence = attachment.read_tokens().open_reservation_conflict(
-            &conflict, principal, &scope, incarnation, position..=position,
-        ).await.map_err(|error| refusal_of(&error))?;
-        let deadline = match within {
-            Some(rtdb_typed::submit::HistoryWindow::Before(before) | rtdb_typed::submit::HistoryWindow::Between { before, .. }) =>
-                requested.min(before),
-            _ => requested,
-        };
-        let deadline = submit_grant(&self.principal).map_or(deadline, |grant| deadline.min(grant.expiry));
-        let turn = attachment.redeem_adapter_conflict(epoch, evidence, deadline, &self.cancellation)
-            .await.map_err(|error| refusal_of(&error))?;
-        failed.dedicated_turn = Some(proto::DedicatedTurnGrant {
-            ticket: Some(typed_wire::dedicated_turn_to_wire(&turn.ticket)),
-            lease_micros: turn.lease_micros,
-        });
-        Ok(())
-    }
-
-    async fn seal_failed_guard(
-        &self, principal: [u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, receipt: &rtdb_typed::submit::AdapterReceipt,
-    ) -> Option<(Vec<u8>, u64)> {
-        use rtdb_typed::{reservation::DecidingConflict, submit::{Evidence, Refusal}};
-        use sha2::{Digest, Sha256};
-
-        let Some(Evidence::Unrecorded(Refusal::AssertFailed { guard, .. })) = &receipt.adapter else { return None; };
-        let failed = receipt.reservation_guard.as_ref()?;
-        let attachment = self.attachment();
-        let head = attachment.adapter_witness_head().await.ok()?;
-        let incarnation = head.reservation_incarnation(receipt.basis)?;
-        let scope = self.reader_scope();
-        let attempt = Sha256::new_with_prefix(b"rtdb.reservation/conflicting-attempt/v1\0").chain_update(principal).chain_update(retry_key.as_bytes()).finalize().into();
-        let evidence = DecidingConflict {
-            database: receipt.basis.database_id(), principal, scope: scope.read_fingerprint(), incarnation,
-            position: receipt.basis.position(), attempt, guard: *guard,
-        };
-        let sealed = attachment.read_tokens().seal_reservation_conflict(evidence, failed, &scope, |erasure, at| head.check_answer_erasure(erasure, at)).await.ok()?;
-        Some((sealed, incarnation))
     }
 
     fn receipt_principal(&self) -> [u8; 32] {
@@ -1967,33 +1904,6 @@ mod tests {
         }
         assert_eq!(refusal_work(None::<u8>, Some(2), Some(WorkRefusal::Other)), None);
         assert_eq!(refusal_work(Some(1), Some(2), Some(WorkRefusal::Other)), Some((1, 2)));
-    }
-
-    #[test]
-    fn a_submit_decodes_a_dedicated_turn_ticket() {
-        use prost::Message as _;
-        use rtdb_typed::reservation::Ticket;
-
-        assert_eq!(dedicated_turn(None).unwrap(), Default::default());
-        for (sequence, lapse) in [(1, i64::MIN), (2, 0), (u64::MAX, i64::MAX)] {
-            let issued = Ticket::new(*b"0123456789abcdef", sequence, Timestamp(lapse));
-            let bytes = typed_wire::dedicated_turn_to_wire(&issued).encode_to_vec();
-            let wire = proto::DedicatedTurnTicket::decode(bytes.as_slice()).unwrap();
-            let received = dedicated_turn(Some(&wire)).unwrap().attempt.unwrap();
-            assert_eq!(received, issued);
-            assert_eq!(typed_wire::dedicated_turn_to_wire(&received), wire);
-        }
-        let ticket = Ticket::new([1; 16], 4, Timestamp(30));
-        let wire = typed_wire::dedicated_turn_to_wire(&ticket);
-        assert_eq!(dedicated_turn(Some(&wire)).unwrap().attempt, Some(ticket));
-        for malformed in [
-            proto::DedicatedTurnTicket { sequence: 0, ..wire.clone() },
-            proto::DedicatedTurnTicket { lapse_micros: None, ..wire.clone() },
-            proto::DedicatedTurnTicket { database_id: bytes::Bytes::from_static(&[1; 17]), ..wire.clone() },
-            proto::DedicatedTurnTicket { database_id: bytes::Bytes::from_static(&[1; 15]), ..wire },
-        ] {
-            assert!(matches!(dedicated_turn(Some(&malformed)), Err(Reason::InvalidRequest(_))));
-        }
     }
 
     #[test]

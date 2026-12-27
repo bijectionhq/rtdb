@@ -2964,22 +2964,6 @@ class WriterShellTests(ShellCase):
     def test_reservations_are_ordered_by_homes_one_sequence_and_an_uncleared_domain_is_refused_before_a_hold(self):
         shell = "reservation-order"
         for law, original, mutants in (
-            ("the hosted submit orders under exactly its decoded dedicated ticket",
-             "let turn = order.turn?;", ("let turn = Default::default();",)),
-            ("hosted submit decodes its exact dedicated ticket once",
-             "turn: dedicated_turn(request.dedicated_turn.as_ref()),",
-             ("turn: Ok(Turn::default()),",
-              "turn: dedicated_turn(None),")),
-            ("hosted submit decodes its exact dedicated ticket once",
-             "typed_wire::dedicated_turn_from_wire(wire).ok_or_else(invalid)", ("Ok(typed_wire::dedicated_turn_from_wire(wire))",)),
-            ("the dedicated ticket carries its exact owner sequence and lapse through both wire directions",
-             "ticket.database(), ticket.sequence(), ticket.lapse().0", ("ticket.database(), ticket.sequence(), 0",)),
-            ("the dedicated ticket carries its exact owner sequence and lapse through both wire directions",
-             "wire.database_id.as_ref().try_into().ok()", ("Some([0; 16])",)),
-            ("the dedicated ticket carries its exact owner sequence and lapse through both wire directions",
-             "database, wire.sequence, wire.lapse_micros", ("database, wire.sequence, Some(0)",)),
-            ("the dedicated ticket carries its exact owner sequence and lapse through both wire directions",
-             "Ticket::new(id, sequence, Timestamp(lapse))", ("Ticket::new(id, sequence + 1, Timestamp(lapse))",)),
             ("the database adapter passes the turn to the writer",
              "self.writes.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader).await?",
              ("self.writes.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, Default::default(), work, options, fences, custody_edep, write_admission, descendant_reader).await?",
@@ -4352,7 +4336,7 @@ class WriterShellTests(ShellCase):
             ("self.at_writer(&admitted, &body.database, epoch).await?;\n        let heads = self.heads(&admitted, epoch)?;",))
         capabilities = (
             "Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), "
-            "self.family_member_routing().is_some(), self.supports_owner_counters())))"
+            "self.family_member_routing().is_some())))"
         )
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route",
@@ -5080,25 +5064,6 @@ class WriterShellTests(ShellCase):
              "submit.all_guards().nth(*guard).cloned()", "submit.all_guards().next().cloned()"),
             ("the deciding frame supplies only the exact failed guard of its submission",
              "Decision::Answer(Receipt { reservation_guard, ..receipt })", "Decision::Answer(receipt)"),
-            ("Submit redeems its deciding conflict through the common hosted path",
-             "self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await\n            .map_err(WriteRefused::settled)?;", ""),
-            ("the hosted conflict returns a ticket only from a durable redemption",
-             "let turn = attachment.redeem_adapter_conflict(epoch, evidence, deadline, &self.cancellation)",
-             "let turn = arbitrary_grant(epoch, evidence, deadline, &self.cancellation)"),
-            ("the hosted conflict returns a ticket only from a durable redemption",
-             "lease_micros: turn.lease_micros,", "lease_micros: 0,"),
-            ("hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard",
-             "receipt.reservation_guard.as_ref()?", "return None;"),
-            ("hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard",
-             "head.reservation_incarnation(receipt.basis)?", "head.incarnation()"),
-            ("a hosted conflict seal binds the authenticated answer dependency and effective authority",
-             "witness.check_context(evidence.database, evidence.incarnation, scope)?;", ""),
-            ("a hosted conflict seal binds the authenticated answer dependency and effective authority",
-             "issuer.seal_read_token::<ReservationConflictToken>(&payload)?", "payload"),
-            ("a reservation opens the deciding conflict only under its original authority and a retained predecessor",
-             "evidence.principal != principal", "false"),
-            ("a reservation opens the deciding conflict only under its original authority and a retained predecessor",
-             "!retained.contains(&evidence.position)", "false"),
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
              "Arc::make_mut(&mut self.reservation_redemptions).insert(conflict, receipt)", "None::<ReservationRedemption>"),
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
@@ -5173,12 +5138,6 @@ class WriterShellTests(ShellCase):
 
     def test_shared_admission_refuses_fresh_dedicated_turn_requests(self):
         shell = "reservation-order"
-        self.check_rejected_replacements(
-            shell, "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)",
-            "require_dedicated_turn: authority_step::requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some()),",
-            ("require_dedicated_turn: authority_step::requires_turn(turn.attempt.is_some(), false),",
-             "require_dedicated_turn: authority_step::requires_turn(false, reserve_dedicated_turn_before.is_some()),"),
-        )
         self.check_rejected_replacements(
             shell, "a dedicated turn admission checks the current writer epoch (P11)",
             "if let TransactionOrder::Bound { epoch } = order {\n            self.write_view().require_adapter_epoch(epoch).map_err(Anomaly::with_prior_use_unknown)?;\n        }",

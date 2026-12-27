@@ -224,7 +224,8 @@ message Refusal {
     reserved "reservation_conflict";
     reserved 3;
     reserved "reservation";
-    DedicatedTurnGrant dedicated_turn = 4;
+    reserved 4;
+    reserved "dedicated_turn";
     // The competing commit version at which the deciding guard conflicted, when known.
     optional uint64 competitor_version = 5;
   }

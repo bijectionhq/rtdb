@@ -34,19 +34,6 @@ theorem missing_owner_stays_local {crossPool : Bool} :
     ownerScope crossPool false ↔ crossPool = false := by
   simp [ownerScope]
 
-/-- The deciding writer must exist even when the owner sends no continuation. -/
-def sweepScope (epoch cursor bound : Nat) : Prop :=
-  0 < epoch ∧ cursor ≤ bound
-
-theorem full_sweep_cursor {epoch bound : Nat} :
-    sweepScope epoch bound bound ↔ 0 < epoch := by
-  simp [sweepScope]
-
-theorem no_writer_admits_an_oversized_sweep_cursor {epoch cursor bound : Nat}
-    (over : bound < cursor) : ¬ sweepScope epoch cursor bound := by
-  unfold sweepScope
-  omega
-
 /-- A read refusal may name a surviving cut only in the requested database, if one was supplied. -/
 def surviving (valid : Bool) (expected : Option Bool) : Prop :=
   valid = true ∧ expected ≠ some false

@@ -12,21 +12,6 @@ pub(super) fn is_own(stated: u128, own: u128) -> bool {
     stated == own
 }
 
-/// Whether a conflict names the one footprint that decided it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (footprints == 0 || footprints > 1)))]
-pub(super) fn is_decided(footprints: usize) -> bool {
-    footprints == 1
-}
-
-/// The bytes of a cursor over the counters of an owner, which holds one key.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires key + 192 <= usize::MAX,
-    ensures out - key == 192,
-))]
-pub(super) const fn counter_cursor_bytes(key: usize) -> usize {
-    key + 192
-}
-
 /// The bytes of a handle for pending dues: the keys of both ends of a range, and the names of two tables.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires 2 * key + 4 * name + 256 <= usize::MAX,

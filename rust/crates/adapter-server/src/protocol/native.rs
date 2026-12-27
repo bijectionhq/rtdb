@@ -15,7 +15,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{fence::FenceLineageName, generation_floor::GenerationLease, model::TableName, reservation::Turn, submit::{self as tx, HistoryWindow}};
+use rtdb_typed::{fence::FenceLineageName, generation_floor::GenerationLease, model::TableName, submit::{self as tx, HistoryWindow}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{admission::ClientAdmissionTag, error::Anomaly, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
@@ -281,9 +281,7 @@ pub struct DecodedSubmit {
 
 pub struct SubmitOrder {
     pub transaction: Result<SubmitTransaction, DataSubmitError>,
-    pub turn: Outcome<Turn>,
     pub basis: Option<SpeculativeGeneration>,
-    pub reserve_dedicated_turn_before: Option<Timestamp>,
     pub report_work: bool,
     pub commit_requirement: rtdb_history::commit_proof::CommitRequirement,
     pub custody_edep: Option<u64>,
@@ -302,9 +300,7 @@ impl DecodedSubmit {
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
             transaction: decode_transaction(request, frame.within, append_bytes, memory),
-            turn: dedicated_turn(request.dedicated_turn.as_ref()),
             basis: frame.basis,
-            reserve_dedicated_turn_before: request.reserve_dedicated_turn_before_micros.map(Timestamp),
             report_work: request.report_work,
             commit_requirement: rtdb_history::commit_proof::CommitRequirement::for_reply(request.require_keeper_quorum),
             custody_edep,
@@ -411,12 +407,6 @@ fn fence_lineage(
         WriteLineage::Unfenced => Ok(None),
         WriteLineage::Fenced(name) => Ok(Some(name)),
     }
-}
-
-pub fn dedicated_turn(ticket: Option<&proto::DedicatedTurnTicket>) -> Outcome<Turn> {
-    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
-    let attempt = ticket.map(|wire| typed_wire::dedicated_turn_from_wire(wire).ok_or_else(invalid)).transpose()?;
-    Ok(Turn { attempt })
 }
 
 /// The operations of a typed submission's two branches, lowered as [`lower_data_submit`] lowers them: its primary
@@ -724,9 +714,6 @@ fn lower_mutations(
             }
             Some(Op::PrepareIndex(wire)) => Ok(typed_wire::prepare_index(wire)?),
             Some(Op::RequireUnique(wire)) => Ok(tx::Mutation::RequireUnique(lower_unique(wire)?)),
-            Some(Op::AddOwnerCounter(wire)) => Ok(tx::Mutation::AddOwnerCounter(typed_wire::owner_counter::add_from_wire(wire)?)),
-            Some(Op::SettleOwnerCounter(wire)) => Ok(tx::Mutation::SettleOwnerCounter(
-                typed_wire::owner_counter::settlement_from_wire(wire)?)),
             Some(Op::Observe(wire)) => Ok(tx::Mutation::Observe(typed_wire::guard(wire)?)),
             Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
                 table: typed_wire::table(drop.table.as_ref())?,
@@ -806,39 +793,6 @@ mod tests {
         assert!(receipt_submit(database, &receipt(database, other, Some(vec![]))).is_err());
         assert!(matches!(receipt_submit(database, &receipt(database, database, None)), Ok(SubmitResult::Validated(_))));
         assert!(matches!(receipt_submit(database, &receipt(database, database, Some(vec![]))), Ok(SubmitResult::FenceNoop(_))));
-    }
-
-    #[test]
-    fn owner_counter_retirement_lowers_as_retirement() {
-        let wire = proto::OwnerCounterSettlement {
-            address: Some(proto::OwnerCounterAddress {
-                database_id: Bytes::copy_from_slice(&[1; 16]),
-                owner: Some(0),
-                epoch: 1,
-                window_end_micros: 10,
-                scope: Bytes::from_static(b"meter"),
-                actor: Bytes::copy_from_slice(&[5; 32]),
-            }),
-            revision: 1,
-            serving_owner: Some(0),
-            outcome: Some(proto::owner_counter_settlement::Outcome::Retire(
-                proto::Empty {},
-            )),
-        };
-        let mutation = proto::Mutation {
-            op: Some(proto::mutation::Op::SettleOwnerCounter(wire)),
-            bound_debits: Vec::new(),
-        };
-        let lowered = lower_mutations(&[mutation], &Default::default()).unwrap();
-        assert!(matches!(
-            lowered.as_slice(),
-            [tx::Mutation::SettleOwnerCounter(
-                rtdb_typed::owner_counter::Settlement {
-                    outcome: rtdb_typed::owner_counter::Outcome::Retire,
-                    ..
-                }
-            )]
-        ));
     }
 
 
@@ -952,21 +906,8 @@ mod tests {
     }
 
     #[test]
-    fn a_submit_decodes_the_dedicated_turn_deadline() {
-        let request = proto::SubmitRequest {
-            database_id: to_wire(DatabaseId([6; 16])),
-            retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
-            reserve_dedicated_turn_before_micros: Some(12),
-            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
-        };
-        let order = DecodedSubmit::decode(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().order.unwrap();
-        assert_eq!(order.reserve_dedicated_turn_before, Some(Timestamp(12)));
-    }
-
-    #[test]
-    fn decoded_submit_orders_its_admitted_transaction_and_dedicated_turn() {
+    fn decoded_submit_orders_its_admitted_transaction() {
         use prost::Message;
-        use rtdb_typed::reservation::Ticket;
 
         let database = DatabaseId([6; 16]);
         let basis = SpeculativeGeneration { incarnation: [7; 16], generation: 4 };
@@ -974,7 +915,6 @@ mod tests {
             database_id: to_wire(database),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
-            dedicated_turn: Some(proto::DedicatedTurnTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
             mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                 generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
                 requested_micros: None, listed: Some(1),
@@ -986,8 +926,6 @@ mod tests {
         assert_eq!(decoded.required_rights(), RightSet::only(Right::Erase));
         let order = decoded.order.unwrap();
         assert_eq!(order.basis, Some(basis));
-        let turn = order.turn.unwrap();
-        assert_eq!(turn.attempt, Some(Ticket::new(database.0, 3, Timestamp(7))));
         let log = LogId::from_bytes([4; 32]);
         let ordered = order.transaction.unwrap().bind(log);
         assert_eq!(ordered.database_id, log.bytes());

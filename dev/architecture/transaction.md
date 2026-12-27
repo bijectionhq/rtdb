@@ -181,6 +181,7 @@ In `crossed_claims` both requests win in the same order and the full row images 
 This identifies any charge encoded in the selected operations with its original transaction and ordinal.
 The mapping from logical reads to declared dependencies and the physical encoding of charges remain producer obligations.
 In particular the R126 deciding-owner counter in `spec/transaction.allium` has its own metering address and cannot be inferred from a stock key or a receipt slot.
+No request of the wire reaches a counter or a dedicated turn. The writer keeps both mechanisms and their stored forms.
 
 ## Registered counter procedures
 

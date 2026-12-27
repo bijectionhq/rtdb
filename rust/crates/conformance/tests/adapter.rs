@@ -122,7 +122,7 @@ async fn adapter_server() -> Result<()> {
                 case.features(),
             )?;
             runner.require_revision(revision).await?;
-            case.run(&mut runner, &fixture.pool).await
+            case.run(&mut runner).await
         })
         .catch_unwind();
         match tokio::time::timeout(hosted_case_budget, run_case).await {

@@ -556,7 +556,6 @@ mod tests {
             submit_refusal(DatabaseId([1; 16]), &tx::Refusal::AssertFailed { guard: 2, competitor: Some(42) }),
             proto::refusal::Reason::AssertFailed(proto::refusal::AssertFailed {
                 guard_index: Some(2),
-                dedicated_turn: None,
                 competitor_version: Some(42),
             }),
         );
@@ -564,7 +563,6 @@ mod tests {
             submit_refusal(DatabaseId([1; 16]), &tx::Refusal::AssertFailed { guard: 0, competitor: None }),
             proto::refusal::Reason::AssertFailed(proto::refusal::AssertFailed {
                 guard_index: Some(0),
-                dedicated_turn: None,
                 competitor_version: None,
             }),
         );

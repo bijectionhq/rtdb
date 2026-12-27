@@ -5,22 +5,9 @@ use vstd::prelude::*;
 use rtdb_value::coord::Cut as Basis;
 
 use crate::bound::ReplicaRead;
-use crate::cut_step::{TypedCut, can_be_recorded, page_end_at_birth, standing_incarnation, tip_answers};
+use crate::cut_step::{TypedCut, can_be_recorded, page_end_at_birth, tip_answers};
 
 verus! {
-
-// LAW: the sweep can reach a closure instant exactly when the cut or the keeper witnessed it.
-pub fn a_counter_closes_only_on_authenticated_time(cut: i64, witness: Option<i64>, close: i64) {
-    let floor = crate::cut_step::counter_floor(cut, witness);
-    assert(close <= floor <==> (close <= cut || (witness matches Some(lower) && close <= lower)));
-}
-
-// LAW: requesting an idle advance preserves the selected cut, whatever the first pending wake.
-pub fn a_pending_page_asks_from_its_own_cut(version: u64, first: i64, second: i64) {
-    let a = crate::cut_step::counter_refresh(version, Some(first));
-    let b = crate::cut_step::counter_refresh(version, Some(second));
-    assert(a == b && b == Some(version));
-}
 
 
 // LAW: a replica answers no read from a head below the cut that bounds it, and none at another position than the one named.
@@ -51,14 +38,6 @@ pub fn a_page_has_changes_of_one_side(born: u64, after: u64, within_commit: bool
         Some(end) => assert(change <= end ==> change <= born),
         None => assert(change > born),
     }
-}
-
-// LAW: a predecessor that a restore undid authorizes no reservation.
-pub fn an_undone_predecessor_authorizes_nothing(covered: bool, then: u64, now: u64)
-    requires then < now,
-{
-    let incarnation = standing_incarnation(covered, then, now);
-    assert(incarnation is None);
 }
 
 // LAW: an erase that was acknowledged before the head was confirmed is never denied.

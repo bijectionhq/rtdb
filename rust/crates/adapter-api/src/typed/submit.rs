@@ -44,23 +44,6 @@ pub fn retry_key_from_wire(wire: Option<&proto::RetryKey>) -> Result<RetryIdenti
     }
 }
 
-/// Wire form of an ordering owner's reservation ticket.
-pub fn dedicated_turn_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto::DedicatedTurnTicket {
-    let (database, sequence, lapse_micros) = submit_step::ticket_fields(ticket.database(), ticket.sequence(), ticket.lapse().0);
-    proto::DedicatedTurnTicket {
-        database_id: Bytes::copy_from_slice(&database),
-        sequence,
-        lapse_micros,
-    }
-}
-
-/// Open a present ticket. A malformed ticket cannot request an unticketed turn.
-pub fn dedicated_turn_from_wire(wire: &proto::DedicatedTurnTicket) -> Option<rtdb_typed::reservation::Ticket> {
-    let database = wire.database_id.as_ref().try_into().ok();
-    let (id, sequence, lapse) = submit_step::open_ticket(database, wire.sequence, wire.lapse_micros)?;
-    Some(rtdb_typed::reservation::Ticket::new(id, sequence, Timestamp(lapse)))
-}
-
 fn wakeup_to_wire(edit: &WakeupMutation) -> Result<proto::ReactionEdit, Status> {
     use proto::reaction_edit::{Advance, Edit, Repartition, Withdraw};
 
@@ -244,8 +227,6 @@ pub fn submit_to_wire(
         alternative,
         within: Some(within),
         rows,
-        dedicated_turn: None,
-        reserve_dedicated_turn_before_micros: None,
         report_work: false,
         require_keeper_quorum: false,
         fence_claims: Vec::new(),
@@ -361,10 +342,11 @@ pub(super) fn mutation_to_wire<'a>(
             table_op(mutation),
         Mutation::InstantSeries(_) | Mutation::Delete { .. } | Mutation::Delta(_) | Mutation::Add(_)
         | Mutation::RowDeadline(_) | Mutation::Retract { .. } => row_op(mutation),
-        Mutation::Fence(_) | Mutation::RequireUnique(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) =>
-            premise_op(mutation),
+        Mutation::Fence(_) | Mutation::RequireUnique(_) => premise_op(mutation),
         Mutation::Erase(_) | Mutation::Wakeup(_) | Mutation::Observe(_) => checked_op(mutation)?,
         Mutation::SetGlobal { .. } => return Err(invalid("a typed global is written only by the embedded library")),
+        Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) =>
+            return Err(invalid("the wire carries no owner counter")),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => None,
     };
     let op = op.ok_or_else(|| invalid("a maintenance operation requires the writer's maintenance port"))?;
@@ -411,15 +393,13 @@ fn row_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
     })
 }
 
-/// The operations on fences, unique tuples and owner counters.
+/// The operations on fences and unique tuples.
 fn premise_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
     use proto::mutation::Op;
 
     Some(match mutation {
         Mutation::Fence(write) => super::fences::mutation_to_wire(write),
         Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),
-        Mutation::AddOwnerCounter(add) => Op::AddOwnerCounter(super::owner_counter::add_to_wire(add)),
-        Mutation::SettleOwnerCounter(settlement) => Op::SettleOwnerCounter(super::owner_counter::settlement_to_wire(settlement)),
         _ => return None,
     })
 }

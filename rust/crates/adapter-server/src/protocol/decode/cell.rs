@@ -409,7 +409,6 @@ pub struct DecodedPoolWatch {
     pub databases: Vec<proto::PoolWatchDatabaseCursor>,
     /// The databases to follow from the start, without a cursor's evidence.
     pub follow: BTreeSet<uuid::Uuid>,
-    pub owner_counters: bool,
 }
 
 fn seal_bytes(sent: &proto::SealEvidence) -> SealBytes {
@@ -451,7 +450,6 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
                 prior,
             },
             databases: request.databases,
-            owner_counters: request.owner_counters,
         })
     }
 }

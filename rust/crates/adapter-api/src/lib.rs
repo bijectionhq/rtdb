@@ -205,7 +205,6 @@ pub mod cell {
             PoolWatchPage {
                 changes, pool_lifecycle, row_dues, clipped_row_due_databases, not_covered, shard_horizons
             }, "pool_watch.listed";
-            OwnerCounterWakes { wakes, clipped_databases }, "owner_counters.listed";
         }
 
         impl From<&seal_terminal_request::Cause> for terminal_sealed::Cause {

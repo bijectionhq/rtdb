@@ -261,7 +261,7 @@ The workflow builds `stack` and the Bijection contract from a private checkout o
 The publisher signs the digest of the `rtdb-conformance` adapter target built with the `adapter` feature at the released RTDB revision.
 Atlas verifies the signed release against the private checkout's Store tuple, owns the disposable cell and passes its `ATLAS_RTDB_FIXTURE` descriptor to both binaries under its case list.
 If the Bijection contract build fails, Atlas records its admission failure and still runs the signed native case.
-The native adapter case checks the endpoint's revision and required features before each vector and runs the owner-counter contract.
+The native adapter case checks the endpoint's revision and required features before each vector.
 The Bijection Store contract owns the fork retention vector on the shared parent.
 
 == Historical cutover prerequisites

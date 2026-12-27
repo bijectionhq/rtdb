@@ -23,7 +23,6 @@ use crate::{
 pub mod analytical;
 pub mod append;
 pub mod epochs;
-pub mod owner_counter;
 pub mod rows;
 pub mod changes;
 pub mod wakeup;
@@ -48,7 +47,7 @@ pub use answer::{
     ranked_footprint, ranked_page_meta_from_wire, sealed_answer_to_wire, vector_served,
 };
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
-pub use submit::{wakeup_from_wire, retry_key_from_wire, retry_key_to_wire, dedicated_turn_from_wire, dedicated_turn_to_wire, submit_to_wire};
+pub use submit::{wakeup_from_wire, retry_key_from_wire, retry_key_to_wire, submit_to_wire};
 pub use retention::{FeedPinAccount, FeedPinSettlement, FeedPinTerms, feed_pin_account, feed_pin_terms, pin_register_accounts};
 pub use rtdb_value::coord::SpeculativeGeneration;
 
