@@ -1,6 +1,6 @@
-//! Laws over the steps of a call's deadline, its path, a wakeup, a forwarded request and a router pass.
+//! Laws over the steps of a call's deadline, its path, a forwarded request and a router pass.
 
-use crate::{deadline_step, wakeup_step, router_pass_step, router_step, transaction_step};
+use crate::{deadline_step, router_pass_step, router_step, transaction_step};
 use vstd::prelude::*;
 
 verus! {
@@ -35,22 +35,6 @@ proof fn what_may_write_is_limited(method: router_step::Method)
     requires router_step::writes(method),
     ensures router_step::statement(method),
 {
-}
-
-/// The wake that a wakeup writes is read as one, and its payload never is.
-proof fn a_wakeup_wakes_by_its_first_row_only(id: Seq<u8>)
-    requires id.len() == 16,
-    ensures
-        wakeup_step::wakes(wakeup_step::row_of(wakeup_step::Kind::Wake, id)),
-        !wakeup_step::wakes(wakeup_step::row_of(wakeup_step::Kind::Payload, id)),
-{
-}
-
-/// The id of a row gives back the identity of its wakeup.
-proof fn a_row_names_its_wakeup(kind: wakeup_step::Kind, id: Seq<u8>)
-    ensures wakeup_step::row_of(kind, id).subrange(1, wakeup_step::row_of(kind, id).len() as int) == id,
-{
-    assert(wakeup_step::row_of(kind, id).subrange(1, wakeup_step::row_of(kind, id).len() as int) =~= id);
 }
 
 /// A request without a visibility is one that was admitted to every row, as is one with an unrestricted one.

@@ -18,7 +18,7 @@ pub mod evidence;
 
 /// The names that `planning` takes from `algebra`.
 pub mod algebra {
-    pub use crate::properties::{ScopeAdmission, Properties, ValidTime};
+    pub use crate::properties::{AccessPredicate, Properties, ValidTime};
 }
 
 #[path = "../../../rust/crates/typed/src/planning/scope_admitted.rs"]

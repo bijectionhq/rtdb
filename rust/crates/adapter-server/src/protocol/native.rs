@@ -1168,42 +1168,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wire_wakeup_tags_only_the_payload_and_arms_its_wake() {
-        use rtdb_adapter_api::typed::wakeup;
-        use rtdb_typed::{wakeup::{WakeupAddress, PAYLOAD, PURPOSE}, model::Value};
-
-        let table = TableName::new("app", "wakeups").unwrap();
-        let address = WakeupAddress::new(table.clone(), b"custody".to_vec(), uuid::Uuid::from_u128(1)).unwrap();
-        assert!(wakeup::enroll(&address, Vec::new(), Default::default(), 10).is_err());
-        let units = [b"source".to_vec()].into();
-        let enrollment = wakeup::enroll(&address, b"opaque".to_vec(), units, 10).unwrap();
-        let rows = typed_wire::submit_rows(std::slice::from_ref(&enrollment.rows)).unwrap();
-        let columnar_rows = typed_wire::submit_rows_columnar(std::slice::from_ref(&enrollment.rows), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
-        let [wake, body] = rows[&table].as_slice() else { panic!("expected both wakeup rows"); };
-        let (wake, body) = (wake.image(), body.image());
-        let guard = typed_wire::guard(&enrollment.guard).unwrap();
-        assert!(guard.predicate().unwrap().matches(wake));
-        assert!(!guard.predicate().unwrap().matches(body));
-        assert!(wake.units.is_empty());
-        assert_eq!(body.units, std::collections::BTreeSet::from([b"source".to_vec()]));
-        assert_eq!(body.columns.get(PAYLOAD), Some(&Value::Binary(b"opaque".to_vec())));
-        assert_eq!(wake.place, body.place);
-        let applied = lower_mutations(&enrollment.mutations, &columnar_rows).unwrap();
-        let [tx::Mutation::Put { .. }, tx::Mutation::Put { .. }, tx::Mutation::RowDeadline(deadline)] = applied.as_slice()
-            else { panic!("expected two puts and an arming"); };
-        assert_eq!(deadline.address.role, PURPOSE);
-        assert_eq!(deadline.address.key.bytes.as_ref(), wake.key());
-        let proto::mutation::Op::RowDeadline(wire) = enrollment.mutations[2].op.clone().unwrap() else { unreachable!() };
-        let fired = proto::RowDueEvent { address: wire.address, ..Default::default() };
-        assert_eq!(wakeup::fired_address(&fired).unwrap(), address);
-        let (guard, deletes) = wakeup::complete(&address, wake, 13).unwrap();
-        assert!(matches!(typed_wire::guard(&guard).unwrap(), tx::Guard::Unchanged { since: 13, .. }));
-        assert_eq!(lower_mutations(&deletes, &columnar_rows).unwrap(), address.row_ids().map(|id| tx::Mutation::Delete {
-            table: table.clone(), place: b"custody".to_vec(), id, units: Default::default(),
-        }));
-    }
-
-    #[test]
     fn a_window_and_a_removal_say_where_they_have_no_limit() {
         use proto::{HistoryWindow, ValidTimeBound, valid_time_bound::Bound};
         assert_eq!(HistoryWindow::limits(Some(&HistoryWindow::open())), Ok((None, None)));

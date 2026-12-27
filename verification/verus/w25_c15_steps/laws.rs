@@ -1,6 +1,6 @@
 //! Consequences of composing the production decisions.
 
-use crate::{wakeup_step, errors_step, lex, limits, parked_floor_step, range, reads_step, zone_map_step};
+use crate::{errors_step, lex, limits, parked_floor_step, range, reads_step, zone_map_step};
 use vstd::prelude::*;
 
 verus! {
@@ -79,20 +79,6 @@ proof fn wakeup_lookup_never_names_a_fired_root(slots: u64)
     ensures
         parked_floor_step::roots(slots).0 == Some(slots),
         parked_floor_step::roots(slots).1 is None,
-{
-}
-
-proof fn both_enrollment_rows_have_distinct_selectors()
-    ensures
-        wakeup_step::row(0) != wakeup_step::row(1),
-        wakeup_step::required(wakeup_step::row(0), wakeup_step::Missing::Enrollment) == Ok(0u32),
-        wakeup_step::required(wakeup_step::row(1), wakeup_step::Missing::Enrollment) == Ok(1u32),
-{
-}
-
-proof fn missing_address_and_bad_wake_key_stay_distinct()
-    ensures wakeup_step::required::<u64>(None, wakeup_step::Missing::Address)
-        != wakeup_step::required::<u64>(None, wakeup_step::Missing::WakeKey),
 {
 }
 

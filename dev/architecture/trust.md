@@ -481,7 +481,7 @@ A filter can only be narrowed (`ScopeFilter::narrow_to_read_labels`), and narrow
 
 A row outside the filter is not returned, and the reply does not depend on it.
 The operators of a request charge their `Workspace` only for admitted rows, so neither its refusal nor `Workspace::peak` tells of another row.
-Statistics, routers and counts that follow from every row of a place are opened only where the filter admits the whole place (`reader_reach`), and `ScopeAdmission` withholds from a plan receipt what follows from data in any other read.
+Statistics, routers and counts that follow from every row of a place are opened only where the filter admits the whole place (`reader_reach`), and `AccessPredicate` withholds from a plan receipt what follows from data in any other read.
 A write to state that has no tag, such as a fence or a global, needs every scope (`scope_ceiling`).
 A decision that would rest on rows outside its `DecisionScope` refuses before it reads one ([Protected row authority](#protected-row-authority)).
 

@@ -25,7 +25,6 @@ pub mod append;
 pub mod epochs;
 pub mod rows;
 pub mod changes;
-pub mod wakeup;
 pub mod outcome;
 pub mod purge;
 pub mod work;

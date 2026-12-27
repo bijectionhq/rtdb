@@ -12,7 +12,7 @@
     "proof::properties::Order::is_tie_broken": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Identity::is_stable": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::ValidTime::requires_clock_invalidation": "rust/crates/typed/src/algebra/properties.rs",
-    "proof::properties::ScopeAdmission::join": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::AccessPredicate::join": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Maintenance::join": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Dependency::snapshot": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Dependency::join": "rust/crates/typed/src/algebra/properties.rs",
@@ -90,8 +90,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "per_row_admitted: self.per_row_admitted || other.per_row_admitted,\n            clear",
-          "replace": "per_row_admitted: self.per_row_admitted && other.per_row_admitted,\n            clear"
+          "find": "row_filtered: self.row_filtered || other.row_filtered,\n            clear",
+          "replace": "row_filtered: self.row_filtered && other.row_filtered,\n            clear"
         }
       ],
       "expect": [
@@ -294,7 +294,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/planning/scope_admitted.rs",
-          "find": "        && !scope_admission.expiry_enforced\n}\n\n/// [`is_public",
+          "find": "        && !access_predicate.expiry_enforced\n}\n\n/// [`is_public",
           "replace": "}\n\n/// [`is_public"
         }
       ],
@@ -413,7 +413,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "valid_time.requires_clock_invalidation() || scope_admission.expiry_enforced,",
+          "find": "valid_time.requires_clock_invalidation() || access_predicate.expiry_enforced,",
           "replace": "valid_time.requires_clock_invalidation(),"
         }
       ],
@@ -766,12 +766,12 @@
       ]
     },
     "properties_can_use_existence_access_without_disclosure_clear_fields_only": {
-      "defect": "`can_use_existence_access` no longer asks for `self.scope_admission.clear_fields_only`.",
+      "defect": "`can_use_existence_access` no longer asks for `self.access_predicate.clear_fields_only`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "self.scope_admission.clear_fields_only && !self.scope_admission.per_row_admitted\n    }",
-          "replace": "!self.scope_admission.per_row_admitted\n    }"
+          "find": "self.access_predicate.clear_fields_only && !self.access_predicate.row_filtered\n    }",
+          "replace": "!self.access_predicate.row_filtered\n    }"
         }
       ],
       "expect": [
@@ -800,11 +800,11 @@
       ]
     },
     "is_public_clear_atemporal_without_is_public_clear_props_disclosure_allow_cost_alternatives": {
-      "defect": "`is_public_clear_atemporal` no longer asks for `is_public_clear(&props.scope_admission, allow_cost_alternatives)`.",
+      "defect": "`is_public_clear_atemporal` no longer asks for `is_public_clear(&props.access_predicate, allow_cost_alternatives)`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/planning/scope_admitted.rs",
-          "find": "is_public_clear(&props.scope_admission, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)",
+          "find": "is_public_clear(&props.access_predicate, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)",
           "replace": "matches!(props.valid_time, ValidTime::Atemporal)"
         }
       ],
@@ -872,7 +872,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "dependency: self.dependency.resting_on(self.valid_time, self.scope_admission),",
+          "find": "dependency: self.dependency.resting_on(self.valid_time, self.access_predicate),",
           "replace": "dependency: self.dependency,"
         }
       ],
@@ -902,12 +902,12 @@
       ]
     },
     "admittedplan_admit_omits_eligible_disclosure_clear_fields_only": {
-      "defect": "`admit` omits the check `!eligible.scope_admission.clear_fields_only`.",
+      "defect": "`admit` omits the check `!eligible.access_predicate.clear_fields_only`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/evidence.rs",
-          "find": "if !eligible.scope_admission.clear_fields_only {",
-          "replace": "if false && !eligible.scope_admission.clear_fields_only {"
+          "find": "if !eligible.access_predicate.clear_fields_only {",
+          "replace": "if false && !eligible.access_predicate.clear_fields_only {"
         }
       ],
       "expect": [
@@ -1139,13 +1139,13 @@
         }
       ]
     },
-    "properties_can_use_maintained_answers_omits_disclosure_per_row_admitted": {
-      "defect": "`can_use_maintained_answers` omits the check `self.scope_admission.per_row_admitted`.",
+    "properties_can_use_maintained_answers_omits_disclosure_row_filtered": {
+      "defect": "`can_use_maintained_answers` omits the check `self.access_predicate.row_filtered`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "return Err(refusal);\n        }\n        if self.scope_admission.per_row_admitted {",
-          "replace": "return Err(refusal);\n        }\n        if false && self.scope_admission.per_row_admitted {"
+          "find": "return Err(refusal);\n        }\n        if self.access_predicate.row_filtered {",
+          "replace": "return Err(refusal);\n        }\n        if false && self.access_predicate.row_filtered {"
         }
       ],
       "expect": [
@@ -1208,12 +1208,12 @@
       ]
     },
     "a_joined_basis_forgets_a_disclosure": {
-      "defect": "A join rests on the scope_admission of its first input alone.",
+      "defect": "A join rests on the access_predicate of its first input alone.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "find": "            scope_admission: self.scope_admission.join(other.scope_admission),\n",
-          "replace": "            scope_admission: self.scope_admission,\n"
+          "find": "            access_predicate: self.access_predicate.join(other.access_predicate),\n",
+          "replace": "            access_predicate: self.access_predicate,\n"
         }
       ],
       "expect": [

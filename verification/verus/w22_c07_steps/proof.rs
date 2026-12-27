@@ -6,8 +6,6 @@ mod transaction_step;
 mod deadline_step;
 #[path = "../../../rust/crates/grpc/src/router_step.rs"]
 mod router_step;
-#[path = "../../../rust/crates/typed/src/wakeup_step.rs"]
-mod wakeup_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/router_pass_step.rs"]
 mod router_pass_step;
 

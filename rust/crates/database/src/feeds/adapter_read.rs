@@ -3703,10 +3703,10 @@ fn fast_path_plan_receipt(
     chosen: rtdb_typed::planning::PhysicalStrategy,
     basis: rtdb_typed::planning::SelectionBasis,
 ) -> rtdb_typed::planning::PlanReceipt {
-    let scope_admission = rtdb_typed::algebra::ScopeAdmission {
-        per_row_admitted: access != RowAccess::All,
+    let access_predicate = rtdb_typed::algebra::AccessPredicate {
+        row_filtered: access != RowAccess::All,
         clear_fields_only: access != RowAccess::Hidden,
-        erasure_unit_sensitive: false,
+        row_exclusion_sensitive: false,
         expiry_enforced: def.expires,
     };
     let allow_cost = unrestricted_scope
@@ -3715,7 +3715,7 @@ fn fast_path_plan_receipt(
         && def.place_by.is_none()
         && !def.expires;
     rtdb_typed::planning::PlanReceipt::new(domain, chosen, basis)
-        .sanitize_for_scope(&scope_admission, allow_cost)
+        .sanitize_for_scope(&access_predicate, allow_cost)
 }
 
 /// The key ranges of a count, in ascending order.
@@ -7181,7 +7181,7 @@ mod covering_scan_tests {
         use rtdb_catalog::TableMeta;
         use rtdb_format::hll::Hll;
         use rtdb_typed::{
-            algebra::{ScopeAdmission, ValidTime as AlgebraValidTime},
+            algebra::{AccessPredicate, ValidTime as AlgebraValidTime},
             planning::{
                 IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget,
                 PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis,
@@ -7286,7 +7286,7 @@ mod covering_scan_tests {
             commutes: true,
             mode: Mode::Inner,
             unique: false,
-            right_admission: ScopeAdmission::PUBLIC,
+            right_admission: AccessPredicate::PUBLIC,
             right_valid_time: AlgebraValidTime::Atemporal,
             staged: false,
             base_key_column: Some(base_col.into()),
@@ -7301,7 +7301,7 @@ mod covering_scan_tests {
         };
         let req = JoinOrderPlanRequest {
             base_table: Some(t_orders.clone()),
-            base_admission: ScopeAdmission::PUBLIC,
+            base_admission: AccessPredicate::PUBLIC,
             base_valid_time: AlgebraValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,

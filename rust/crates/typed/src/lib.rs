@@ -12,7 +12,6 @@ mod digest_step;
 pub mod algebra;
 pub mod bound;
 pub mod client_write;
-pub mod wakeup;
 pub mod errors;
 pub mod index_projection;
 mod expiry;

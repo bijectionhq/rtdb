@@ -2083,7 +2083,7 @@ async fn answer_at<S: SectionSource>(
                     let at: BTreeSet<_> = at.collect();
                     let (key, entries, choice) = costed_seek(captured, seek, &at, cut.system_time.0, admission).await?;
                     if let Some(report) = work.get_mut(number) {
-                        let scope_admission = table_admission(&defined.def, access);
+                        let access_predicate = table_admission(&defined.def, access);
                         let allow_cost = table_allow_cost_alternatives(
                             &defined.def,
                             visibility.is_some(),
@@ -2092,7 +2092,7 @@ async fn answer_at<S: SectionSource>(
                         if scope == &ScopeFilter::Unrestricted {
                             report.choice = Some(choice);
                         }
-                        report.set_plan(scan_receipt_from_choice(&choice, &scope_admission, allow_cost, false));
+                        report.set_plan(scan_receipt_from_choice(&choice, &access_predicate, allow_cost, false));
                     }
                     probed.push((key.arity, entries));
                     chosen.insert(number, key);
@@ -2150,8 +2150,8 @@ async fn answer_at<S: SectionSource>(
                     access,
                 ) && scope == &ScopeFilter::Unrestricted;
                 if every && has_seek {
-                    let scope_admission = table_admission(&defined.def, access);
-                    work[number].set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &scope_admission, allow_cost, true));
+                    let access_predicate = table_admission(&defined.def, access);
+                    work[number].set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &access_predicate, allow_cost, true));
                 } else if work[number].plan.is_none() {
                     let props = table_scan_properties(&defined.def, access, false);
                     let scan = plan_scan(ScanPlanInputs {
@@ -2284,11 +2284,11 @@ fn table_allow_cost_alternatives(def: &TableDef, has_visibility: bool, access: R
     access == RowAccess::All && !has_visibility && def.place_by.is_none() && !def.expires
 }
 
-fn table_admission(def: &TableDef, access: RowAccess<'_>) -> crate::algebra::ScopeAdmission {
-    crate::algebra::ScopeAdmission {
-        per_row_admitted: access != RowAccess::All,
+fn table_admission(def: &TableDef, access: RowAccess<'_>) -> crate::algebra::AccessPredicate {
+    crate::algebra::AccessPredicate {
+        row_filtered: access != RowAccess::All,
         clear_fields_only: access != RowAccess::Hidden,
-        erasure_unit_sensitive: false,
+        row_exclusion_sensitive: false,
         expiry_enforced: def.expires,
     }
 }
@@ -3898,7 +3898,7 @@ async fn total_answer<S: SectionSource>(
     access: RowAccess<'_>, label_column: Option<&str>, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     if let Some(work) = &mut work {
-        let scope_admission = table_admission(&defined.def, access);
+        let access_predicate = table_admission(&defined.def, access);
         let allow_cost = table_allow_cost_alternatives(&defined.def, label_column.is_some(), access);
         work.path(AccessPath::Total, Some(name));
         work.set_plan(
@@ -3907,7 +3907,7 @@ async fn total_answer<S: SectionSource>(
                 PhysicalStrategy::GroupIndexOnly,
                 SelectionBasis::DeclarativePreference,
             )
-            .sanitize_for_scope(&scope_admission, allow_cost),
+            .sanitize_for_scope(&access_predicate, allow_cost),
         );
     }
     let Some(kind @ IndexKind::Total { group_by, sums, overflow, .. }) = defined.def.index(name).map(|index| &index.kind) else {

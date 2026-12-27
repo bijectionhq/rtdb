@@ -5,8 +5,7 @@
     "rust/crates/cell/src/lifecycle/desk/reads.rs",
     "rust/crates/index/src/zone_map.rs",
     "rust/crates/pg-codec/src/errors.rs",
-    "rust/crates/writer/src/parked_floor.rs",
-    "rust/crates/adapter-api/src/typed/wakeup.rs"
+    "rust/crates/writer/src/parked_floor.rs"
   ],
   "flags": [
     "--edition",
@@ -16,14 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::wakeup_step::require": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-    "proof::wakeup_step::enrollment": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-    "proof::wakeup_step::fired": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-    "proof::wakeup_step::wake_key": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-    "proof::wakeup_step::observed": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-    "proof::wakeup_step::put_row": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-    "proof::wakeup_step::deadline": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-    "proof::wakeup_step::delete_target": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
     "proof::reads_step::suspension": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::forks": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::request": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
@@ -72,9 +63,7 @@
     "proof::laws::repeating_a_label_preserves_the_mask": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::numeric_and_temporal_overflow_share_only_the_range_class": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::moving_keeps_the_old_floor_even_with_a_deadline_store": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::wakeup_lookup_never_names_a_fired_root": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::both_enrollment_rows_have_distinct_selectors": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::missing_address_and_bad_wake_key_stay_distinct": "verification/verus/w25_c15_steps/laws.rs"
+    "proof::laws::wakeup_lookup_never_names_a_fired_root": "verification/verus/w25_c15_steps/laws.rs"
   },
   "controls": {
     "w25_c15_unbounded_cost": {

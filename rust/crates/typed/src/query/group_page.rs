@@ -152,7 +152,7 @@ pub fn group_page_properties(
         OrderLimitSpec {
             terms,
             tie_broken: true,
-            clear_order_fields: input.scope_admission.clear_fields_only,
+            clear_order_fields: input.access_predicate.clear_fields_only,
             limit,
             paged,
         },
@@ -272,8 +272,8 @@ mod tests {
 
     #[test]
     fn pending_erasure_forbids_both_byte_splitting_and_recomputation() {
-        use crate::algebra::{Continuation, CursorBinding, ScopeAdmission, Properties, ValidTime};
-        let input = Properties::index_scan(vec!["region".into()], false, ValidTime::Atemporal, ScopeAdmission::PUBLIC, true, Some(40));
+        use crate::algebra::{Continuation, CursorBinding, AccessPredicate, Properties, ValidTime};
+        let input = Properties::index_scan(vec!["region".into()], false, ValidTime::Atemporal, AccessPredicate::PUBLIC, true, Some(40));
         let page = |pending| super::group_page_properties(&input, &[], &[], &[], pending, Some(10)).unwrap();
         let held = page(true);
         assert_eq!(held.continuation, Continuation::Forbidden);

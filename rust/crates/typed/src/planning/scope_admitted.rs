@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::algebra::{ScopeAdmission, Properties, ValidTime};
+use crate::algebra::{AccessPredicate, Properties, ValidTime};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -41,7 +41,7 @@ pub enum RejectionReason {
     StagedOverlayPresent,
     ExpiryProjectionRequired,
     ValidTimeIncompatible,
-    ErasureUnitSensitive,
+    RowExclusionSensitive,
     MissingIndex,
     OrderNotSatisfied,
     NonUniqueKey,
@@ -103,9 +103,9 @@ pub struct StatsProvenance {
 verus! {
 
 /// Every reader of the table sees all of it, and no row leaves it by an erase or an expiry.
-pub open spec fn public_clear(scope_admission: ScopeAdmission) -> bool {
-    !scope_admission.per_row_admitted && scope_admission.clear_fields_only
-        && !scope_admission.erasure_unit_sensitive && !scope_admission.expiry_enforced
+pub open spec fn public_clear(access_predicate: AccessPredicate) -> bool {
+    !access_predicate.row_filtered && access_predicate.clear_fields_only
+        && !access_predicate.row_exclusion_sensitive && !access_predicate.expiry_enforced
 }
 
 /// The reason follows from row counts, memory, retained state or statistics, not from the schema, the query or a policy.
@@ -147,23 +147,23 @@ pub proof fn admissible_statistics_are_not_stale(provenance: StatsProvenance, cu
 
 /// Whether every reader may see the whole input and the caller's policy lets cost choose a plan (`F16-05`, `F16-12`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (allow_cost_alternatives && public_clear(*scope_admission)),
+    ensures out == (allow_cost_alternatives && public_clear(*access_predicate)),
 ))]
-pub(super) const fn is_public_clear(scope_admission: &ScopeAdmission, allow_cost_alternatives: bool) -> bool {
+pub(super) const fn is_public_clear(access_predicate: &AccessPredicate, allow_cost_alternatives: bool) -> bool {
     allow_cost_alternatives
-        && !scope_admission.per_row_admitted
-        && scope_admission.clear_fields_only
-        && !scope_admission.erasure_unit_sensitive
-        && !scope_admission.expiry_enforced
+        && !access_predicate.row_filtered
+        && access_predicate.clear_fields_only
+        && !access_predicate.row_exclusion_sensitive
+        && !access_predicate.expiry_enforced
 }
 
 /// [`is_public_clear`] for an input without valid time, whose committed counts hold no version outside the instant that is
 /// read (`CH-03`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (allow_cost_alternatives && public_clear(props.scope_admission) && props.valid_time is Atemporal),
+    ensures out == (allow_cost_alternatives && public_clear(props.access_predicate) && props.valid_time is Atemporal),
 ))]
 pub(super) const fn is_public_clear_atemporal(props: &Properties, allow_cost_alternatives: bool) -> bool {
-    is_public_clear(&props.scope_admission, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)
+    is_public_clear(&props.access_predicate, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -196,7 +196,7 @@ impl RejectionReason {
             | Self::StagedOverlayPresent
             | Self::ExpiryProjectionRequired
             | Self::ValidTimeIncompatible
-            | Self::ErasureUnitSensitive
+            | Self::RowExclusionSensitive
             | Self::MissingIndex
             | Self::OrderNotSatisfied
             | Self::NonUniqueKey

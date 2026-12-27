@@ -1379,43 +1379,28 @@ The reservation binds the replacement roots to the mask append's position and co
 The slot root retains the original event of each arming ended by an irreversible mask in a separate key range.
 Rewind carries those entries forward with the root and excludes the named armings, including after a row with the same key is recreated.
 
-### Durable wakeups (R63)
+### Rows with a deadline (R63)
 
-A wakeup lives at a place that its caller chooses, in a database member that remains admitted when the source member closes.
-The caller supplies the custody member, the opaque place and a fresh opaque UUID that contains no source data.
-The two ids are the raw UUID prefixed by `0x00` for the wake and `0x01` for the payload.
-`rtdb_typed::wakeup` declares a table keyed by logical place and constructs a guarded enrollment with two ordinary puts and one `RowDeadlineEdit` with purpose `wakeup`, all in one selected arm.
-`rtdb_adapter_api::typed::wakeup` encodes that enrollment for `Data.Submit` and decodes the wake address from `RowDueEvent`.
-The payload is an opaque `Binary` column named `payload` and carries a nonempty set of the applicable source erasure units.
-The wake has no body, erasure units or row expiry, and the slot belongs only to it.
-An erase admitted through the custody member's family closure masks every payload version carrying the erased unit, even on a read of an earlier retained cut, and queues the ordinary physical purge.
-A row-scoped erase clears its selected source rows; the family unit erase covers copies in the wakeup table.
-A collector may therefore get a live wake and no payload row.
-A read refused by family admission must be retried before treating the payload as absent.
-If the payload is outside the source's erase family, the source's erase has no authority there and the placement is unsuitable for protected wakeup data.
+An application that wants work to survive its source writes an ordinary row and arms an ordinary row deadline on it in one selected arm.
+What the row means and what a handler does with it are the application's, so RTDB has no type for it.
+The deadline ends with its row, and an erase that ends the row's visible version ends the deadline too.
+An application that must keep the deadline after a payload is erased keeps the payload in a second row, and only that row carries the erasure units.
+The handler deletes the row under a guard on the image that it read, in the submission that records its durable effects.
+That delete ends the fired slot in the same append, and the guard refuses a second completion based on the same image.
 
-`Cell.FiredDeadlines` selects the wakeup table, purpose `wakeup`, and the prefix of the two-byte big-endian place length, the place bytes and `0x00`.
-The event's scope supplies the custody database, and its address supplies the exact place and id used to read both rows.
-After reading the wake, a collector adds the returned unchanged guard and deletes both rows in the submit recording its durable effects.
-The wake delete consumes the fired slot in that append, and the guard rejects another completion based on the same wake image.
-Any durable effect that depends on the protected payload also uses the read's answer guard.
-Each enrollment has a fresh id and one schedule, and completion takes place in the database that owns the wakeup.
-Selective forks from a custody member can exclude the wakeup table to keep a copied member from inheriting the custody rows.
-
-The custody database's deadline root holds the slot addressed by table and wake key.
+The database's deadline root holds the slot addressed by table, row key and purpose.
 `DueTarget` records the arming owner, including `Unsharded` when home owned every place.
-The invitation and R7 index keep the custody member's home as their database.
+The invitation and R7 index name the home of the row's database.
 Fire and fired-index verification resolve the slot holder from the seated home writer or by replaying the witnessed home head.
 If the holder changes during a fire, the invitation retries at the newly resolved holder.
 A fired-index read with unresolved or changing ownership keeps the entry unlisted.
-Pending and selected-row reads consult the custody database's fired root.
+Pending and selected-row reads consult that database's fired root.
 For unrestricted readers, `Data.PendingRowDues` checks the winning HOME row for liveness under the captured erasure mask without looking up its visibility declaration.
 The page tells an unrestricted reader the newest restore of the database (`last_restore`) and the newest one of an ancestor (`inherited_restore`), which a fork, a range split, a loss successor and a regional replacement carry from their birth.
 Only when both are absent does a missing row say that no restore undid it.
 The inherited one counts from a birth cut at or after its cap, because a cut below the cap was taken from a line that the restore left as it was.
 For an unrestricted due held by a shard, the selected custodian's pending slot supplies the due without an owner row image.
-The receiving owner must carry both rows and the slot, including its fired generation, while the family erase resolution reaches only the protected payload row.
-This composes `SubmitRequest.guards = 4`, `.mutations = 5` and `.rows = 10`, `Mutation.put = 3`, `.delete = 4`, `.row_deadline = 8`, `RowDeadlineEdit.set_at_micros = 5`, and the current `Cell.FiredDeadlines` and `Data.PendingRowDues` replies.
+The receiving owner must carry the row and its slot, including its fired generation.
 Readers verify each admitted entry against its database's head (`HeadAccess::fired_row_deadlines`): listed while the slot holds that event fired, kept while it holds it armed or the destination head is not adopted yet, and otherwise forgotten, then recorded back if a head CAS made it pending meanwhile.
 
 `rtdb.cell.v1` `FiredDeadlines` pages the pool index by table, purpose and row-key prefix, listing dues only for feeds the caller can read.

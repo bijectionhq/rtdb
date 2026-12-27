@@ -81,9 +81,9 @@ pub open spec fn suits(need: MultiplicityNeed, delivered: Multiplicity) -> bool 
 pub open spec fn meets(held: Properties, req: Requirements) -> bool {
     &&& suits(req.multiplicity, held.multiplicity)
     &&& req.requires_exact ==> exact(held.approximation)
-    &&& req.requires_clear_fields ==> held.scope_admission.clear_fields_only
-    &&& held.scope_admission.per_row_admitted ==> req.allows_per_row_admission
-    &&& held.scope_admission.erasure_unit_sensitive ==> req.allows_erasure_sensitive
+    &&& req.requires_clear_fields ==> held.access_predicate.clear_fields_only
+    &&& held.access_predicate.row_filtered ==> req.allows_row_filter
+    &&& held.access_predicate.row_exclusion_sensitive ==> req.allows_row_exclusion
     &&& req.requires_atemporal_or_fixed ==> !(held.valid_time is MovingPresent) && !(held.valid_time is Interval)
     &&& req.requires_identity ==> !(held.identity is Anonymous)
     &&& req.requires_tie_broken_order ==> tie_broken(held.order)
@@ -92,18 +92,18 @@ pub open spec fn meets(held: Properties, req: Requirements) -> bool {
 
 /// An erasure can take rows out of the answer.
 pub open spec fn erasable(held: Properties) -> bool {
-    held.scope_admission.erasure_unit_sensitive || held.dependency.erasure_bound
+    held.access_predicate.row_exclusion_sensitive || held.dependency.erasure_bound
 }
 
 /// The answer changes with time alone.
 pub open spec fn timed(held: Properties) -> bool {
-    held.scope_admission.expiry_enforced || held.dependency.clock_bound || held.valid_time is MovingPresent
+    held.access_predicate.expiry_enforced || held.dependency.clock_bound || held.valid_time is MovingPresent
 }
 
 /// Nothing but a write changes the answer: neither an erasure nor time.
 pub open spec fn retainable(held: Properties) -> bool {
     &&& exact(held.approximation)
-    &&& held.scope_admission.clear_fields_only
+    &&& held.access_predicate.clear_fields_only
     &&& !erasable(held)
     &&& !timed(held)
     &&& held.valid_time is Atemporal
@@ -111,11 +111,11 @@ pub open spec fn retainable(held: Properties) -> bool {
 }
 
 /// The answer is also the same for every reader.
-pub open spec fn maintainable(held: Properties) -> bool { retainable(held) && !held.scope_admission.per_row_admitted }
+pub open spec fn maintainable(held: Properties) -> bool { retainable(held) && !held.access_predicate.row_filtered }
 
 pub open spec fn scopable(held: Properties) -> bool {
     &&& exact(held.approximation)
-    &&& held.scope_admission.clear_fields_only
+    &&& held.access_predicate.clear_fields_only
     &&& !(held.continuation is Forbidden)
     &&& !(held.valid_time is Interval)
 }
@@ -123,7 +123,7 @@ pub open spec fn scopable(held: Properties) -> bool {
 pub open spec fn obligations(held: Properties) -> ScopedMaintenanceObligations {
     let pointed = held.valid_time is FixedInstant || held.valid_time is MovingPresent;
     ScopedMaintenanceObligations {
-        requires_scoped_evidence: held.scope_admission.per_row_admitted || erasable(held) || timed(held) || pointed,
+        requires_scoped_evidence: held.access_predicate.row_filtered || erasable(held) || timed(held) || pointed,
         requires_unit_exclusion: erasable(held),
         requires_time_boundary: timed(held),
         requires_valid_time_mode: pointed,
@@ -132,7 +132,7 @@ pub open spec fn obligations(held: Properties) -> ScopedMaintenanceObligations {
 
 pub open spec fn seekable(held: Properties) -> bool {
     &&& exact(held.approximation)
-    &&& held.scope_admission.clear_fields_only
+    &&& held.access_predicate.clear_fields_only
     &&& !(held.continuation is Forbidden)
     &&& tie_broken(held.order)
 }
@@ -140,8 +140,8 @@ pub open spec fn seekable(held: Properties) -> bool {
 pub open spec fn rankable(held: Properties) -> bool {
     &&& !(held.approximation is RecallBounded)
     &&& !calibrated(held.dependency.maintenance)
-    &&& held.scope_admission.clear_fields_only
-    &&& !held.scope_admission.per_row_admitted
+    &&& held.access_predicate.clear_fields_only
+    &&& !held.access_predicate.row_filtered
     &&& !erasable(held)
     &&& !timed(held)
     &&& held.valid_time is Atemporal
@@ -288,40 +288,40 @@ impl ValidTime {
     }
 }
 
-/// Row scope, column scope, custody, and live-present expiry properties.
+/// What a reader's row filter and column access leave of an input, and what can take a row away later.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct ScopeAdmission {
-    /// Row-level label or placement admission can hide individual rows.
-    /// Forbids existence shortcuts that bypass per-row admission and forbids disclosing
+pub struct AccessPredicate {
+    /// A row filter can hide individual rows from the reader.
+    /// Forbids existence shortcuts that bypass the filter and forbids disclosing
     /// covered-vs-late materialization splits.
-    pub per_row_admitted: bool,
+    pub row_filtered: bool,
     /// Every tested, grouped, ordered, joined, and measured column is readable in the clear.
     pub clear_fields_only: bool,
-    /// Input rows may carry erasure units: caches and retained state must obey unit-exclusion
-    /// or closure recheck at every cut.
-    pub erasure_unit_sensitive: bool,
+    /// A row can be excluded after the cut that it was read at: caches and retained state must
+    /// check the exclusions again at every cut.
+    pub row_exclusion_sensitive: bool,
     /// Input table declares a lifetime: live-present expiry is enforced before matching and
     /// grouping, including at pinned historical cuts.
     pub expiry_enforced: bool,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl ScopeAdmission {
-    /// Combine two inputs conservatively without widening a scope or dropping custody/expiry.
+impl AccessPredicate {
+    /// Combine two inputs conservatively without widening the access or dropping an exclusion or an expiry.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.per_row_admitted == (self.per_row_admitted || other.per_row_admitted),
+            out.row_filtered == (self.row_filtered || other.row_filtered),
             out.clear_fields_only == (self.clear_fields_only && other.clear_fields_only),
-            out.erasure_unit_sensitive == (self.erasure_unit_sensitive || other.erasure_unit_sensitive),
+            out.row_exclusion_sensitive == (self.row_exclusion_sensitive || other.row_exclusion_sensitive),
             out.expiry_enforced == (self.expiry_enforced || other.expiry_enforced),
     ))]
     pub const fn join(self, other: Self) -> Self {
         Self {
-            per_row_admitted: self.per_row_admitted || other.per_row_admitted,
+            row_filtered: self.row_filtered || other.row_filtered,
             clear_fields_only: self.clear_fields_only && other.clear_fields_only,
-            erasure_unit_sensitive: self.erasure_unit_sensitive || other.erasure_unit_sensitive,
+            row_exclusion_sensitive: self.row_exclusion_sensitive || other.row_exclusion_sensitive,
             expiry_enforced: self.expiry_enforced || other.expiry_enforced,
         }
     }
@@ -411,14 +411,14 @@ impl Dependency {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.maintenance == self.maintenance,
-            out.clock_bound == (self.clock_bound || valid_time is MovingPresent || scope_admission.expiry_enforced),
-            out.erasure_bound == (self.erasure_bound || scope_admission.erasure_unit_sensitive),
+            out.clock_bound == (self.clock_bound || valid_time is MovingPresent || access_predicate.expiry_enforced),
+            out.erasure_bound == (self.erasure_bound || access_predicate.row_exclusion_sensitive),
     ))]
-    pub const fn resting_on(self, valid_time: ValidTime, scope_admission: ScopeAdmission) -> Self {
+    pub const fn resting_on(self, valid_time: ValidTime, access_predicate: AccessPredicate) -> Self {
         Self {
             maintenance: self.maintenance,
-            clock_bound: self.clock_bound || valid_time.requires_clock_invalidation() || scope_admission.expiry_enforced,
-            erasure_bound: self.erasure_bound || scope_admission.erasure_unit_sensitive,
+            clock_bound: self.clock_bound || valid_time.requires_clock_invalidation() || access_predicate.expiry_enforced,
+            erasure_bound: self.erasure_bound || access_predicate.row_exclusion_sensitive,
         }
     }
 }
@@ -569,7 +569,7 @@ pub struct Properties {
     pub identity: Identity,
     pub multiplicity: Multiplicity,
     pub valid_time: ValidTime,
-    pub scope_admission: ScopeAdmission,
+    pub access_predicate: AccessPredicate,
     pub dependency: Dependency,
     pub approximation: Approximation,
     pub continuation: Continuation,
@@ -582,7 +582,7 @@ pub struct Properties {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Basis {
     pub valid_time: ValidTime,
-    pub scope_admission: ScopeAdmission,
+    pub access_predicate: AccessPredicate,
     pub dependency: Dependency,
 }
 
@@ -595,13 +595,13 @@ impl Basis {
             out.valid_time is Atemporal == (self.valid_time is Atemporal && other.valid_time is Atemporal),
             out.dependency.clock_bound == (self.dependency.clock_bound || other.dependency.clock_bound),
             out.dependency.erasure_bound == (self.dependency.erasure_bound || other.dependency.erasure_bound),
-            out.scope_admission.per_row_admitted == (self.scope_admission.per_row_admitted || other.scope_admission.per_row_admitted),
-            out.scope_admission.clear_fields_only == (self.scope_admission.clear_fields_only && other.scope_admission.clear_fields_only),
+            out.access_predicate.row_filtered == (self.access_predicate.row_filtered || other.access_predicate.row_filtered),
+            out.access_predicate.clear_fields_only == (self.access_predicate.clear_fields_only && other.access_predicate.clear_fields_only),
     ))]
     pub const fn join(self, other: Self) -> Self {
         Self {
             valid_time: self.valid_time.join(other.valid_time),
-            scope_admission: self.scope_admission.join(other.scope_admission),
+            access_predicate: self.access_predicate.join(other.access_predicate),
             dependency: self.dependency.join(other.dependency),
         }
     }
@@ -618,8 +618,8 @@ pub struct Requirements {
     pub requires_atemporal_or_fixed: bool,
     pub requires_identity: bool,
     pub requires_tie_broken_order: bool,
-    pub allows_per_row_admission: bool,
-    pub allows_erasure_sensitive: bool,
+    pub allows_row_filter: bool,
+    pub allows_row_exclusion: bool,
     pub requires_workspace_charge: bool,
 }
 
@@ -639,7 +639,7 @@ pub enum CompositionRefusal {
     /// Required column is not clear or per-row scope admission forbids this operator.
     ScopeUnsatisfied,
     /// Erasure-unit-sensitive input cannot enter a cache or retained state without recheck.
-    ErasureUnitUnsafe,
+    RowExclusionUnsafe,
     /// Operator requires stable row identity, but input is [`Identity::Anonymous`].
     IdentityMissing,
     /// Operator requires a deterministic tie-broken order.
@@ -662,7 +662,7 @@ impl Properties {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.valid_time == self.valid_time,
-            out.scope_admission == self.scope_admission,
+            out.access_predicate == self.access_predicate,
             out.dependency.maintenance == self.dependency.maintenance,
             out.dependency.clock_bound == timed(*self),
             out.dependency.erasure_bound == erasable(*self),
@@ -670,8 +670,8 @@ impl Properties {
     pub const fn basis(&self) -> Basis {
         Basis {
             valid_time: self.valid_time,
-            scope_admission: self.scope_admission,
-            dependency: self.dependency.resting_on(self.valid_time, self.scope_admission),
+            access_predicate: self.access_predicate,
+            dependency: self.dependency.resting_on(self.valid_time, self.access_predicate),
         }
     }
 
@@ -693,14 +693,14 @@ impl Properties {
         if req.requires_exact && !self.approximation.is_exact() {
             return Err(CompositionRefusal::ApproximateNotAllowed);
         }
-        if req.requires_clear_fields && !self.scope_admission.clear_fields_only {
+        if req.requires_clear_fields && !self.access_predicate.clear_fields_only {
             return Err(CompositionRefusal::ScopeUnsatisfied);
         }
-        if !req.allows_per_row_admission && self.scope_admission.per_row_admitted {
+        if !req.allows_row_filter && self.access_predicate.row_filtered {
             return Err(CompositionRefusal::ScopeUnsatisfied);
         }
-        if !req.allows_erasure_sensitive && self.scope_admission.erasure_unit_sensitive {
-            return Err(CompositionRefusal::ErasureUnitUnsafe);
+        if !req.allows_row_exclusion && self.access_predicate.row_exclusion_sensitive {
+            return Err(CompositionRefusal::RowExclusionUnsafe);
         }
         if req.requires_atemporal_or_fixed
             && matches!(self.valid_time, ValidTime::MovingPresent | ValidTime::Interval { .. })
@@ -721,7 +721,7 @@ impl Properties {
 
     /// Whether an admitted read may consult or populate bounded retained ordered pages.
     ///
-    /// Rejects non-exact results, unclear fields, erasure-unit sensitivity, live-present expiry,
+    /// Rejects non-exact results, unclear fields, sensitivity to row exclusion, live-present expiry,
     /// non-atemporal valid time (including nested timelines), clock/erasure dependency, and
     /// forbidden continuation.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == retainable(*self)))]
@@ -729,13 +729,13 @@ impl Properties {
         if !self.approximation.is_exact() {
             return Err(FastPathRefusal::NotExact);
         }
-        if !self.scope_admission.clear_fields_only {
+        if !self.access_predicate.clear_fields_only {
             return Err(FastPathRefusal::ScopeRestricted);
         }
-        if self.scope_admission.erasure_unit_sensitive || self.dependency.erasure_bound {
-            return Err(FastPathRefusal::ErasureUnitSensitive);
+        if self.access_predicate.row_exclusion_sensitive || self.dependency.erasure_bound {
+            return Err(FastPathRefusal::RowExclusionSensitive);
         }
-        if self.scope_admission.expiry_enforced {
+        if self.access_predicate.expiry_enforced {
             return Err(FastPathRefusal::ExpiryEnforced);
         }
         if !matches!(self.valid_time, ValidTime::Atemporal) {
@@ -756,8 +756,8 @@ impl Properties {
         if let Err(refusal) = self.can_use_retained_pages() {
             return Err(refusal);
         }
-        if self.scope_admission.per_row_admitted {
-            return Err(FastPathRefusal::PerRowAdmitted);
+        if self.access_predicate.row_filtered {
+            return Err(FastPathRefusal::RowFiltered);
         }
         Ok(())
     }
@@ -781,7 +781,7 @@ impl Properties {
         if !self.approximation.is_exact() {
             return Err(FastPathRefusal::NotExact);
         }
-        if !self.scope_admission.clear_fields_only {
+        if !self.access_predicate.clear_fields_only {
             return Err(FastPathRefusal::ScopeRestricted);
         }
         if matches!(self.continuation, Continuation::Forbidden) {
@@ -791,13 +791,13 @@ impl Properties {
             return Err(FastPathRefusal::TemporalAxisNotAtemporal);
         }
         let requires_unit_exclusion =
-            self.scope_admission.erasure_unit_sensitive || self.dependency.erasure_bound;
-        let requires_time_boundary = self.scope_admission.expiry_enforced
+            self.access_predicate.row_exclusion_sensitive || self.dependency.erasure_bound;
+        let requires_time_boundary = self.access_predicate.expiry_enforced
             || self.dependency.clock_bound
             || matches!(self.valid_time, ValidTime::MovingPresent);
         let requires_valid_time_mode =
             matches!(self.valid_time, ValidTime::FixedInstant | ValidTime::MovingPresent);
-        let requires_scoped_evidence = self.scope_admission.per_row_admitted
+        let requires_scoped_evidence = self.access_predicate.row_filtered
             || requires_unit_exclusion
             || requires_time_boundary
             || requires_valid_time_mode;
@@ -815,7 +815,7 @@ impl Properties {
         if !self.approximation.is_exact() {
             return Err(FastPathRefusal::NotExact);
         }
-        if !self.scope_admission.clear_fields_only {
+        if !self.access_predicate.clear_fields_only {
             return Err(FastPathRefusal::ScopeRestricted);
         }
         if matches!(self.continuation, Continuation::Forbidden) {
@@ -830,10 +830,10 @@ impl Properties {
     /// Whether a right join relation may use grouped existence probes (`JoinAccess::Existence`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out == (self.scope_admission.clear_fields_only && !self.scope_admission.per_row_admitted),
+            out == (self.access_predicate.clear_fields_only && !self.access_predicate.row_filtered),
     ))]
     pub const fn can_use_existence_access(&self) -> bool {
-        self.scope_admission.clear_fields_only && !self.scope_admission.per_row_admitted
+        self.access_predicate.clear_fields_only && !self.access_predicate.row_filtered
     }
 
     /// Whether a ranked read is algebraically eligible for bounded top-k maintenance across
@@ -852,16 +852,16 @@ impl Properties {
         {
             return Err(FastPathRefusal::NotExact);
         }
-        if !self.scope_admission.clear_fields_only {
+        if !self.access_predicate.clear_fields_only {
             return Err(FastPathRefusal::ScopeRestricted);
         }
-        if self.scope_admission.per_row_admitted {
-            return Err(FastPathRefusal::PerRowAdmitted);
+        if self.access_predicate.row_filtered {
+            return Err(FastPathRefusal::RowFiltered);
         }
-        if self.scope_admission.erasure_unit_sensitive || self.dependency.erasure_bound {
-            return Err(FastPathRefusal::ErasureUnitSensitive);
+        if self.access_predicate.row_exclusion_sensitive || self.dependency.erasure_bound {
+            return Err(FastPathRefusal::RowExclusionSensitive);
         }
-        if self.scope_admission.expiry_enforced {
+        if self.access_predicate.expiry_enforced {
             return Err(FastPathRefusal::ExpiryEnforced);
         }
         if !matches!(self.valid_time, ValidTime::Atemporal) {
@@ -892,8 +892,8 @@ impl Properties {
 pub enum FastPathRefusal {
     NotExact,
     ScopeRestricted,
-    PerRowAdmitted,
-    ErasureUnitSensitive,
+    RowFiltered,
+    RowExclusionSensitive,
     ExpiryEnforced,
     ClockBound,
     TemporalAxisNotAtemporal,
@@ -921,7 +921,7 @@ impl FastPathRefusal {
     /// An erasure and a refused continuation stay apart from every other refusal.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is ErasureUnitUnsafe == (self is ErasureUnitSensitive || self is ContinuationForbidden),
+            out is RowExclusionUnsafe == (self is RowExclusionSensitive || self is ContinuationForbidden),
             out is ApproximateNotAllowed == (self is NotExact),
             out is OrderNotTieBroken == (self is OrderNotTieBroken),
             !(out is InconsistentDelivery),
@@ -930,7 +930,7 @@ impl FastPathRefusal {
         match self {
             Self::NotExact => CompositionRefusal::ApproximateNotAllowed,
             Self::ScopeRestricted
-            | Self::PerRowAdmitted
+            | Self::RowFiltered
             | Self::UnsupportedRankOrder
             | Self::ScopeUnbound
             | Self::ScopeMismatch
@@ -938,8 +938,8 @@ impl FastPathRefusal {
             | Self::CutUncovered
             | Self::StandingLapsed
             | Self::IncompleteCoverage => CompositionRefusal::ScopeUnsatisfied,
-            Self::ErasureUnitSensitive | Self::ContinuationForbidden => {
-                CompositionRefusal::ErasureUnitUnsafe
+            Self::RowExclusionSensitive | Self::ContinuationForbidden => {
+                CompositionRefusal::RowExclusionUnsafe
             },
             Self::ExpiryEnforced
             | Self::ClockBound

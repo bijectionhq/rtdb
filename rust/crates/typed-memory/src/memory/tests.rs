@@ -7913,73 +7913,6 @@ fn answer_guard_compares_complete_groups_with_or_without_a_section() {
 }
 
 #[test]
-fn a_wakeup_fires_and_completes_after_its_source_closes_and_its_payload_erases() {
-    use rtdb_typed::wakeup::{self, WakeupAddress};
-    use rtdb_history::row_deadline::RowRange;
-
-    for fire_before_erase in [false, true] {
-        let table = TableName::new("app", "wakeups").unwrap();
-        let address = WakeupAddress::new(table.clone(), b"custody".to_vec(), uuid::Uuid::from_u128(42)).unwrap();
-        let unit = b"unit/source".to_vec();
-        let mut family = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut family, 1, vec![definition(), Mutation::Define(wakeup::definition(table.clone()))]);
-        let birth = family.cut().basis.position();
-        let mut source = family.fork([2; 16], birth, [8; 32], ForkShare::Branch(None)).unwrap();
-        let mut custody = family.fork([3; 16], birth, [7; 32], ForkShare::Branch(None)).unwrap();
-        apply(&mut source, 2, vec![put(1, "source", &unit)]);
-        let enrollment = address.enrollment(b"private work".to_vec(), [unit.clone()].into(), 5).unwrap();
-        let mut ops = enrollment.rows.into_iter().map(|row| Mutation::Put { table: table.clone(), row: PutRow {
-            bound_debits: Default::default(),
-            id: row.id, place: row.place, units: row.units, valid_from: None, valid_to: None, expires: None,
-            columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
-        } }).collect::<Vec<_>>();
-        ops.push(Mutation::RowDeadline(enrollment.deadline));
-        let request = Submit { fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(custody.id)).bytes(), retry_key: perpetual_key(3),
-            guards: vec![enrollment.guard], alternative: None, within: None, ops };
-        let visibility = DecisionScope::unrestricted();
-        let Evidence::Applied { row_deadlines, .. } = custody.submit(&request, [4; 32], &visibility, Timestamp(3)).unwrap()
-            else { panic!("expected an applied enrollment"); };
-        let event_id = row_deadlines[0].armed.unwrap().event_id;
-        let enrolled = custody.cut().basis.position();
-        let query = address.query();
-        let read = |db: &MemoryDatabase, at| complete(db.read(std::slice::from_ref(&query), at, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(8), None)).unwrap();
-        let before = read(&custody, Some(enrolled));
-        let Answer::Rows { rows, .. } = &before.result.answers[0].answer else { panic!("expected wakeup rows"); };
-        assert_eq!(rows.len(), 2);
-        assert!(rows.iter().any(|(row, _)| row.columns.get(wakeup::PAYLOAD) == Some(&Value::Binary(b"private work".to_vec()))));
-
-        source.seal().unwrap();
-        let table_ref = table.table_ref();
-        let range = || RowRange { table: Some(&table_ref), start: b"", end: None };
-        if fire_before_erase {
-            custody.fire_due_deadlines(Timestamp(5)).unwrap();
-            assert_eq!(custody.fired_deadlines(range(), None, 1).unwrap()[0].slot.armed.event_id, event_id);
-        }
-        let Evidence::Applied { erasures, .. } = apply(&mut family, if fire_before_erase { 6 } else { 4 }, vec![
-            Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold: None, requested_at: None }),
-        ]) else { panic!("expected an applied family erase"); };
-        assert_eq!(erasures.len(), 1);
-        let after = read(&custody, Some(enrolled));
-        let Answer::Rows { rows, .. } = &after.result.answers[0].answer else { panic!("expected the surviving wake"); };
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].0.id, address.row_ids()[0]);
-
-        custody.fire_due_deadlines(Timestamp(7)).unwrap();
-        let pending = custody.fired_deadlines(range(), None, 1).unwrap();
-        assert_eq!(pending[0].slot.armed.event_id, event_id);
-        assert_eq!(WakeupAddress::from_deadline(table.clone(), &pending[0].row.row_key, &pending[0].role), Some(address.clone()));
-        let mut finish = Submit { retry_key: perpetual_key(8), guards: vec![address.completion_guard(&rows[0].0, enrolled).unwrap()],
-            ops: address.row_ids().into_iter().map(|id| Mutation::Delete { table: table.clone(), place: address.place().to_vec(), id, units: Default::default() }).collect(), ..request };
-        let Evidence::Applied { cancelled, .. } = custody.submit(&finish, [4; 32], &visibility, Timestamp(8)).unwrap()
-            else { panic!("expected an applied completion"); };
-        assert_eq!(cancelled[0].armed.event_id, event_id);
-        assert!(custody.fired_deadlines(range(), None, 0).unwrap().is_empty());
-        finish.retry_key = perpetual_key(9);
-        assert!(matches!(custody.submit(&finish, [4; 32], &visibility, Timestamp(9)), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
-    }
-}
-
-#[test]
 fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore() {
     use bytes::Bytes;
     use rtdb_history::row_deadline::{Edit, RowRange, restored_deadline_event_id};
@@ -13121,7 +13054,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
 mod costed_join_plan_stats {
     use super::*;
     use rtdb_typed::{
-        algebra::{ScopeAdmission, ValidTime as AlgebraValidTime},
+        algebra::{AccessPredicate, ValidTime as AlgebraValidTime},
         planning::{
             IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget,
             PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis,
@@ -13174,7 +13107,7 @@ mod costed_join_plan_stats {
             commutes: true,
             mode: Mode::Inner,
             unique: false,
-            right_admission: ScopeAdmission::PUBLIC,
+            right_admission: AccessPredicate::PUBLIC,
             right_valid_time: AlgebraValidTime::Atemporal,
             staged: false,
             base_key_column: Some(base_col.into()),
@@ -13189,7 +13122,7 @@ mod costed_join_plan_stats {
         };
         JoinOrderPlanRequest {
             base_table: Some(TableName::new("app", "orders").unwrap()),
-            base_admission: ScopeAdmission::PUBLIC,
+            base_admission: AccessPredicate::PUBLIC,
             base_valid_time: AlgebraValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,

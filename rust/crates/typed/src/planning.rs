@@ -15,7 +15,7 @@ use rtdb_value::{
 };
 
 use crate::{
-    algebra::{ScopeAdmission, FastPathRefusal, MaintainedAdmissionEvidence, Properties, ValidTime},
+    algebra::{AccessPredicate, FastPathRefusal, MaintainedAdmissionEvidence, Properties, ValidTime},
     errors::INVALID_PREDICATE,
     model::{TableDef, TableName},
     optimizer::{Choice, Reason},
@@ -242,15 +242,15 @@ impl RejectionReason {
         match refusal {
             FastPathRefusal::NotExact => Self::RequiresExactAnswer,
             FastPathRefusal::ScopeRestricted
-            | FastPathRefusal::PerRowAdmitted
+            | FastPathRefusal::RowFiltered
             | FastPathRefusal::ScopeUnbound
             | FastPathRefusal::ScopeMismatch
             | FastPathRefusal::EpochDrifted
             | FastPathRefusal::CutUncovered
             | FastPathRefusal::StandingLapsed
             | FastPathRefusal::IncompleteCoverage => Self::DisallowedByScope,
-            FastPathRefusal::ErasureUnitSensitive | FastPathRefusal::ContinuationForbidden => {
-                Self::ErasureUnitSensitive
+            FastPathRefusal::RowExclusionSensitive | FastPathRefusal::ContinuationForbidden => {
+                Self::RowExclusionSensitive
             },
             FastPathRefusal::ExpiryEnforced
             | FastPathRefusal::ClockBound
@@ -282,7 +282,7 @@ impl RejectionReason {
 
     const fn as_str_index_filter(self) -> Option<&'static str> {
         match self {
-            Self::ErasureUnitSensitive => Some("erasure_unit_sensitive"),
+            Self::RowExclusionSensitive => Some("row_exclusion_sensitive"),
             Self::MissingIndex => Some("missing_index"),
             Self::OrderNotSatisfied => Some("order_not_satisfied"),
             Self::NonUniqueKey => Some("non_unique_key"),
@@ -368,10 +368,10 @@ impl PlanReceipt {
     /// (`F16-05`, `F16-12`).
     pub fn sanitize_for_scope(
         mut self,
-        scope_admission: &ScopeAdmission,
+        access_predicate: &AccessPredicate,
         allow_cost_alternatives: bool,
     ) -> Self {
-        let clear = is_public_clear(scope_admission, allow_cost_alternatives);
+        let clear = is_public_clear(access_predicate, allow_cost_alternatives);
         self.rejected.retain(|candidate| candidate.reason.is_shown(clear));
         self.basis = self.basis.shown(clear);
         self
@@ -787,7 +787,7 @@ impl JoinAccessInputs {
     ) -> Self {
         Self {
             rows: crate::query::equijoin::shows_right(mode),
-            per_row: right.scope_admission.per_row_admitted,
+            per_row: right.access_predicate.row_filtered,
             unique_point,
             staged,
             measurable: right.can_use_existence_access(),
@@ -998,7 +998,7 @@ fn select_best_join_strategy(
 pub fn plan_join_strategy(
     inputs: JoinInputs,
     scratch_bytes: usize,
-    scope_admission: &ScopeAdmission,
+    access_predicate: &AccessPredicate,
     allow_cost_alternatives: bool,
 ) -> PlanChoice<JoinStrategy> {
     if planning_step::join_probe_empty(inputs.left, inputs.right) {
@@ -1012,14 +1012,14 @@ pub fn plan_join_strategy(
                 RejectedCandidate::new(PhysicalStrategy::JoinSorted, RejectionReason::HigherEstimatedCost),
             ],
         )
-        .sanitize_for_scope(scope_admission, allow_cost_alternatives);
+        .sanitize_for_scope(access_predicate, allow_cost_alternatives);
         return PlanChoice { plan: JoinStrategy::Nested, receipt };
     }
     let (legal, mut rejected) = collect_join_probe_candidates(inputs, scratch_bytes);
     let chosen = select_best_join_strategy(&legal, &mut rejected);
     let basis = if legal.len() == 1 { SelectionBasis::OnlyLegalCandidate } else { SelectionBasis::CostEstimated };
     let receipt = PlanReceipt::with_rejected(PlanDomain::JoinProbe, PhysicalStrategy::from(chosen), basis, rejected)
-        .sanitize_for_scope(scope_admission, allow_cost_alternatives);
+        .sanitize_for_scope(access_predicate, allow_cost_alternatives);
     PlanChoice { plan: chosen, receipt }
 }
 
@@ -1076,7 +1076,7 @@ pub fn plan_join_access(
         join_access_rejection_clear(inputs, chosen)
     };
     let receipt = PlanReceipt::with_rejected(PlanDomain::JoinAccess, PhysicalStrategy::from(chosen), basis, rejected)
-        .sanitize_for_scope(&right.scope_admission, allow_cost_alternatives);
+        .sanitize_for_scope(&right.access_predicate, allow_cost_alternatives);
     PlanChoice { plan: chosen, receipt }
 }
 
@@ -1084,7 +1084,7 @@ pub fn plan_join_access(
 /// returning a scope-sanitized adaptive receipt.
 pub fn plan_probe_access(
     inputs: ProbeInputs,
-    scope_admission: &ScopeAdmission,
+    access_predicate: &AccessPredicate,
     allow_cost_alternatives: bool,
 ) -> PlanChoice<ProbeAccess> {
     let chosen = probe_access(inputs);
@@ -1103,7 +1103,7 @@ pub fn plan_probe_access(
         basis,
         [RejectedCandidate::new(other, RejectionReason::HigherEstimatedCost)],
     )
-    .sanitize_for_scope(scope_admission, allow_cost_alternatives);
+    .sanitize_for_scope(access_predicate, allow_cost_alternatives);
     PlanChoice { plan: chosen, receipt }
 }
 
@@ -1113,7 +1113,7 @@ pub fn plan_probe_access(
 pub fn plan_join_probe_summary(
     dominant: Option<JoinStrategy>,
     run_reads: usize,
-    scope_admission: &ScopeAdmission,
+    access_predicate: &AccessPredicate,
     allow_cost_alternatives: bool,
 ) -> PlanReceipt {
     let (strategy, basis) = match dominant {
@@ -1122,7 +1122,7 @@ pub fn plan_join_probe_summary(
         None => (PhysicalStrategy::NoAccess, SelectionBasis::CompleteZero),
     };
     PlanReceipt::new(strategy.domain(), strategy, basis)
-        .sanitize_for_scope(scope_admission, allow_cost_alternatives)
+        .sanitize_for_scope(access_predicate, allow_cost_alternatives)
 }
 
 /// One relationship candidate for bounded multiway join ordering.
@@ -1155,7 +1155,7 @@ pub struct JoinOrderCandidate<'a> {
 #[derive(Clone, Debug)]
 pub struct JoinOrderInputs<'a> {
     pub candidates: &'a [JoinOrderCandidate<'a>],
-    pub base_admission: &'a ScopeAdmission,
+    pub base_admission: &'a AccessPredicate,
     pub base_valid_time: ValidTime,
     pub base_staged: bool,
     pub protected_order_fixed: bool,
@@ -1202,7 +1202,7 @@ pub struct JoinOrderStepSpec {
     pub commutes: bool,
     pub mode: Mode,
     pub unique: bool,
-    pub right_admission: ScopeAdmission,
+    pub right_admission: AccessPredicate,
     pub right_valid_time: ValidTime,
     pub staged: bool,
     /// Optional base-table column name probed by this step when `parents == [0]` and base is a table.
@@ -1215,7 +1215,7 @@ pub struct JoinOrderStepSpec {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JoinOrderPlanRequest {
     pub base_table: Option<TableName>,
-    pub base_admission: ScopeAdmission,
+    pub base_admission: AccessPredicate,
     pub base_valid_time: ValidTime,
     pub base_staged: bool,
     pub protected_order_fixed: bool,
@@ -1257,7 +1257,7 @@ struct ValidatedJoinOrder {
     static_order: Vec<usize>,
     parent_only_mask: [u8; MAX_RELATIONSHIPS],
     prereq_mask: [u8; MAX_RELATIONSHIPS],
-    all_admission: ScopeAdmission,
+    all_admission: AccessPredicate,
     covers_hidden: bool,
     all_atemporal: bool,
     any_staged: bool,
@@ -1636,7 +1636,7 @@ pub fn plan_join_order(inputs: JoinOrderInputs<'_>) -> Result<PlanChoice<Vec<usi
     }).collect();
     let static_order = join_chain::order_dag_with_barriers(&dag, &barriers)?;
     let (parent_only_mask, prereq_mask) = build_order_masks(inputs.candidates.iter().map(|c| c.parents.as_slice()), &barriers);
-    let all_admission = inputs.candidates.iter().fold(*inputs.base_admission, |acc, c| acc.join(c.right_properties.scope_admission));
+    let all_admission = inputs.candidates.iter().fold(*inputs.base_admission, |acc, c| acc.join(c.right_properties.access_predicate));
     let all_atemporal = inputs.base_valid_time == ValidTime::Atemporal
         && inputs.candidates.iter().all(|c| c.right_properties.valid_time == ValidTime::Atemporal);
     let valid = ValidatedJoinOrder {
@@ -1650,7 +1650,7 @@ pub fn plan_join_order(inputs: JoinOrderInputs<'_>) -> Result<PlanChoice<Vec<usi
 fn static_fallback_choice(
     static_order: Vec<usize>,
     reason: RejectionReason,
-    scope_admission: &ScopeAdmission,
+    access_predicate: &AccessPredicate,
     allow_cost: bool,
 ) -> PlanChoice<Vec<usize>> {
     let receipt = PlanReceipt::with_rejected(
@@ -1659,7 +1659,7 @@ fn static_fallback_choice(
         SelectionBasis::DeterministicFallback,
         [RejectedCandidate::new(PhysicalStrategy::JoinOrderCosted, reason)],
     )
-    .sanitize_for_scope(scope_admission, allow_cost);
+    .sanitize_for_scope(access_predicate, allow_cost);
     PlanChoice { plan: static_order, receipt }
 }
 
@@ -1966,7 +1966,7 @@ fn plan_scan_ordered(
     let has_plan = if inputs.is_aggregate_shape { inputs.has_ordered_aggregate_plan } else { inputs.has_ordered_rows_plan };
     let verdict = planning_step::scan_ordered_verdict(
         inputs.is_rows_shape || inputs.is_aggregate_shape, inputs.has_unit_filter,
-        inputs.staged, inputs.reads_expiry, inputs.properties.scope_admission.clear_fields_only, has_plan,
+        inputs.staged, inputs.reads_expiry, inputs.properties.access_predicate.clear_fields_only, has_plan,
     );
     if matches!(verdict, planning_step::ScanOrderedVerdict::UseOrdered) {
         return Some(finish_ordered_scan(inputs, ordered_strategy, std::mem::take(rejected)));
@@ -1990,16 +1990,16 @@ fn finish_ordered_scan(
     let fallback = if inputs.every_place { PhysicalStrategy::WholeTableScan } else { PhysicalStrategy::PlaceScan };
     rejected.push(RejectedCandidate::new(fallback, RejectionReason::HigherEstimatedCost));
     let receipt = PlanReceipt::with_rejected(domain, ordered_strategy, SelectionBasis::DeclarativePreference, rejected)
-        .sanitize_for_scope(&inputs.properties.scope_admission, inputs.allow_cost_alternatives);
+        .sanitize_for_scope(&inputs.properties.access_predicate, inputs.allow_cost_alternatives);
     PlanChoice { plan, receipt }
 }
 
 fn plan_scan_fallback(inputs: ScanPlanInputs<'_>, mut rejected: Vec<RejectedCandidate>) -> PlanChoice<ScanPlan> {
-    let scope_admission = &inputs.properties.scope_admission;
+    let access_predicate = &inputs.properties.access_predicate;
     if inputs.has_secondary_ordered_seek && !inputs.every_place {
         rejected.push(RejectedCandidate::new(PhysicalStrategy::PlaceScan, RejectionReason::HigherEstimatedCost));
         let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, SelectionBasis::DeclarativePreference, rejected)
-            .sanitize_for_scope(scope_admission, inputs.allow_cost_alternatives);
+            .sanitize_for_scope(access_predicate, inputs.allow_cost_alternatives);
         return PlanChoice { plan: ScanPlan::OrderedIndexSeek, receipt };
     }
     let (plan, strategy) = if inputs.every_place {
@@ -2012,17 +2012,17 @@ fn plan_scan_fallback(inputs: ScanPlanInputs<'_>, mut rejected: Vec<RejectedCand
     };
     let basis = if rejected.is_empty() { SelectionBasis::OnlyLegalCandidate } else { SelectionBasis::DeterministicFallback };
     let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, strategy, basis, rejected)
-        .sanitize_for_scope(scope_admission, inputs.allow_cost_alternatives);
+        .sanitize_for_scope(access_predicate, inputs.allow_cost_alternatives);
     PlanChoice { plan, receipt }
 }
 
 /// Derive the legal scan strategy from authoritative [`Properties`], staging,
 /// expiry projection, and index availability (`C03-1`, `C03-4`, `F16-05`, `F16-12`).
 pub fn plan_scan(inputs: ScanPlanInputs<'_>) -> PlanChoice<ScanPlan> {
-    let scope_admission = &inputs.properties.scope_admission;
+    let access_predicate = &inputs.properties.access_predicate;
     if inputs.empty_places {
         let receipt = PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::NoAccess, SelectionBasis::CompleteZero)
-            .sanitize_for_scope(scope_admission, inputs.allow_cost_alternatives);
+            .sanitize_for_scope(access_predicate, inputs.allow_cost_alternatives);
         return PlanChoice { plan: ScanPlan::NoAccess, receipt };
     }
     let mut rejected = Vec::with_capacity(4);
@@ -2031,12 +2031,12 @@ pub fn plan_scan(inputs: ScanPlanInputs<'_>) -> PlanChoice<ScanPlan> {
         let fallback = if inputs.every_place { PhysicalStrategy::WholeTableScan } else { PhysicalStrategy::PlaceScan };
         rejected.push(RejectedCandidate::new(fallback, RejectionReason::HigherEstimatedCost));
         let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, PhysicalStrategy::UnitsSeek, SelectionBasis::DeclarativePreference, rejected)
-            .sanitize_for_scope(scope_admission, inputs.allow_cost_alternatives);
+            .sanitize_for_scope(access_predicate, inputs.allow_cost_alternatives);
         return PlanChoice { plan: ScanPlan::UnitsSeek, receipt };
     }
     if inputs.is_rows_shape && inputs.has_primary_columnar_plan {
         let receipt = PlanReceipt::with_rejected(PlanDomain::Scan, PhysicalStrategy::PrimaryColumnarScan, SelectionBasis::DeclarativePreference, rejected)
-            .sanitize_for_scope(scope_admission, inputs.allow_cost_alternatives);
+            .sanitize_for_scope(access_predicate, inputs.allow_cost_alternatives);
         return PlanChoice { plan: ScanPlan::PrimaryColumnar, receipt };
     }
     plan_scan_fallback(inputs, rejected)
@@ -2054,7 +2054,7 @@ fn uncosted_rejection_reason(choice: &Choice) -> RejectionReason {
 /// costing into a closed, scope-safe [`PlanReceipt`].
 pub fn scan_receipt_from_choice(
     choice: &Choice,
-    scope_admission: &ScopeAdmission,
+    access_predicate: &AccessPredicate,
     allow_cost_alternatives: bool,
     subsumed_by_whole_table: bool,
 ) -> PlanReceipt {
@@ -2063,7 +2063,7 @@ pub fn scan_receipt_from_choice(
             PlanDomain::Scan, PhysicalStrategy::WholeTableScan, SelectionBasis::DeclarativePreference,
             [RejectedCandidate::new(PhysicalStrategy::OrderedIndexSeek, RejectionReason::HigherEstimatedCost)],
         )
-        .sanitize_for_scope(scope_admission, allow_cost_alternatives);
+        .sanitize_for_scope(access_predicate, allow_cost_alternatives);
     }
     let basis = match choice.reason {
         Reason::CompleteZero => SelectionBasis::CompleteZero,
@@ -2077,7 +2077,7 @@ pub fn scan_receipt_from_choice(
     if choice.uncosted > 0 {
         receipt.push_rejected(PhysicalStrategy::OrderedIndexSeek, uncosted_rejection_reason(choice));
     }
-    receipt.sanitize_for_scope(scope_admission, allow_cost_alternatives)
+    receipt.sanitize_for_scope(access_predicate, allow_cost_alternatives)
 }
 
 /// Physical execution strategy for a single-table or joined grouping operator.
@@ -2121,12 +2121,12 @@ fn group_choice(
     plan: GroupStrategy,
     strategy: PhysicalStrategy,
     mut rejected: Vec<RejectedCandidate>,
-    scope_admission: &ScopeAdmission,
+    access_predicate: &AccessPredicate,
     allow_cost: bool,
 ) -> PlanChoice<GroupStrategy> {
     rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaterializedFold, RejectionReason::HigherEstimatedCost));
     let receipt = PlanReceipt::with_rejected(PlanDomain::Group, strategy, SelectionBasis::DeclarativePreference, rejected)
-        .sanitize_for_scope(scope_admission, allow_cost);
+        .sanitize_for_scope(access_predicate, allow_cost);
     PlanChoice { plan, receipt }
 }
 
@@ -2144,7 +2144,7 @@ fn plan_group_index_only(
         rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupIndexOnly, RejectionReason::DisallowedByScope));
         return None;
     }
-    Some(group_choice(GroupStrategy::IndexOnlyAggregate, PhysicalStrategy::GroupIndexOnly, std::mem::take(rejected), &inputs.properties.scope_admission, allow_cost))
+    Some(group_choice(GroupStrategy::IndexOnlyAggregate, PhysicalStrategy::GroupIndexOnly, std::mem::take(rejected), &inputs.properties.access_predicate, allow_cost))
 }
 
 fn plan_group_maintained_with_evidence(
@@ -2167,7 +2167,7 @@ fn plan_group_maintained_with_evidence(
         return None;
     }
     if inputs.maintained_available {
-        return Some(group_choice(GroupStrategy::MaintainedDelta, PhysicalStrategy::GroupMaintainedDelta, std::mem::take(rejected), &props.scope_admission, allow_cost));
+        return Some(group_choice(GroupStrategy::MaintainedDelta, PhysicalStrategy::GroupMaintainedDelta, std::mem::take(rejected), &props.access_predicate, allow_cost));
     }
     rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupMaintainedDelta, RejectionReason::NoRetainedState));
     None
@@ -2219,7 +2219,7 @@ fn plan_group_retained(
         return None;
     }
     if inputs.retained_hit {
-        return Some(group_choice(GroupStrategy::RetainedPages, PhysicalStrategy::GroupRetainedPages, std::mem::take(rejected), &inputs.properties.scope_admission, allow_cost));
+        return Some(group_choice(GroupStrategy::RetainedPages, PhysicalStrategy::GroupRetainedPages, std::mem::take(rejected), &inputs.properties.access_predicate, allow_cost));
     }
     rejected.push(RejectedCandidate::new(PhysicalStrategy::GroupRetainedPages, RejectionReason::NoRetainedState));
     None
@@ -2242,7 +2242,7 @@ fn plan_group_ordered_seek(
     match seek_choice.plan {
         SeekPlan::OrderedSeek { field, dimension, null_phase_after } => Some(group_choice(
             GroupStrategy::OrderedSeek { field, dimension, null_phase_after },
-            PhysicalStrategy::GroupOrderedSeek, std::mem::take(rejected), &inputs.properties.scope_admission, allow_cost,
+            PhysicalStrategy::GroupOrderedSeek, std::mem::take(rejected), &inputs.properties.access_predicate, allow_cost,
         )),
         SeekPlan::Materialized => { rejected.extend(seek_choice.receipt.rejected); None }
     }
@@ -2275,7 +2275,7 @@ pub fn plan_group(inputs: GroupPlanInputs<'_>) -> PlanChoice<GroupStrategy> {
     let receipt = PlanReceipt::with_rejected(
         PlanDomain::Group, PhysicalStrategy::GroupMaterializedFold, SelectionBasis::OnlyLegalCandidate, rejected,
     )
-    .sanitize_for_scope(&props.scope_admission, allow_cost);
+    .sanitize_for_scope(&props.access_predicate, allow_cost);
     PlanChoice { plan: GroupStrategy::MaterializedFold { retain_result: retain_legal && fits }, receipt }
 }
 
@@ -2314,9 +2314,9 @@ pub struct RankPlanInputs<'a> {
 
 fn plan_vector_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
     use planning_step::VectorRankVerdict;
-    let scope_admission = &inputs.properties.scope_admission;
+    let access_predicate = &inputs.properties.access_predicate;
     let verdict = planning_step::vector_rank_verdict(
-        inputs.exact_requested, scope_admission.per_row_admitted, scope_admission.clear_fields_only,
+        inputs.exact_requested, access_predicate.row_filtered, access_predicate.clear_fields_only,
         inputs.empty_places, inputs.router_forced_exact, inputs.has_active_router,
     );
     let (plan, chosen, basis, rejected) = match verdict {
@@ -2344,7 +2344,7 @@ fn plan_vector_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
         ),
     };
     let receipt = PlanReceipt::with_rejected(PlanDomain::Rank, chosen, basis, rejected.into_iter().map(|(s, r)| RejectedCandidate::new(s, r)))
-        .sanitize_for_scope(scope_admission, inputs.allow_cost_alternatives);
+        .sanitize_for_scope(access_predicate, inputs.allow_cost_alternatives);
     PlanChoice { plan, receipt }
 }
 
@@ -2365,7 +2365,7 @@ pub fn plan_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
         RankKind::Vector => (RankStrategy::VectorApproximate, PhysicalStrategy::RankVectorApproximate, SelectionBasis::DeclarativePreference),
     };
     let receipt = PlanReceipt::new(PlanDomain::Rank, strategy, basis)
-        .sanitize_for_scope(&inputs.properties.scope_admission, inputs.allow_cost_alternatives);
+        .sanitize_for_scope(&inputs.properties.access_predicate, inputs.allow_cost_alternatives);
     PlanChoice { plan, receipt }
 }
 
@@ -2381,21 +2381,21 @@ pub struct JoinMatches<'a, K> {
 
 impl<'a, K: Ord> JoinMatches<'a, K> {
     pub fn new(left: &'a [Option<K>], right: &'a [Option<K>], scratch_bytes: usize) -> Self {
-        Self::new_with_scope_admission(left, right, scratch_bytes, &ScopeAdmission::PUBLIC, true)
+        Self::new_with_access_predicate(left, right, scratch_bytes, &AccessPredicate::PUBLIC, true)
     }
 
-    pub fn new_with_scope_admission(
+    pub fn new_with_access_predicate(
         left: &'a [Option<K>],
         right: &'a [Option<K>],
         scratch_bytes: usize,
-        scope_admission: &ScopeAdmission,
+        access_predicate: &AccessPredicate,
         allow_cost_alternatives: bool,
     ) -> Self {
         let rows = Right::of(right);
         let choice = plan_join_strategy(
             JoinInputs::beside(left, right.len(), &rows),
             scratch_bytes,
-            scope_admission,
+            access_predicate,
             allow_cost_alternatives,
         );
         Self { left, runs: rows.matched_by(choice.plan), receipt: choice.receipt, cursor: Cell::new(0) }
@@ -2548,7 +2548,7 @@ mod tests {
     fn search_cost_order_and_workspace_choose_only_admissible_strategies() {
         let inputs = |left, right, left_ordered, right_ordered| JoinInputs { left, right, left_ordered, right_ordered };
         let bytes = JOIN_SCRATCH_BYTES;
-        let join_strategy = |inputs, scratch_bytes| plan_join_strategy(inputs, scratch_bytes, &crate::algebra::ScopeAdmission::PUBLIC, true).plan;
+        let join_strategy = |inputs, scratch_bytes| plan_join_strategy(inputs, scratch_bytes, &crate::algebra::AccessPredicate::PUBLIC, true).plan;
         assert_eq!(join_strategy(inputs(0, 64, true, true), bytes), JoinStrategy::Nested);
         assert_eq!(join_strategy(inputs(2, 4, false, false), bytes), JoinStrategy::Nested);
         assert_eq!(join_strategy(inputs(64, 1024, false, true), 0), JoinStrategy::Seek);
@@ -2594,8 +2594,8 @@ mod tests {
 
     #[test]
     fn access_from_properties_never_uses_existence_under_per_row_admission() {
-        use crate::{algebra::{ScopeAdmission, Properties, ValidTime}, query::equijoin::Mode};
-        let public = Properties::index_scan(vec!["k".into()], false, ValidTime::Atemporal, ScopeAdmission::PUBLIC, false, None);
+        use crate::{algebra::{AccessPredicate, Properties, ValidTime}, query::equijoin::Mode};
+        let public = Properties::index_scan(vec!["k".into()], false, ValidTime::Atemporal, AccessPredicate::PUBLIC, false, None);
         assert_eq!(
             join_access(JoinAccessInputs::from_properties(Mode::Anti, &public, false, false, false)),
             JoinAccess::Existence
@@ -2604,7 +2604,7 @@ mod tests {
             vec!["k".into()],
             false,
             ValidTime::Atemporal,
-            ScopeAdmission { per_row_admitted: true, ..ScopeAdmission::PUBLIC },
+            AccessPredicate { row_filtered: true, ..AccessPredicate::PUBLIC },
             false,
             None,
         );
@@ -2674,7 +2674,7 @@ mod tests {
             plan_join_access, plan_rank,
         };
         use crate::{
-            algebra::{Approximation, ScopeAdmission, Properties, RankOrder, ValidTime},
+            algebra::{Approximation, AccessPredicate, Properties, RankOrder, ValidTime},
             query::equijoin::Mode,
             read::ExactFallback,
         };
@@ -2684,7 +2684,7 @@ mod tests {
             vec!["k".into()],
             false,
             ValidTime::Atemporal,
-            ScopeAdmission { per_row_admitted: true, ..ScopeAdmission::PUBLIC },
+            AccessPredicate { row_filtered: true, ..AccessPredicate::PUBLIC },
             false,
             None,
         );
@@ -2707,7 +2707,7 @@ mod tests {
         let ranked_props = Properties::ranked(
             RankOrder::VectorDistance,
             Approximation::Exact,
-            ScopeAdmission { per_row_admitted: true, ..ScopeAdmission::PUBLIC },
+            AccessPredicate { row_filtered: true, ..AccessPredicate::PUBLIC },
             false,
             Some(10),
         )
@@ -2737,7 +2737,7 @@ mod tests {
         let public_ranked = Properties::ranked(
             RankOrder::VectorDistance,
             Approximation::Exact,
-            ScopeAdmission::PUBLIC,
+            AccessPredicate::PUBLIC,
             true,
             Some(10),
         )
@@ -2758,7 +2758,7 @@ mod tests {
             vec!["k".into()],
             false,
             ValidTime::Atemporal,
-            ScopeAdmission { erasure_unit_sensitive: true, ..ScopeAdmission::PUBLIC },
+            AccessPredicate { row_exclusion_sensitive: true, ..AccessPredicate::PUBLIC },
             true,
             Some(100),
         );
@@ -2782,11 +2782,11 @@ mod tests {
         assert_eq!(group.receipt.basis, SelectionBasis::OnlyLegalCandidate);
         assert!(group.receipt.rejected.contains(&RejectedCandidate::new(
             PhysicalStrategy::GroupMaintainedDelta,
-            RejectionReason::ErasureUnitSensitive,
+            RejectionReason::RowExclusionSensitive,
         )));
         assert!(group.receipt.rejected.contains(&RejectedCandidate::new(
             PhysicalStrategy::GroupRetainedPages,
-            RejectionReason::ErasureUnitSensitive,
+            RejectionReason::RowExclusionSensitive,
         )));
         assert!(group.receipt.rejected.iter().all(|c| !c.reason.is_data_dependent()));
     }
@@ -2798,7 +2798,7 @@ mod tests {
             RejectionReason, RelationStats, SelectionBasis, plan_join_order,
         };
         use crate::{
-            algebra::{ScopeAdmission, Properties, ValidTime},
+            algebra::{AccessPredicate, Properties, ValidTime},
             query::equijoin::Mode,
         };
 
@@ -2806,7 +2806,7 @@ mod tests {
             vec!["id".into()],
             false,
             ValidTime::Atemporal,
-            ScopeAdmission::PUBLIC,
+            AccessPredicate::PUBLIC,
             false,
             None,
         );
@@ -2818,7 +2818,7 @@ mod tests {
         ) -> JoinOrderInputs<'a> {
             JoinOrderInputs {
                 candidates,
-                base_admission: &ScopeAdmission::PUBLIC,
+                base_admission: &AccessPredicate::PUBLIC,
                 base_valid_time: ValidTime::Atemporal,
                 base_staged,
                 protected_order_fixed,
@@ -2998,7 +2998,7 @@ mod tests {
             vec!["id".into()],
             false,
             ValidTime::Atemporal,
-            ScopeAdmission { per_row_admitted: true, ..ScopeAdmission::PUBLIC },
+            AccessPredicate { row_filtered: true, ..AccessPredicate::PUBLIC },
             false,
             None,
         );
@@ -3020,7 +3020,7 @@ mod tests {
             vec!["id".into()],
             false,
             ValidTime::MovingPresent,
-            ScopeAdmission::PUBLIC,
+            AccessPredicate::PUBLIC,
             false,
             None,
         );
@@ -3038,7 +3038,7 @@ mod tests {
         );
         assert!(temporal_plan.receipt.rejected.iter().all(|c| !c.reason.is_data_dependent()));
 
-        // F16-12: even on fixed-label/member-placed tables with ScopeAdmission::PUBLIC,
+        // F16-12: even on fixed-label/member-placed tables with AccessPredicate::PUBLIC,
         // allow_cost_alternatives = false forbids cost-based reordering.
         let fixed_label = plan_join_order(mk_inputs(&with_stats, false, false, false)).unwrap();
         assert_eq!(fixed_label.plan, vec![0, 1]);
@@ -3064,7 +3064,7 @@ mod tests {
             validate_join_order_choice,
         };
         use crate::{
-            algebra::{ScopeAdmission, Properties, ValidTime},
+            algebra::{AccessPredicate, Properties, ValidTime},
             model::TableName,
             query::equijoin::Mode,
         };
@@ -3074,7 +3074,7 @@ mod tests {
             vec!["k".into()],
             false,
             ValidTime::Atemporal,
-            ScopeAdmission::PUBLIC,
+            AccessPredicate::PUBLIC,
             false,
             None,
         );
@@ -3147,7 +3147,7 @@ mod tests {
         ];
         let dp_plan = plan_join_order(JoinOrderInputs {
             candidates: &dag_candidates,
-            base_admission: &ScopeAdmission::PUBLIC,
+            base_admission: &AccessPredicate::PUBLIC,
             base_valid_time: ValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,
@@ -3205,7 +3205,7 @@ mod tests {
         ];
         let skew_plan = plan_join_order(JoinOrderInputs {
             candidates: &skewed,
-            base_admission: &ScopeAdmission::PUBLIC,
+            base_admission: &AccessPredicate::PUBLIC,
             base_valid_time: ValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,
@@ -3222,7 +3222,7 @@ mod tests {
         barriered[0].commutes = false;
         let pinned = plan_join_order(JoinOrderInputs {
             candidates: &barriered,
-            base_admission: &ScopeAdmission::PUBLIC,
+            base_admission: &AccessPredicate::PUBLIC,
             base_valid_time: ValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,
@@ -3276,7 +3276,7 @@ mod tests {
             commutes: true,
             mode: Mode::Inner,
             unique: true,
-            right_admission: ScopeAdmission::PUBLIC,
+            right_admission: AccessPredicate::PUBLIC,
             right_valid_time: ValidTime::Atemporal,
             staged: false,
             base_key_column: Some("k".into()),
@@ -3291,7 +3291,7 @@ mod tests {
         };
         let req = JoinOrderPlanRequest {
             base_table: Some(TableName::new("app", "base").unwrap()),
-            base_admission: ScopeAdmission::PUBLIC,
+            base_admission: AccessPredicate::PUBLIC,
             base_valid_time: ValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,
@@ -3383,7 +3383,7 @@ mod tests {
             SelectionBasis, plan_join_strategy, plan_scan, scan_receipt_from_choice,
         };
         use crate::{
-            algebra::{ScopeAdmission, Properties, ValidTime},
+            algebra::{AccessPredicate, Properties, ValidTime},
             optimizer::{Choice, Estimate, Reason},
         };
 
@@ -3391,7 +3391,7 @@ mod tests {
         let public_mem = plan_join_strategy(
             JoinInputs { left: 1024, right: 1024, left_ordered: false, right_ordered: false },
             sorted_workspace(1024) - 1,
-            &ScopeAdmission::PUBLIC,
+            &AccessPredicate::PUBLIC,
             true,
         );
         assert_eq!(public_mem.plan, JoinStrategy::Nested);
@@ -3401,12 +3401,12 @@ mod tests {
         )));
 
         // F16-05 & F16-12: when allow_cost_alternatives is false (fixed-label protected,
-        // member-placed, or guard span even with ScopeAdmission::PUBLIC), data-dependent reasons
+        // member-placed, or guard span even with AccessPredicate::PUBLIC), data-dependent reasons
         // (OverMemoryBound, HigherEstimatedCost) are stripped while static OrderNotSatisfied remains.
         let protected_mem = plan_join_strategy(
             JoinInputs { left: 1024, right: 1024, left_ordered: false, right_ordered: false },
             sorted_workspace(1024) - 1,
-            &ScopeAdmission::PUBLIC,
+            &AccessPredicate::PUBLIC,
             false,
         );
         assert_eq!(protected_mem.plan, JoinStrategy::Nested);
@@ -3421,7 +3421,7 @@ mod tests {
             vec!["k".into()],
             false,
             ValidTime::Atemporal,
-            ScopeAdmission::PUBLIC,
+            AccessPredicate::PUBLIC,
             true,
             Some(64),
         );
@@ -3454,19 +3454,19 @@ mod tests {
             uncosted: 1,
             discarded_bytes: 512,
         };
-        let public_receipt = scan_receipt_from_choice(&choice, &ScopeAdmission::PUBLIC, true, false);
+        let public_receipt = scan_receipt_from_choice(&choice, &AccessPredicate::PUBLIC, true, false);
         assert_eq!(public_receipt.basis, SelectionBasis::CostEstimated);
         assert!(public_receipt.rejected.contains(&RejectedCandidate::new(
             PhysicalStrategy::OrderedIndexSeek,
             RejectionReason::HigherEstimatedCost,
         )));
         let member_placed_receipt =
-            scan_receipt_from_choice(&choice, &ScopeAdmission::PUBLIC, false, false);
+            scan_receipt_from_choice(&choice, &AccessPredicate::PUBLIC, false, false);
         assert_eq!(member_placed_receipt.basis, SelectionBasis::DeterministicFallback);
         assert!(member_placed_receipt.rejected.is_empty());
         let erasable_receipt = scan_receipt_from_choice(
             &choice,
-            &ScopeAdmission { erasure_unit_sensitive: true, ..ScopeAdmission::PUBLIC },
+            &AccessPredicate { row_exclusion_sensitive: true, ..AccessPredicate::PUBLIC },
             true,
             false,
         );
@@ -3478,7 +3478,7 @@ mod tests {
     fn plan_group_requires_validated_maintained_evidence_matching_properties() {
         use super::{GroupPlanInputs, GroupStrategy, PhysicalStrategy, RejectedCandidate, RejectionReason, plan_group};
         use crate::algebra::{
-            AdmittedPlan, Approximation, Continuation, CursorBinding, ScopeAdmission, GroupSpec,
+            AdmittedPlan, Approximation, Continuation, CursorBinding, AccessPredicate, GroupSpec,
             MaintainedKind, MaintainedLiveCheck, MaintainedScopeBinding, Multiplicity, Properties,
             RankOrder, RequestedApproximation, RequestedProperties, ValidTime, compose_group,
         };
@@ -3518,7 +3518,7 @@ mod tests {
             vec!["k".into()],
             false,
             ValidTime::Atemporal,
-            ScopeAdmission::PUBLIC,
+            AccessPredicate::PUBLIC,
             false,
             Some(64),
         );
@@ -3555,10 +3555,10 @@ mod tests {
             vec!["k".into()],
             false,
             ValidTime::MovingPresent,
-            ScopeAdmission {
-                per_row_admitted: true,
+            AccessPredicate {
+                row_filtered: true,
                 clear_fields_only: true,
-                erasure_unit_sensitive: true,
+                row_exclusion_sensitive: true,
                 expiry_enforced: true,
             },
             false,
@@ -3596,7 +3596,7 @@ mod tests {
         let ranked_props = Properties::ranked(
             RankOrder::SpatialDistance,
             Approximation::Exact,
-            ScopeAdmission::PUBLIC,
+            AccessPredicate::PUBLIC,
             false,
             Some(16),
         )
@@ -3675,7 +3675,7 @@ mod tests {
             validate_join_order_request,
         };
         use crate::{
-            algebra::{ScopeAdmission, ValidTime},
+            algebra::{AccessPredicate, ValidTime},
             model::TableName,
             query::equijoin::Mode,
         };
@@ -3687,7 +3687,7 @@ mod tests {
             commutes: true,
             mode: Mode::Inner,
             unique: false,
-            right_admission: ScopeAdmission::PUBLIC,
+            right_admission: AccessPredicate::PUBLIC,
             right_valid_time: ValidTime::Atemporal,
             staged: false,
             base_key_column: Some("k".into()),
@@ -3703,7 +3703,7 @@ mod tests {
 
         let base_req = JoinOrderPlanRequest {
             base_table: Some(TableName::new("app", "orders").unwrap()),
-            base_admission: ScopeAdmission::PUBLIC,
+            base_admission: AccessPredicate::PUBLIC,
             base_valid_time: ValidTime::Atemporal,
             base_staged: false,
             protected_order_fixed: false,

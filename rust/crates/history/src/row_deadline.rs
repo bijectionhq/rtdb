@@ -34,7 +34,7 @@ pub const DEFAULT_FIRED_PAGE_SIZE: usize = 64;
 /// page is copied out of the head and answered in one reply, so a larger request is refused, never clamped.
 pub const MAX_FIRED_PAGE_SIZE: u32 = 128;
 /// The purpose reserved for the deadline of a wakeup lane. [`Slots::edit`] refuses it, so it differs from the purpose of every
-/// deadline that a caller names, `rtdb_typed::wakeup::PURPOSE` among them.
+/// deadline that a caller names.
 pub const WAKEUP_PURPOSE: &str = "wakeup-lane";
 
 pub use removal::valid_time;

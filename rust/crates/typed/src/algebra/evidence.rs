@@ -372,7 +372,7 @@ pub open spec fn earlier(a: Option<i64>, b: Option<i64>) -> Option<i64> {
 
 /// A bounded recall is delivered only where the caller allowed it.
 pub open spec fn admissible(wanted: RequestedProperties, held: Properties) -> bool {
-    &&& held.scope_admission.clear_fields_only
+    &&& held.access_predicate.clear_fields_only
     &&& held.approximation is RecallBounded ==> wanted.approximation is RecallBoundedAllowed && !wanted.paged
 }
 
@@ -589,7 +589,7 @@ impl AdmittedPlan {
         requested: RequestedProperties,
         eligible: Properties,
     ) -> Result<Self, CompositionRefusal> {
-        if !eligible.scope_admission.clear_fields_only {
+        if !eligible.access_predicate.clear_fields_only {
             return Err(CompositionRefusal::ScopeUnsatisfied);
         }
         if !requested.approximation.allows_approximate() && eligible.approximation.is_recall_bounded() {
@@ -737,7 +737,7 @@ impl AdmittedPlan {
             return Err(FastPathRefusal::ContinuationForbidden);
         }
         if check.frame_has_erasure_units || !check.view_unit_free || !check.custody_matched {
-            return Err(FastPathRefusal::ErasureUnitSensitive);
+            return Err(FastPathRefusal::RowExclusionSensitive);
         }
 
         if !check.valid_mode_matched {
@@ -809,7 +809,7 @@ impl AdmittedPlan {
                     return Err(CompositionRefusal::ApproximateNotAllowed);
                 }
                 if self.eligible.dependency.erasure_bound {
-                    return Err(CompositionRefusal::ErasureUnitUnsafe);
+                    return Err(CompositionRefusal::RowExclusionUnsafe);
                 }
                 if matches!(self.eligible.dependency.maintenance, Maintenance::SnapshotOnly) {
                     return Err(CompositionRefusal::InconsistentDelivery);
@@ -836,7 +836,7 @@ impl AdmittedPlan {
             return Err(CompositionRefusal::ApproximateNotAllowed);
         }
         if matches!(self.eligible.continuation, Continuation::Forbidden) && !last {
-            return Err(CompositionRefusal::ErasureUnitUnsafe);
+            return Err(CompositionRefusal::RowExclusionUnsafe);
         }
         self.check_source(outcome)?;
         if !outcome.source.is_claimed_as(outcome.maintenance) || (outcome.complete && (outcome.truncated || !last)) {

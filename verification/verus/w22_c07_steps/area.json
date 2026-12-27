@@ -1,11 +1,10 @@
 {
-  "summary": "Call timeouts and ends, the services and methods of call paths, wakeup rows, forwarded requests and router maintenance passes.",
+  "summary": "Call timeouts and ends, the services and methods of call paths, forwarded requests and router maintenance passes.",
   "caller_sources": [
     "rust/crates/database/src/transaction.rs",
     "rust/crates/database/src/writes.rs",
     "rust/crates/grpc/src/deadline.rs",
     "rust/crates/grpc/src/router.rs",
-    "rust/crates/typed/src/wakeup.rs",
     "rust/crates/writer/src/pipeline/writer/router_pass.rs"
   ],
   "flags": [
@@ -36,14 +35,6 @@
     "proof::router_step::is_statement": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::may_write": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::statement_limit": "rust/crates/grpc/src/router_step.rs",
-    "proof::wakeup_step::sized": "rust/crates/typed/src/wakeup_step.rs",
-    "proof::wakeup_step::is_address": "rust/crates/typed/src/wakeup_step.rs",
-    "proof::wakeup_step::number_of": "rust/crates/typed/src/wakeup_step.rs",
-    "proof::wakeup_step::row_id": "rust/crates/typed/src/wakeup_step.rs",
-    "proof::wakeup_step::is_wake": "rust/crates/typed/src/wakeup_step.rs",
-    "proof::wakeup_step::enrolls": "rust/crates/typed/src/wakeup_step.rs",
-    "proof::wakeup_step::has_no_payload": "rust/crates/typed/src/wakeup_step.rs",
-    "proof::wakeup_step::completes": "rust/crates/typed/src/wakeup_step.rs",
     "proof::transaction_step::is_restricted": "rust/crates/database/src/transaction_step.rs",
     "proof::transaction_step::decides_restricted": "rust/crates/database/src/transaction_step.rs",
     "proof::transaction_step::forward": "rust/crates/database/src/transaction_step.rs",
@@ -65,8 +56,6 @@
     "proof::laws::only_minutes_and_hours_are_too_long": "verification/verus/w22_c07_steps/laws.rs",
     "proof::laws::a_service_ends_before_its_method": "verification/verus/w22_c07_steps/laws.rs",
     "proof::laws::what_may_write_is_limited": "verification/verus/w22_c07_steps/laws.rs",
-    "proof::laws::a_wakeup_wakes_by_its_first_row_only": "verification/verus/w22_c07_steps/laws.rs",
-    "proof::laws::a_row_names_its_wakeup": "verification/verus/w22_c07_steps/laws.rs",
     "proof::laws::no_visibility_is_an_unrestricted_one": "verification/verus/w22_c07_steps/laws.rs",
     "proof::laws::every_place_comes_first": "verification/verus/w22_c07_steps/laws.rs",
     "proof::laws::a_late_pass_is_followed": "verification/verus/w22_c07_steps/laws.rs"
