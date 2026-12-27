@@ -32,6 +32,7 @@
     "proof::sketch_images_step::takes_page": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
     "proof::sketch_images_step::may_hold_erased": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
     "proof::sketch_images_step::sketched_before": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::erasure_step::extends_prefix": "rust/crates/fold-persisted/src/history/erasure_step.rs",
     "proof::erasure_step::retires": "rust/crates/fold-persisted/src/history/erasure_step.rs",
     "proof::erasure_step::settled_below": "rust/crates/fold-persisted/src/history/erasure_step.rs",
     "proof::erasure_step::same_identity": "rust/crates/fold-persisted/src/history/erasure_step.rs",
@@ -334,6 +335,23 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
           "function": "sketched_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-erasure-step-extends-prefix": {
+      "defect": "Replaying the same issuer prefix overwrites its first receiving version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "Some(prefix) => through > prefix,",
+          "replace": "Some(prefix) => through >= prefix,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "extends_prefix",
           "category": "postcondition not satisfied"
         }
       ]

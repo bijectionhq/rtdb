@@ -110,6 +110,17 @@ pub(super) fn admitted_through(at: (i64, u64), through: (i64, u64)) -> bool {
     if at.0 == through.0 { at.1 <= through.1 } else { at.0 < through.0 }
 }
 
+/// A first reflection can start at zero. Replays keep their original receiving version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (previous is None || previous->0 < through),
+))]
+pub(super) fn extends_prefix(previous: Option<u64>, through: u64) -> bool {
+    match previous {
+        None => true,
+        Some(prefix) => through > prefix,
+    }
+}
+
 /// Whether a reflection that this head took at `at` is news to a reader at `position`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (at <= position),

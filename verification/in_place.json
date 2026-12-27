@@ -34653,6 +34653,7 @@
         "rtdb_fold_persisted::history::erasure::erasure_step::admitted_through": "rust/crates/fold-persisted/src/history/erasure_step.rs",
         "rtdb_fold_persisted::history::erasure::erasure_step::closed_through": "rust/crates/fold-persisted/src/history/erasure_step.rs",
         "rtdb_fold_persisted::history::erasure::erasure_step::counts_live": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+        "rtdb_fold_persisted::history::erasure::erasure_step::extends_prefix": "rust/crates/fold-persisted/src/history/erasure_step.rs",
         "rtdb_fold_persisted::history::erasure::erasure_step::floor_within": "rust/crates/fold-persisted/src/history/erasure_step.rs",
         "rtdb_fold_persisted::history::erasure::erasure_step::reflected_after": "rust/crates/fold-persisted/src/history/erasure_step.rs",
         "rtdb_fold_persisted::history::erasure::erasure_step::retires": "rust/crates/fold-persisted/src/history/erasure_step.rs",
@@ -37079,6 +37080,12 @@
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
           "find": "    !has_event\n",
           "replace": "    has_event\n"
+        },
+        "fold-erasure-step-extends-prefix": {
+          "function": "rtdb_fold_persisted::history::erasure::erasure_step::extends_prefix",
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "Some(prefix) => through > prefix,",
+          "replace": "Some(prefix) => through >= prefix,"
         },
         "fold-head-step-compaction-plan": {
           "function": "rtdb_fold_persisted::head::head_step::compaction_plan",

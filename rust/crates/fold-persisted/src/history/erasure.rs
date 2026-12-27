@@ -361,7 +361,7 @@ impl Erasure {
     /// Extends each issuer's reflected prefix at the applying record's version.
     pub(crate) fn record_lineage_masks(&mut self, at: Version, erases: &[([u8; 16], u64)]) {
         for &(issuer, through) in erases {
-            if Some(through) > self.applied_erase_mask(issuer) {
+            if erasure_step::extends_prefix(self.applied_erase_mask(issuer), through) {
                 self.applied_lineage_erases.insert((issuer, through), at);
             }
         }
@@ -491,6 +491,18 @@ mod tests {
     use rtdb_value::coord::{TimedCut as Cut, Version};
 
     const INC: [u8; 16] = [3; 16];
+
+    #[test]
+    fn a_repeated_or_older_prefix_keeps_its_first_receiving_version() {
+        let mut erasure = Erasure::default();
+        erasure.record_lineage_masks(Version(1), &[(INC, 0)]);
+        erasure.record_lineage_masks(Version(2), &[(INC, 7)]);
+        erasure.record_lineage_masks(Version(3), &[(INC, 7), (INC, 4), ([4; 16], 4)]);
+        assert_eq!(erasure.reflected_erase_at(INC, 0), Some(Version(1)));
+        assert_eq!(erasure.reflected_erase_at(INC, 4), Some(Version(2)));
+        assert_eq!(erasure.reflected_erase_at(INC, 7), Some(Version(2)));
+        assert_eq!(erasure.reflected_erase_at([4; 16], 4), Some(Version(3)));
+    }
 
     #[test]
     fn raised_floor_keeps_the_reflected_prefix_and_each_surviving_admission() {

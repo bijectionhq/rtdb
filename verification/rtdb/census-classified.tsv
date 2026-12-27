@@ -15022,7 +15022,7 @@ rust/crates/fold-persisted/src/history/erasure.rs	last_reflection	shell	reads th
 rust/crates/fold-persisted/src/history/erasure.rs	last_reflection_of	shell	open::last_reflection decides; reads its two arguments from the map
 rust/crates/fold-persisted/src/history/erasure.rs	record	shell	the open erases' `after` decides; stores the ledger it answers
 rust/crates/fold-persisted/src/history/erasure.rs	record_erase	shell	copies the head and gives its cut to `record`
-rust/crates/fold-persisted/src/history/erasure.rs	record_lineage_masks	shell	extends each issuer's reflected prefix in the map and advances the index's epochs
+rust/crates/fold-persisted/src/history/erasure.rs	record_lineage_masks	shell	Records each issuer’s receiving version only when extends_prefix admits its position, then advances the index epochs.
 rust/crates/fold-persisted/src/history/erasure.rs	reflected_erase_at	shell	reads the first entry of the issuer's range from the position
 rust/crates/fold-persisted/src/history/erasure.rs	reflects_lineage_erase_above	shell	reflected_after of erasure_step.rs decides for each reflection
 rust/crates/fold-persisted/src/history/erasure.rs	settle_kept	shell	looks the event up in the settle-once ledger, admits a new one through the caller and records it
