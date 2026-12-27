@@ -88,7 +88,7 @@ groups:
         annotations:
           summary: The served log of node {{ $labels.rtdb_node_id }} (served segment {{ $labels.segment }}) takes no record, so reads of an open segment fail on every database that this node writes, and a write there can answer that its outcome is unknown. If no other node reports it, the node hands its databases over and ends itself within minutes. If it does not, stop the ECS task whose ID is the node ID. If several do, bring their keepers or the head register back and stop none. See monitoring/README.adoc
       - alert: RtdbWriterKeyStolen
-        expr: increase(logkeeper_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
+        expr: increase(rtdb_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
         labels:
           severity: critical
         annotations:

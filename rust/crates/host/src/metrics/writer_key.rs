@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use rtdb_value::error::Result;
 
-const RIVAL_BATCHES_TOTAL: &str = "logkeeper_writer_key_rival_batches_total";
+const RIVAL_BATCHES_TOTAL: &str = "rtdb_writer_key_rival_batches_total";
 
 /// Exports how often a repair met another batch that the same writer key signed. The key is then in other hands. The
 /// takeover can still succeed, so this count is the only thing that an operator can be alerted on.

@@ -660,7 +660,7 @@ async fn a_node_exports_the_rival_batches_of_its_writer_key() {
     let _registration = crate::metrics::register_writer_key(&registry, logs.client().unwrap()).unwrap();
     let rows = registry.metrics().unwrap();
     // monitoring/rtdb-alerts.yml names this series.
-    assert!(rows.rows().iter().any(|row| row.name() == "logkeeper_writer_key_rival_batches_total"));
+    assert!(rows.rows().iter().any(|row| row.name() == "rtdb_writer_key_rival_batches_total"));
 }
 
 /// A clock that a test moves.
