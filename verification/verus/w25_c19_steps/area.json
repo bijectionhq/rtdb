@@ -67,7 +67,13 @@
     "proof::stages_step::opening": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
     "proof::stages_step::unappended": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
     "proof::stages_step::applied": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
-    "proof::stages_step::release": "rust/crates/writer/src/pipeline/writer/stages_step.rs"
+    "proof::stages_step::release": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
+    "proof::import_step::image_source": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::image_base": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::retry_birth": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::suffix_record": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::reaches_image": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "proof::import_step::fold_within": "rust/crates/writer/src/pipeline/fork/import_step.rs"
   },
   "controls": {
     "judged_head_loses_the_comparison": {
@@ -938,6 +944,108 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages_step.rs",
           "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_image_source": {
+      "defect": "Accepts a replacement that is the source.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    source == actual && source != replacement && bound\n}",
+          "replace": "    source == actual && bound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "image_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_image_base": {
+      "defect": "Ignores the publication time of the base.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    database && root && position == lsn && time && version\n}",
+          "replace": "    database && root && position == lsn && version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "image_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_retry_birth": {
+      "defect": "Returns a matching import built on a nonempty basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    empty && matching\n}",
+          "replace": "    matching\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "retry_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_suffix_record": {
+      "defect": "Permits a suffix timestamp to go backwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    current >= prior && recorded == actual\n}",
+          "replace": "    recorded == actual\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "suffix_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_reaches_image": {
+      "defect": "Accepts the certified cut lsn the wrong log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    position == head && time && version\n}",
+          "replace": "    time && version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "reaches_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_fold_within": {
+      "defect": "Imports a fold newer than the certified time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    limit >= time && cap >= version\n}",
+          "replace": "    cap >= version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "function": "fold_within",
           "category": "postcondition not satisfied"
         }
       ]

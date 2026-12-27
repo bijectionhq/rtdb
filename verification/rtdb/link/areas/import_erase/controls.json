@@ -47,5 +47,47 @@
     "find": "!own || found",
     "replace": "own || found",
     "theorem": "link_admitted"
+  },
+  {
+    "name": "image_source_drops_evidence",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "    bound && actual == source && replacement != source\n}",
+    "replace": "    bound && actual == source\n}",
+    "theorem": "link_image_source_spec"
+  },
+  {
+    "name": "image_base_drops_evidence",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "    root && lsn == position && database && version && time\n}",
+    "replace": "    root && lsn == position && database && version\n}",
+    "theorem": "link_image_base_spec"
+  },
+  {
+    "name": "retry_birth_drops_evidence",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "    matching && empty\n}",
+    "replace": "    matching\n}",
+    "theorem": "link_retry_birth_spec"
+  },
+  {
+    "name": "suffix_record_drops_evidence",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "    actual == recorded && prior <= current\n}",
+    "replace": "    actual == recorded\n}",
+    "theorem": "link_suffix_record_spec"
+  },
+  {
+    "name": "reaches_image_drops_evidence",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "    version && time && head == position\n}",
+    "replace": "    version && time\n}",
+    "theorem": "link_reaches_image_spec"
+  },
+  {
+    "name": "fold_within_drops_evidence",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "    version <= cap && time <= limit\n}",
+    "replace": "    version <= cap\n}",
+    "theorem": "link_fold_within_spec"
   }
 ]

@@ -43571,9 +43571,13 @@ rust/crates/writer/src/pipeline/fork/boundary.rs	writerless_boundary	shell	gives
 rust/crates/writer/src/pipeline/fork/census.rs	add	shell	gives the rows that the verified counted_generation and census_counts admit to the fold
 rust/crates/writer/src/pipeline/fork/census.rs	finish	shell	advances the fold to the cut, starts its moments and copies the birth aggregate
 rust/crates/writer/src/pipeline/fork/census.rs	new	shell	builds the value from its own arguments
+rust/crates/writer/src/pipeline/fork/import.rs	image_publication	shell	Decodes the source publication and supplies its binding, lineage and cut evidence to image_source and image_base.
+rust/crates/writer/src/pipeline/fork/import.rs	import_image	shell	Checks the binding and existing birth with retry_birth, stages the certified closure and drives replay before projection.
 rust/crates/writer/src/pipeline/fork/import.rs	mismatch	shell	Packages an import mismatch as the fixed IncorrectKind::Invalid refusal
 rust/crates/writer/src/pipeline/fork/import.rs	of	shell	Uses the staged image alone for recovery reads
 rust/crates/writer/src/pipeline/fork/import.rs	opened_publish	shell	Projects the base publication or reports a missing root
+rust/crates/writer/src/pipeline/fork/import.rs	project_image	shell	Checks fold_within before advancing the source head and rebuilding its masked catalog and empty-basis birth under the replacement identity.
+rust/crates/writer/src/pipeline/fork/import.rs	replay_image	shell	Applies each decoded source entry, checks owed erase coverage and enforces suffix_record and reaches_image before projection.
 rust/crates/writer/src/pipeline/fork/import.rs	require_sealed_erase	shell	Looks up the issuer, version and units of each candidate closure and enforces the erase obligation
 rust/crates/writer/src/pipeline/fork/projection.rs	definitions	shell	reads the typed registry where the source has one
 rust/crates/writer/src/pipeline/fork/projection.rs	fork_filter	shell	gives the filter of a filtered selection

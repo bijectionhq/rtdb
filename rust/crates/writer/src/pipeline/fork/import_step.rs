@@ -93,3 +93,68 @@ pub(crate) fn complete(missing: Option<usize>) -> bool {
 pub(crate) fn accept(need: Obligation, found: bool) -> bool {
     matches!(need, Obligation::Inherited) || found
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.imageSource
+pub open spec fn image_source_spec(bound: bool, actual: u128, source: u128, replacement: u128) -> bool {
+    bound && actual == source && replacement != source
+}
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.imageBase
+pub open spec fn image_base_spec(root: bool, lsn: u64, position: u64, database: bool, version: bool, time: bool) -> bool {
+    root && lsn == position && database && version && time
+}
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.retryBirth
+pub open spec fn retry_birth_spec(matching: bool, empty: bool) -> bool {
+    matching && empty
+}
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.suffixRecord
+pub open spec fn suffix_record_spec(actual: u64, recorded: u64, prior: i64, current: i64) -> bool {
+    actual == recorded && prior <= current
+}
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.reachesImage
+pub open spec fn reaches_image_spec(version: bool, time: bool, head: u64, position: u64) -> bool {
+    version && time && head == position
+}
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.foldWithin
+pub open spec fn fold_within_spec(version: u64, time: i64, cap: u64, limit: i64) -> bool {
+    version <= cap && time <= limit
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> image_source_spec(bound, actual, source, replacement)))]
+pub(super) fn image_source(bound: bool, actual: u128, source: u128, replacement: u128) -> bool {
+    source == actual && source != replacement && bound
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> image_base_spec(root, lsn, position, database, version, time)))]
+pub(super) fn image_base(root: bool, lsn: u64, position: u64, database: bool, version: bool, time: bool) -> bool {
+    database && root && position == lsn && time && version
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> retry_birth_spec(matching, empty)))]
+pub(super) fn retry_birth(matching: bool, empty: bool) -> bool {
+    empty && matching
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> suffix_record_spec(actual, recorded, prior, current)))]
+pub(super) fn suffix_record(actual: u64, recorded: u64, prior: i64, current: i64) -> bool {
+    current >= prior && recorded == actual
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> reaches_image_spec(version, time, head, position)))]
+pub(super) fn reaches_image(version: bool, time: bool, head: u64, position: u64) -> bool {
+    position == head && time && version
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> fold_within_spec(version, time, cap, limit)))]
+pub(super) fn fold_within(version: u64, time: i64, cap: u64, limit: i64) -> bool {
+    limit >= time && cap >= version
+}

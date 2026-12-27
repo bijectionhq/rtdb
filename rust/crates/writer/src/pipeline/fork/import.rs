@@ -64,6 +64,57 @@ impl FollowedSuccessors for ImageSuccessors {
 }
 
 impl WriterCore {
+    fn image_publication(&self, image: &CertifiedImage, binding: &ImageBinding) -> Result<rtdb_catalog::publish::RootPublish> {
+        let replacement = self.options.database;
+        let source = binding.source;
+        if !import_step::image_source(
+            image.binding(binding.certificate_digest) == *binding, image.database().as_u128(), source.as_u128(), replacement.as_u128(),
+        ) {
+            return Err(mismatch("The certified image disagrees with the binding its replacement is born under"));
+        }
+        if self.options.units.lineage().0 != *binding.lineage.as_bytes() {
+            return Err(mismatch("The replacement does not seal under the certified source lineage"));
+        }
+        let base = image.base();
+        let publish = rtdb_fold_persisted::sections::RootPublish::try_decode(&base.root_publish)
+            .map_err(|_| mismatch("The image base names no catalog publication"))?.0;
+        if !import_step::image_base(
+            publish.root == base.catalog_root, publish.through.0, base.position, base.cut.basis.database_id() == *source.as_bytes(),
+            publish.frontier == base.cut.basis.version(), publish.t_through == base.cut.system_time,
+        ) {
+            return Err(mismatch("The image base disagrees with its catalog publication"));
+        }
+        Ok(publish)
+    }
+
+    async fn replay_image(
+        image: &CertifiedImage, binding: &ImageBinding, source_log: &SegmentLog, state: &mut Committed,
+    ) -> Result<()> {
+        let base = image.base();
+        let cut = binding.cut;
+        let mut reached = (base.cut.basis.version(), base.cut.system_time);
+        for record in image.suffix() {
+            let at = Lsn(record.position);
+            let DecodedEntry { entry, charge, digest, .. } = source_log.decode_charged(at, &record.batch)?;
+            if entry.fork.is_some() {
+                return Err(mismatch("An image suffix carries a genesis"));
+            }
+            state.apply_log(source_log, at, entry, charge).await?;
+            state.index_frame(at, digest)?;
+            if let Some(erase) = state.transactions.owed_notice().filter(|erase| erase.at() == Version(record.version)) {
+                require_sealed_erase(image, erase)?;
+            }
+            if !import_step::suffix_record(state.version_at(at)?.0, record.version, (reached.1).0, record.system_time.0) {
+                return Err(mismatch("An image suffix record disagrees with the version or time it was exported at"));
+            }
+            reached = (Version(record.version), record.system_time);
+        }
+        if !import_step::reaches_image(reached.0 == cut.basis.version(), reached.1 == cut.system_time, state.head.0, binding.position) {
+            return Err(mismatch("The image does not reach exactly its certified cut"));
+        }
+        Ok(())
+    }
+
     /// Projects `image`, checked against `binding`, into this database's own files and catalog at position zero, and
     /// returns its `Imported` birth root on `RootBasis::Empty`.
     /// This database must already be a member of the image's fork family, so its units seal under the inherited lineage.
@@ -73,27 +124,12 @@ impl WriterCore {
     pub(crate) async fn import_image(&self, image: &CertifiedImage, binding: &ImageBinding, realm: &CellName) -> Result<ColdImage> {
         let replacement = self.options.database;
         let source = binding.source;
-        if image.binding(binding.certificate_digest) != *binding || image.database() != source || replacement == source {
-            return Err(mismatch("The certified image disagrees with the binding its replacement is born under"));
-        }
-        if self.options.units.lineage().0 != *binding.lineage.as_bytes() {
-            return Err(mismatch("The replacement does not seal under the certified source lineage"));
-        }
-        let base = image.base();
-        let publish = rtdb_fold_persisted::sections::RootPublish::try_decode(&base.root_publish)
-            .map_err(|_| mismatch("The image base names no catalog publication"))?.0;
-        if publish.root != base.catalog_root || publish.through.0 != base.position
-            || base.cut.basis.database_id() != *source.as_bytes()
-            || publish.frontier != base.cut.basis.version() || publish.t_through != base.cut.system_time
-        {
-            return Err(mismatch("The image base disagrees with its catalog publication"));
-        }
-        let cut = binding.cut;
-
+        let publish = self.image_publication(image, binding)?;
         if let Some(birth) = birth_object(self.store.as_ref(), replacement).await? {
             return match birth.decode()? {
-                ColdRoot::Imported(imported) if imported.matches_birth(replacement, binding, image, realm)
-                    && matches!(birth.basis, RootBasis::Empty) => Ok(birth),
+                ColdRoot::Imported(imported) if import_step::retry_birth(
+                    imported.matches_birth(replacement, binding, image, realm), matches!(birth.basis, RootBasis::Empty),
+                ) => Ok(birth),
                 _ => Err(Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
                     "The replacement database already has another birth")),
             };
@@ -115,31 +151,23 @@ impl WriterCore {
         // The source's state at its base root, and its committed suffix above it, on the source's own stream.
         let mut state = Committed::from_root_object(source, &catalogs, self.options.adapter_receipt_retention, publish).await?;
         let source_log = SegmentLog::new(source, self.db_log.replication(), self.db_log.facts(), self.db_log.record_facts());
-        let mut reached = (base.cut.basis.version(), base.cut.system_time);
-        for record in image.suffix() {
-            let at = Lsn(record.position);
-            let DecodedEntry { entry, charge, digest, .. } = source_log.decode_charged(at, &record.batch)?;
-            if entry.fork.is_some() {
-                return Err(mismatch("An image suffix carries a genesis"));
-            }
-            state.apply_log(&source_log, at, entry, charge).await?;
-            state.index_frame(at, digest)?;
-            if let Some(erase) = state.transactions.owed_notice().filter(|erase| erase.at() == Version(record.version)) {
-                require_sealed_erase(image, erase)?;
-            }
-            if state.version_at(at)? != Version(record.version) || record.system_time < reached.1 {
-                return Err(mismatch("An image suffix record disagrees with the version or time it was exported at"));
-            }
-            reached = (Version(record.version), record.system_time);
-        }
-        if reached != (cut.basis.version(), cut.system_time) || Lsn(binding.position) != state.head {
-            return Err(mismatch("The image does not reach exactly its certified cut"));
-        }
+        Self::replay_image(image, binding, &source_log, &mut state).await?;
 
+        self.project_image(image, binding, realm, &catalogs, state).await
+    }
+
+    async fn project_image(
+        &self, image: &CertifiedImage, binding: &ImageBinding, realm: &CellName, catalogs: &Catalogs, state: Committed,
+    ) -> Result<ColdImage> {
+        let replacement = self.options.database;
+        let source = binding.source;
+        let cut = binding.cut;
         // The replacement's state at the cut: the same history, re-identified as the replacement's own.
         let head = state.transactions.head().clone();
         let mut meta = rtdb_fold_persisted::history::DbHead::clone(&head.meta);
-        if meta.head().basis.version() > cut.basis.version() || meta.head().system_time > cut.system_time {
+        if !import_step::fold_within(
+            meta.head().basis.version().0, meta.head().system_time.0, cut.basis.version().0, cut.system_time.0,
+        ) {
             return Err(mismatch("The image's fold runs past its certified cut"));
         }
         if meta.head() != cut {

@@ -123860,10 +123860,16 @@
         "rtdb_writer::pipeline::fork::import::import_step::at_erase": "rust/crates/writer/src/pipeline/fork/import_step.rs",
         "rtdb_writer::pipeline::fork::import::import_step::candidate": "rust/crates/writer/src/pipeline/fork/import_step.rs",
         "rtdb_writer::pipeline::fork::import::import_step::complete": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+        "rtdb_writer::pipeline::fork::import::import_step::fold_within": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+        "rtdb_writer::pipeline::fork::import::import_step::image_base": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+        "rtdb_writer::pipeline::fork::import::import_step::image_source": "rust/crates/writer/src/pipeline/fork/import_step.rs",
         "rtdb_writer::pipeline::fork::import::import_step::issuer": "rust/crates/writer/src/pipeline/fork/import_step.rs",
         "rtdb_writer::pipeline::fork::import::import_step::obligation": "rust/crates/writer/src/pipeline/fork/import_step.rs",
         "rtdb_writer::pipeline::fork::import::import_step::publication": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+        "rtdb_writer::pipeline::fork::import::import_step::reaches_image": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+        "rtdb_writer::pipeline::fork::import::import_step::retry_birth": "rust/crates/writer/src/pipeline/fork/import_step.rs",
         "rtdb_writer::pipeline::fork::import::import_step::search": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+        "rtdb_writer::pipeline::fork::import::import_step::suffix_record": "rust/crates/writer/src/pipeline/fork/import_step.rs",
         "rtdb_writer::pipeline::fork::owed_step::outstanding": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
         "rtdb_writer::pipeline::fork::projection::projection_step::held_rows": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
         "rtdb_writer::pipeline::fork::projection::projection_step::is_empty": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
@@ -128847,6 +128853,13 @@
           "replace": "    count < limit\n}",
           "defect": "Refuse a path using its last link slot."
         },
+        "writer_fold_within": {
+          "function": "rtdb_writer::pipeline::fork::import::import_step::fold_within",
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    limit >= time && cap >= version\n}",
+          "replace": "    cap >= version\n}",
+          "defect": "Imports a fold newer than the certified time."
+        },
         "writer_frame_expected": {
           "function": "rtdb_writer::pipeline::adapter_submit::submit_step::frame_expected",
           "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
@@ -128860,6 +128873,20 @@
           "find": "if empty { GroupFailure::First(error) }",
           "replace": "if !empty { GroupFailure::First(error) }",
           "defect": "Report an unsent final group as though no prior append landed."
+        },
+        "writer_image_base": {
+          "function": "rtdb_writer::pipeline::fork::import::import_step::image_base",
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    database && root && position == lsn && time && version\n}",
+          "replace": "    database && root && position == lsn && version\n}",
+          "defect": "Ignores the publication time of the base."
+        },
+        "writer_image_source": {
+          "function": "rtdb_writer::pipeline::fork::import::import_step::image_source",
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    source == actual && source != replacement && bound\n}",
+          "replace": "    source == actual && bound\n}",
+          "defect": "Accepts a replacement that is the source."
         },
         "writer_installed_tail_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::installed_tail",
@@ -128984,6 +129011,13 @@
           "replace": "    segment && start\n}",
           "defect": "Accept a gap in a page whose keys would be punctured."
         },
+        "writer_reaches_image": {
+          "function": "rtdb_writer::pipeline::fork::import::import_step::reaches_image",
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    position == head && time && version\n}",
+          "replace": "    time && version\n}",
+          "defect": "Accepts the certified cut lsn the wrong log position."
+        },
         "writer_reader_head": {
           "function": "rtdb_writer::pipeline::seat::seat_step::reader_head",
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
@@ -129074,6 +129108,13 @@
           "find": "    let floor = if proposed > current { proposed } else { current };\n    match loss {\n        Some(cap) => if cap < floor { cap } else { floor },\n        None => 0,\n    }\n}",
           "replace": "    let floor = if proposed > current { proposed } else { current };\n    match loss {\n        Some(cap) => if cap < floor { cap } else { floor },\n        None => floor,\n    }\n}"
         },
+        "writer_retry_birth": {
+          "function": "rtdb_writer::pipeline::fork::import::import_step::retry_birth",
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    empty && matching\n}",
+          "replace": "    matching\n}",
+          "defect": "Returns a matching import built on a nonempty basis."
+        },
         "writer_reusable_epoch": {
           "function": "rtdb_writer::pipeline::writer::decisions::member_step::reusable_epoch",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
@@ -129131,6 +129172,13 @@
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
           "find": "    missed && pinned\n}",
           "replace": "    pinned\n}"
+        },
+        "writer_suffix_record": {
+          "function": "rtdb_writer::pipeline::fork::import::import_step::suffix_record",
+          "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+          "find": "    current >= prior && recorded == actual\n}",
+          "replace": "    recorded == actual\n}",
+          "defect": "Permits a suffix timestamp to go backwards."
         },
         "writer_sweep_result": {
           "function": "rtdb_writer::pipeline::flush::plan_step::sweep_result",
