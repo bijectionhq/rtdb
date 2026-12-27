@@ -392,6 +392,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`compaction_heap`](areas/compaction_heap/Equivalences.lean) | `link_all_heads` |
 | [`compaction_step`](areas/compaction_step/Equivalences.lean) | `link_balanced`, `link_bounds_hold`, `link_receipts_covered`, `link_drop_covered`, `link_precedes`, `link_marker_may_elide`, `link_earlier`, `link_below_erase_position`, `link_visible_cell`, `link_cell_closed_by_horizon`, `link_in_merge_order`, `link_kept_count` |
 | [`confirmed_prefix`](areas/confirmed_prefix/Equivalences.lean) | `link_captured_through_spec`, `link_doubted_spec`, `link_prefix_stands`, `link_prefix_covers` |
+| [`conformance_vectors`](areas/conformance_vectors/Equivalences.lean) | `link_keeps_erased_spec`, `link_page_limit_spec`, `link_home_spec` |
 | [`contributor_page`](areas/contributor_page/Equivalences.lean) | `link_initial`, `link_through`, `link_spend`, `link_progress` |
 | [`control_settlement`](areas/control_settlement/Equivalences.lean) | `link_drop_over`, `link_check_successor`, `link_refreshes_decision`, `link_same_raise`, `link_live_decision`, `link_entry_settles` |
 | [`control_words`](areas/control_words/Equivalences.lean) | `link_use_database_id`, `link_busy_read`, `link_is_published`, `link_admits_snapshot`, `link_installed_epoch`, `link_last_acceptance`, `link_wait_complete`, `link_plan_stands_spec`, `link_closure_stands`, `link_can_bootstrap`, `link_told_spec`, `link_pending_key_order`, `link_lift_allowed`, `link_undo_allowed`, `link_seat_admitted`, `link_stays`, `link_lease_held`, `link_settled_for_node`, `link_disposal_permitted` |
@@ -591,6 +592,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`series_runs`](areas/series_runs/Equivalences.lean) | `link_permits_change`, `link_owns_series` |
 | [`series_slot`](areas/series_slot/Equivalences.lean) | `link_same_block_spec`, `link_open_slot`, `link_seen_prefix`, `link_masked`, `link_prefix_masked` |
 | [`series_walk`](areas/series_walk/Equivalences.lean) | `link_trimmed`, `link_asks_ids`, `link_selected_id`, `link_edit_address`, `link_check_extent`, `link_disturbs`, `link_nearest` |
+| [`series_window`](areas/series_window/Equivalences.lean) | `link_before_start`, `link_holds_until_spec` |
 | [`served_page`](areas/served_page/Equivalences.lean) | `link_vector_mode_spec`, `link_admits_vector_exactness`, `link_admits_vector_counts`, `link_projected_end_spec`, `link_ranked_identity`, `link_ranked_position`, `link_ranked_successor`, `link_ordered_width_spec`, `link_unit_room`, `link_row_boundary_spec`, `link_same_precision`, `link_unit_end_spec`, `link_ordered_end_spec`, `link_straddles`, `link_advance`, `link_resume_at_last`, `link_admits_point_key_query`, `link_restricts_primary`, `link_reports_only`, `link_reports_every`, `link_stores_every`, `link_defined_by`, `link_newest`, `link_keeps_newest` |
 | [`session_admission`](areas/session_admission/Equivalences.lean) | `link_contains_id_spec`, `link_has_slice_spec`, `link_portal_row`, `link_needs_ingest`, `link_is_unrecorded`, `link_commit_accepted`, `link_truth_spec`, `link_says`, `link_timeout_enabled_spec`, `link_enabled_micros_spec`, `link_duration_allowed`, `link_definition_bytes`, `link_schema_bytes` |
 | [`settled_family`](areas/settled_family/Equivalences.lean) | `link_all_answered_spec`, `link_second_reading_spec`, `link_deadline_passes_spec` |
@@ -627,7 +629,6 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`uncovered`](areas/uncovered/Equivalences.lean) | `link_admits` |
 | [`unread_descent`](areas/unread_descent/Equivalences.lean) | `link_holds` |
 | [`unrooted_upload`](areas/unrooted_upload/Equivalences.lean) | `link_reader_takes`, `link_still_published`, `link_over`, `link_waiting`, `link_revisit_at`, `link_sooner` |
-| [`series_window`](areas/series_window/Equivalences.lean) | `link_before_start`, `link_holds_until_spec` |
 | [`valid_selection`](areas/valid_selection/Equivalences.lean) | `link_admitted`, `link_takes_from` |
 | [`version_line`](areas/version_line/Equivalences.lean) | `link_version`, `link_alignment` |
 | [`watch_opening`](areas/watch_opening/Equivalences.lean) | `link_can_advance`, `link_needs_proof`, `link_report_missing`, `link_cursor_scope`, `link_head_advances`, `link_head_progress`, `link_unheld_version`, `link_held_version`, `link_unreported` |
@@ -646,7 +647,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`write_rights`](areas/write_rights/Equivalences.lean) | `link_needs`, `link_grown`, `link_joined` |
 | [`write_told`](areas/write_told/Equivalences.lean) | `link_proof_suffices`, `link_is_unrecorded`, `link_may_have_applied`, `link_whole_status_spec`, `link_receipt_position_spec`, `link_order_settled_spec`, `link_left_open`, `link_reason_leaves_open_spec`, `link_ends_session_spec`, `link_key_claim_spec`, `link_told_not_applied` |
 | [`writer_floor`](areas/writer_floor/Equivalences.lean) | `link_within_head_spec`, `link_limits_raise_spec`, `link_pin_report_spec`, `link_roll_past_cut_spec`, `link_raise_end_spec`, `link_needs_record_spec`, `link_unfinished_spec`, `link_collection_owed_spec`, `link_measurement_floor_spec`, `link_boundary_limit_spec` |
-| [`writer_flow`](areas/writer_flow/Equivalences.lean) | `link_records_duration`, `link_margin_of`, `link_free_room_spec`, `link_bootstrap_size`, `link_group_window_spec`, `link_cut_threshold_spec` |
+| [`writer_flow`](areas/writer_flow/Equivalences.lean) | `link_margin_of`, `link_free_room_spec`, `link_bootstrap_size`, `link_group_window_spec`, `link_cut_threshold_spec`, `link_records_duration` |
 | [`writer_opening`](areas/writer_opening/Equivalences.lean) | `link_stage_root_spec` |
 | [`writer_recovery`](areas/writer_recovery/Equivalences.lean) | `link_admits`, `link_serves`, `link_holds` |
 
