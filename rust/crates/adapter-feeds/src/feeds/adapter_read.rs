@@ -22,7 +22,7 @@ use rtdb_value::timestamp::Timestamp;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
 use crate::{
-    errors::broken_read,
+    HostedStorage, errors::broken_read,
     ordered_reads::{IndexSections, OrderedRanges, OrderedSeek, text_statistics},
     read_capture::{CapturedHead, HeadAt},
     read_files::{DatabaseFiles, ReadBudget},
@@ -43,6 +43,7 @@ use rtdb_typed_engine::{
     planning::ShownReceipt,
     read::{KeyIndex, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, unknown_table},
     recorded_answer::RecordedAnswer,
+    storage::{DirectAnswer, DirectRead, Evaluated, Redemption, TypedBatch, TypedReadView, TypedStoragePort},
 };
 use {rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, error::{Anomaly, Result}, id::{EntityId, Iid, Place, TableRef, TypedRange}, index_key::{KeyRange, KeyRanges, ordered_place, prefix_range}, place::{row_key, split_key}, time::{EventHeader, EventOp}, value::Value}, rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}};
 
@@ -298,7 +299,6 @@ async fn read_typed_at_mode_inner(
     let TypedReadOptions { record_answers, prefer_columnar, max_page_bytes } = options;
     read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
-    use rtdb_typed_model::count_contributors;
 
     // A view per evaluation, including shared seeks and answer recording. Never
     // attribute a pool-wide delta to a query or attach raw storage work to a reply.
@@ -314,19 +314,16 @@ async fn read_typed_at_mode_inner(
     let version = cut.basis.version();
     let evidence = head.owner_read_evidence();
     work.observe_cover(evidence.edep_at(version)?)?;
-    let mut redemption = match count_contributors::redemption(queries, tokens.is_some())? {
+    let mut redemption = match rtdb_typed_engine::count_contributors::redemption(queries, tokens.is_some())? {
         Some((query, request)) => {
             let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;
             let observation = tokens.open_count_answer(request, &mut admission).await?;
             head.fold().check_answer_erasure(observation.erasure(), observation.witness().cut().basis.version())?;
-            let query = count_contributors::query_at(&observation, query, cut.basis, current_incarnation, scope)?;
-            Some(([query], observation, request))
+            Some(Redemption::admit(observation, query, request, cut.basis, current_incarnation, scope)?)
         }
         None => None,
     };
-    let original_queries = queries;
-    let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());
-    let names = read::TypedPages::plan(queries).selected_tables();
+    let names = read::TypedPages::plan(redemption.as_ref().map_or(queries, |redemption| redemption.queries())).selected_tables();
     let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
         .then(|| head.fold().meta.index().edep_at(version)).flatten();
     work.observe_cover(home)?;
@@ -345,305 +342,23 @@ async fn read_typed_at_mode_inner(
     let now = || storage.engine_files().monotonic().now().into_std();
     let clock = work.enabled().then_some(&now as read::WorkClock<'_>);
     let incarnation = head.incarnation_at(cut.basis.position());
-    if let Some(([query], _, _)) = &mut redemption {
-        let defined = definitions.get(&query.predicate.table).ok_or_else(AnswerReadToken::invalid)?;
-        count_contributors::rebind_cursor(&source, defined, scope, erasures, current_incarnation, query)?;
-    }
-    let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());
-
-    // Partition eligible queries onto:
-    //   1. Secondary-index covering (`IndexOnlyCount`, `IndexOnlyExists`, `IndexOnlyProject`) & `LateMaterialize`,
-    //   2. Primary zero-copy Arrow columnar pipeline (when `prefer_columnar`),
-    //   3. Standard `TypedPages` fallback.
-    let mut columnar_answers = BTreeMap::new();
-    let (mut result, merged_work) = if redemption.is_some() {
-        source.populate_table_zone_maps(queries, &definitions);
-        #[allow(unused_mut)]
-        let mut result = read::TypedPages::plan(queries)
-            .with_max_page_bytes(max_page_bytes)
-            .evaluate(
-                &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, work,
-            ).await?;
-        let w = result.work.clone();
-        (result, w)
-    } else {
-        let mut fast_results: BTreeMap<usize, (TypedAnswer, Option<QueryWork>)> = BTreeMap::new();
-        let mut fallback_indices = Vec::new();
-        let mut fallback_queries = Vec::new();
-        let mut recorded_plans: Vec<Option<rtdb_index::coverage::IndexCoveragePlan>> = vec![None; queries.len()];
-        let fast_loop: Result<()> = async {
-        for ((index, query), recorded_plan) in queries.iter().enumerate().zip(&mut recorded_plans) {
-            let mut handled = false;
-            if max_page_bytes.is_none()
-                && let Some(defined) = definitions.get(&query.predicate.table)
-                && !query.is_describe()
-                && query.check(&defined.def).is_ok()
-                && read_policy::independent_query(query.predicate.families.len(), query.predicate.has_membership())
-            {
-                let table = defined.def.table.table_ref();
-                let visibility = scope_column_at_cut(head, &table, cut.basis);
-                let access = scope.for_table(visibility.is_some());
-                let can_record = record_answers && rtdb_typed_engine::recorded_answer::can_record(query);
-
-                // Phase 1: Covering / index-only scans & late materialization on secondary ordered indexes.
-                if access != RowAccess::Hidden
-                    && let Some(mut planned) = plan_typed_covering_query(
-                        head,
-                        &source,
-                        defined,
-                        query,
-                        cut,
-                        visibility,
-                        access,
-                        can_record,
-                    )
-                {
-                    if let Some(after) = &query.section_after {
-                        let frame = read::SectionPageCut {
-                            cut, scope: scope.read_fingerprint(), erasures, incarnation: current_incarnation,
-                        };
-                        frame.context(query, &planned.section_key)?;
-                        let rtdb_typed_model::query::SectionPosition::Rows { suffix, place } = &after.position else {
-                            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Expected a row section cursor"));
-                        };
-                        planned.ordered_page.as_mut().ok_or_else(|| broken_read("Only ordered rows resume at a row cursor"))?
-                            .after_candidate(suffix.clone(), place.clone());
-                    }
-                    *recorded_plan = Some(planned.plan.clone());
-                    let started = clock.map(|now| now());
-                    match &planned.plan {
-                        rtdb_index::coverage::IndexCoveragePlan::IndexOnlyCount => {
-                            let (answer, qwork) = eval_index_only_count(
-                                &source,
-                                defined,
-                                query,
-                                &planned,
-                                visibility,
-                                access,
-                                can_record,
-                                started,
-                                &now,
-                                &mut admission,
-                            ).await?;
-                            fast_results.insert(index, (answer, qwork));
-                            handled = true;
-                        }
-                        rtdb_index::coverage::IndexCoveragePlan::IndexOnlyExists
-                        | rtdb_index::coverage::IndexCoveragePlan::IndexOnlyProject { .. } => {
-                            let (answer, maybe_col, qwork) = eval_index_only_rows(
-                                &source,
-                                defined,
-                                query,
-                                &planned,
-                                visibility,
-                                access,
-                                scope,
-                                erasures,
-                                current_incarnation,
-                                can_record,
-                                prefer_columnar,
-                                started,
-                                &now,
-                                &mut admission,
-                            ).await?;
-                            if let Some(col) = maybe_col {
-                                columnar_answers.insert(index, col);
-                            }
-                            fast_results.insert(index, (answer, qwork));
-                            handled = true;
-                        }
-                        rtdb_index::coverage::IndexCoveragePlan::LateMaterialize {
-                            residual_columns,
-                            output_columns,
-                            ..
-                        } if matches!(query.shape, rtdb_typed_model::query::Shape::Rows { .. })
-                            && planned.ordered_page.is_some() =>
-                        {
-                            let (answer, maybe_col, qwork) = eval_late_materialize_rows(
-                                &source,
-                                defined,
-                                query,
-                                &planned,
-                                residual_columns,
-                                output_columns,
-                                visibility,
-                                access,
-                                scope,
-                                erasures,
-                                current_incarnation,
-                                can_record,
-                                prefer_columnar,
-                                started,
-                                &now,
-                                &mut admission,
-                            ).await?;
-                            if let Some(col) = maybe_col {
-                                columnar_answers.insert(index, col);
-                            }
-                            fast_results.insert(index, (answer, qwork));
-                            handled = true;
-                        }
-                        _ => {}
-                    }
-                }
-
-                // Phase 2: Primary zero-copy Arrow columnar pipeline when requested.
-                if adapter_read_w30_step::walks_columns(
-                    handled, prefer_columnar, query.section_after.is_some(), access == RowAccess::Hidden,
-                )
-                    && let Some(plan) = read::PrimaryColumnarPlan::try_new(
-                        query,
-                        defined,
-                        source.reads_point_cells(&table),
-                        None,
-                        access,
-                    )
-                {
-                    let started = clock.map(|now| now());
-                    let (columnar, erasure, examined) = eval_primary_columnar(
-                        &source,
-                        &plan,
-                        visibility,
-                        access,
-                        can_record,
-                        &mut admission,
-                    ).await?;
-                    let returned = columnar.num_rows() as u64;
-                    let resume = columnar.resume.clone();
-                    let query_work = started.map(|started| QueryWork {
-                        choice: None,
-                        plan: Some(fast_path_plan_receipt(
-                            &defined.def,
-                            visibility.is_some(),
-                            access,
-                            scope == &ScopeFilter::Unrestricted,
-                            rtdb_typed_model::planning::PlanDomain::Scan,
-                            rtdb_typed_model::planning::PhysicalStrategy::PrimaryColumnarScan,
-                            rtdb_typed_model::planning::SelectionBasis::DeclarativePreference,
-                        )),
-                        join: None,
-                        executor: if query.predicate.row_filter().is_some() {
-                            read::Executor::PrimaryArrowFilter
-                        } else {
-                            read::Executor::PrimaryColumnar
-                        },
-                        access: read::AccessPath::PrimaryKeySeek,
-                        index: None,
-                        secondary_index: None,
-                        index_entries: 0,
-                        rows_examined: examined,
-                        rows_returned: returned,
-                        ranked_candidates: 0,
-                        sections_read: 0,
-                        serve_ns: plan_page_step::told_nanos(now().saturating_duration_since(started).as_nanos()),
-                        exact: true,
-                        exact_fallback: None,
-                        member_roots: 0,
-                    });
-                    // Only decode final post-filter post-limit rows when `Guard::Answer` recording needs a digest.
-                    // The wire projection (`typed_read_page`) always streams `columnar.batch` directly.
-                    let answer_rows = if can_record {
-                        decode_wire_batch_to_rows(&defined.def, &columnar.batch)?
-                    } else {
-                        Vec::new()
-                    };
-                    let row_system_from = if read_policy::record_system_from(can_record, plan.include_system_from()) {
-                        use arrow_array::Array as _;
-                        let arr = columnar
-                            .batch
-                            .column_by_name(read::ARROW_SYSTEM_FROM)
-                            .and_then(|c| c.as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>())
-                            .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Missing _system_from column"))?;
-                        Some((0..arr.len()).map(|i| (!arr.is_null(i)).then(|| arr.value(i))).collect())
-                    } else {
-                        None
-                    };
-                    let answer = TypedAnswer {
-                        def: Arc::new(defined.def.clone()),
-                        visibility_column: visibility.map(|v| v.column.clone()),
-                        uncovered_fields: defined.uncovered_fields.clone(),
-                        answer: rtdb_typed_model::query::Answer::Rows { rows: answer_rows, resume },
-                        section_footprint: None,
-                        series_digest: None, row_erasure: erasure,
-                        count_contributors: None,
-                        row_system_from,
-                    };
-                    columnar_answers.insert(index, columnar);
-                    fast_results.insert(index, (answer, query_work));
-                    handled = true;
-                }
-            }
-            if !handled {
-                fallback_indices.push(index);
-                fallback_queries.push(query.clone());
-            }
-        }
-        Ok(())
-        }.await;
-        if let Err(error) = fast_loop {
-            record_partial_adapter_work(work, queries.len(), &fast_results, &[], &[]);
-            return Err(error);
-        }
-        if let Some(sink) = &shared_index_stats
-            && let Ok(mut guard) = sink.lock()
-        {
-            guard.plans = recorded_plans;
-        }
-        let mut fallback = if fallback_queries.is_empty() {
-            read::ReadResult { answers: Vec::new(), fuse_inputs: BTreeMap::new(), work: Vec::new() }
-        } else {
-            // Recording reads every query's dependencies through this source, the fast-path ones included.
-            source.populate_table_zone_maps(if record_answers { queries } else { &fallback_queries }, &definitions);
-            let fb_report = read::ReadReport::from(work.enabled());
-            match read::TypedPages::plan(&fallback_queries)
-                .with_max_page_bytes(max_page_bytes)
-                .evaluate(
-                    &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, &fb_report,
-                ).await {
-                Ok(result) => result,
-                Err(error) => {
-                    record_partial_adapter_work(work, queries.len(), &fast_results, &fallback_indices, &fb_report.refused());
-                    return Err(error);
-                }
-            }
-        };
-        let mut answers = Vec::with_capacity(queries.len());
-        let mut merged_work = Vec::new();
-        let mut fuse_inputs = BTreeMap::new();
-        let mut fb_answers = fallback.answers.into_iter();
-        let mut fb_work = fallback.work.into_iter();
-        for (fb_pos, orig_idx) in fallback_indices.iter().enumerate() {
-            if let Some(inputs) = fallback.fuse_inputs.remove(&fb_pos) {
-                fuse_inputs.insert(*orig_idx, inputs);
-            }
-        }
-        for index in 0..queries.len() {
-            if let Some((mut answer, qwork)) = fast_results.remove(&index) {
-                answer.record_expiry_instant(&queries[index].predicate, cut);
-                answers.push(answer);
-                if let Some(qwork) = qwork {
-                    merged_work.push(qwork);
-                }
-            } else {
-                answers.push(fb_answers.next().ok_or_else(|| broken_read("The typed engine left a query without an answer"))?);
-                if let Some(qwork) = fb_work.next() {
-                    merged_work.push(qwork);
-                }
-            }
-        }
-        if work.enabled() {
-            read::record_work(work, &merged_work);
-        }
-        (read::ReadResult { answers, fuse_inputs, work: merged_work.clone() }, merged_work)
+    let batch = TypedBatch {
+        definitions: &definitions, cut, scope, erasures, incarnation: current_incarnation, clock, report: work,
+        max_page_bytes, records: record_answers, columns: prefer_columnar,
     };
-
-    if let Some(([query], observation, request)) = &redemption {
-        let defined = definitions.get(&query.predicate.table).ok_or_else(AnswerReadToken::invalid)?;
-        let answer = result.answers.first_mut().ok_or_else(|| broken_read("The typed engine left a query without an answer"))?;
-        answer.count_contributors = Some(count_contributors::page(
-            &source, defined, &mut admission, scope, query, cut, answer, observation, request,
-        ).await?);
-        answer.check_page_bytes(max_page_bytes)?;
+    let Evaluated { mut result, columns: mut columnar_answers } = match &mut redemption {
+        Some(redemption) => {
+            let result = HostedStorage::redeem(&mut source, &mut admission, &batch, redemption).await?;
+            Evaluated { result, columns: BTreeMap::new() }
+        }
+        None => HostedStorage::read(&mut source, &mut admission, &batch, queries).await?,
+    };
+    let queries = redemption.as_ref().map_or(queries, |redemption| redemption.queries());
+    if redemption.is_none()
+        && let Some(sink) = &shared_index_stats
+        && let Ok(mut guard) = sink.lock()
+    {
+        guard.plans.resize(queries.len(), None);
     }
     let records = result.record_pages(
         &source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(record_answers, redemption.is_some()), Ok,
@@ -661,13 +376,12 @@ async fn read_typed_at_mode_inner(
             }
         }
     }
-    let answers = result.answers;
     let recorded_answers = records.answers;
     let fuse_records = records.components;
     if let (Some((_, io)), Some(zones), Some(index)) = (&observation, &shared_zm_stats, &shared_index_stats)
         && let Ok(zones) = zones.lock() && let Ok(index) = index.lock()
     {
-        for (ordinal, report) in merged_work.iter().enumerate() {
+        for (ordinal, report) in result.work.iter().enumerate() {
             if let Some(choice) = &report.choice {
                 tracing::debug!(
                     target: "rtdb::operator::physical_read",
@@ -705,7 +419,7 @@ async fn read_typed_at_mode_inner(
         witnessed_lo: head.witnessed_lo(),
         order_time: head.order_time(cut),
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
-        answers, join: None, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: merged_work,
+        answers: result.answers, join: None, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: result.work,
         read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })
@@ -866,7 +580,8 @@ pub(super) async fn capture_indexed_registry(
 
 
 
-struct DurableSections<'a> {
+/// The persisted sections and rows of one read, pinned at its cut.
+pub(crate) struct DurableSections<'a> {
     series_purpose: read::series::Purpose,
     head: &'a HeadAt<'a>,
     storage: &'a DatabaseFiles,
@@ -1055,16 +770,6 @@ pub async fn registry_definitions(
 }
 
 
-impl DurableSections<'_> {
-
-
-
-
-
-
-
-
-}
 
 
 
@@ -1098,6 +803,151 @@ impl OwnerSectionSource for DurableSections<'_> {
 
     async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut ReadBudget) -> Result<IndexSections> {
         self.sections(key, &KeyRanges::from(range), &[], budget).await
+    }
+}
+
+/// A persisted store answers from a covering index, or from the columns of its pages, where that costs fewer page reads than the
+/// shared evaluation.
+impl TypedReadView for DurableSections<'_> {
+    fn admit(&mut self, queries: &[Query], definitions: &BTreeMap<TableName, Defined>) {
+        self.populate_table_zone_maps(queries, definitions);
+    }
+
+    async fn direct(&self, read: DirectRead<'_>, budget: &mut ReadBudget) -> Result<Option<DirectAnswer>> {
+        let visibility = scope_column_at_cut(self.head, &read.defined.def.table.table_ref(), self.cut.basis);
+        let access = self.scope.for_table(visibility.is_some());
+        if access == RowAccess::Hidden { return Ok(None); }
+        if let Some(answer) = self.covered(&read, visibility, access, budget).await? { return Ok(Some(answer)); }
+        self.columns(&read, visibility, access, budget).await
+    }
+}
+
+impl DurableSections<'_> {
+    /// Covering scans of a secondary ordered index, and scans of one that hydrate only the rows of the page.
+    async fn covered(
+        &self, read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, budget: &mut ReadBudget,
+    ) -> Result<Option<DirectAnswer>> {
+        use rtdb_index::coverage::IndexCoveragePlan;
+
+        let DirectRead { index, query, defined, batch } = *read;
+        let can_record = read.records();
+        let Some(mut planned) = plan_typed_covering_query(self.head, self, defined, query, self.cut, visibility, access, can_record)
+        else { return Ok(None); };
+        if let Some(after) = &query.section_after {
+            let frame = read::SectionPageCut {
+                cut: self.cut, scope: batch.scope.read_fingerprint(), erasures: batch.erasures, incarnation: batch.incarnation,
+            };
+            frame.context(query, &planned.section_key)?;
+            let rtdb_typed_model::query::SectionPosition::Rows { suffix, place } = &after.position else {
+                return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Expected a row section cursor"));
+            };
+            planned.ordered_page.as_mut().ok_or_else(|| broken_read("Only ordered rows resume at a row cursor"))?
+                .after_candidate(suffix.clone(), place.clone());
+        }
+        self.record_plan(index, &planned.plan);
+        let now = || self.storage.engine_files().monotonic().now().into_std();
+        let started = batch.clock.map(|now| now());
+        let (answer, columns, work) = match &planned.plan {
+            IndexCoveragePlan::IndexOnlyCount => {
+                let (answer, work) = eval_index_only_count(
+                    self, defined, query, &planned, visibility, access, can_record, started, &now, budget,
+                ).await?;
+                (answer, None, work)
+            }
+            IndexCoveragePlan::IndexOnlyExists | IndexCoveragePlan::IndexOnlyProject { .. } => eval_index_only_rows(
+                self, defined, query, &planned, visibility, access, batch.scope, batch.erasures, batch.incarnation,
+                can_record, batch.columns, started, &now, budget,
+            ).await?,
+            IndexCoveragePlan::LateMaterialize { residual_columns, output_columns, .. }
+                if matches!(query.shape, rtdb_typed_model::query::Shape::Rows { .. }) && planned.ordered_page.is_some() =>
+                eval_late_materialize_rows(
+                    self, defined, query, &planned, residual_columns, output_columns, visibility, access,
+                    batch.scope, batch.erasures, batch.incarnation, can_record, batch.columns, started, &now, budget,
+                ).await?,
+            _ => return Ok(None),
+        };
+        Ok(Some(DirectAnswer { answer, columns, work }))
+    }
+
+    /// A scan of the primary order that keeps its page as Arrow columns.
+    async fn columns(
+        &self, read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, budget: &mut ReadBudget,
+    ) -> Result<Option<DirectAnswer>> {
+        let DirectRead { query, defined, batch, .. } = *read;
+        if !adapter_read_w30_step::walks_columns(false, batch.columns, query.section_after.is_some(), access == RowAccess::Hidden) {
+            return Ok(None);
+        }
+        let reads_cells = self.reads_point_cells(&defined.def.table.table_ref());
+        let Some(plan) = read::PrimaryColumnarPlan::try_new(query, defined, reads_cells, None, access) else { return Ok(None); };
+        let can_record = read.records();
+        let now = || self.storage.engine_files().monotonic().now().into_std();
+        let started = batch.clock.map(|now| now());
+        let (columnar, erasure, examined) = eval_primary_columnar(self, &plan, visibility, access, can_record, budget).await?;
+        let returned = columnar.num_rows() as u64;
+        let work = started.map(|started| QueryWork {
+            choice: None,
+            plan: Some(fast_path_plan_receipt(
+                &defined.def,
+                visibility.is_some(),
+                access,
+                batch.scope == &ScopeFilter::Unrestricted,
+                rtdb_typed_model::planning::PlanDomain::Scan,
+                rtdb_typed_model::planning::PhysicalStrategy::PrimaryColumnarScan,
+                rtdb_typed_model::planning::SelectionBasis::DeclarativePreference,
+            )),
+            join: None,
+            executor: if query.predicate.row_filter().is_some() {
+                read::Executor::PrimaryArrowFilter
+            } else {
+                read::Executor::PrimaryColumnar
+            },
+            access: read::AccessPath::PrimaryKeySeek,
+            index: None,
+            secondary_index: None,
+            index_entries: 0,
+            rows_examined: examined,
+            rows_returned: returned,
+            ranked_candidates: 0,
+            sections_read: 0,
+            serve_ns: plan_page_step::told_nanos(now().saturating_duration_since(started).as_nanos()),
+            exact: true,
+            exact_fallback: None,
+            member_roots: 0,
+        });
+        // Only decode the rows of the page when a `Guard::Answer` recording needs a digest of them.
+        // The wire projection always streams the batch directly.
+        let rows = if can_record { decode_wire_batch_to_rows(&defined.def, &columnar.batch)? } else { Vec::new() };
+        let row_system_from = if read_policy::record_system_from(can_record, plan.include_system_from()) {
+            use arrow_array::Array as _;
+            let arr = columnar
+                .batch
+                .column_by_name(read::ARROW_SYSTEM_FROM)
+                .and_then(|c| c.as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>())
+                .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "Missing _system_from column"))?;
+            Some((0..arr.len()).map(|i| (!arr.is_null(i)).then(|| arr.value(i))).collect())
+        } else {
+            None
+        };
+        let answer = TypedAnswer {
+            def: Arc::new(defined.def.clone()),
+            visibility_column: visibility.map(|v| v.column.clone()),
+            uncovered_fields: defined.uncovered_fields.clone(),
+            answer: rtdb_typed_model::query::Answer::Rows { rows, resume: columnar.resume.clone() },
+            section_footprint: None,
+            series_digest: None, row_erasure: erasure,
+            count_contributors: None,
+            row_system_from,
+        };
+        Ok(Some(DirectAnswer { answer, columns: Some(columnar), work }))
+    }
+
+    fn record_plan(&self, index: usize, plan: &rtdb_index::coverage::IndexCoveragePlan) {
+        if let Some(sink) = &self.index_stats
+            && let Ok(mut guard) = sink.lock()
+        {
+            if guard.plans.len() <= index { guard.plans.resize(index + 1, None); }
+            guard.plans[index] = Some(plan.clone());
+        }
     }
 }
 
@@ -3443,34 +3293,6 @@ fn entry_visibility_admitted(
 ) -> bool {
     let Some(col) = indexed_vis_col else { return true; };
     access.admits(row.scope_label(col))
-}
-
-fn record_partial_adapter_work(
-    work: &read::ReadReport,
-    query_count: usize,
-    fast_results: &BTreeMap<usize, (TypedAnswer, Option<QueryWork>)>,
-    fallback_indices: &[usize],
-    fallback_work: &[QueryWork],
-) {
-    if !work.enabled() {
-        return;
-    }
-    let mut partial = vec![QueryWork::empty(); query_count];
-    for (&index, (_, qwork)) in fast_results {
-        if let Some(qwork) = qwork
-            && let Some(slot) = partial.get_mut(index)
-        {
-            *slot = qwork.clone();
-        }
-    }
-    for (fb_pos, &orig_idx) in fallback_indices.iter().enumerate() {
-        if let Some(qwork) = fallback_work.get(fb_pos)
-            && let Some(slot) = partial.get_mut(orig_idx)
-        {
-            *slot = qwork.clone();
-        }
-    }
-    read::record_work(work, &partial);
 }
 
 fn fast_path_plan_receipt(

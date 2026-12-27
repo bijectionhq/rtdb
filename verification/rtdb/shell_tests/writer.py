@@ -5157,7 +5157,7 @@ class WriterShellTests(ShellCase):
             ('read-reply-edep', 'R103 embedded point reads and refusals observe the same retained register and mask',
              'report.observe_cover(family.mask_cover(id)?)?;\n            }\n            (family.closed_units(id),', ('}\n            (family.closed_units(id),',)),
             ('read-reply-edep', 'R103 embedded census pages and refusals use the same report',
-             'Ok(ObservedPage { page, order_time: self.order_time(), custody_edep: report.evidence().cover })', ('Ok(ObservedPage { page, order_time: self.order_time(), custody_edep: None })',)),
+             'report.observe_cover(state.custody_edep)?;', ('',)),
             ('read-reply-edep', 'R103 owner archives emit the observed maximum even when it is zero',
              'edep_evidence: edep::encode(dependency, edep::Opening::SingleLog, version).map_err(archive_refusal)?,',
              ('edep_evidence: None,', 'edep_evidence: edep::encode(dependency, edep::Opening::CriticalPlaced, version).map_err(archive_refusal)?,')),

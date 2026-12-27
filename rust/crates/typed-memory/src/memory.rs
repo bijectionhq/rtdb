@@ -126,6 +126,7 @@ type Result<T, E = Anomaly> = std::result::Result<T, E>;
 struct MemoryStorage;
 
 impl rtdb_typed_engine::storage::TypedStoragePort for MemoryStorage {
+    type View<'a> = source::MemorySections<'a>;
     type Census<'a> = place_census::MemoryCensus<'a>;
 }
 

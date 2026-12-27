@@ -132156,7 +132156,6 @@
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::sums_sections": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::told_nanos": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::withheld": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
-        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::independent_query": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::initial_capacity": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::live_put": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::observe_io": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -132732,12 +132731,6 @@
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
           "find": "        None => true,\n        Some(at) => rtdb_domain::liveness::expiry_live_at(expires, at),",
           "replace": "        None => false,\n        Some(at) => rtdb_domain::liveness::expiry_live_at(expires, at),"
-        },
-        "fast_path_ignores_membership": {
-          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::independent_query",
-          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
-          "find": "    families == 0 && !membership",
-          "replace": "    families == 0"
         },
         "feed_consults_hidden_image": {
           "function": "rtdb_adapter_feeds::feeds::batch_order::close_plan",
@@ -141779,6 +141772,7 @@
         "rtdb_typed_engine::seek::seek_w35_step::course": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
         "rtdb_typed_engine::seek::seek_w35_step::leading_fields": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
         "rtdb_typed_engine::seek::seek_w35_step::range_rank": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
+        "rtdb_typed_engine::storage::batch::batch_step::independent_query": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
         "rtdb_typed_engine::submit::distinct::index": "rust/crates/typed-engine/src/submit/distinct.rs",
         "rtdb_typed_engine::submit::global_changes::page_cut::page_cut": "rust/crates/typed-engine/src/submit/global_changes/page_cut.rs",
         "rtdb_typed_engine::submit::global_changes::page_step::count_valid": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
@@ -142295,6 +142289,12 @@
           "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
           "find": "        self.epochs_digest\n",
           "replace": "        [0; 32]\n"
+        },
+        "fast_path_ignores_membership": {
+          "function": "rtdb_typed_engine::storage::batch::batch_step::independent_query",
+          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
+          "find": "    families == 0 && !membership",
+          "replace": "    families == 0"
         },
         "group_history_precedes_its_plan": {
           "function": "rtdb_typed_engine::judge::bounds::charges::Charges::new",

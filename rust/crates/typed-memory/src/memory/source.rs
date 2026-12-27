@@ -195,6 +195,9 @@ pub(super) fn select_samples(
     }, time, access, label, |unit| erased.contains(unit), budget, purpose)
 }
 
+/// Every query of an embedded read goes to the shared evaluation.
+impl rtdb_typed_engine::storage::TypedReadView for MemorySections<'_> {}
+
 impl SectionSource for MemorySections<'_> {
     async fn instant_selection(&self, query: &rtdb_typed_model::query::Query, budget: &mut Budget) -> Result<rtdb_typed_model::read::series::Selection> {
         let label = self.visibility_column(&query.predicate.table.table_ref());

@@ -5041,7 +5041,9 @@ class TransactionShellTests(ShellCase):
             ("hosted count redemption checks erasure before the shared scoped page",
              "head.fold().check_answer_erasure(observation.erasure(), observation.witness().cut().basis.version())?;", ("",)),
             ("embedded count redemption uses the same page and checks the family before delivery",
-             "observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;", ("",)),
+             "redemption.observation().erasure().check(|unit| current.contains(unit), |_, _| false)?;", ("",)),
+            ("a redemption is admitted under its recording and answers with the counted page of its contributors",
+             "count_contributors::query_at(&observation, query, cut, incarnation, scope)?", ("query.clone()",)),
         ):
             self.check_rejected_replacements("answer-guard", law, original, mutants)
 

@@ -293,6 +293,16 @@ An exact `rtdb.unit_bindings` key can use its logical place's Write grant to ope
 The response contains the same cell, unit prefix and advisory owner as the usual Read admission.
 The request does not read the binding, its unit or its erase state.
 
+## Storage port
+
+`TypedStoragePort` in `rtdb_typed_engine::storage` is the one way from a store to the evaluation of a typed read, the redemption of a recorded count and a census page.
+The embedded `MemoryStorage` implements it over retained memory, and the hosted `HostedStorage` in `rtdb-adapter-feeds` implements it over persisted pages.
+A read names its cut, scope, erasures, incarnation, page bound and recording in one `TypedBatch`.
+The port offers each query without families and memberships to `TypedReadView::direct`, where a store may answer from an index or a layout that only it has.
+Every other query of the batch goes to one shared evaluation.
+The port joins both in request order and accounts for the finished queries of a refused batch.
+Persisted pages answer directly from covering indexes and from the columns of the primary order, and embedded memory leaves every query to the shared evaluation.
+
 ## Retained place census
 
 `Data.PlaceCensus` selects one typed table and requires complete row-read authority for that table.
@@ -2319,7 +2329,7 @@ An extra stream following the first IPC terminator refuses the payload before it
 
 ### Ranked observations
 
-Hosted `read_typed_at_mode_inner` calls `require_read_owner` before selecting fallback slots, including an empty or fully hidden selection.
+Hosted `read_typed_at_mode_inner` calls `require_read_owner` before the storage port evaluates a batch, including an empty or fully hidden selection.
 Embedded `read_at` opens the retained basis and uses current erasure and incarnation evidence.
 `answer_at` unions explicit places with admitted destinations from the places index or resolved membership.
 `RankedAccess::scope` restricts structural labels before opening sections and leaves per-version labels for point admission.

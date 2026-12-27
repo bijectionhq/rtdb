@@ -12,6 +12,7 @@ mod reads_w40_step;
 use super::*;
 use rtdb_index::read_token::SectionCursorToken;
 use rtdb_typed_model::query::SectionCursor;
+use rtdb_typed_engine::storage::{Redemption, TypedBatch, TypedStoragePort};
 
 /// Recorded answers either join a memory transaction under the family lock
 /// or leave the evaluator as an uninstalled batch owned by the WAL session.
@@ -178,10 +179,8 @@ impl MemoryDatabase {
         &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport, target: AnswerTarget<'_>,
     ) -> Result<MemoryRead> {
-        use rtdb_typed_model::count_contributors;
-
         self.check_fault("read")?;
-        let held = count_contributors::redemption(queries, at.is_some())?;
+        let held = rtdb_typed_engine::count_contributors::redemption(queries, at.is_some())?;
         let (unwitnessed, recorded) = (options.witness == AnswerWitness::Unasked, options.witness == AnswerWitness::Recorded);
         if recorded && matches!(&target, AnswerTarget::Memory) && self.publication.is_journaled() {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
@@ -216,40 +215,30 @@ impl MemoryDatabase {
         if !recorded { source.series_purpose = read::series::Purpose::Page; }
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
-        let redemption = if let Some((query, request)) = held {
+        let mut redemption = held.map(|(query, request)| {
             let observation = self.open_recorded_answer(&request.handle, &request.answer_recipe, &erased)?;
-            let mut query = count_contributors::query_at(&observation, query, cut.basis, self.state.incarnation, scope)?;
-            let defined = definitions.get(&query.predicate.table).ok_or_else(AnswerReadToken::invalid)?;
-            count_contributors::rebind_cursor(&source, defined, scope, erasures, self.state.incarnation, &mut query)?;
-            Some(([query], observation, request))
-        } else {
-            None
+            Redemption::admit(observation, query, request, cut.basis, self.state.incarnation, scope)
+        }).transpose()?;
+        let batch = TypedBatch {
+            definitions, cut, scope, erasures, incarnation: self.state.incarnation, clock, report,
+            max_page_bytes: options.max_page_bytes, records: recorded, columns: false,
         };
-        let queries = redemption.as_ref().map_or(queries, |(queries, _, _)| queries.as_slice());
         if rtdb_buggify::buggify!("typed_memory.reads.yield_before_eval", 80_000) {
             rtdb_effects::yield_now().await;
         }
-        let mut result = read::TypedPages::plan(queries)
-            .with_max_page_bytes(options.max_page_bytes)
-            .evaluate(
-                &mut source, &mut budget, definitions, cut, scope,
-                erasures, self.state.incarnation, clock, report,
-            ).await?;
+        let mut result = match &mut redemption {
+            Some(redemption) => MemoryStorage::redeem(&mut source, &mut budget, &batch, redemption).await?,
+            None => MemoryStorage::read(&mut source, &mut budget, &batch, queries).await?.result,
+        };
         if rtdb_buggify::buggify!("typed_memory.reads.yield_after_eval", 80_000) {
             rtdb_effects::yield_now().await;
         }
-        if let Some(([query], observation, request)) = &redemption {
-            let defined = &definitions[&query.predicate.table];
-            let answer = &mut result.answers[0];
-            answer.count_contributors = Some(count_contributors::page(
-                &source, defined, &mut budget, scope, query, cut, answer, observation, request,
-            ).await?);
-            answer.check_page_bytes(options.max_page_bytes)?;
+        if let Some(redemption) = &redemption {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             let current = family.closed_units(id);
             report.observe_cover(family.mask_cover(id)?)?;
-            observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
+            redemption.observation().erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
                 cut, order_time: self.order_time(), result, witnesses: vec![None], recorded_answers: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
                 custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded { cut }, cut_token,

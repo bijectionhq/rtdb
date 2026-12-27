@@ -26,5 +26,6 @@ pub mod scope_filter;
 pub(crate) struct HostedStorage;
 
 impl rtdb_typed_engine::storage::TypedStoragePort for HostedStorage {
+    type View<'a> = feeds::DurableSections<'a>;
     type Census<'a> = place_census::HostedCensus<'a>;
 }

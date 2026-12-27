@@ -11,13 +11,6 @@ pub(super) fn observe_io(enabled: bool, unrestricted: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> families > 0 || membership,
-))]
-pub(super) fn independent_query(families: usize, membership: bool) -> bool {
-    families == 0 && !membership
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> !requested || redemption,
 ))]
 pub(super) fn record_batch(requested: bool, redemption: bool) -> bool {

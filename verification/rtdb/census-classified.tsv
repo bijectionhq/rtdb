@@ -1354,7 +1354,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_read.rs	read_typed_with_zone_map_sta
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_base_table_access	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_filter_column	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_index_scan	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_partial_adapter_work	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_window_erasure	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	recorded_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
@@ -37281,6 +37280,11 @@ rust/crates/typed-engine/src/place_census.rs	judge	shell	checks admission before
 rust/crates/typed-engine/src/place_census.rs	judge_range	shell	checks range admission before forwarding the range probe to judge
 rust/crates/typed-engine/src/place_census.rs	named_hold	shell	projects the pin into live_hold and maps absence or rejection to CutRetired
 rust/crates/typed-engine/src/storage/census.rs	page	shell	selects the window of the hold or the inventory, offers the occupancy of the store and seals the page that finish selects
+rust/crates/typed-engine/src/storage/batch.rs	admits_direct	shell	independent_query and the query check decide; names the definition that a store may answer under
+rust/crates/typed-engine/src/storage/batch.rs	evaluate	shell	asks the store for each admitted query and the shared evaluation for the rest, then joins answers, work and columns in request order
+rust/crates/typed-engine/src/storage/batch.rs	pages	shell	passes the batch to the shared evaluation
+rust/crates/typed-engine/src/storage/batch.rs	record_refused	shell	puts the work of each finished query in its slot
+rust/crates/typed-engine/src/storage/batch.rs	redeem	shell	rebinds the cursor, counts again and attaches the page of contributors
 rust/crates/typed-engine/src/place_census.rs	retained_context	shell	hashes the selection, floor, scope, erasure and inventory into the continuation context
 rust/crates/typed-engine/src/place_census.rs	seal	shell	applies the supplied sealers to each evidence variant and propagates errors
 rust/crates/typed-engine/src/place_census.rs	stamp_selection	shell	streams length-prefixed table names, incarnation and occupancy identity into the digest

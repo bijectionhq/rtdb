@@ -2,12 +2,14 @@
   "summary": "Adapter change selection, erasure accounting, typed read eligibility, answer recording and page continuation.",
   "caller_sources": [
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
-    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
+    "rust/crates/typed-engine/src/storage/batch.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::batch_step::independent_query": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
     "proof::change_policy::applied": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::erase_end_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::inspect_tombstone": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
@@ -20,7 +22,6 @@
     "proof::change_policy::series_marked": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::touch_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::window_since": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
-    "proof::read_policy::independent_query": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::initial_capacity": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::live_put": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::observe_io": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -255,14 +256,14 @@
       "defect": "Membership queries bypass the shared evaluation.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
           "find": "    families == 0 && !membership",
           "replace": "    families == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "file": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
           "function": "independent_query",
           "category": "postcondition not satisfied"
         }
