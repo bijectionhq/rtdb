@@ -41773,16 +41773,19 @@ rust/crates/value/src/errors.rs	entropy_failed	shell	host-effects checks the err
 rust/crates/value/src/errors.rs	from	shell	names the three texts; by_refusal of the verified errors_step chooses, as it does the code
 rust/crates/value/src/exact_sum.rs	add_decimal	shell	addend_sign, scale_gap, product and widened make the addend that add_limbs adds
 rust/crates/value/src/exact_sum.rs	aligned	shell	Uses addend_sign for zero and polarity, then multiplies by the power of ten from scale_gap and widens the product.
+rust/crates/value/src/exact_sum.rs	at_scale	shell	Applies both exact divisions selected by scale_parts to the magnitude from signed_size and restores its sign.
 rust/crates/value/src/exact_sum.rs	average	shell	reads the double of the proved mean_bits
 rust/crates/value/src/exact_sum.rs	changed	shell	Applies changed_count and resets an empty sum. Otherwise composes scaled, weighted_negative, limb addition and sum_fits on a private copy.
 rust/crates/value/src/exact_sum.rs	decimal_mean	shell	divides the signed size by the scaled count through rounded_ratio
 rust/crates/value/src/exact_sum.rs	exact_text	shell	names the case that chosen gives; for a decimal, whole_digits splits the digits and shows_point judges the fraction
+rust/crates/value/src/exact_sum.rs	fits_scale	shell	Reports whether at_scale returned an exact coefficient.
 rust/crates/value/src/exact_sum.rs	is_special	shell	asks the proved chosen and special
 rust/crates/value/src/exact_sum.rs	signed_size	shell	is_negative, negated and is_zero read the limbs for signed_or_zero
 rust/crates/value/src/exact_sum.rs	special_name	shell	writes the name that sum_step::special_text chooses
 rust/crates/value/src/exact_sum.rs	text	shell	writes each limb with the width of digit_width beside the exponent of exponent_of
 rust/crates/value/src/exact_sum.rs	to_decimal_128	shell	zeros_after, narrowed_digits and signed_number choose the digits, the scale and the number
 rust/crates/value/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
+rust/crates/value/src/exact_sum.rs	unscaled_at	shell	Forwards an exact rescale to the coefficient narrowing operation.
 rust/crates/value/src/exact_sum/wide.rs	at_least	shell	compares two whole numbers by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/value/src/exact_sum/wide.rs	bits	shell	reads the bit length by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/value/src/exact_sum/wide.rs	of	shell	passes the four digits of wide_step::halves to of_halves

@@ -109990,6 +109990,8 @@
         "rtdb_value::exact_sum::coefficients::sign_of": "rust/crates/value/src/exact_sum/coefficients.rs",
         "rtdb_value::exact_sum::coefficients::six": "rust/crates/value/src/exact_sum/coefficients.rs",
         "rtdb_value::exact_sum::decimal_words::divided": "rust/crates/value/src/exact_sum/decimal_words.rs",
+        "rtdb_value::exact_sum::decimal_words::remove_places": "rust/crates/value/src/exact_sum/decimal_words.rs",
+        "rtdb_value::exact_sum::decimal_words::scale_parts": "rust/crates/value/src/exact_sum/decimal_words.rs",
         "rtdb_value::exact_sum::decimal_words::scaled": "rust/crates/value/src/exact_sum/decimal_words.rs",
         "rtdb_value::exact_sum::digits::lowest": "rust/crates/value/src/exact_sum/digits.rs",
         "rtdb_value::exact_sum::digits::odd_part": "rust/crates/value/src/exact_sum/digits.rs",
@@ -116208,6 +116210,20 @@
           "find": "negative != (delta < 0)",
           "replace": "negative == (delta < 0)",
           "defect": "Reverses the sign of a weighted contribution."
+        },
+        "value-decimal-remove-places": {
+          "function": "rtdb_value::exact_sum::decimal_words::remove_places",
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "if remainder == 0 { Some(quotient) } else { None }",
+          "replace": "Some(quotient)",
+          "defect": "Silently truncates a nonzero remainder."
+        },
+        "value-decimal-scale-parts": {
+          "function": "rtdb_value::exact_sum::decimal_words::scale_parts",
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "Some((19, places - 19))",
+          "replace": "Some((19, places - 18))",
+          "defect": "Drops an extra decimal place on a two-word rescale."
         }
       }
     },

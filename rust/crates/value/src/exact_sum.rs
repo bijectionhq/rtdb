@@ -250,15 +250,10 @@ impl DecimalSum {
 
     /// Lower the fixed-scale coefficient exactly, before narrowing to any output width.
     fn at_scale(&self, scale: u8) -> Option<CoefficientSum> {
-        let mut places = DEC_SCALE.checked_sub(scale)?;
-        let Some((negative, mut size)) = signed_size(self.total.limbs) else { return Some(CoefficientSum::zero()); };
-        while places > 0 {
-            let digits = places.min(19);
-            let (quotient, remainder) = decimal_words::divided(size, 10u64.pow(u32::from(digits)));
-            if remainder != 0 { return None; }
-            size = quotient;
-            places -= digits;
-        }
+        let (first, last) = decimal_words::scale_parts(scale)?;
+        let Some((negative, size)) = signed_size(self.total.limbs) else { return Some(CoefficientSum::zero()); };
+        let size = decimal_words::remove_places(size, first)?;
+        let size = decimal_words::remove_places(size, last)?;
         Some(CoefficientSum { limbs: if negative { negated(size) } else { size } })
     }
 

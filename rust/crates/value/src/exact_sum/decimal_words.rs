@@ -6,7 +6,9 @@
 #[cfg(verus_keep_ghost)]
 use crate::limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place};
 #[cfg(verus_keep_ghost)]
-use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}, prelude::*};
+use crate::tens::{tens, tens_rise};
+#[cfg(verus_keep_ghost)]
+use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_fundamental_div_mod_converse, lemma_mod_pos_bound}, prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -161,4 +163,49 @@ pub(super) fn divided(limbs: [u64; 6], divisor: u64) -> ([u64; 6], u64) {
         assert(1 * high(limbs@, 0) == high(limbs@, 0) && 1 * high(out@, 0) == high(out@, 0));
     }
     (out, rest)
+}
+
+/// Two divisions by single-word powers of ten suffice to remove all 38 places.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> scale <= 38,
+        out matches Some(parts) ==> parts.0 <= 19 && parts.1 <= 19 && parts.0 + parts.1 + scale == 38,
+))]
+pub(super) fn scale_parts(scale: u8) -> Option<(u8, u8)> {
+    if scale > 38 { return None; }
+    let places = 38 - scale;
+    if places > 19 { Some((19, places - 19)) } else { Some((places, 0)) }
+}
+
+/// Refuse a nonzero discarded digit, even when it occurs in the second chunk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires places <= 19,
+    ensures
+        out is Some <==> whole(limbs@) % tens(places as nat) == 0,
+        out matches Some(q) ==> whole(limbs@) == whole(q@) * tens(places as nat),
+))]
+pub(super) fn remove_places(limbs: [u64; 6], places: u8) -> Option<[u64; 6]> {
+    if places == 0 { return Some(limbs); }
+    let mut divisor = 1u64;
+    let mut i = 0u8;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= places <= 19, divisor == tens(i as nat), divisor > 0,
+        decreases places - i,
+    ))]
+    while i < places {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            tens_rise(i as nat + 1, 19);
+            assert(tens(19) == 10000000000000000000int) by (compute_only);
+            assert(tens(i as nat + 1) == 10 * divisor);
+        }
+        divisor *= 10;
+        i += 1;
+    }
+    let (quotient, remainder) = divided(limbs, divisor);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_fundamental_div_mod_converse(whole(limbs@), divisor as int, whole(quotient@), remainder as int);
+    }
+    if remainder == 0 { Some(quotient) } else { None }
 }

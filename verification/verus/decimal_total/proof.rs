@@ -2,6 +2,10 @@
 
 #[path = "../../../rust/crates/scalar/src/limbs.rs"]
 pub mod limbs;
+#[path = "../../../rust/crates/scalar/src/tens.rs"]
+pub mod tens;
+#[path = "../../../rust/crates/value/src/exact_sum/decimal_words.rs"]
+pub mod decimal_words;
 
 #[path = "../../../rust/crates/value/src/exact_sum/state.rs"]
 pub mod state;

@@ -20,7 +20,11 @@
     "proof::laws::no_partial_sum_is_too_large": "verification/verus/decimal_total/laws.rs",
     "proof::laws::within_its_rows": "verification/verus/decimal_total/laws.rs",
     "proof::laws::a_state_gives_the_outcome": "verification/verus/decimal_total/laws.rs",
-    "proof::state::add_limbs": "rust/crates/value/src/exact_sum/state.rs"
+    "proof::state::add_limbs": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::decimal_words::scale_parts": "rust/crates/value/src/exact_sum/decimal_words.rs",
+    "proof::decimal_words::remove_places": "rust/crates/value/src/exact_sum/decimal_words.rs",
+    "proof::decimal_words::divided": "rust/crates/value/src/exact_sum/decimal_words.rs",
+    "proof::decimal_words::scaled": "rust/crates/value/src/exact_sum/decimal_words.rs"
   },
   "controls": {
     "a_sum_forgets_what_it_held": {
@@ -301,6 +305,74 @@
         {
           "file": "rust/crates/value/src/exact_sum/state.rs",
           "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-decimal-scale-parts": {
+      "defect": "Drops an extra decimal place on a two-word rescale.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "Some((19, places - 19))",
+          "replace": "Some((19, places - 18))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "function": "scale_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-decimal-remove-places": {
+      "defect": "Silently truncates a nonzero remainder.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "if remainder == 0 { Some(quotient) } else { None }",
+          "replace": "Some(quotient)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "function": "remove_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "division_discards_remainder": {
+      "defect": "Reports every division as exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "(out, rest)",
+          "replace": "(out, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "function": "divided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scaled_discards_high_carry": {
+      "defect": "Returns a truncated product when the final carry is nonzero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "if carry == 0 { Some(out) } else { None }",
+          "replace": "Some(out)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "function": "scaled",
           "category": "postcondition not satisfied"
         }
       ]
