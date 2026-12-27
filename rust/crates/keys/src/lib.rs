@@ -32,6 +32,7 @@ pub mod lineage;
 pub mod memory;
 pub mod names;
 mod pool_keys;
+pub use pool_keys::PoolKeyPurpose;
 pub mod pool_lineage;
 pub mod service;
 pub mod session_state;

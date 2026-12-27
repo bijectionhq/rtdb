@@ -9,6 +9,7 @@ use crate::{
     kek_run::{self, Ask, Leased, Told},
     key_state::KeyState,
     keyrings::{LineageSecrets, PublicationKeyHome, held_state, leases::{Leases, Slot}},
+    names::directory::LINEAGE_KEKS,
 };
 use zeroize::Zeroizing;
 
@@ -139,7 +140,7 @@ impl PoolLineageKms {
     async fn kek(&self, pool: &str, use_: KekUse) -> Result<Key32> {
         let slot = self.keks.slot(pool.to_owned());
         let _guard = slot.lock().await;
-        let path = format!("lineage-kek/{pool}");
+        let path = format!("{LINEAGE_KEKS}/{pool}");
         let context = self.context(&path);
         let port = KekPort { kms: self, slot: &slot, path, context, until: Duration::ZERO, stored: None, key: None };
         let first = kek_run::begin(matches!(use_, KekUse::Seal));

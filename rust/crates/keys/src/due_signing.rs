@@ -8,7 +8,8 @@ use rtdb_domain::names::{CellName, DomainName, PoolName};
 
 use crate::pool_keys::{PoolKeyPurpose, PoolKeys};
 
-static DUE_SIGNING: PoolKeyPurpose = PoolKeyPurpose {
+/// Where a pool's due signing keys lie, and how each is wrapped.
+pub static DUE_SIGNING: PoolKeyPurpose = PoolKeyPurpose {
     name: "due-signing",
     format: b"RDS1",
     context: b"rtdb/keyhome/due-signing/v1\0",

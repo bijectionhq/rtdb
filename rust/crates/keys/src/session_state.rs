@@ -10,7 +10,8 @@ use rtdb_domain::names::{CellName, DomainName, PoolName};
 
 use crate::pool_keys::{PoolKeyPurpose, PoolKeys};
 
-static SESSION_STATE: PoolKeyPurpose = PoolKeyPurpose {
+/// Where a pool's session-state keys lie, and how each is wrapped.
+pub static SESSION_STATE: PoolKeyPurpose = PoolKeyPurpose {
     name: "session-state",
     format: b"RSS1",
     context: b"rtdb/keyhome/session-state/v1\0",

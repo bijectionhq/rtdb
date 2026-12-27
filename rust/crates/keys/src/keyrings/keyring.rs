@@ -20,7 +20,7 @@ use rtdb_blob::{Dated, ReadSince};
 use rtdb_reclaim::{NameEvidence, RingClaims, RingEnded, RingKept};
 use rtdb_value::ordered_hex::hex_bytes;
 
-use crate::key_state::KeyState;
+use crate::{key_state::KeyState, names::directory::KEYRINGS};
 
 use super::{
     KeyringCommit, LineageId, LineageSecrets,
@@ -412,7 +412,7 @@ pub struct Keyrings {
 }
 
 fn path(lineage: LineageId, name: &KeyringName) -> String {
-    format!("keyrings/{}/{}", hex_bytes(&lineage.0), name.as_str())
+    format!("{KEYRINGS}/{}/{}", hex_bytes(&lineage.0), name.as_str())
 }
 
 impl Keyrings {

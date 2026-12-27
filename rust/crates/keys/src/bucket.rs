@@ -45,7 +45,7 @@ use {
             RetirementBackend, unwrap_wrapped_key, wrap_with_key,
         },
     },
-    crate::names::{KeyName as ServiceGeneration, KeySeries},
+    crate::names::{DOMAIN_CONTEXT, KeyName as ServiceGeneration, KeySeries, directory::RECOVERY_KEYS},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -302,16 +302,16 @@ impl BucketKeyService {
 }
 
 fn object_name(domain: &StorageDomain, generation: ServiceGeneration) -> String {
-    let series = match generation.series {
-        KeySeries::Tokens => "",
-        KeySeries::RecoveryBuckets => "recovery/",
-    };
-    format!("keys/{domain}/{series}{}/{:020}", hex_bytes(&generation.space.0), generation.generation)
+    let generation_path = format!("{}/{:020}", hex_bytes(&generation.space.0), generation.generation);
+    match generation.series {
+        KeySeries::Tokens => format!("keys/{domain}/{generation_path}"),
+        KeySeries::RecoveryBuckets => format!("keys/{domain}/{RECOVERY_KEYS}/{generation_path}"),
+    }
 }
 
 fn wrap_context(domain: &StorageDomain, generation: ServiceGeneration) -> WrapContext {
     BTreeMap::from([
-        ("domain", domain.to_string()),
+        (DOMAIN_CONTEXT, domain.to_string()),
         ("database_id", hex_bytes(&generation.space.0)),
         ("generation", generation.generation.to_string()),
     ])

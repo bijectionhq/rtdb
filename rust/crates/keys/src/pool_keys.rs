@@ -18,10 +18,19 @@ use logkeeper_proto::Bucket;
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 
 /// What a pool key is for: its path segment under the domain's keys, its envelope format and its wrapping context.
-pub(crate) struct PoolKeyPurpose {
+pub struct PoolKeyPurpose {
     pub(crate) name: &'static str,
     pub(crate) format: &'static [u8],
     pub(crate) context: &'static [u8],
+}
+
+impl PoolKeyPurpose {
+    /// The directory of a pool's generations, relative to the domain's keys. An access policy gives its own patterns for the
+    /// cell and the pool.
+    pub fn directory(&self, cell: &str, pool: &str) -> String { format!("{}/v1/{cell}/{pool}", self.name) }
+
+    /// How each wrapping context of this purpose begins. A KMS grant that names it covers no other purpose.
+    pub const fn context_start(&self) -> &'static [u8] { self.context }
 }
 
 /// The key generations of one pool for one [`PoolKeyPurpose`].
@@ -45,7 +54,7 @@ impl PoolKeys {
         primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>, runtime: KeyRuntime,
     ) -> Self {
         Self {
-            purpose, domain: domain.to_string(), directory: format!("{}/v1/{cell}/{pool}", purpose.name),
+            purpose, domain: domain.to_string(), directory: purpose.directory(cell.as_str(), pool.as_str()),
             primary, replica, kms, runtime, home: Mutex::new(None),
         }
     }

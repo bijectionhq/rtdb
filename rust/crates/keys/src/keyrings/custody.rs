@@ -8,9 +8,11 @@
 
 use rtdb_value::ordered_hex::hex_bytes;
 
+use crate::names::directory::{CUSTODY, LINEAGES};
+
 pub(super) fn path(lineage_hex: &str, origin: [u8; 16], group: [u8; 16]) -> String {
     format!(
-        "lineage/{lineage_hex}/custody/{}/{}",
+        "{LINEAGES}/{lineage_hex}/{CUSTODY}/{}/{}",
         hex_bytes(&origin),
         hex_bytes(&group)
     )

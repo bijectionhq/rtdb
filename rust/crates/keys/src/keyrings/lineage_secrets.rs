@@ -11,7 +11,7 @@ use rtdb_value::ordered_hex::hex_bytes;
 
 use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, LeaseUse, Leases, UNLEASED}, page};
 use crate::bucket::{KeyBucket, pair_drift};
-use crate::{family_key_run::{self, Ask, Told}, key_state::KeyState, lease_run};
+use crate::{family_key_run::{self, Ask, Told}, key_state::KeyState, lease_run, names::directory::LINEAGES};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_secrets_step;
@@ -97,7 +97,7 @@ impl PublicationKeyHome {
 }
 
 fn path(lineage: LineageId) -> String {
-    format!("lineage/{}", hex_bytes(&lineage.0))
+    format!("{LINEAGES}/{}", hex_bytes(&lineage.0))
 }
 
 /// What both buckets hold under one name, once they agree.
