@@ -107,7 +107,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/pool_relay.rs"
+        "rust/crates/wire/src/pool_relay.rs"
       ],
       "require": {
         "the owner relay allowlist names exactly Changes": "const FEED: &\\[u8\\] = data_paths::CHANGES\\.as_bytes\\(\\);\\s*const PROBE: &\\[u8\\] = family_paths::DESCENDANT_BINDING_PROBE\\.as_bytes\\(\\);[\\s\\S]*?const _: \\(\\) = assert!\\(!pool_relay_step::same_path\\(FEED, PROBE\\)\\);[\\s\\S]*?fn rpc\\(path: &str\\) -> PoolRpc \\{\\s*route_step::classify\\(path\\.as_bytes\\(\\), FEED, PROBE\\)\\s*\\}[\\s\\S]*?pub fn owner_feed_path\\(path: &str\\) -> bool \\{\\s*owner_feed\\(rpc\\(path\\)\\)\\s*\\}",

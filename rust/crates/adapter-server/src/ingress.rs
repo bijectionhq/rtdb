@@ -17,8 +17,8 @@ use rtdb_identity::ingress::{ClientPoolTrust, IngressClient, unauthorized_pool};
 use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
-use rtdb_adapter_api::whole_stream::whole_request;
-use rtdb_adapter_api::pool_relay::{authorized_pool_feature, family_exchange_path, ingress_only_path};
+use rtdb_wire::whole_stream::whole_request;
+use rtdb_wire::pool_relay::{authorized_pool_feature, family_exchange_path, ingress_only_path};
 use rtdb_wire::grpc::pool::{take_database_target, take_target, target};
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
@@ -131,7 +131,7 @@ impl RoutedIngress {
             let pool = admit_route(&mut request, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;
             let bounded = Verb::from_path(request.uri().path()).is_some_and(ingress_step::needs_witness);
-            let route = ingress_step::forward(request.uri().path() == rtdb_adapter_api::data_paths::CHANGES);
+            let route = ingress_step::forward(request.uri().path() == rtdb_wire::data_paths::CHANGES);
             let WitnessHeaders { ask_pool, report_deadline } = ingress_step::witness_headers(
                 watch, request.headers().get(DELEGATION_HEADER).map(|value| value == "forward"),
             );
@@ -349,7 +349,7 @@ mod tests {
     use prost::Message;
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_domain::names::CellName;
-    use rtdb_adapter_api::{data_paths::READ as DATA_READ, pool_relay::OWNER_RELAY_FEATURE};
+    use rtdb_wire::{data_paths::READ as DATA_READ, pool_relay::OWNER_RELAY_FEATURE};
     use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{DATABASE_TARGET_HEADER, DatabaseTarget, POOL_TARGET_HEADER, target_database, target_owner_feed}};
     use rtdb_cell_membership::routing::Candidate;
     use rtdb_value::coord::DatabaseId;
@@ -359,7 +359,8 @@ mod tests {
     fn a_lost_forwarded_exchange_keeps_its_transport_code_and_typed_effect() {
         use rtdb_adapter_api::data::v1::refusal::{Effect, Reason};
 
-        use rtdb_adapter_api::{admin_paths, cell_paths, data_paths};
+        use rtdb_wire::data_paths;
+        use rtdb_adapter_api::{admin_paths, cell_paths};
 
         for (path, expected) in [
             (DATA_READ, Effect::NotApplied),
@@ -389,7 +390,7 @@ mod tests {
         impl std::error::Error for Wrapped {
             fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.0) }
         }
-        for (path, effect) in [(DATA_READ, Effect::NotApplied), (rtdb_adapter_api::data_paths::SUBMIT, Effect::MayHaveApplied)] {
+        for (path, effect) in [(DATA_READ, Effect::NotApplied), (rtdb_wire::data_paths::SUBMIT, Effect::MayHaveApplied)] {
             let status = lost_call(&Wrapped(tonic::TimeoutExpired(())), forwarded_effect(path));
             assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{path}");
             assert_eq!(crate::protocol::status::decode_status_refusal(&status).unwrap().effect(), effect, "{path}");
@@ -407,7 +408,7 @@ mod tests {
 
     #[test]
     fn a_recovery_certificate_read_needs_a_witness_like_every_writer_port_read() {
-        use rtdb_adapter_api::data_paths;
+        use rtdb_wire::data_paths;
 
         for path in [DATA_READ, data_paths::READ_RECOVERY_CERTIFICATE] {
             assert!(Verb::from_path(path).is_some_and(ingress_step::needs_witness), "{path}");
@@ -419,7 +420,8 @@ mod tests {
 
     #[test]
     fn an_ingress_refusal_leaves_only_a_keyed_write_or_an_order_unsettled() {
-        use rtdb_adapter_api::{admin_paths, cell_paths, data_paths, data::v1::refusal::{Effect, Reason}};
+        use rtdb_wire::data_paths;
+        use rtdb_adapter_api::{admin_paths, cell_paths, data::v1::refusal::{Effect, Reason}};
 
         for (path, expected) in [
             (data_paths::SUBMIT, Effect::MayHaveApplied),
@@ -504,7 +506,7 @@ mod tests {
             );
         }
         for path in [DATA_READ, "/rtdb.data.v1.Data/Submit", WATCH_SESSION, "/rtdb.data.v1.Data/ChangesOther",
-            rtdb_adapter_api::family_paths::DESCENDANT_BINDING_PROBE] {
+            rtdb_wire::family_paths::DESCENDANT_BINDING_PROBE] {
             let mut refused = request(path, &owner, Some(&home));
             assert_eq!(admit_route(&mut refused, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
             let mut direct = request(path, &home, None);
@@ -531,9 +533,9 @@ mod tests {
 
     #[test]
     fn ingress_rejects_all_private_directory_and_family_paths() {
-        use rtdb_adapter_api::{data_paths, family_paths};
+        use rtdb_wire::{data_paths, family_paths};
 
-        for path in [family_paths::DESCENDANT_BINDING_PROBE].into_iter().chain(rtdb_adapter_api::peer_paths::DIRECTORY) {
+        for path in [family_paths::DESCENDANT_BINDING_PROBE].into_iter().chain(rtdb_wire::peer_paths::DIRECTORY) {
             let status = refuse_private_exchange(path).unwrap_err();
             assert_eq!(status.code(), tonic::Code::PermissionDenied, "{path}");
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();

@@ -20,7 +20,7 @@ use std::{
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
 use logkeeper_effects::Monotonic;
-use rtdb_adapter_api::whole_stream::whole_answer;
+use rtdb_wire::whole_stream::whole_answer;
 use rtdb_database::delivery::egress::{EgressGate, StreamEgress};
 use rtdb_effects::HeldSince;
 use rtdb_value::error::Anomaly;

@@ -14,9 +14,9 @@ mod ingress_step;
 mod pool_connections_step;
 #[path = "../../../rust/crates/adapter-server/src/ingress_call_step.rs"]
 mod ingress_call_step;
-#[path = "../../../rust/crates/adapter-api/src/pool_relay_step.rs"]
+#[path = "../../../rust/crates/wire/src/pool_relay_step.rs"]
 mod pool_relay_step;
-#[path = "../../../rust/crates/adapter-api/src/pool_relay/route_step.rs"]
+#[path = "../../../rust/crates/wire/src/pool_relay/route_step.rs"]
 mod route_step;
 #[path = "../../../rust/crates/wire/src/pool_rule.rs"]
 mod pool_rule;

@@ -12,7 +12,7 @@ use std::{
 };
 
 use futures::StreamExt as _;
-use rtdb_adapter_api::whole_stream::whole_request;
+use rtdb_wire::whole_stream::whole_request;
 use rtdb_auth::ListenerAuth;
 use rtdb_crypto::ConnectionProof;
 use rtdb_net::{NetStream, listen::Listening};

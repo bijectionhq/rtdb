@@ -14,7 +14,7 @@ use logkeeper_effects::Monotonic;
 use rtdb_database::delivery::egress::StreamEgress;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};
-use rtdb_adapter_api::pool_relay::{authorized_pool_feature, ingress_only_path};
+use rtdb_wire::pool_relay::{authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::anomaly;
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, service_fn, util::BoxCloneSyncService};
@@ -229,7 +229,7 @@ mod tests {
     async fn direct_connections_cannot_dispatch_peer_directory_calls_even_with_routing_headers() {
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         let pool = rtdb_domain::names::PoolName::try_from("pool-a".to_owned()).unwrap();
-        for path in rtdb_adapter_api::peer_paths::DIRECTORY {
+        for path in rtdb_wire::peer_paths::DIRECTORY {
             let mut request = http::Request::post(path).body(Body::empty()).unwrap();
             crate::origin::set_routed_client(request.headers_mut(), &pool, &pool, [1; 32], None);
             let refused = router.call(request).await.unwrap();

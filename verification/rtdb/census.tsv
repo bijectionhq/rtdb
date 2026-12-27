@@ -74,9 +74,9 @@ rust/crates/adapter-api/src/founder.rs	rust/crates/adapter-api	kernel+test	6	0	0
 rust/crates/adapter-api/src/founder/step.rs	rust/crates/adapter-api	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w19_c05_steps
 rust/crates/adapter-api/src/lib.rs	rust/crates/adapter-api	kernel+test	23	0	0	2	0	0	0	19	1	1	0	0	-
 rust/crates/adapter-api/src/message_step.rs	rust/crates/adapter-api	kernel	5	3	2	0	0	0	0	0	0	0	5	0	w17_c05_steps
-rust/crates/adapter-api/src/pool_relay.rs	rust/crates/adapter-api	kernel+test	6	0	0	0	0	0	0	4	2	0	0	0	-
-rust/crates/adapter-api/src/pool_relay/route_step.rs	rust/crates/adapter-api	kernel	5	4	0	0	0	0	0	0	0	1	4	0	ingress_route
-rust/crates/adapter-api/src/pool_relay_step.rs	rust/crates/adapter-api	kernel	8	8	0	0	0	0	0	0	0	0	8	0	ingress_route;w25_c16_steps
+rust/crates/wire/src/pool_relay.rs	rust/crates/adapter-api	kernel+test	6	0	0	0	0	0	0	4	2	0	0	0	-
+rust/crates/wire/src/pool_relay/route_step.rs	rust/crates/adapter-api	kernel	5	4	0	0	0	0	0	0	0	1	4	0	ingress_route
+rust/crates/wire/src/pool_relay_step.rs	rust/crates/adapter-api	kernel	8	8	0	0	0	0	0	0	0	0	8	0	ingress_route;w25_c16_steps
 rust/crates/adapter-api/src/status.rs	rust/crates/adapter-api	kernel+test	8	0	0	0	0	0	0	6	2	0	0	0	-
 rust/crates/adapter-api/src/status/admission.rs	rust/crates/adapter-api	kernel	13	0	0	0	0	0	0	11	0	2	0	0	-
 rust/crates/adapter-api/src/status/admission/step.rs	rust/crates/adapter-api	kernel	19	11	3	0	0	0	0	0	0	5	14	0	w19_c05_steps
@@ -122,8 +122,8 @@ rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs	rust/crates/adapter-
 rust/crates/adapter-api/src/typed/work.rs	rust/crates/adapter-api	kernel+test	27	0	0	0	0	0	0	17	10	0	0	0	-
 rust/crates/adapter-api/src/typed/work/work_step.rs	rust/crates/adapter-api	kernel	20	14	0	0	0	0	0	0	0	6	14	0	query_work_admission;w19_c08_steps
 rust/crates/adapter-api/src/typed_step.rs	rust/crates/adapter-api	kernel	24	18	0	0	0	0	0	0	0	6	18	0	w7_db_cell_sql_steps
-rust/crates/adapter-api/src/whole_stream.rs	rust/crates/adapter-api	kernel+test	22	0	0	1	0	0	4	7	10	0	0	0	-
-rust/crates/adapter-api/src/whole_stream/step.rs	rust/crates/adapter-api	kernel	8	4	0	0	0	0	0	0	0	4	4	0	whole_stream
+rust/crates/wire/src/whole_stream.rs	rust/crates/adapter-api	kernel+test	22	0	0	1	0	0	4	7	10	0	0	0	-
+rust/crates/wire/src/whole_stream/step.rs	rust/crates/adapter-api	kernel	8	4	0	0	0	0	0	0	0	4	4	0	whole_stream
 rust/crates/adapter-api/tests/database_end.rs	rust/crates/adapter-api	test	13	0	0	0	0	0	0	0	13	0	0	0	-
 rust/crates/adapter-api/tests/decode_memory.rs	rust/crates/adapter-api	test	9	0	0	0	0	0	0	0	9	0	0	0	-
 rust/crates/adapter-api/tests/messages.rs	rust/crates/adapter-api	test	2	0	0	0	0	0	0	0	2	0	0	0	-

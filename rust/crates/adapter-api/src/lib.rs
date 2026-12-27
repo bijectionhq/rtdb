@@ -233,19 +233,17 @@ pub mod client;
 pub mod disposal;
 pub mod evidence;
 pub mod founder;
-#[cfg(feature = "grpc")]
-pub mod pool_relay;
 pub mod status;
 pub mod typed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod typed_step;
-#[cfg(feature = "grpc")]
-pub mod whole_stream;
+#[cfg(all(test, feature = "grpc"))]
+mod whole_stream_tests;
 
 pub use rtdb_wire::{admin::v1 as admin_v1, requirement, told};
 #[cfg(feature = "grpc")]
 pub use client::{
-    AdminClient, CellClient, DataClient, FamilyClient, OperatorClient, PeerPortClient, RegionAdminClient, admin_paths, cell_paths, data_paths, family_paths, operator_paths, peer_paths, region_admin_paths,
+    AdminClient, CellClient, DataClient, FamilyClient, OperatorClient, PeerPortClient, RegionAdminClient, admin_paths, cell_paths, operator_paths, region_admin_paths,
 };
 
 /// Co-located RPC contract. Evaluators are installed only by the shard host.

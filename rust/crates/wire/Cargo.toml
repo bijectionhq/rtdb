@@ -10,10 +10,11 @@ publish.workspace = true
 verify = true
 
 [features]
-grpc = ["dep:tonic"]
+grpc = ["dep:tonic", "dep:http-body", "tonic/codegen"]
 verus = ["rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
+http-body = { version = "=1.1.0", optional = true }
 base64.workspace = true
 rtdb-buggify.workspace = true
 rtdb-domain.workspace = true

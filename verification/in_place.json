@@ -251,11 +251,11 @@
         "rtdb_adapter_api::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::status_effect": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
-        "rtdb_adapter_api::pool_relay::pool_relay_step::same_path": "rust/crates/adapter-api/src/pool_relay_step.rs",
-        "rtdb_adapter_api::pool_relay::route_step::classify": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-        "rtdb_adapter_api::pool_relay::route_step::member_probe": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-        "rtdb_adapter_api::pool_relay::route_step::owner_feed": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
-        "rtdb_adapter_api::pool_relay::route_step::pool_feature": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+        "rtdb_wire::pool_relay::pool_relay_step::same_path": "rust/crates/wire/src/pool_relay_step.rs",
+        "rtdb_wire::pool_relay::route_step::classify": "rust/crates/wire/src/pool_relay/route_step.rs",
+        "rtdb_wire::pool_relay::route_step::member_probe": "rust/crates/wire/src/pool_relay/route_step.rs",
+        "rtdb_wire::pool_relay::route_step::owner_feed": "rust/crates/wire/src/pool_relay/route_step.rs",
+        "rtdb_wire::pool_relay::route_step::pool_feature": "rust/crates/wire/src/pool_relay/route_step.rs",
         "rtdb_adapter_api::status::admission::step::a_detail_without_nonapplication_cannot_decide": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::an_unread_source_never_silently_disappears": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::body_root": "rust/crates/adapter-api/src/status/admission/step.rs",
@@ -521,15 +521,15 @@
         "rtdb_adapter_api::typed_step::staged_overlay_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::union_selector_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::wkb_within_limit": "rust/crates/adapter-api/src/typed_step.rs",
-        "rtdb_adapter_api::whole_stream::step::answer_end_hint": "rust/crates/adapter-api/src/whole_stream/step.rs",
-        "rtdb_adapter_api::whole_stream::step::answer_opens": "rust/crates/adapter-api/src/whole_stream/step.rs",
-        "rtdb_adapter_api::whole_stream::step::answer_step": "rust/crates/adapter-api/src/whole_stream/step.rs",
-        "rtdb_adapter_api::whole_stream::step::request_step": "rust/crates/adapter-api/src/whole_stream/step.rs"
+        "rtdb_wire::whole_stream::step::answer_end_hint": "rust/crates/wire/src/whole_stream/step.rs",
+        "rtdb_wire::whole_stream::step::answer_opens": "rust/crates/wire/src/whole_stream/step.rs",
+        "rtdb_wire::whole_stream::step::answer_step": "rust/crates/wire/src/whole_stream/step.rs",
+        "rtdb_wire::whole_stream::step::request_step": "rust/crates/wire/src/whole_stream/step.rs"
       },
       "controls": {
         "a_cancelled_request_is_whole": {
-          "function": "rtdb_adapter_api::whole_stream::step::request_step",
-          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "rtdb_wire::whole_stream::step::request_step",
+          "file": "rust/crates/wire/src/whole_stream/step.rs",
           "find": "        RequestPart::Ended { said: true } => Given::End,\n        RequestPart::Cancelled | RequestPart::Ended { said: false } => Given::Cut,",
           "replace": "        RequestPart::Cancelled | RequestPart::Ended { said: true } => Given::End,\n        RequestPart::Ended { said: false } => Given::Cut,"
         },
@@ -540,8 +540,8 @@
           "replace": ""
         },
         "a_head_without_a_status_is_told": {
-          "function": "rtdb_adapter_api::whole_stream::step::answer_opens",
-          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "rtdb_wire::whole_stream::step::answer_opens",
+          "file": "rust/crates/wire/src/whole_stream/step.rs",
           "find": "if status_in_head { AnswerRead::Told } else { AnswerRead::Open }\n}",
           "replace": "AnswerRead::Told\n}"
         },
@@ -552,8 +552,8 @@
           "replace": "Some(first)"
         },
         "a_request_that_stopped_is_whole": {
-          "function": "rtdb_adapter_api::whole_stream::step::request_step",
-          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "rtdb_wire::whole_stream::step::request_step",
+          "file": "rust/crates/wire/src/whole_stream/step.rs",
           "find": "        RequestPart::Ended { said: true } => Given::End,\n        RequestPart::Cancelled | RequestPart::Ended { said: false } => Given::Cut,",
           "replace": "        RequestPart::Ended { .. } => Given::End,\n        RequestPart::Cancelled => Given::Cut,"
         },
@@ -702,8 +702,8 @@
           "defect": "Retire a database after an unavailable route."
         },
         "an_answer_ends_without_its_status": {
-          "function": "rtdb_adapter_api::whole_stream::step::answer_step",
-          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "rtdb_wire::whole_stream::step::answer_step",
+          "file": "rust/crates/wire/src/whole_stream/step.rs",
           "find": "(AnswerRead::Open, AnswerPart::Ended) => (AnswerRead::Over, Given::Cut),",
           "replace": "(AnswerRead::Open, AnswerPart::Ended) => (AnswerRead::Over, Given::End),"
         },
@@ -714,8 +714,8 @@
           "replace": ""
         },
         "an_open_answer_delegates_its_end": {
-          "function": "rtdb_adapter_api::whole_stream::step::answer_end_hint",
-          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "rtdb_wire::whole_stream::step::answer_end_hint",
+          "file": "rust/crates/wire/src/whole_stream/step.rs",
           "find": "AnswerRead::Open => Some(false),",
           "replace": "AnswerRead::Open => None,"
         },
@@ -955,14 +955,14 @@
           "replace": "None => Some(CutStanding::Opened),"
         },
         "owner_uses_family_feature": {
-          "function": "rtdb_adapter_api::pool_relay::route_step::pool_feature",
-          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "function": "rtdb_wire::pool_relay::route_step::pool_feature",
+          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
           "find": "PoolRpc::OwnerFeed => Some(owner),",
           "replace": "PoolRpc::OwnerFeed => Some(family),"
         },
         "probe_accepts_a_home": {
-          "function": "rtdb_adapter_api::pool_relay::route_step::pool_feature",
-          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "function": "rtdb_wire::pool_relay::route_step::pool_feature",
+          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
           "find": "PoolRpc::MemberProbe | PoolRpc::Other => None,",
           "replace": "PoolRpc::MemberProbe | PoolRpc::Other => Some(owner),"
         },
@@ -1105,14 +1105,14 @@
           "replace": "signed.activation == held.activation && same(&signed.scope, &held.scope)\n        && same(&signed.content, &held.content)"
         },
         "relay_owner_overread": {
-          "function": "rtdb_adapter_api::pool_relay::route_step::owner_feed",
-          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "function": "rtdb_wire::pool_relay::route_step::owner_feed",
+          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
           "find": "matches!(rpc, PoolRpc::OwnerFeed)",
           "replace": "matches!(rpc, PoolRpc::OwnerFeed | PoolRpc::Other)"
         },
         "relay_probe_as_the_feed": {
-          "function": "rtdb_adapter_api::pool_relay::route_step::classify",
-          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "function": "rtdb_wire::pool_relay::route_step::classify",
+          "file": "rust/crates/wire/src/pool_relay/route_step.rs",
           "find": "        PoolRpc::MemberProbe\n    } else {",
           "replace": "        PoolRpc::OwnerFeed\n    } else {",
           "defect": "The probe of a family member gains the route of an owner feed, which a client may ask for."
@@ -1543,8 +1543,8 @@
           "defect": "Leave the valid-time choice unset."
         },
         "trailers_without_a_status_end_an_answer": {
-          "function": "rtdb_adapter_api::whole_stream::step::answer_step",
-          "file": "rust/crates/adapter-api/src/whole_stream/step.rs",
+          "function": "rtdb_wire::whole_stream::step::answer_step",
+          "file": "rust/crates/wire/src/whole_stream/step.rs",
           "find": "(AnswerRead::Open, AnswerPart::Trailers { status: false }) => (AnswerRead::Over, Given::Cut),",
           "replace": "(AnswerRead::Open, AnswerPart::Trailers { status: false }) => (AnswerRead::Told, Given::Part),"
         },
@@ -3484,8 +3484,8 @@
           "defect": "Treat an unresolved descendant as an incomplete history."
         },
         "w25_c16_pool_relay_same_path": {
-          "function": "rtdb_adapter_api::pool_relay::pool_relay_step::same_path",
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "function": "rtdb_wire::pool_relay::pool_relay_step::same_path",
+          "file": "rust/crates/wire/src/pool_relay_step.rs",
           "find": "    true\n",
           "replace": "    false\n"
         },

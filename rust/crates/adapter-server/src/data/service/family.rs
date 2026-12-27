@@ -3,7 +3,8 @@
 
 use super::*;
 use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
-use rtdb_adapter_api::{FamilyClient, family_paths};
+use rtdb_adapter_api::FamilyClient;
+use rtdb_wire::family_paths;
 use super::member_probe::{ProbeAnswer, incomplete};
 
 /// The peer service over the state of a [`DataService`], whose listener also serves it.

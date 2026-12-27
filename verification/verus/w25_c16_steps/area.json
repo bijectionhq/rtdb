@@ -6,7 +6,7 @@
     "rust/crates/recovery-proof/src/verified.rs",
     "rust/crates/file-rewrite/src/held_units.rs",
     "rust/crates/writer/src/pipeline/admission.rs",
-    "rust/crates/adapter-api/src/pool_relay.rs"
+    "rust/crates/wire/src/pool_relay.rs"
   ],
   "flags": [
     "--edition",
@@ -56,7 +56,7 @@
     "proof::admission_step::database_label": "rust/crates/writer/src/pipeline/admission_step.rs",
     "proof::admission_step::quarantine_reason": "rust/crates/writer/src/pipeline/admission_step.rs",
     "proof::admission_step::quarantine_message": "rust/crates/writer/src/pipeline/admission_step.rs",
-    "proof::pool_relay_step::same_path": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::pool_relay_step::same_path": "rust/crates/wire/src/pool_relay_step.rs",
     "proof::laws::busy_erase_has_the_same_cause_as_overtaking": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::only_erasure_maps_to_the_erase_cause": "verification/verus/w25_c16_steps/laws.rs",
     "proof::laws::a_replacement_or_missing_seat_cannot_be_parked": "verification/verus/w25_c16_steps/laws.rs",
@@ -741,14 +741,14 @@
       "defect": "Fails to recognize an identical path.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "file": "rust/crates/wire/src/pool_relay_step.rs",
           "find": "    true\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
+          "file": "rust/crates/wire/src/pool_relay_step.rs",
           "function": "same_path",
           "category": "postcondition not satisfied"
         }

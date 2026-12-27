@@ -50,7 +50,8 @@ use std::{
 
 use futures::{Stream, StreamExt, TryStreamExt as _, stream::BoxStream};
 use prost::Message;
-use rtdb_adapter_api::{DataClient, data_paths};
+use rtdb_adapter_api::DataClient;
+use rtdb_wire::data_paths;
 use rtdb_auth::{AnswerRelease, Right};
 use rtdb_domain::traffic_lane::HEADER as TRAFFIC_LANE_HEADER;
 use rtdb_budget::{
@@ -83,7 +84,7 @@ use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
 use {rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use rtdb_domain::cell::Cell;
-use rtdb_adapter_api::pool_relay::OWNER_RELAY_FEATURE;
+use rtdb_wire::pool_relay::OWNER_RELAY_FEATURE;
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -2302,7 +2303,7 @@ impl DataService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_adapter_api::family_paths;
+    use rtdb_wire::family_paths;
     use crate::protocol::status::unmet_requirement_status;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_grpc::deadline::GRPC_TIMEOUT_HEADER;
@@ -2776,7 +2777,7 @@ mod tests {
     fn owner_relay_is_negotiated_only_where_the_feed_handler_is_available() {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_HEADER, OWNER_RELAY_FEATURE.parse().unwrap());
-        assert!(rtdb_adapter_api::pool_relay::owner_feed_path(data_paths::CHANGES));
+        assert!(rtdb_wire::pool_relay::owner_feed_path(data_paths::CHANGES));
         assert_eq!(DataService::route(data_paths::CHANGES), Some(Route::OwnerChanges));
 
         let reply = advertised_capabilities(true, false);

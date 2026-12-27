@@ -364,10 +364,10 @@ rust/crates/adapter-api/src/lib.rs	recorded	shell	a refusal with its recorded cu
 rust/crates/adapter-api/src/lib.rs	said	shell	effect_tag decides the effect from recording and uncertainty, leaving the other fields empty
 rust/crates/adapter-api/src/lib.rs	told	shell	hands the variant that was said to the proved `limit_of`
 rust/crates/adapter-api/src/lib.rs	whole	shell	asks the proved `present` and `agrees` with what `entries` answers
-rust/crates/adapter-api/src/pool_relay.rs	authorized_pool_feature	shell	Supplies the owner and family feature strings to pool_feature for the exact path
-rust/crates/adapter-api/src/pool_relay.rs	family_exchange_path	shell	classifies the path and asks family_exchange
-rust/crates/adapter-api/src/pool_relay.rs	owner_feed_path	shell	Passes the full path through rpc and owner_feed
-rust/crates/adapter-api/src/pool_relay.rs	rpc	shell	Passes the complete path bytes and the three compile-time checked pairs to route_step::classify
+rust/crates/wire/src/pool_relay.rs	authorized_pool_feature	shell	Supplies the owner and family feature strings to pool_feature for the exact path
+rust/crates/wire/src/pool_relay.rs	family_exchange_path	shell	classifies the path and asks family_exchange
+rust/crates/wire/src/pool_relay.rs	owner_feed_path	shell	Passes the full path through rpc and owner_feed
+rust/crates/wire/src/pool_relay.rs	rpc	shell	Passes the complete path bytes and the three compile-time checked pairs to route_step::classify
 rust/crates/adapter-api/src/status.rs	chain_too_long_status	shell	copies the header limit into the capability chain refusal
 rust/crates/adapter-api/src/status.rs	decode_refusal	shell	walks nonempty details and checks custody evidence before status_effect admits the reason and raw tag
 rust/crates/adapter-api/src/status.rs	edep_refusal	shell	Encodes the unsupported feature selected by evidence_feature or an invalid request and retains open effect and original gRPC metadata.
@@ -1102,11 +1102,11 @@ rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	maps eac
 rust/crates/adapter-api/src/typed/work.rs	validate_plan_for_query_work	shell	Passes the pinned wire tags to access_class and strategy_class before plan_matches judges the executor and precision.
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_read_query_work	shell	maps read_tags, permits_access, completion and receipt to wire errors and passes the decoded plan with the original metadata to validate_plan_for_query_work
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	passes completion fields to refused before decoding the access path
-rust/crates/adapter-api/src/whole_stream.rs	call	shell	pins the delegated gRPC call for the Answering future
-rust/crates/adapter-api/src/whole_stream.rs	is_end_stream	shell	uses answer_end_hint before consulting the answer body and forwards the request body end flag when present
-rust/crates/adapter-api/src/whole_stream.rs	size_hint	shell	forwards the remaining request or answer body size hint with an empty default
-rust/crates/adapter-api/src/whole_stream.rs	whole_answer	shell	passes status header presence to answer_opens and pins the response body
-rust/crates/adapter-api/src/whole_stream.rs	whole_request	shell	wraps the tonic request body in WholeRequest for frame inspection
+rust/crates/wire/src/whole_stream.rs	call	shell	pins the delegated gRPC call for the Answering future
+rust/crates/wire/src/whole_stream.rs	is_end_stream	shell	uses answer_end_hint before consulting the answer body and forwards the request body end flag when present
+rust/crates/wire/src/whole_stream.rs	size_hint	shell	forwards the remaining request or answer body size hint with an empty default
+rust/crates/wire/src/whole_stream.rs	whole_answer	shell	passes status header presence to answer_opens and pins the response body
+rust/crates/wire/src/whole_stream.rs	whole_request	shell	wraps the tonic request body in WholeRequest for frame inspection
 rust/crates/adapter-server/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
 rust/crates/adapter-server/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
 rust/crates/adapter-server/src/admin/database.rs	database_id	shell	maps named_database rejection to the admin RPC status

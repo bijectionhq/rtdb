@@ -940,6 +940,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(grpc): isolate funded Flight carriage for native and SQL services (unverified)**
   Owes grpc-flight decoding, dictionary and frame tests, Native and Flight SQL interoperability checks and moved proof inventory checks and the affected static and proof gates.
+
+- **refactor(wire): own gRPC framing and relay paths below the adapter API (unverified)**
+  Owes wire framing and relay path tests, adapter-api truncated stream tests, shared gRPC login refusals and listener interoperability and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

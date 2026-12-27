@@ -1,7 +1,8 @@
 //! Only a registered Control process dispatches maintenance to a node.
 //! The operator connection ends at Control and never reaches this protocol.
 use std::sync::Arc;
-use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec, maintenance::v1 as proto, status::invalid_request_status, whole_stream::WholeAnswers};
+use rtdb_wire::whole_stream::WholeAnswers;
+use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec, maintenance::v1 as proto, status::invalid_request_status};
 use rtdb_cell::{agent::Agent, control::ControlPlane, peer::{self, ExtensionProtocol, MAINTENANCE_ALPN}};
 use rtdb_identity::{Certified, PoolAddress, network_caps::CellChannel};
 use rtdb_trust::operator::Permit;

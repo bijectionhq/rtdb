@@ -1,7 +1,7 @@
 //! PeerPort directory reads on connections opened by the authenticated RTDB router.
 
 use prost::Message;
-use rtdb_adapter_api::peer_paths;
+use rtdb_wire::peer_paths;
 use rtdb_auth::Right;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_value::ending::{Stop, WriteState};
@@ -128,7 +128,7 @@ mod tests {
     async fn every_directory_path_has_a_private_handler_and_mark_stays_on_its_own_session() {
         let directory = CellService::new(Default::default(), None, rtdb_effects::system::monotonic(), rtdb_effects::system::wall()).peer_directory();
         for path in peer_paths::DIRECTORY {
-            assert!(rtdb_adapter_api::pool_relay::ingress_only_path(path));
+            assert!(rtdb_wire::pool_relay::ingress_only_path(path));
             assert_eq!(PeerDirectory::route(path), Some(Route::Ordinary));
             let response = directory.dispatch(http::Request::post(path).body(Body::empty()).unwrap()).await.unwrap();
             assert_ne!(Status::from_header_map(response.headers()).unwrap().code(), tonic::Code::Unimplemented);

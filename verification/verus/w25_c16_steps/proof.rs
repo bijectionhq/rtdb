@@ -12,7 +12,7 @@ mod cell_step;
 mod held_units_step;
 #[path = "../../../rust/crates/writer/src/pipeline/admission_step.rs"]
 mod admission_step;
-#[path = "../../../rust/crates/adapter-api/src/pool_relay_step.rs"]
+#[path = "../../../rust/crates/wire/src/pool_relay_step.rs"]
 mod pool_relay_step;
 
 mod laws;

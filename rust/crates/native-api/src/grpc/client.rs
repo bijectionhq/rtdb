@@ -5,7 +5,8 @@
 //! `authorization` and the capability chain (`x-rtdb-capability-chain`) stay request metadata; the database is the
 //! typed `database` field of each request. An answer that ends without its gRPC status is an error, never a whole one.
 
-use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec, whole_stream::WholeAnswers};
+use rtdb_wire::whole_stream::WholeAnswers;
+use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec};
 use rtdb_wire::session::v1::Capabilities;
 use tonic::{
     IntoRequest, Response, Status,

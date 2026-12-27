@@ -21,36 +21,8 @@ use crate::evidence::retired_wire::{Affordable, CheckedReplyCodec};
 
 use rtdb_wire::admin::v1 as admin;
 
-use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator, whole_stream::WholeAnswers};
-
-/// gRPC paths of `rtdb.data.v1.Data`.
-pub mod data_paths {
-    pub const SERVICE: &str = "rtdb.data.v1.Data";
-    pub const READ: &str = rtdb_wire::requirement::DATA_READ_PATH;
-    pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
-    pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
-    pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
-    pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
-    pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
-    pub const PIN_FEED: &str = "/rtdb.data.v1.Data/PinFeed";
-    pub const RELEASE_FEED_PIN: &str = "/rtdb.data.v1.Data/ReleaseFeedPin";
-    pub const READ_PIN_REGISTER: &str = "/rtdb.data.v1.Data/ReadPinRegister";
-    pub const ERASE_STATUS: &str = "/rtdb.data.v1.Data/EraseStatus";
-    pub const READ_RECOVERY_CERTIFICATE: &str = "/rtdb.data.v1.Data/ReadRecoveryCertificate";
-    pub const RETAINED_FOOTPRINT: &str = "/rtdb.data.v1.Data/RetainedFootprint";
-    pub const RETAINED_FLOOR: &str = "/rtdb.data.v1.Data/RetainedFloor";
-    pub const RESTORABLE_FLOORS: &str = "/rtdb.data.v1.Data/RestorableFloors";
-    pub const RAISE_FLOOR: &str = "/rtdb.data.v1.Data/RaiseFloor";
-    pub const TABLE_STORAGE_TOTALS: &str = "/rtdb.data.v1.Data/TableStorageTotals";
-    pub const PLACE_CENSUS: &str = "/rtdb.data.v1.Data/PlaceCensus";
-    pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
-}
-
-/// gRPC paths of `rtdb.peer.family.v1.Family`, which only the nodes of one pool call.
-pub mod family_paths {
-    pub const SERVICE: &str = "rtdb.peer.family.v1.Family";
-    pub const DESCENDANT_BINDING_PROBE: &str = "/rtdb.peer.family.v1.Family/DescendantBindingProbe";
-}
+use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator};
+use rtdb_wire::{data_paths, family_paths, peer_paths, whole_stream::WholeAnswers};
 
 /// gRPC paths of `rtdb.cell.v1.Cell`.
 pub mod cell_paths {
@@ -68,18 +40,6 @@ pub mod cell_paths {
     pub const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
     pub const READ_SUSPENSION: &str = "/rtdb.cell.v1.Cell/ReadSuspension";
     pub const LIST_FORKS: &str = "/rtdb.cell.v1.Cell/ListForks";
-}
-
-/// Directory calls on the authenticated ingress connection.
-pub mod peer_paths {
-    pub const SERVICE: &str = rtdb_wire::idle_owner::SERVICE;
-    pub const DIRECTORY: [&str; 6] = [FEED_POSITION, POOL_WATCH, ROUTE, ROUTE_CHANGES, ROUTE_SNAPSHOT, POOL_ENVELOPE];
-    pub const FEED_POSITION: &str = "/rtdb.peer.v1.PeerPort/FeedPosition";
-    pub const POOL_WATCH: &str = "/rtdb.peer.v1.PeerPort/PoolWatch";
-    pub const ROUTE: &str = "/rtdb.peer.v1.PeerPort/Route";
-    pub const ROUTE_CHANGES: &str = "/rtdb.peer.v1.PeerPort/RouteChanges";
-    pub const ROUTE_SNAPSHOT: &str = "/rtdb.peer.v1.PeerPort/RouteSnapshot";
-    pub const POOL_ENVELOPE: &str = "/rtdb.peer.v1.PeerPort/PoolEnvelope";
 }
 
 /// gRPC paths of `rtdb.admin.v1.Admin`.

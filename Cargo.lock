@@ -4918,7 +4918,6 @@ dependencies = [
  "hyper-util",
  "logkeeper-net",
  "prost",
- "rtdb-adapter-api",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-buggify",
@@ -6552,6 +6551,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "http-body",
  "prost",
  "prost-build",
  "prost-types",

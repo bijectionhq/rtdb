@@ -88,7 +88,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/pool_relay.rs"
+        "rust/crates/wire/src/pool_relay.rs"
       ],
       "require": {
         "FX6 the path table names exactly the feed and the descendant probe": "const FEED: &\\[u8\\] = data_paths::CHANGES\\.as_bytes\\(\\);\\s*const PROBE: &\\[u8\\] = family_paths::DESCENDANT_BINDING_PROBE\\.as_bytes\\(\\);[\\s\\S]*?const _: \\(\\) = assert!\\(!pool_relay_step::same_path\\(FEED, PROBE\\)\\);[\\s\\S]*?fn rpc\\(path: &str\\) -> PoolRpc \\{\\s*route_step::classify\\(path\\.as_bytes\\(\\), FEED, PROBE\\)\\s*\\}[\\s\\S]*?pub fn family_exchange_path\\(path: &str\\) -> bool \\{\\s*member_probe\\(rpc\\(path\\)\\)\\s*\\}[\\s\\S]*?pub fn authorized_pool_feature\\(path: &str\\) -> Option<&'static str> \\{\\s*pool_feature\\(rpc\\(path\\), OWNER_RELAY_FEATURE\\)\\s*\\}"

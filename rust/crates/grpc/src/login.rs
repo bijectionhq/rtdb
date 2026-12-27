@@ -41,7 +41,7 @@ pub fn capability_chain(headers: &http::HeaderMap) -> Result<Option<&[u8]>, Stat
     };
     let bytes = value.as_bytes();
     if !login_step::chain_fits(bytes.len(), MAX_CAPABILITY_CHAIN_HEADER_BYTES) {
-        return Err(rtdb_adapter_api::status::chain_too_long_status(MAX_CAPABILITY_CHAIN_HEADER_BYTES));
+        return Err(crate::status::incorrect(&format!("Capability chain exceeds {MAX_CAPABILITY_CHAIN_HEADER_BYTES} bytes")));
     }
     Ok(Some(bytes))
 }
@@ -249,10 +249,8 @@ mod tests {
         headers.insert(CAPABILITY_CHAIN_HEADER, "a".repeat(MAX_CAPABILITY_CHAIN_HEADER_BYTES + 1).parse().unwrap());
         let refused = capability_chain(&headers).unwrap_err();
         assert_eq!(refused.code(), tonic::Code::InvalidArgument, "another login does not help");
-        let refusal = rtdb_adapter_api::status::decode_refusal(&refused).unwrap().unwrap();
-        let Some(rtdb_adapter_api::data::v1::refusal::Reason::LimitExceeded(limit)) = refusal.reason else { panic!("a typed limit") };
-        assert_eq!(limit.kind(), rtdb_adapter_api::data::v1::refusal::LimitKind::CapabilityChainBytes);
-        assert_eq!(limit.limit, Some(MAX_CAPABILITY_CHAIN_HEADER_BYTES as u64));
+        assert!(refused.details().is_empty());
+        assert!(rtdb_wire::grpc::decode_status_anomaly(&refused).is_some());
     }
 
     #[tokio::test]
