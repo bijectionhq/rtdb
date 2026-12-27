@@ -1587,6 +1587,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "poll_includes_a_different_database": {
+      "defect": "Subscribes to every database except the one selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "Some(id) => id == database }",
+          "replace": "Some(id) => id != database }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "function": "includes_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

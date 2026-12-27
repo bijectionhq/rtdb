@@ -248,6 +248,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "submit_discloses_quorum_without_held_frame": {
+      "defect": "Discloses a recorded quorum decision without holding the frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "    !quorum || !recorded || (decision && held)\n}",
+          "replace": "    !quorum || !recorded || decision\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "receipt_disclosable",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

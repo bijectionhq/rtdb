@@ -620,6 +620,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "instant_series_reverses_direction": {
+      "defect": "Swaps descending and ascending series directions.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "    if descending { 2 } else { 1 }\n}",
+          "replace": "    if descending { 1 } else { 2 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "series_direction",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

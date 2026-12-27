@@ -1161,6 +1161,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "erasure_root_miss": {
+      "defect": "Refuses a missing root even if it is absent from the open listing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "find": "Admission::Open if listed => RootMiss::Refuse,",
+          "replace": "Admission::Open => RootMiss::Refuse,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "function": "root_miss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erasure_needs_birth": {
+      "defect": "Requires a birth read even after publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "find": "!disposed && published == 0",
+          "replace": "!disposed || published == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
+          "function": "needs_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

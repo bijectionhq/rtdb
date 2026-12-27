@@ -500,6 +500,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "invert_membership_probe": {
+      "defect": "Treats every RPC except a member probe as a membership check.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "find": "    matches!(rpc, PoolRpc::MemberProbe)\n}",
+          "replace": "    !matches!(rpc, PoolRpc::MemberProbe)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+          "function": "member_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
