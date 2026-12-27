@@ -23,7 +23,6 @@ rtdb-dr-recovery.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
-rtdb-record-payload.workspace = true
 rtdb-lineage.workspace = true
 rtdb-catalog.workspace = true
 rtdb-geometry.workspace = true

@@ -12,13 +12,12 @@ verify = true
 
 [features]
 # Deterministic files and indexes. No production build enables it.
-sim = ["rtdb-index/sim"]
+sim = ["rtdb-sql-indexes/sim"]
 verus = [
     "rtdb-budget/verus",
     "rtdb-database/verus",
     "rtdb-effects/verus",
     "rtdb-fold-persisted/verus",
-    "rtdb-index/verus",
     "rtdb-lang/verus",
     "rtdb-maintenance/verus",
     "rtdb-plan/verus",
@@ -36,7 +35,6 @@ rtdb-budget.workspace = true
 rtdb-database.workspace = true
 rtdb-effects.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-index.workspace = true
 rtdb-lang.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-observe.workspace = true

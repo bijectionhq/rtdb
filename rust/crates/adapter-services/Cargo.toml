@@ -21,7 +21,6 @@ rtdb-adapter-server.workspace = true
 rtdb-adapter-feeds.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
-rtdb-schema-vocab.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true

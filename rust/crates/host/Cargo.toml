@@ -98,7 +98,6 @@ verus = [
 rtdb-cell-custody.workspace = true
 rtdb-cell-ingress.workspace = true
 rtdb-reclaim.workspace = true
-rtdb-schema-vocab.workspace = true
 rtdb-telemetry.workspace = true
 logkeeper-effects.workspace = true
 rcgen = { version = "=0.14.10", optional = true }

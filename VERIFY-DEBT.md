@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `build: prune unused normal dependencies and preserve index simulation (unverified)`
+  Run `cargo check --locked --all-targets -p rtdb-pgwire -p rtdb-database -p rtdb-adapter-services -p rtdb-typed-engine -p rtdb-host -p rtdb-fold-persisted -p rtdb-record-payload -p rtdb-engine -p rtdb-sql-indexes -p rtdb-query-scan` and `cargo check --locked -p rtdb-engine --features sim,verus`. Qualify the database and record-payload Verus feature closures in the proof sweep.
+
 - `fix(cell): redact and zeroize relayed caller tokens (unverified)`
   Run `cargo test --locked -p rtdb-cell relayed_tokens_redact_debug_and_preserve_the_peer_encoding`, `cargo test --locked -p rtdb-cell receipt_birth_binding_is_only_a_live_pool_to_control_request` and `cargo test --locked -p rtdb-cell lifecycle`.
 

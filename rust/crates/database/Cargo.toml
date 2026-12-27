@@ -24,7 +24,6 @@ verus = [
     "rtdb-frame-evidence/verus",
     "rtdb-history/verus",
     "rtdb-keys/verus",
-    "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
     "rtdb-typed-engine/verus",
     "rtdb-typed-model/verus",
@@ -38,7 +37,6 @@ logkeeper-effects.workspace = true
 rtdb-domain = { workspace = true, features = ["arrow"] }
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
-rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
@@ -60,7 +58,6 @@ rtdb-observe.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
-rtdb-trust.workspace = true
 rtdb-typed-engine.workspace = true
 rtdb-typed-model.workspace = true
 rtdb-unit-store.workspace = true
