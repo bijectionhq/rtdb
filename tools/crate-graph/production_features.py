@@ -54,8 +54,8 @@ def workspace_packages(meta):
     return {package["name"]: package for package in meta["packages"] if package["id"] in members}
 
 
-def closure(packages, root):
-    """Return (requests, reached): every (package, feature) requested and every package linked from `root`."""
+def closure(packages, root, *, extra_dependencies=()):
+    """Follow normal links from the root and any additional direct dependencies selected for this check."""
     requests, reached, seen = set(), {root}, set()
     declared = set(packages[root].get("features", {}))
     if root in LIBRARY_ROOTS:
@@ -73,6 +73,9 @@ def closure(packages, root):
         if dep.get("uses_default_features", True):
             pending.append((dep["name"], "default"))
         pending.extend((dep["name"], feature) for feature in (*dep.get("features", ()), *features, *weak.pop(edge, ())))
+
+    for dep in extra_dependencies:
+        link(root, dep)
 
     while pending:
         name, feature = pending.pop()

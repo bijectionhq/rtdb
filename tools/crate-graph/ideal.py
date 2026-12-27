@@ -501,7 +501,6 @@ def forbidden_edges(packages, meta=None):
         forbidden_external = {dst for s, dst in FORBIDDEN if s == src and dst not in MAP}
         if not forbidden_external:
             continue
-        enabled = production_features.closure(graph, src)[1]
         dep_kinds = {}
         for dep in package['dependencies']:
             dep_kinds.setdefault(dep['name'], set()).add(dep['kind'] or 'normal')
@@ -512,21 +511,28 @@ def forbidden_edges(packages, meta=None):
             edges += [(edge['pkg'], {'normal'}) for edge in nodes.get(packages[name].get('id'), {}).get('deps', ())
                       if by_id.get(edge['pkg'], {}).get('name') in linked[src]
                       and any(dk.get('kind') is None for dk in edge.get('dep_kinds', [{}]))]
+        starts = {}
         for dep_id, kinds in edges:
             if dep_id in workspace_ids or dep_id not in by_id:
                 continue
             kinds = kinds or dep_kinds.get(by_id[dep_id]['name']) or {'normal'}
-            seen = {dep_id}
-            queue = [dep_id]
+            for kind in kinds:
+                starts.setdefault(kind, set()).add(dep_id)
+        for kind, roots_for_kind in starts.items():
+            # Dev and build dependencies can request features of their own. They do not
+            # enable every optional dependency that some other workspace member uses.
+            extra = [dep for dep in package['dependencies'] if dep['kind'] == kind]
+            enabled = production_features.closure(graph, src, extra_dependencies=extra)[1]
+            seen = set(roots_for_kind)
+            queue = list(roots_for_kind)
             while queue:
-                cur = queue.pop(0)
+                cur = queue.pop()
                 cur_name = by_id[cur]['name']
                 if cur_name in forbidden_external:
-                    for kind in kinds:
-                        found.add((kind, src, cur_name))
+                    found.add((kind, src, cur_name))
                 for child in nodes.get(cur, {}).get('deps', ()):
                     cid = child['pkg']
-                    if kinds == {'normal'} and (cur, cid) in optional and cur_name in enabled and by_id[cid]['name'] not in enabled:
+                    if (cur, cid) in optional and cur_name in enabled and by_id[cid]['name'] not in enabled:
                         continue
                     if cid not in seen and cid not in workspace_ids and cid in by_id:
                         seen.add(cid)
