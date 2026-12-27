@@ -6,9 +6,10 @@ rust/crates/columnar/src/ipc.rs	block=2	unsafe-memory	Reads aligned blocks as by
 rust/crates/effects/src/core_dumps.rs	block=2	unsafe-os	Turns core dumps off.
 rust/crates/effects/src/guidance.rs	block=3 fn=2 export=2	unsafe-caller	The two callbacks that LLVM calls for coverage in a `sancov` build. No release build has the feature.
 rust/crates/effects/src/system.rs	block=1	unsafe-os	Reads the CPU time of a thread.
-rust/crates/ffi/src/arrow.rs	block=28 fn=10	unsafe-caller	Moves Arrow structures over the C Data Interface.
-rust/crates/ffi/src/auth.rs	block=9 fn=8	unsafe-caller	The authentication entries of the C table.
-rust/crates/ffi/src/lib.rs	block=44 fn=42 export=1	unsafe-caller	The C table itself, with the contract of `include/rtdb.h`.
+rust/crates/ffi/src/arrow.rs	block=29 fn=11	unsafe-caller	Moves Arrow structures over the C Data Interface.
+rust/crates/ffi/src/keystore.rs	block=5 fn=1	unsafe-caller	Takes the keystore struct of the host and calls its callbacks.
+rust/crates/ffi/src/lib.rs	block=24 fn=24 export=1	unsafe-caller	The C table itself, with the contract of `include/rtdb.h`.
+rust/crates/ffi/src/sql.rs	block=15 fn=15	unsafe-caller	The SQL entries of the C table.
 rust/crates/format/src/ipc/copy_input.rs	fn=1	unsafe-memory	Opens a file whose lent ranges the caller promises are its immutable bytes.
 rust/crates/format/src/ipc/read.rs	block=2 fn=1	unsafe-memory	Arrow buffers over the bytes of an immutable file.
 rust/crates/format/src/probe.rs	block=2	unsafe-cpu	Prefetch and 16-byte compares, each inside a checked length.

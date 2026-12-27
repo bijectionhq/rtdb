@@ -64,6 +64,15 @@ class ProductionFeatures(unittest.TestCase):
         self.assertIn("rtdb-cli links test package logkeeper-testkit", found)
         self.assertIn("rtdb-ffi links test package logkeeper-testkit", found)
 
+    def test_only_the_embedding_library_ships_the_embedded_engine(self):
+        packages = clean(**{"rtdb-embedded": ([dep("rtdb-typed-memory")], {}), "rtdb-typed-memory": ([], {})})
+        packages["rtdb-ffi"][0].append(dep("rtdb-embedded"))
+        self.assertEqual(production_features.problems(meta(**packages)), [])
+        packages["rtdb-host"][0].append(dep("rtdb-typed-memory"))
+        self.assertEqual(production_features.problems(meta(**packages)), [
+            "rtdb-cli links the embedded engine package rtdb-typed-memory",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

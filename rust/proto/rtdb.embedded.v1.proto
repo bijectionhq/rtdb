@@ -1,0 +1,130 @@
+// The control messages of the C interface of the embedded library (`rtdb.h`, major 7).
+// Rows never cross here: they are Arrow C data.
+syntax = "proto3";
+package rtdb.embedded.v1;
+
+import "data/erasure_and_retention.proto";
+import "data/evidence.proto";
+import "data/read.proto";
+import "data/refusal.proto";
+import "data/submit.proto";
+import "data/types.proto";
+import "rtdb.error.v1.proto";
+
+// What `error_bytes` gives.
+message Error {
+  // The status that the slot returned: 1 refused, 2 unknown, 3 failed.
+  uint32 status = 1;
+  // Stable within a major. `rtdb.h` lists the codes of the interface itself.
+  string code = 2;
+  // The typed error, with its kind and its effect.
+  rtdb.error.v1.Error error = 3;
+  // Why the database refused a write, where it judged one.
+  rtdb.data.v1.Refusal refusal = 4;
+  // Which list of the submission the refusal speaks of.
+  optional rtdb.data.v1.SubmitSite refusal_site = 5;
+  // After an unknown commit: the retry key to settle it under, once the database is open again.
+  rtdb.data.v1.RetryKey settlement_key = 6;
+}
+
+message OpenConfig {
+  message HostKey {
+    // The name that the host's keystore knows the key by.
+    bytes id = 1;
+    // RTDB_WRAP_AES_256_GCM or RTDB_WRAP_CHACHA20_POLY1305.
+    uint32 algorithm = 2;
+  }
+  // An absolute path. The library owns everything in this directory.
+  string directory = 1;
+  // 16 bytes that are not all zero. A directory opens only under the identity that created it.
+  bytes database_id = 2;
+  // Wraps the key of the directory. The library never sees it.
+  HostKey host_key = 3;
+  // Refuse a directory without a database instead of creating one.
+  bool must_exist = 4;
+}
+
+message DatabaseStatus {
+  message Database {
+    // The catalog name. A database that was opened from a directory has none.
+    string name = 1;
+    rtdb.data.v1.Cut cut = 2;
+  }
+  repeated Database databases = 1;
+  uint64 memory_used_bytes = 2;
+  uint64 memory_limit_bytes = 3;
+  // The time that the database goes by. Absent for an ephemeral database.
+  optional sint64 now_micros = 4;
+  // What the host's clock reads, while the database does not believe it.
+  // Nothing expires until a drive confirms the clock.
+  optional sint64 withheld_clock_micros = 5;
+  bool checkpoint_due = 6;
+}
+
+message DriveRequest {
+  // Write a checkpoint now, also if none is due.
+  bool checkpoint = 1;
+  // Go by the host's clock again if it is within ten minutes of this time.
+  // The time comes from an administrator or from an authority, and never from the host's own clock.
+  optional sint64 clock_confirmed_about_micros = 2;
+}
+
+message DriveReport {
+  // This drive removed a page of expired rows, so another drive may find more.
+  bool more = 1;
+  // When the next row expires.
+  optional sint64 next_expiry_micros = 2;
+  // What the host's clock reads, while the database does not believe it.
+  // Then nothing expired and no deadline fired.
+  optional sint64 withheld_clock_micros = 3;
+}
+
+message WriteRequest {
+  // Required. The same request under the same key is decided once.
+  rtdb.data.v1.RetryKey retry_key = 1;
+  repeated rtdb.data.v1.Guard guards = 2;
+}
+
+message Change {
+  oneof change {
+    rtdb.data.v1.TableDef define = 1;
+    rtdb.data.v1.DropTable drop_table = 2;
+    rtdb.data.v1.Delete delete_row = 3;
+    rtdb.data.v1.EraseUnits erase = 4;
+  }
+}
+
+message Receipt {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    // The write is durable at `cut`.
+    OUTCOME_APPLIED = 1;
+    // Settling only: the write was never decided. The same request can be committed.
+    OUTCOME_EXCLUDED = 2;
+    // Settling only: the database no longer keeps the answer of this key, and cannot say.
+    OUTCOME_HISTORY_ENDED = 3;
+  }
+  Outcome outcome = 1;
+  rtdb.data.v1.Cut cut = 2;
+  // The 16-byte identities of the erases of this write.
+  repeated bytes erasures = 3;
+  // The erased rows are hidden, and their bytes are still on disk. A drive goes on with them.
+  bool erase_pending = 4;
+}
+
+message QueryRequest {
+  // A row page or a count.
+  rtdb.data.v1.Query query = 1;
+  // Read at this position. Absent is the newest one.
+  optional uint64 position = 2;
+}
+
+message DriverInfo {
+  string server_name = 1;
+  string server_version = 2;
+  string sql_version = 3;
+  string identifier_quote = 4;
+  bool read_only = 5;
+  bool supports_transactions = 6;
+  bool supports_ddl = 7;
+}

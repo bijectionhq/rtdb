@@ -9,7 +9,7 @@ Refused in that closure:
 - a feature named in SIM_FEATURES on any package (`logkeeper-keeper/sim`, `rtdb-log/sim`, `rtdb-effects/buggify`,
   `tokio/test-util`, ...);
 - a package in TEST_PACKAGES;
-- for a root in EMBEDDING_FREE, the memory-media features in EMBEDDING_ONLY.
+- for a root in EMBEDDING_FREE, the memory-media features in EMBEDDING_ONLY and the packages in EMBEDDED_ENGINE.
 
 Over-approximates where Cargo is finer (a weak `dep?/feature` counts as enabling `dep`), so it can refuse but never
 miss an edge it can see.
@@ -33,10 +33,12 @@ SIM_FEATURES = frozenset({
     "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "sancov",
     "test-support", "test-fixtures", "test-util", "testing", "test-key",
 })
-TEST_PACKAGES = frozenset({"logkeeper-testkit", "rtdb-typed-memory", "rtdb-conformance", "rtdb-sim"})
+TEST_PACKAGES = frozenset({"logkeeper-testkit", "rtdb-conformance", "rtdb-sim"})
 # Memory media host an ephemeral in-process cell: the embedding library may carry them, the `rtdb` binary may not.
 EMBEDDING_FREE = frozenset({"rtdb-cli"})
 EMBEDDING_ONLY = frozenset({("rtdb-host", "memory"), ("rtdb-log", "memory")})
+# The durable in-process engine, which only the embedding library ships.
+EMBEDDED_ENGINE = frozenset({"rtdb-embedded", "rtdb-typed-memory"})
 
 
 def workspace_packages(meta):
@@ -104,6 +106,9 @@ def problems(meta):
                 found.append(f"{root} reaches memory media feature {package}/{feature}")
         for package in sorted(reached & TEST_PACKAGES):
             found.append(f"{root} links test package {package}")
+        if root in EMBEDDING_FREE:
+            for package in sorted(reached & EMBEDDED_ENGINE):
+                found.append(f"{root} links the embedded engine package {package}")
     return found
 
 

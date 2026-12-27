@@ -6,8 +6,8 @@ use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
-fn abi() -> &'static RtdbAbi {
-    unsafe { &*rtdb_abi_v6() }
+fn abi() -> &'static RtdbAbiV7 {
+    unsafe { &*rtdb_abi_v7() }
 }
 
 fn imported_row(arguments: &rtdb_session::UploadedSqlArguments, row: usize) -> Vec<rtdb_value::value::Value> {
@@ -20,11 +20,22 @@ fn imported_row(arguments: &rtdb_session::UploadedSqlArguments, row: usize) -> V
 #[track_caller]
 fn ok(status: i32, error: u64) {
     if status != 0 {
-        let message = match handles::get(error) { Ok(Handle::Error(error)) => error.error.to_string(), _ => "diagnostic unavailable".into() };
+        let message = match handles::any(error) { Ok(Handle::Error(error)) => error.error.to_string(), _ => "diagnostic unavailable".into() };
         let _ = handles::release(error);
         panic!("{message}");
     }
     assert_eq!(error, 0);
+}
+
+const NO_BYTES: RtdbSlice = RtdbSlice { data: std::ptr::null(), length: 0 };
+
+fn given(value: &(impl AsRef<[u8]> + ?Sized)) -> RtdbSlice {
+    let value = value.as_ref();
+    RtdbSlice { data: value.as_ptr(), length: value.len() }
+}
+
+fn told(slice: RtdbSlice) -> wire::Error {
+    wire::Error::decode(unsafe { std::slice::from_raw_parts(slice.data, slice.length) }).unwrap()
 }
 
 fn incorrect(status: i32, error: u64, code: &str) { incorrect_anomaly(status, error, code); }
@@ -37,10 +48,12 @@ fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_value::error::
 }
 
 fn diagnostic(status: i32, error: u64) -> rtdb_value::error::Anomaly {
-    assert_eq!(status, 1);
-    let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
+    let Handle::Error(diagnostic) = handles::any(error).unwrap() else { panic!("expected diagnostic") };
     handles::release(error).unwrap();
-    (*diagnostic.error).clone()
+    let told = wire::Error::decode(diagnostic.wire.as_ref()).unwrap();
+    assert_eq!(status, told.status as i32);
+    assert_eq!(told.code, diagnostic.error.code.name);
+    diagnostic.error.clone()
 }
 
 fn memory_exhausted(status: i32, error: u64) -> rtdb_value::error::Anomaly {
@@ -51,46 +64,19 @@ fn memory_exhausted(status: i32, error: u64) -> rtdb_value::error::Anomaly {
     anomaly
 }
 
-struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, _identity: Option<CellIdentity> }
+struct Native { database: u64, session: u64, retained: Vec<u64>, name: String }
 
 #[test]
-fn abi_v6_table_reports_major_size_and_non_null_entries() {
+fn abi_v7_table_reports_major_size_and_non_null_entries() {
     let table = abi();
-    assert_eq!(table.major, 6);
-    assert_eq!(table.size, std::mem::size_of::<RtdbAbi>());
-    assert_eq!(rtdb_abi_v6(), table as *const RtdbAbi);
+    assert_eq!(table.major, 7);
+    assert_eq!(table.size, std::mem::size_of::<RtdbAbiV7>());
+    assert_eq!(rtdb_abi_v7(), table as *const RtdbAbiV7);
 }
 
 #[test]
-fn a_node_reports_the_listeners_its_configuration_binds() {
-    let native = Native::open();
-    let mut error = 0;
-    let port = |function: unsafe extern "C" fn(u64, *mut i32, *mut u64) -> i32| {
-        let (mut port, mut error) = (0, 0);
-        ok(unsafe { function(native.database, &mut port, &mut error) }, error);
-        port
-    };
-    let pgwire = port(abi().database_pgwire_port);
-    assert!(pgwire > 0, "a node serving pgwire reports where its clients reach it");
-    let (mut host_bytes, mut length) = ([0u8; 64], 0usize);
-    ok(unsafe { (abi().database_pgwire_client_host)(native.database, host_bytes.as_mut_ptr(), host_bytes.len(), &mut length, &mut error) }, error);
-    let host: std::net::IpAddr = std::str::from_utf8(&host_bytes[..length]).unwrap().parse().unwrap();
-    assert!(std::net::TcpStream::connect((host, pgwire as u16)).is_ok());
-    let flight = port(abi().database_flight_sql_port);
-    assert!(flight == -1 || std::net::TcpStream::connect((host, flight as u16)).is_ok());
-    ok(unsafe { (abi().close)(native.database, &mut error) }, error);
-    for read_port in [abi().database_pgwire_port, abi().database_flight_sql_port] {
-        let mut closed_port = 0;
-        let status = unsafe { read_port(native.database, &mut closed_port, &mut error) };
-        incorrect(status, error, "rtdb.ffi/closed");
-    }
-    let status = unsafe { (abi().database_pgwire_client_host)(native.database, host_bytes.as_mut_ptr(), host_bytes.len(), &mut length, &mut error) };
-    incorrect(status, error, "rtdb.ffi/closed");
-}
-
-#[test]
-fn an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_closes() {
-    let mut native = Native::open();
+fn an_ephemeral_database_takes_sql_writes_and_reads_them_back_until_its_region_closes() {
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let insert = native.statement("INSERT INTO docs (_id, v) VALUES (1, 'one'), (2, 'two')");
     let mut affected = 0;
@@ -102,11 +88,14 @@ fn an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_cl
     assert_eq!(native.query_value(read, operation), rtdb_value::value::Value::Utf8("two".into()));
 
     let mut status = 0;
-    ok(unsafe { (abi().database_catalog_status)(native.database, &mut status, &mut error) }, error);
+    ok(unsafe { (abi().database_status)(native.database, &mut status, &mut error) }, error);
     let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
     ok(unsafe { (abi().bytes)(status, &mut view, &mut error) }, error);
-    let status_text = String::from_utf8(unsafe { std::slice::from_raw_parts(view.data, view.length) }.to_vec()).unwrap();
-    assert!(status_text.contains(&native.catalog()), "the status names the attached database by its catalog name: {status_text}");
+    let found = wire::DatabaseStatus::decode(unsafe { std::slice::from_raw_parts(view.data, view.length) }).unwrap();
+    let database = found.databases.iter().find(|database| database.name == native.catalog()).expect("the status names the database");
+    assert!(database.cut.as_ref().unwrap().position > Some(0));
+    assert!(found.memory_used_bytes > 0);
+    assert_eq!(found.memory_limit_bytes, 512 << 20);
     ok(unsafe { (abi().release)(status, &mut error) }, error);
 
     let mut session = 0;
@@ -114,8 +103,7 @@ fn an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_cl
     let app = b"ffi-test";
     let refused = unsafe {
         (abi().session_open)(
-            native.database, other.as_ptr(), other.len(), app.as_ptr(), app.len(),
-            0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error,
+            native.database, given(&other), given(&app), &mut session, &mut error,
         )
     };
     let refusal = diagnostic(refused, error);
@@ -124,16 +112,14 @@ fn an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_cl
 
     let empty_app = unsafe {
         (abi().session_open)(
-            native.database, native.name.as_ptr(), native.name.len(), b"".as_ptr(), 0,
-            0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error,
+            native.database, given(&native.name), NO_BYTES, &mut session, &mut error,
         )
     };
     incorrect(empty_app, error, "rtdb.ffi/invalid-argument");
 
     let empty_db = unsafe {
         (abi().session_open)(
-            native.database, b"".as_ptr(), 0, app.as_ptr(), app.len(),
-            0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error,
+            native.database, NO_BYTES, given(&app), &mut session, &mut error,
         )
     };
     incorrect(empty_db, error, "rtdb.ffi/invalid-argument");
@@ -142,22 +128,6 @@ fn an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_cl
     let mut fresh = 0;
     let closed = unsafe { (abi().operation_new)(native.session, &mut fresh, &mut error) };
     incorrect(closed, error, "rtdb.ffi/closed");
-}
-
-#[test]
-fn a_database_attached_again_by_name_serves_what_it_was_written() {
-    let name = {
-        let mut native = Native::open();
-        let operation = native.operation();
-        let insert = native.statement("INSERT INTO docs (_id, v) VALUES (1, 'kept')");
-        let (mut affected, mut error) = (0, 0);
-        ok(unsafe { (abi().statement_update)(insert, operation, &mut affected, &mut error) }, error);
-        native.name.clone()
-    };
-    let mut again = Native::attach(&name);
-    let operation = again.operation();
-    let read = again.statement("SELECT v FROM docs WHERE _id = 1");
-    assert_eq!(again.query_value(read, operation), rtdb_value::value::Value::Utf8("kept".into()));
 }
 
 #[test]
@@ -188,7 +158,7 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
         ("INSERT INTO docs (_id, v) VALUES (2, 'different')", 3),
     ] {
         ok(unsafe {
-            (abi().session_configure)(native.session, operation, std::ptr::null(), 0, rw.as_ptr(), rw.len(), &mut error)
+            (abi().session_configure)(native.session, operation, NO_BYTES, given(&rw), &mut error)
         }, error);
         let statement = native.statement(sql);
         ok(unsafe { (abi().statement_update)(statement, operation, &mut affected, &mut error) }, error);
@@ -200,98 +170,15 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
 
     let mut slice = RtdbSlice { data: std::ptr::null(), length: 0 };
     ok(unsafe { (abi().error_bytes)(result.diagnostic, &mut slice, &mut error) }, error);
-    let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
-        std::slice::from_raw_parts(slice.data, slice.length)
-    }).unwrap();
+    let decoded = rtdb_wire::error_codec::decode_anomaly(&told(slice).error.unwrap());
     assert_eq!(decoded.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
-    assert_eq!(decoded.code, decoded.kind.code(), "no code name crosses the ABI");
+    assert_eq!(decoded.code, decoded.kind.code(), "the typed error names no code: the message around it does");
     ok(unsafe { (abi().release)(result.diagnostic, &mut error) }, error);
 }
 
 #[test]
-fn a_principal_is_bound_to_its_region_and_a_session_retains_it() {
-    let native = Native::open_ephemeral();
-    let other = Native::open_ephemeral();
-    let mut error = 0;
-    let mut principal = 0;
-    let user = b"rtdb";
-    let app = b"ffi-test";
-    ok(unsafe { (abi().database_authenticate)(native.database, 0, std::ptr::null(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut principal, &mut error) }, error);
-    let name = native.name.as_bytes();
-    let mut session = 0;
-    let status = unsafe { (abi().session_open_as)(other.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), principal, &mut session, &mut error) };
-    incorrect(status, error, "rtdb.ffi/invalid-argument");
-    assert_eq!(session, 0);
-    ok(unsafe { (abi().session_open_as)(native.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), principal, &mut session, &mut error) }, error);
-    ok(unsafe { (abi().release)(principal, &mut error) }, error);
-
-    let mut identity = 0;
-    ok(unsafe { (abi().session_user_id)(session, &mut identity, &mut error) }, error);
-    let mut value = RtdbSlice { data: std::ptr::null(), length: 0 };
-    ok(unsafe { (abi().bytes)(identity, &mut value, &mut error) }, error);
-    assert_eq!(unsafe { std::slice::from_raw_parts(value.data, value.length) }, user);
-    ok(unsafe { (abi().release)(identity, &mut error) }, error);
-    ok(unsafe { (abi().close)(session, &mut error) }, error);
-    ok(unsafe { (abi().release)(session, &mut error) }, error);
-}
-
-#[test]
-fn a_supplied_root_name_cannot_open_an_ffi_session_in_either_world() {
-    let absent = Native::open_ephemeral();
-    let present = Native::open_ephemeral();
-    let name = present.name.as_bytes();
-    let app = b"ffi-test";
-    let user = b"rtdb";
-    let wire_refusal = |status, error| {
-        assert_eq!(status, 1);
-        let mut bytes = RtdbSlice { data: std::ptr::null(), length: 0 };
-        let mut inner_error = 0;
-        ok(unsafe { (abi().error_bytes)(error, &mut bytes, &mut inner_error) }, inner_error);
-        let data = unsafe { std::slice::from_raw_parts(bytes.data, bytes.length) }.to_vec();
-        ok(unsafe { (abi().release)(error, &mut inner_error) }, inner_error);
-        data
-    };
-
-    let mut replies = Vec::new();
-    for world in [&absent, &present] {
-        let region = Arc::clone(&handles::database(world.database).unwrap().0);
-        let before = region.catalog_lookup_count();
-        let (mut principal, mut error) = (0, 0);
-        let status = unsafe {
-            (abi().database_authenticate)(world.database, 1, user.as_ptr(), user.len(), std::ptr::null(), 0,
-                std::ptr::null(), 0, &mut principal, &mut error)
-        };
-        assert_eq!(principal, 0);
-        let authenticate = wire_refusal(status, error);
-
-        let (mut session, mut error) = (0, 0);
-        let status = unsafe {
-            (abi().session_open)(world.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 1,
-                user.as_ptr(), user.len(), std::ptr::null(), 0, &mut session, &mut error)
-        };
-        assert_eq!(session, 0);
-        replies.push((authenticate, wire_refusal(status, error)));
-        assert_eq!(region.catalog_lookup_count(), before);
-    }
-    assert_eq!(replies[0], replies[1]);
-    let refusal = rtdb_wire::error_codec::decode_error_bytes(&replies[0].0).unwrap();
-    assert_eq!(refusal.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-
-    let region = Arc::clone(&handles::database(present.database).unwrap().0);
-    let before = region.catalog_lookup_count();
-    let (mut session, mut error) = (0, 0);
-    ok(unsafe {
-        (abi().session_open)(present.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0,
-            std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error)
-    }, error);
-    assert_eq!(region.catalog_lookup_count(), before + 1);
-    ok(unsafe { (abi().close)(session, &mut error) }, error);
-    ok(unsafe { (abi().release)(session, &mut error) }, error);
-}
-
-#[test]
 fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_metadata() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = native.statement("SELECT ? AS a, ? AS b");
     let mut error = 0;
@@ -366,7 +253,7 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
         "échec",
     )
     .with_retry_after(std::time::Duration::from_millis(250));
-    let original = handles::diagnostic(anomaly);
+    let original = handles::diagnostic(anomaly.into());
     assert_ne!(original, 1);
     let mut retained = 0;
     let mut error = 0;
@@ -375,10 +262,8 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
     let mut slice = RtdbSlice { data: std::ptr::null(), length: 0 };
     ok(unsafe { (abi().error_bytes)(retained, &mut slice, &mut error) }, error);
     assert!(!slice.data.is_null());
-    let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
-        std::slice::from_raw_parts(slice.data, slice.length)
-    }).unwrap();
-    assert_eq!(decoded.code, decoded.kind.code(), "no code name crosses the ABI");
+    let decoded = rtdb_wire::error_codec::decode_anomaly(&told(slice).error.unwrap());
+    assert_eq!(decoded.code, decoded.kind.code(), "the typed error names no code: the message around it does");
     assert_eq!(decoded.message.as_deref(), Some("échec"));
     assert_eq!(decoded.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded(rtdb_value::error::Overload::Connections)));
     assert_eq!(decoded.retry_after(), Some(std::time::Duration::from_millis(250)));
@@ -386,86 +271,8 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
 
     // Emergency handle 1 decodes cleanly as typed ResourceExhausted protobuf bytes.
     ok(unsafe { (abi().error_bytes)(1, &mut slice, &mut error) }, error);
-    let emergency = rtdb_wire::error_codec::decode_error_bytes(unsafe {
-        std::slice::from_raw_parts(slice.data, slice.length)
-    }).unwrap();
+    let emergency = rtdb_wire::error_codec::decode_anomaly(&told(slice).error.unwrap());
     assert_eq!(emergency.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
-}
-
-#[test]
-fn documents_other_than_a_node_are_refused_before_node_resources_open() {
-    let document = |process: &str| format!("\
-deployment:
-  local:
-    directory: /var/lib/rtdb
-    trust: /var/lib/rtdb/trust.pem
-    identity: {{certificate: /var/lib/rtdb/node.pem, privateKey: /var/lib/rtdb/node.key}}
-    keepers: {{zones: [euw1-az1], quietMs: 1000}}
-    domain: local
-    keys: {{directory: /var/lib/rtdb/keys}}
-process:
-  {process}
-");
-    let node = document("node: {peer: '[::1]:0', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}");
-    let name = b"refused";
-    let attach = |config: &[u8]| {
-        let (mut database, mut error) = (42, 0);
-        let status = unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 1 << 20, &mut database, &mut error) };
-        assert_eq!((status, database), (1, 0));
-        let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
-        handles::release(error).unwrap();
-        diagnostic
-    };
-    let limited = node.replace("maxRecordBytes: 64", "maxRecordBytes: 64, memoryLimitBytes: 1");
-    let worker = document("worker: {peer: '[::1]:0'}");
-    let refused: [(&[u8], &str); 4] = [
-        (b"not a document", "configuration document"),
-        (br#"["--peer", "127.0.0.1:0"]"#, "configuration document"),
-        (limited.as_bytes(), "memoryLimitBytes"),
-        (worker.as_bytes(), "node process"),
-    ];
-    for (config, says) in refused {
-        let diagnostic = attach(config);
-        assert_eq!(diagnostic.error.code.name, "rtdb.ffi/invalid-argument");
-        assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains(says)), "{says}");
-    }
-}
-
-/// The cell the suite's regions join.
-/// `RTDB_FFI_CELL` names a JSON array of node configuration documents, one per issued identity, each naming its own listeners.
-/// Each open region holds one identity, so the array bounds how many regions can open concurrently.
-/// Each node fixture enables insecure local root on loopback.
-/// Attaching a fresh name creates a database whose birth grants tenant access to the local root account.
-struct Cell { free: std::sync::Mutex<Vec<String>>, returned: std::sync::Condvar }
-
-struct CellIdentity {
-    cell: &'static Cell,
-    configuration: String,
-}
-
-impl Drop for CellIdentity {
-    fn drop(&mut self) {
-        self.cell.free.lock().unwrap().push(std::mem::take(&mut self.configuration));
-        self.cell.returned.notify_one();
-    }
-}
-
-impl Cell {
-    fn get() -> &'static Self {
-        static CELL: std::sync::OnceLock<Cell> = std::sync::OnceLock::new();
-        CELL.get_or_init(|| {
-            let path = std::env::var("RTDB_FFI_CELL").expect("RTDB_FFI_CELL names the cell the ffi suite's regions join");
-            let identities: Vec<String> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-            assert!(!identities.is_empty(), "the cell issues the suite at least one identity");
-            Cell { free: std::sync::Mutex::new(identities), returned: std::sync::Condvar::new() }
-        })
-    }
-
-    fn take(&'static self) -> CellIdentity {
-        let free = self.free.lock().unwrap();
-        let mut free = self.returned.wait_while(free, |free| free.is_empty()).unwrap();
-        CellIdentity { cell: self, configuration: free.pop().unwrap() }
-    }
 }
 
 /// A database name no earlier run of the suite used.
@@ -476,32 +283,19 @@ fn fresh_name() -> String {
 }
 
 impl Native {
-    fn open() -> Self { Self::attach(&fresh_name()) }
-
     fn open_ephemeral() -> Self {
         let name = fresh_name();
         let app = b"ffi-test";
         let (mut database, mut session, mut error) = (0, 0, 0);
         ok(unsafe {
-            (abi().database_open_ephemeral)(name.as_ptr(), name.len(), 512 * 1024 * 1024, &mut database, &mut error)
+            (abi().database_open_ephemeral)(given(&name), 512 * 1024 * 1024, &mut database, &mut error)
         }, error);
         ok(unsafe {
-            (abi().session_open)(database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0, std::ptr::null(), 0,
-                std::ptr::null(), 0, &mut session, &mut error)
+            (abi().session_open)(database, given(&name), given(&app), &mut session, &mut error)
         }, error);
-        Self { database, session, retained: Vec::new(), name, _identity: None }
+        Self { database, session, retained: Vec::new(), name }
     }
 
-    fn attach(name: &str) -> Self {
-        let identity = Cell::get().take();
-        let config = identity.configuration.as_bytes();
-        let (mut database, mut error) = (0, 0);
-        ok(unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, &mut database, &mut error) }, error);
-        let mut native = Self { database, session: 0, retained: Vec::new(), name: name.to_owned(), _identity: Some(identity) };
-        let app = b"ffi-test";
-        ok(unsafe { (abi().session_open)(database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut native.session, &mut error) }, error);
-        native
-    }
     /// The catalog name the node attached this database under.
     fn catalog(&self) -> String { handles::database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
     /// Reopens the same database as its tenant with an explicit configured grant.
@@ -531,17 +325,14 @@ impl Native {
     }
     fn statement(&mut self, sql: &str) -> u64 {
         let mut out = 0; let mut error = 0;
-        ok(unsafe { (abi().statement_new)(self.session, sql.as_ptr(), sql.len(), 0, &mut out, &mut error) }, error); self.retained.push(out); out
+        ok(unsafe { (abi().statement_new)(self.session, given(&sql), 0, &mut out, &mut error) }, error); self.retained.push(out); out
     }
     fn set_sql(&self, statement: u64, sql: &str) {
         let mut error = 0;
-        ok(unsafe { (abi().statement_set_sql)(statement, sql.as_ptr(), sql.len(), &mut error) }, error);
+        ok(unsafe { (abi().statement_set_sql)(statement, given(&sql), &mut error) }, error);
     }
     fn memory_used(&self) -> usize {
-        let mut used = 0;
-        let mut error = 0;
-        ok(unsafe { (abi().memory_used)(self.database, &mut used, &mut error) }, error);
-        used
+        handles::database(self.database).unwrap().0.memory().used_bytes()
     }
     fn query(&mut self, statement: u64, operation: u64) -> u64 {
         let mut out = 0; let mut error = 0;
@@ -562,33 +353,6 @@ impl Native {
     }
 }
 
-#[test]
-fn native_attach_returns_the_scope_of_the_open_database() {
-    let name = fresh_name();
-    let identity = Cell::get().take();
-    let config = identity.configuration.as_bytes();
-    let (mut database, mut scope, mut error) = (0, 0, 0);
-    ok(unsafe {
-        (abi().database_attach_scoped)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024,
-            &mut database, &mut scope, &mut error)
-    }, error);
-    let native = Native { database, session: 0, retained: vec![scope], name, _identity: Some(identity) };
-    let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
-    ok(unsafe { (abi().bytes)(scope, &mut view, &mut error) }, error);
-    let scope_json: serde_json::Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(view.data, view.length) }).unwrap();
-    let id = scope_json["ref"]["database_id"].as_str().unwrap().replace('-', "");
-    assert_eq!(native.catalog(), id);
-    assert_eq!(scope_json["ref"]["writer_epoch"].as_u64(), Some(2));
-    assert!(scope_json["pool"].as_str().is_some_and(|pool| !pool.is_empty()));
-    assert!(scope_json["cell"].as_str().is_some_and(|cell| !cell.is_empty()));
-    let mut from_handle = 0;
-    ok(unsafe { (abi().database_serving_scope)(native.database, &mut from_handle, &mut error) }, error);
-    let mut handle_view = RtdbSlice { data: std::ptr::null(), length: 0 };
-    ok(unsafe { (abi().bytes)(from_handle, &mut handle_view, &mut error) }, error);
-    let same_scope: serde_json::Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(handle_view.data, handle_view.length) }).unwrap();
-    assert_eq!(same_scope, scope_json);
-    ok(unsafe { (abi().release)(from_handle, &mut error) }, error);
-}
 impl Drop for Native {
     fn drop(&mut self) {
         for handle in self.retained.drain(..).rev() { let _ = handles::release(handle); }
@@ -600,7 +364,7 @@ impl Drop for Native {
 fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers() {
     use rtdb_auth::{Right, RightSet};
 
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let sql = "SELECT _valid_from,_valid_time FROM pg_catalog.pg_namespace LIMIT 1";
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
@@ -659,7 +423,7 @@ fn a_c_cursor_whose_batch_was_lost_answers_its_error_and_never_the_end() {
 
 #[test]
 fn c_cursor_close_orders_with_publication_of_prepared_arrow_owners() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = handles::statement(native.statement("SELECT 1 AS v")).unwrap();
     let token = handles::cancellation(operation, &statement.session).unwrap();
@@ -739,7 +503,7 @@ fn c_cursor_rechecks_the_producing_attachment_before_arrow_release() {
 
 #[test]
 fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_reject() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();
@@ -776,7 +540,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
 
 #[test]
 fn released_ids_are_rejected_and_retained_ids_are_independent() {
-    let first = handles::diagnostic(invalid("first"));
+    let first = handles::diagnostic(invalid("first").into());
     assert_ne!(first, 1);
     let second = handles::insert(handles::get(first).unwrap()).unwrap();
     handles::release(first).unwrap();
@@ -784,8 +548,8 @@ fn released_ids_are_rejected_and_retained_ids_are_independent() {
     assert!(handles::release(first).is_err());
     assert!(matches!(handles::get(second), Ok(Handle::Error(_))));
     handles::release(second).unwrap();
-    let third = handles::diagnostic(invalid("third"));
-    assert!(third > second); handles::release(third).unwrap();
+    let third = handles::diagnostic(invalid("third").into());
+    assert_ne!(third, second); assert_ne!(third, first); handles::release(third).unwrap();
 }
 
 #[test]
@@ -903,7 +667,7 @@ fn c_data_bind_applies_record_slice_before_validating_child_nullability() {
     let field = Field::new("", nested.data_type().clone(), false);
     let schema = Schema::new(vec![field.clone()]);
     let records = StructArray::new(vec![field].into(), vec![Arc::new(nested)], Some(validity)).into_data();
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = native.statement("SELECT ? AS value");
     let mut error = 0;
@@ -954,7 +718,7 @@ fn c_data_bind_applies_independent_nested_struct_slices() {
         (Arc::new(list), Value::list(vec![value]), true),
         (Arc::new(map), Value::Map { entries: vec![(Value::I64(11), Value::I64(42))], sorted: false }, true),
     ];
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = native.statement("SELECT ? AS value");
     let mut error = 0;
@@ -1062,7 +826,7 @@ fn admitted_argument_types_cannot_be_attached_to_different_decimal_metadata() {
 
 #[test]
 fn adbc_unsigned_parameter_buffers_execute_as_signed_and_preserve_typed_nulls() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let handle = native.statement("SELECT ? AS value");
     let statement = handles::statement(handle).unwrap();
@@ -1085,7 +849,7 @@ fn adbc_unsigned_parameter_buffers_execute_as_signed_and_preserve_typed_nulls() 
 
 #[test]
 fn adbc_unsigned_bulk_documents_admit_ids_before_submission() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let handle = native.statement("SELECT 1");
     let statement = handles::statement(handle).unwrap();
@@ -1110,7 +874,7 @@ fn adbc_unsigned_bulk_documents_admit_ids_before_submission() {
 #[test]
 fn adbc_embedded_vectors_stay_typed_from_bulk_ingest_through_bound_top_k() {
     use arrow_array::{FixedSizeListArray, Float32Array, Float64Array, StringArray};
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let handle = native.statement("SELECT 1");
     let operation = native.operation();
     let statement = handles::statement(handle).unwrap();
@@ -1383,7 +1147,7 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
 
 #[test]
 fn adbc_set_query_rejection_has_no_side_effect_and_show_schema_requires_prepare() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();
@@ -1416,10 +1180,10 @@ fn adbc_prepared_query_used_as_an_update_refuses_its_kind_even_if_cancelled() {
 }
 
 #[test]
-fn a_cancelled_write_may_have_applied() {
+fn a_write_that_was_cancelled_before_it_began_is_refused_and_the_database_goes_on() {
     use rtdb_value::error::{Kind, InterruptedKind, OutcomeEffect};
 
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let insert = native.statement("INSERT INTO docs (_id) VALUES (1)");
     let mut error = 0;
@@ -1427,15 +1191,51 @@ fn a_cancelled_write_may_have_applied() {
     ok(unsafe { (abi().cancel)(operation, &mut error) }, error);
     let mut affected = 0;
     let status = unsafe { (abi().statement_update)(insert, operation, &mut affected, &mut error) };
+    assert_eq!(status, 1);
     let cancelled = diagnostic(status, error);
     assert_eq!(cancelled.kind, Kind::Interrupted(InterruptedKind::Cancelled));
-    assert_eq!(cancelled.effect(), OutcomeEffect::MayHaveApplied);
-    assert_eq!(super::cancelled().effect(), OutcomeEffect::NotApplied);
+    assert_eq!(cancelled.effect(), OutcomeEffect::NotApplied);
+    assert_eq!(super::cancelled_at(WriteState::MaybeHeld).effect(), OutcomeEffect::MayHaveApplied);
+    let operation = native.operation();
+    ok(unsafe { (abi().statement_update)(insert, operation, &mut affected, &mut error) }, error);
+}
+
+#[test]
+fn a_write_in_doubt_stops_the_database_and_leaves_close_release_and_its_error() {
+    let mut native = Native::open_ephemeral();
+    let operation = native.operation();
+    let statement = native.statement("SELECT 1 AS v");
+    let region = Arc::clone(&handles::database(native.database).unwrap().0);
+    let doubt = region.writes(|| Err::<(), _>(super::cancelled_at(WriteState::MaybeHeld))).unwrap_err();
+    assert_eq!(doubt.status, fault::Status::Unknown);
+    let error_handle = handles::diagnostic(doubt);
+
+    let (mut out, mut error) = (0, 0);
+    let stopped = |status: i32, error: u64| {
+        assert_eq!(status, 3);
+        assert_eq!(diagnostic(status, error).code.name, "session_stopped");
+    };
+    let status = unsafe { (abi().statement_query)(statement, operation, &mut out, &mut error) };
+    stopped(status, error);
+    let status = unsafe { (abi().database_status)(native.database, &mut out, &mut error) };
+    stopped(status, error);
+    let status = unsafe { (abi().cancel)(operation, &mut error) };
+    stopped(status, error);
+    let status = unsafe { (abi().retain)(native.session, &mut out, &mut error) };
+    stopped(status, error);
+
+    let mut slice = NO_BYTES;
+    ok(unsafe { (abi().error_bytes)(error_handle, &mut slice, &mut error) }, error);
+    assert_eq!(told(slice).status, 2);
+    ok(unsafe { (abi().release)(error_handle, &mut error) }, error);
+    ok(unsafe { (abi().close)(statement, &mut error) }, error);
+    ok(unsafe { (abi().close)(native.database, &mut error) }, error);
+    ok(unsafe { (abi().release)(statement, &mut error) }, error);
 }
 
 #[test]
 fn adbc_dml_accepts_multiple_bound_rows_while_query_and_set_require_one() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let batch = RecordBatch::try_new(
         Arc::new(Schema::new(vec![Field::new("", DataType::Int64, false)])),
@@ -1474,7 +1274,7 @@ fn adbc_dml_accepts_multiple_bound_rows_while_query_and_set_require_one() {
 
 #[test]
 fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_installed() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = native.statement("SELECT ? AS value");
     let mut error = 0;
@@ -1492,15 +1292,15 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
         ("SHOW TIME ZONE; SELECT 1", "rtdb.sql/sql-error"),
         ("DISCARD ALL", "rtdb.ffi/not-a-query"),
     ] {
-        let status = unsafe { (abi().statement_set_sql)(statement, sql.as_ptr(), sql.len(), &mut error) };
+        let status = unsafe { (abi().statement_set_sql)(statement, given(&sql), &mut error) };
         incorrect(status, error, code);
     }
     for sql in ["BEGIN", "START TRANSACTION", "BEGIN READ ONLY", "COMMIT", "COMMIT SYNC", "ROLLBACK"] {
         let mut rejected = u64::MAX;
-        let status = unsafe { (abi().statement_new)(native.session, sql.as_ptr(), sql.len(), 0, &mut rejected, &mut error) };
+        let status = unsafe { (abi().statement_new)(native.session, given(&sql), 0, &mut rejected, &mut error) };
         assert_eq!(rejected, 0);
         incorrect(status, error, "rtdb.ffi/tx-control-as-sql");
-        let status = unsafe { (abi().statement_set_sql)(statement, sql.as_ptr(), sql.len(), &mut error) };
+        let status = unsafe { (abi().statement_set_sql)(statement, given(&sql), &mut error) };
         incorrect(status, error, "rtdb.ffi/tx-control-as-sql");
     }
 
@@ -1535,7 +1335,7 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
 
 #[test]
 fn adbc_set_and_show_round_trip_after_the_caller_releases_the_sql() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = native.statement("");
     let mut error = 0;
@@ -1567,7 +1367,7 @@ fn adbc_set_and_show_round_trip_after_the_caller_releases_the_sql() {
 
 #[test]
 fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = native.statement("SELECT COALESCE(?, CAST(42 AS BIGINT)) AS typed_value, ? AS unspecified_value");
     let mut error = 0;
@@ -1638,7 +1438,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
 
 #[test]
 fn adbc_prepared_dml_schema_returns_no_result_fields_without_a_read_context() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let statement = native.statement("INSERT INTO docs (_id) VALUES (?)");
     let mut error = 0;
@@ -1659,7 +1459,7 @@ fn adbc_prepared_dml_schema_returns_no_result_fields_without_a_read_context() {
 
 #[test]
 fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let current_sql = "SHOW application_name";
     let replacement_sql = "SELECT 1";
@@ -1686,7 +1486,7 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
     let under_pressure = native.memory_used();
     assert_eq!(memory.limit_bytes() - under_pressure, lexical_peak - 1);
     let mut error = 0;
-    let status = unsafe { (abi().statement_set_sql)(statement, replacement_sql.as_ptr(), replacement_sql.len(), &mut error) };
+    let status = unsafe { (abi().statement_set_sql)(statement, given(&replacement_sql), &mut error) };
     memory_exhausted(status, error);
     assert_eq!(native.memory_used(), under_pressure);
     drop(pressure);
@@ -1713,7 +1513,7 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
     let mut bulk_bytes = None;
     for target in ["items", "public.items", ignored_prefix.as_str()] {
         let mut bulk = 0;
-        ok(unsafe { (abi().statement_new)(native.session, target.as_ptr(), target.len(), 1, &mut bulk, &mut error) }, error);
+        ok(unsafe { (abi().statement_new)(native.session, given(&target), 1, &mut bulk, &mut error) }, error);
         let retained = native.memory_used() - bulk_baseline;
         assert_eq!(*bulk_bytes.get_or_insert(retained), retained);
         ok(unsafe { (abi().close)(bulk, &mut error) }, error);
@@ -1727,7 +1527,7 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
 fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
     use rtdb_auth::{Right, RightSet};
 
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     native.admit_session_rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected));
     let session = handles::session(native.session).unwrap();
     let operation = native.operation();
@@ -1759,7 +1559,7 @@ fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
 
 #[test]
 fn concurrent_close_cancels_admitted_work_before_joining() {
-    let native = Native::open();
+    let native = Native::open_ephemeral();
     let region = Arc::clone(&handles::database(native.database).unwrap().0);
     let waiting = Arc::clone(&region); let barrier = Arc::new(Barrier::new(2)); let entered = Arc::clone(&barrier);
     let thread = std::thread::spawn(move || {
@@ -1773,7 +1573,7 @@ fn concurrent_close_cancels_admitted_work_before_joining() {
 
 #[test]
 fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let handle = native.statement("SET TIME ZONE CASE WHEN CARDINALITY(?) = 3 THEN 'Europe/Paris' ELSE 'UTC' END");
     let statement = handles::statement(handle).unwrap();
@@ -1793,7 +1593,7 @@ fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
 
 #[test]
 fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_key() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let mut error = 0;
 
@@ -1817,8 +1617,8 @@ fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_ke
     ok(unsafe {
         (abi().session_configure)(
             native.session, operation,
-            settings.as_ptr(), settings.len(),
-            rw_keyed.as_ptr(), rw_keyed.len(),
+            given(&settings),
+            given(&rw_keyed),
             &mut error,
         )
     }, error);
@@ -1833,8 +1633,8 @@ fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_ke
     let refused = unsafe {
         (abi().session_configure)(
             native.session, operation,
-            std::ptr::null(), 0,
-            ro.as_ptr(), ro.len(),
+            NO_BYTES,
+            given(&ro),
             &mut error,
         )
     };
@@ -1842,9 +1642,7 @@ fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_ke
     let mut slice = RtdbSlice { data: std::ptr::null(), length: 0 };
     let mut read_error = 0;
     ok(unsafe { (abi().error_bytes)(error, &mut slice, &mut read_error) }, read_error);
-    let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
-        std::slice::from_raw_parts(slice.data, slice.length)
-    }).unwrap();
+    let decoded = rtdb_wire::error_codec::decode_anomaly(&told(slice).error.unwrap());
     ok(unsafe { (abi().release)(error, &mut read_error) }, read_error);
     error = 0;
     assert_eq!(decoded.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::TransactionCharacteristicsFixed)
@@ -1854,10 +1652,8 @@ fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_ke
     let mut info_handle = 0;
     ok(unsafe { (abi().session_driver_info)(native.session, &mut info_handle, &mut error) }, error);
     ok(unsafe { (abi().bytes)(info_handle, &mut slice, &mut error) }, error);
-    let info: serde_json::Value = serde_json::from_slice(unsafe {
-        std::slice::from_raw_parts(slice.data, slice.length)
-    }).unwrap();
-    assert_eq!(info["server_name"], "RTDB");
+    let info = wire::DriverInfo::decode(unsafe { std::slice::from_raw_parts(slice.data, slice.length) }).unwrap();
+    assert_eq!(info.server_name, "RTDB");
     ok(unsafe { (abi().release)(info_handle, &mut error) }, error);
 }
 
@@ -1867,30 +1663,14 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
         .name("small-host-stack".into())
         .stack_size(512 * 1024)
         .spawn(|| {
-            let identity = Cell::get().take();
-            let config = identity.configuration.as_bytes();
-            let name = fresh_name();
-            let app = b"constrained-stack";
-            let (mut database, mut error) = (0, 0);
-            ok(unsafe {
-                (abi().database_attach)(
-                    config.as_ptr(), config.len(), name.as_ptr(), name.len(), 256 * 1024 * 1024,
-                    &mut database, &mut error,
-                )
-            }, error);
-            let mut native = Native { database, session: 0, retained: Vec::new(), name, _identity: Some(identity) };
-            ok(unsafe {
-                (abi().session_open)(
-                    database, native.name.as_ptr(), native.name.len(), app.as_ptr(), app.len(),
-                    0, std::ptr::null(), 0, std::ptr::null(), 0, &mut native.session, &mut error,
-                )
-            }, error);
+            let mut native = Native::open_ephemeral();
+            let (database, mut error) = (native.database, 0);
             let session = native.session;
             let operation = native.operation();
 
             let insert_sql = b"INSERT INTO docs (_id, v) VALUES (1, 'ok')";
             let (mut insert_stmt, mut affected) = (0, 0i64);
-            ok(unsafe { (abi().statement_new)(session, insert_sql.as_ptr(), insert_sql.len(), 0, &mut insert_stmt, &mut error) }, error);
+            ok(unsafe { (abi().statement_new)(session, given(&insert_sql), 0, &mut insert_stmt, &mut error) }, error);
             native.retained.push(insert_stmt);
             ok(unsafe { (abi().statement_update)(insert_stmt, operation, &mut affected, &mut error) }, error);
             ok(unsafe { (abi().close)(insert_stmt, &mut error) }, error);
@@ -1899,7 +1679,7 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
             let (mut statement, mut cursor, mut present) = (0, 0, 0u32);
             let mut array = FFI_ArrowArray::empty();
             let mut schema = FFI_ArrowSchema::empty();
-            ok(unsafe { (abi().statement_new)(session, sql.as_ptr(), sql.len(), 0, &mut statement, &mut error) }, error);
+            ok(unsafe { (abi().statement_new)(session, given(&sql), 0, &mut statement, &mut error) }, error);
             native.retained.push(statement);
             ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
             ok(unsafe { (abi().statement_query)(statement, operation, &mut cursor, &mut error) }, error);
@@ -1920,7 +1700,7 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
 
 #[test]
 fn an_idle_cursor_that_must_go_answers_why_and_its_region_forgets_it() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();

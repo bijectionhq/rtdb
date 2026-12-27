@@ -170,7 +170,6 @@ fn prepare_export_schema<'a>(
     })
 }
 
-#[cfg(test)]
 pub(crate) fn export_batch(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<(FFI_ArrowArray, FFI_ArrowSchema)> {
     let schema = Arc::clone(batch.schema());
     export_declared_batch(rtdb_columnar::conform_batch(batch, &schema, memory)?, memory)
@@ -468,19 +467,8 @@ pub(crate) unsafe fn import_retained_arguments(array: &mut FFI_ArrowArray, schem
 unsafe fn import_arguments_with_lifetime(
     array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>, retain: bool,
 ) -> Result<BoundArguments> {
-    if array.release.is_none() || schema.release.is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
-    // SAFETY: the caller's contract, and the schema is not released.
-    let schema_charge = memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)?;
-    let array = std::mem::replace(array, FFI_ArrowArray::empty());
-    let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
-    // SAFETY: as above. The schema is ours until it is dropped.
-    let native_schema = Arc::new(unsafe { import_foreign_schema(&schema) }?);
-    // SAFETY: the array is ours now, and the caller says that this schema describes it.
-    let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
-    let imported = normalize_foreign_rows(imported)?;
-    imported.validate_full().map_err(arrow_error)?;
-    let array = StructArray::from(imported);
-    if array.null_count() > 0 { return Err(super::invalid("The bound record batch may not contain null rows")); }
+    // SAFETY: the caller's contract.
+    let ImportedRows { schema: native_schema, rows: array, charge: schema_charge } = unsafe { import_rows(array, schema, memory) }?;
     let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&native_schema), array.columns(), memory)?;
     let options = RecordBatchOptions::new().with_row_count(Some(array.len()));
     let batch = if retain {
@@ -502,6 +490,30 @@ unsafe fn import_arguments_with_lifetime(
     };
     drop(array);
     Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: schema_charge })
+}
+
+/// Checked rows that still use the producer's buffers.
+pub(crate) struct ImportedRows { pub schema: Arc<Schema>, pub rows: StructArray, pub charge: Arc<MemoryReservation> }
+
+/// Takes both structures, unless either was released before.
+///
+/// # Safety
+/// As for [`import_arguments`].
+pub(crate) unsafe fn import_rows(array: &mut FFI_ArrowArray, schema: &mut FFI_ArrowSchema, memory: &Arc<MemoryBudget>) -> Result<ImportedRows> {
+    if array.release.is_none() || schema.release.is_none() { return Err(super::invalid("Arrow bind inputs have already been released")); }
+    // SAFETY: the caller's contract, and the schema is not released.
+    let charge = memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)?;
+    let array = std::mem::replace(array, FFI_ArrowArray::empty());
+    let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
+    // SAFETY: as above. The schema is ours until it is dropped.
+    let native_schema = Arc::new(unsafe { import_foreign_schema(&schema) }?);
+    // SAFETY: the array is ours now, and the caller says that this schema describes it.
+    let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
+    let imported = normalize_foreign_rows(imported)?;
+    imported.validate_full().map_err(arrow_error)?;
+    let rows = StructArray::from(imported);
+    if rows.null_count() > 0 { return Err(super::invalid("The bound record batch may not contain null rows")); }
+    Ok(ImportedRows { schema: native_schema, rows, charge })
 }
 
 fn normalize_foreign_rows(data: ArrayData) -> Result<ArrayData> {

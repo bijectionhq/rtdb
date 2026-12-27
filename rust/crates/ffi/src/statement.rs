@@ -265,6 +265,8 @@ impl StatementHandle {
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
                     let arguments = state.bound.as_ref().map(|bound| bound.arguments.clone());
                     let write = session.state_mut().schedule_uploaded_dml(prepared, arguments, false)?;
+                    // Nothing has been sent yet, so the write of a call that was cancelled by now is no doubt.
+                    if token.is_cancelled() { return Err(super::cancelled()); }
                     token.run_until_cancelled(write).await.ok_or_else(|| super::cancelled_at(WriteState::MaybeHeld))??;
                     Ok(-1)
                 }
@@ -283,6 +285,7 @@ impl StatementHandle {
                 }
                 Source::Show { .. } => Err(Anomaly::from_code(crate::errors::NOT_AN_UPDATE, "Statement is not an update")),
                 Source::Bulk { schema, table, .. } => {
+                    if token.is_cancelled() { return Err(super::cancelled()); }
                     let Some(bound) = state.bound.take() else { return Ok(0); };
                     let count = i64::try_from(bound.arguments.row_count()).map_err(|_| super::invalid("Bulk row count exceeds i64"))?;
                     let page = bound.arguments.single_page()

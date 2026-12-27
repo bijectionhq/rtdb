@@ -1,81 +1,237 @@
+//! The process's table of handles.
+//!
+//! A handle names a slot of the table, the generation of that slot and this library. Releasing one ends its generation, so
+//! it never names a later object.
 #![forbid(unsafe_code)]
 
-use std::{collections::BTreeMap, sync::{Arc, LazyLock, atomic::{AtomicU64, Ordering}}};
+use std::sync::{Arc, LazyLock};
 use parking_lot::Mutex;
+use prost::Message as _;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{diagnostic::RetainedAnomaly, ipc::funded::RetainedBytes};
+use rtdb_format::ipc::funded::RetainedBytes;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
-use crate::{auth::{DeviceHandle, PrincipalHandle}, region::DatabaseHandle, statement::{CursorHandle, SessionHandle, StatementHandle}};
+use crate::{
+    durable::{Durable, DurableHandle, TypedCursor, Write}, errors, fault::{Answer, Fault, Standing, Status}, region::DatabaseHandle,
+    statement::{CursorHandle, SessionHandle, StatementHandle}, wire,
+};
 
-pub(crate) struct Diagnostic { pub error: RetainedAnomaly, pub wire: RetainedBytes }
-pub(crate) struct NativeBytes { pub value: RetainedBytes, pub memory: Arc<MemoryBudget> }
+pub(crate) struct Diagnostic { #[cfg(test)] pub error: Anomaly, pub wire: RetainedBytes }
+/// Bytes that a slot gave. They keep the standing of the database they came from.
+pub(crate) struct NativeBytes { pub value: RetainedBytes, pub memory: Arc<MemoryBudget>, pub standing: Arc<Standing> }
 pub(crate) struct OperationToken { pub token: CancellationToken, pub session: Arc<SessionHandle>, pub _reservation: Arc<MemoryReservation> }
 impl Drop for OperationToken { fn drop(&mut self) { self.token.cancel(); } }
 
 #[derive(Clone)]
 pub(crate) enum Handle {
-    Database(Arc<DatabaseHandle>), Session(Arc<SessionHandle>), Statement(Arc<StatementHandle>),
-    Cursor(Arc<CursorHandle>), Cancellation(Arc<OperationToken>), Error(Arc<Diagnostic>), Bytes(Arc<NativeBytes>),
-    Principal(Arc<PrincipalHandle>), Device(Arc<DeviceHandle>),
+    Database(Arc<DatabaseHandle>), Durable(Arc<DurableHandle>), Session(Arc<SessionHandle>), Statement(Arc<StatementHandle>),
+    Cursor(Arc<CursorHandle>), TypedCursor(Arc<TypedCursor>), Write(Arc<Write>), Cancellation(Arc<OperationToken>),
+    Error(Arc<Diagnostic>), Bytes(Arc<NativeBytes>),
 }
 impl Handle {
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> {
         match self {
-            Self::Database(value) => value.0.memory(), Self::Session(value) => value.region.memory(),
-            Self::Statement(value) => value.session.region.memory(), Self::Cursor(value) => value.region.memory(),
-            Self::Cancellation(value) => value.session.region.memory(), Self::Error(_) => &ERROR_MEMORY, Self::Bytes(value) => &value.memory,
-            Self::Principal(value) => &value.memory, Self::Device(value) => &value.memory,
+            Self::Database(value) => value.0.memory(), Self::Durable(value) => value.0.memory(),
+            Self::Session(value) => value.region.memory(), Self::Statement(value) => value.session.region.memory(),
+            Self::Cursor(value) => value.region.memory(), Self::TypedCursor(value) => value.durable().memory(),
+            Self::Write(value) => value.durable().memory(), Self::Cancellation(value) => value.session.region.memory(),
+            Self::Error(_) => &ERROR_MEMORY, Self::Bytes(value) => &value.memory,
+        }
+    }
+    /// An error outlives the database it tells of, also after that stopped.
+    fn standing(&self) -> Option<&Standing> {
+        match self {
+            Self::Database(value) => Some(value.0.standing()), Self::Durable(value) => Some(value.0.standing()),
+            Self::Session(value) => Some(value.region.standing()), Self::Statement(value) => Some(value.session.region.standing()),
+            Self::Cursor(value) => Some(value.region.standing()), Self::TypedCursor(value) => Some(value.durable().standing()),
+            Self::Write(value) => Some(value.durable().standing()), Self::Cancellation(value) => Some(value.session.region.standing()),
+            Self::Error(_) => None, Self::Bytes(value) => Some(&value.standing),
+        }
+    }
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Database(_) => "an ephemeral database", Self::Durable(_) => "a database of a directory", Self::Session(_) => "a session",
+            Self::Statement(_) => "a statement", Self::Cursor(_) | Self::TypedCursor(_) => "a cursor", Self::Write(_) => "a write",
+            Self::Cancellation(_) => "an operation", Self::Error(_) => "an error", Self::Bytes(_) => "a byte value",
         }
     }
 }
-struct Entry { value: Handle, _reservation: Arc<MemoryReservation> }
-static REGISTRY: LazyLock<Mutex<BTreeMap<u64, Entry>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
-static NEXT: AtomicU64 = AtomicU64::new(2);
+
+/// The handles that a process holds at most, beside those of its errors.
+pub(crate) const MAX_LIVE: usize = 1 << 18;
+/// The library that issued a handle, in its highest byte.
+const LIBRARY: u64 = 0xDB;
+const LAST_GENERATION: u32 = (1 << 24) - 1;
+
+pub(crate) struct Entry { value: Handle, _reservation: Arc<MemoryReservation> }
+struct Slot { generation: u32, entry: Option<Entry> }
+#[derive(Default)]
+struct Registry { slots: Vec<Slot>, free: Vec<u32>, live: usize }
+static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
 static ERROR_MEMORY: LazyLock<Arc<MemoryBudget>> = LazyLock::new(|| MemoryBudget::new(16 * 1024 * 1024));
 
-pub(crate) fn insert(value: Handle) -> Result<u64> {
-    let reservation = value.memory().reserve(std::mem::size_of::<Entry>() + 512)?;
-    let id = NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| next.checked_add(1)).map_err(|_| super::invalid("Opaque handle identity space is exhausted"))?;
-    REGISTRY.lock().insert(id, Entry { value, _reservation: reservation });
-    Ok(id)
+fn compose(generation: u32, index: u32) -> u64 { LIBRARY << 56 | u64::from(generation) << 32 | u64::from(index) }
+
+impl Registry {
+    fn place(&mut self, entry: Entry) -> Option<u64> {
+        let index = match self.free.pop() {
+            Some(index) => index,
+            None => {
+                let index = u32::try_from(self.slots.len()).ok()?;
+                self.slots.push(Slot { generation: 1, entry: None });
+                index
+            }
+        };
+        let slot = self.slots.get_mut(index as usize)?;
+        slot.entry = Some(entry);
+        Some(compose(slot.generation, index))
+    }
+    fn held(&mut self, id: u64) -> Answer<&mut Slot> {
+        if id <= 1 { return Err(Fault::refused(errors::INVALID_HANDLE, "The number names no object")); }
+        if id >> 56 != LIBRARY { return Err(Fault::refused(errors::FOREIGN_HANDLE, "Another library issued the handle")); }
+        let generation = (id >> 32) as u32 & LAST_GENERATION;
+        self.slots.get_mut(id as u32 as usize).filter(|slot| slot.generation == generation && slot.entry.is_some())
+            .ok_or_else(|| Fault::refused(errors::STALE_HANDLE, "The handle was released, or never issued"))
+    }
+    fn take(&mut self, id: u64) -> Answer<Option<Entry>> {
+        let slot = self.held(id)?;
+        let entry = slot.entry.take();
+        let last = slot.generation == LAST_GENERATION;
+        if !last { slot.generation += 1; self.free.push(id as u32); }
+        if !matches!(&entry, Some(Entry { value: Handle::Error(_), .. })) { self.live -= 1; }
+        Ok(entry)
+    }
 }
-pub(crate) fn get(id: u64) -> Result<Handle> {
-    REGISTRY.lock().get(&id).map(|entry| entry.value.clone()).ok_or_else(|| super::invalid("Handle has been released or was never issued"))
+
+/// Room for one handle, taken before the work whose result it names. So no work is lost for want of a handle.
+pub(crate) struct Room { reservation: Arc<MemoryReservation>, counted: Counted }
+struct Counted(bool);
+impl Drop for Counted { fn drop(&mut self) { if self.0 { REGISTRY.lock().live -= 1; } } }
+impl Room {
+    pub(crate) fn take(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let reservation = memory.reserve(std::mem::size_of::<Entry>() + 512)?;
+        let mut registry = REGISTRY.lock();
+        if registry.live >= MAX_LIVE { return Err(Anomaly::from_code(errors::HANDLE_LIMIT, "The process holds as many handles as it may")); }
+        registry.live += 1;
+        Ok(Self { reservation, counted: Counted(true) })
+    }
+    pub(crate) fn fill(mut self, value: Handle) -> Result<u64> {
+        let entry = Entry { value, _reservation: Arc::clone(&self.reservation) };
+        let placed = REGISTRY.lock().place(entry);
+        let id = placed.ok_or_else(|| Anomaly::from_code(errors::HANDLE_LIMIT, "Every handle has been used"))?;
+        // The entry counts now, until its release.
+        self.counted.0 = false;
+        Ok(id)
+    }
 }
-pub(crate) fn release(id: u64) -> Result<()> {
+
+pub(crate) fn insert(value: Handle) -> Result<u64> { Room::take(value.memory())?.fill(value) }
+/// The object of a handle, also of a database that has stopped.
+pub(crate) fn any(id: u64) -> Answer<Handle> {
+    let mut registry = REGISTRY.lock();
+    registry.held(id)?.entry.as_ref().map(|entry| entry.value.clone())
+        .ok_or_else(|| Fault::refused(errors::STALE_HANDLE, "The handle was released"))
+}
+/// The object of a handle, unless its database has stopped.
+pub(crate) fn get(id: u64) -> Answer<Handle> {
+    let value = any(id)?;
+    if let Some(standing) = value.standing() { standing.check()?; }
+    Ok(value)
+}
+pub(crate) fn release(id: u64) -> Answer<()> {
     if id == 0 || id == 1 { return Ok(()); }
-    let removed = REGISTRY.lock().remove(&id).ok_or_else(|| super::invalid("Handle has already been released"))?;
+    let removed = REGISTRY.lock().take(id)?;
+    // Outside the table's lock: the object may close a database here.
     drop(removed);
     Ok(())
 }
+
+fn encode(status: Status, anomaly: &Anomaly, detail: crate::fault::Detail) -> Vec<u8> {
+    wire::Error {
+        status: status as u32,
+        code: anomaly.code.name.to_owned(),
+        error: Some(rtdb_wire::error_codec::encode_anomaly(anomaly)),
+        refusal: detail.refusal,
+        refusal_site: detail.site.map(i32::from),
+        settlement_key: detail.settlement_key,
+    }.encode_to_vec()
+}
 static EMERGENCY_ERROR_BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    let anomaly = Anomaly::from_code(
-        crate::errors::DIAGNOSTIC_BUDGET,
-        "The bounded diagnostic budget is exhausted",
-    );
-    rtdb_wire::error_codec::encode_error_bytes(&anomaly)
+    let anomaly = Anomaly::from_code(errors::DIAGNOSTIC_BUDGET, "The bounded diagnostic budget is exhausted");
+    encode(Status::Refused, &anomaly, Default::default())
 });
+pub(crate) fn emergency_error_bytes() -> &'static [u8] { EMERGENCY_ERROR_BYTES.as_slice() }
 
-pub(crate) fn emergency_error_bytes() -> &'static [u8] {
-    EMERGENCY_ERROR_BYTES.as_slice()
-}
-
-pub(crate) fn diagnostic(error: Anomaly) -> u64 {
-    let wire_bytes = rtdb_wire::error_codec::encode_error_bytes(&error);
-    let retained = RetainedAnomaly::new(error, &ERROR_MEMORY).and_then(|error| {
-        let wire = RetainedBytes::new(wire_bytes, &ERROR_MEMORY)?;
-        Ok(Diagnostic { error, wire })
+/// Keeps an error for the caller. 1 stands for one that found no room.
+pub(crate) fn diagnostic(fault: Fault) -> u64 {
+    let Fault { status, anomaly, detail } = fault;
+    let bytes = encode(status, &anomaly, detail.map_or_else(Default::default, |detail| *detail));
+    let kept = RetainedBytes::new(bytes, &ERROR_MEMORY).and_then(|wire| {
+        let reservation = ERROR_MEMORY.reserve(std::mem::size_of::<Entry>() + 512)?;
+        let kept = Diagnostic { #[cfg(test)] error: *anomaly, wire };
+        Ok(Entry { value: Handle::Error(Arc::new(kept)), _reservation: reservation })
     });
-    retained.and_then(|value| insert(Handle::Error(Arc::new(value)))).unwrap_or(1)
+    kept.ok().and_then(|entry| REGISTRY.lock().place(entry)).unwrap_or(1)
 }
-pub(crate) fn database(id: u64) -> Result<Arc<DatabaseHandle>> { match get(id)? { Handle::Database(value) => Ok(value), _ => Err(super::invalid("Expected a database handle")) } }
-pub(crate) fn session(id: u64) -> Result<Arc<SessionHandle>> { match get(id)? { Handle::Session(value) => Ok(value), _ => Err(super::invalid("Expected a session handle")) } }
-pub(crate) fn statement(id: u64) -> Result<Arc<StatementHandle>> { match get(id)? { Handle::Statement(value) => Ok(value), _ => Err(super::invalid("Expected a statement handle")) } }
-pub(crate) fn cursor(id: u64) -> Result<Arc<CursorHandle>> { match get(id)? { Handle::Cursor(value) => Ok(value), _ => Err(super::invalid("Expected a cursor handle")) } }
-pub(crate) fn cancellation(id: u64, session: &Arc<SessionHandle>) -> Result<CancellationToken> {
+
+fn wrong(expected: &str, found: &Handle) -> Fault {
+    Fault::refused(errors::WRONG_HANDLE, format!("Expected {expected}, and the handle names {}", found.kind()))
+}
+pub(crate) fn database(id: u64) -> Answer<Arc<DatabaseHandle>> { match get(id)? { Handle::Database(value) => Ok(value), found => Err(wrong("an ephemeral database", &found)) } }
+pub(crate) fn durable(id: u64) -> Answer<Arc<Durable>> { match get(id)? { Handle::Durable(value) => Ok(Arc::clone(&value.0)), found => Err(wrong("a database of a directory", &found)) } }
+pub(crate) fn write(id: u64) -> Answer<Arc<Write>> { match get(id)? { Handle::Write(value) => Ok(value), found => Err(wrong("a write", &found)) } }
+pub(crate) fn session(id: u64) -> Answer<Arc<SessionHandle>> { match get(id)? { Handle::Session(value) => Ok(value), found => Err(wrong("a session", &found)) } }
+pub(crate) fn statement(id: u64) -> Answer<Arc<StatementHandle>> { match get(id)? { Handle::Statement(value) => Ok(value), found => Err(wrong("a statement", &found)) } }
+#[cfg(test)]
+pub(crate) fn cursor(id: u64) -> Answer<Arc<CursorHandle>> { match get(id)? { Handle::Cursor(value) => Ok(value), found => Err(wrong("a cursor", &found)) } }
+pub(crate) enum AnyCursor { Sql(Arc<CursorHandle>), Typed(Arc<TypedCursor>) }
+pub(crate) fn any_cursor(id: u64) -> Answer<AnyCursor> {
+    match get(id)? {
+        Handle::Cursor(value) => Ok(AnyCursor::Sql(value)), Handle::TypedCursor(value) => Ok(AnyCursor::Typed(value)),
+        found => Err(wrong("a cursor", &found)),
+    }
+}
+pub(crate) fn cancellation(id: u64, session: &Arc<SessionHandle>) -> Answer<CancellationToken> {
     match get(id)? {
         Handle::Cancellation(value) if Arc::ptr_eq(&value.session, session) => Ok(value.token.clone()),
-        _ => Err(super::invalid("Operation token belongs to another session")),
+        Handle::Cancellation(_) => Err(Fault::refused(errors::WRONG_HANDLE, "The operation belongs to another session")),
+        found => Err(wrong("an operation", &found)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry() -> Entry {
+        let wire = RetainedBytes::new(vec![1], &ERROR_MEMORY).unwrap();
+        Entry { value: Handle::Error(Arc::new(Diagnostic { error: crate::invalid("kept"), wire })), _reservation: ERROR_MEMORY.reserve(1).unwrap() }
+    }
+
+    #[test]
+    fn a_slot_is_used_again_under_another_handle_and_never_after_its_last_generation() {
+        let mut registry = Registry::default();
+        let first = registry.place(entry()).unwrap();
+        assert!(registry.held(first).is_ok());
+        registry.take(first).unwrap();
+        let second = registry.place(entry()).unwrap();
+        assert_eq!(second as u32, first as u32);
+        assert_ne!(second, first);
+        assert_eq!(registry.held(first).err().unwrap().anomaly.code, errors::STALE_HANDLE);
+
+        registry.slots[0].generation = LAST_GENERATION;
+        registry.take(compose(LAST_GENERATION, 0)).unwrap();
+        assert_eq!(registry.place(entry()).unwrap() as u32, 1);
+    }
+
+    #[test]
+    fn a_number_of_another_library_is_told_from_a_stale_one() {
+        let mut registry = Registry::default();
+        for (id, code) in [
+            (0, errors::INVALID_HANDLE), (1, errors::INVALID_HANDLE), (0xB2 << 56 | 1 << 32, errors::FOREIGN_HANDLE),
+            (compose(1, 7), errors::STALE_HANDLE),
+        ] {
+            assert_eq!(registry.held(id).err().unwrap().anomaly.code, code);
+        }
     }
 }

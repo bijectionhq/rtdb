@@ -10710,3 +10710,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes `cargo test --locked -p rtdb-log -p rtdb-cell -p rtdb-host -p rtdb-reclaim-ledger -p rtdb-writer --lib` and `cargo test --locked -p rtdb-embedded --features sim,test-support --lib --test power_loss`.
   Source review only. Exercise foreign register rejection, clock ownership, failed publication, divergent inventories, checkpoint refusals and concurrent retirement cursor replacements.
   Revisit the archive and disposal shell controls, log engine and drop state machine. Physical power loss remains unqualified.
+- **feat(ffi): the C interface is v7, with a durable database and four outcomes (unverified)**
+  Owes `cargo test --locked -p rtdb-ffi`, which is the first build of the crate, of its generated messages and of its hand-edited `Cargo.lock` entry, and one link on macOS to read the install name (`otool -D`).
+  Source review only, beside the header as C11 and C++17 and the Python guards. No test makes a commit of a directory end unknown: that needs a planted fault of the log under `Durable`.

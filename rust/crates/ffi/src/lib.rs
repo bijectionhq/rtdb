@@ -1,4 +1,4 @@
-//! Versioned blocking C ABI (`rtdb_abi_v6()`); ownership and thread-safety requirements are in `include/rtdb.h`.
+//! The versioned, blocking C ABI (`rtdb_abi_v7()`). `include/rtdb.h` states what a caller may rely on.
 //!
 //! # Safety
 //! This is the contract of every function of the table, and each trusts nothing else about its caller. Until the call
@@ -11,21 +11,31 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod arrow;
-mod auth;
+mod durable;
+pub(crate) mod errors;
+mod fault;
 mod handles;
 mod held;
+mod keystore;
 mod region;
+mod sql;
 mod statement;
 
-use std::{
-    panic::{AssertUnwindSafe, catch_unwind},
-    sync::Arc,
-};
+/// The messages of `rust/proto/rtdb.embedded.v1.proto`.
+pub(crate) mod wire {
+    #![allow(clippy::all, dead_code, reason = "generated")]
+    include!(concat!(env!("OUT_DIR"), "/rtdb.embedded.v1.rs"));
+}
+
+use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
-use prost::Message as _;
+use prost::Message;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{ending::WriteState, error::{Anomaly, Result}};
-use handles::Handle;
+use fault::{Answer, Fault, Standing};
+use handles::{AnyCursor, Handle};
+pub use keystore::{RtdbKey, RtdbKeystore};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -44,190 +54,118 @@ pub struct RtdbCommitResult {
     pub reserved: u32,
 }
 
-impl From<rtdb_session::session::CommitResult> for RtdbCommitResult {
-    fn from(result: rtdb_session::session::CommitResult) -> Self {
-        use rtdb_session::session::CommitResult;
-
-        match result {
-            CommitResult::NoTransaction => Self::default(),
-            CommitResult::Submitted(tx) => Self { tx_id: tx.tx_id().0, kind: 1, ..Self::default() },
-            CommitResult::Executed(tx) => {
-                let key = tx.tx_key();
-                Self {
-                    tx_id: key.tx_id.0,
-                    system_time_micros: key.system_time.0,
-                    diagnostic: tx.error().map_or(0, |error| handles::diagnostic(error.clone())),
-                    kind: if tx.committed() { 2 } else { 3 },
-                    reserved: 0,
-                }
-            }
-        }
-    }
-}
-
-/// Complete, mandatory function table for ABI major 6 (Pass N §3.5, I12-21).
-/// Every entry is a non-null `extern "C"` function pointer; any change is a new major.
+/// The function table of major 7, in the order of `include/rtdb.h`. Every entry is there, and any change is a new major.
 #[repr(C)]
-pub struct RtdbAbi {
+pub struct RtdbAbiV7 {
     pub major: u32,
     pub size: usize,
-    pub database_attach: unsafe extern "C" fn(
-        config: *const u8, config_length: usize,
-        name: *const u8, name_length: usize,
-        memory_bytes: usize,
-        out: *mut u64, error: *mut u64,
-    ) -> i32,
-    pub database_attach_scoped: unsafe extern "C" fn(
-        config: *const u8, config_length: usize,
-        name: *const u8, name_length: usize,
-        memory_bytes: usize,
-        out: *mut u64, scope: *mut u64, error: *mut u64,
-    ) -> i32,
-    pub database_open_ephemeral: unsafe extern "C" fn(
-        name: *const u8, name_length: usize,
-        memory_bytes: usize,
-        out: *mut u64, error: *mut u64,
-    ) -> i32,
-    pub database_serving_scope: unsafe extern "C" fn(database: u64, out: *mut u64, error: *mut u64) -> i32,
-    pub database_pgwire_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
-    pub database_pgwire_client_host: unsafe extern "C" fn(database: u64, out: *mut u8, capacity: usize, length: *mut usize, error: *mut u64) -> i32,
-    pub database_flight_sql_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
-    pub database_catalog_status: unsafe extern "C" fn(database: u64, out: *mut u64, error: *mut u64) -> i32,
-    pub database_auth_method: unsafe extern "C" fn(
-        database: u64,
-        user: *const u8, user_length: usize,
-        remote: *const u8, remote_length: usize,
-        out: *mut u32, error: *mut u64,
-    ) -> i32,
-    pub database_authenticate: unsafe extern "C" fn(
-        database: u64, mode: u32,
-        user: *const u8, user_length: usize,
-        secret: *const u8, secret_length: usize,
-        remote: *const u8, remote_length: usize,
-        out: *mut u64, error: *mut u64,
-    ) -> i32,
-    pub database_start_device_auth: unsafe extern "C" fn(
-        database: u64, user: *const u8, user_length: usize, remote: *const u8, remote_length: usize, out: *mut u64, error: *mut u64,
-    ) -> i32,
-    pub device_auth_url: unsafe extern "C" fn(handle: u64, out: *mut u64, error: *mut u64) -> i32,
-    pub device_auth_wait: unsafe extern "C" fn(handle: u64, out: *mut u64, error: *mut u64) -> i32,
-    pub principal_user_id: unsafe extern "C" fn(handle: u64, out: *mut u64, error: *mut u64) -> i32,
-    pub memory_used: unsafe extern "C" fn(database: u64, out: *mut usize, error: *mut u64) -> i32,
+
     pub retain: unsafe extern "C" fn(handle: u64, out: *mut u64, error: *mut u64) -> i32,
     pub release: unsafe extern "C" fn(handle: u64, error: *mut u64) -> i32,
     pub close: unsafe extern "C" fn(handle: u64, error: *mut u64) -> i32,
-    pub error_bytes: unsafe extern "C" fn(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32,
-    pub bytes: unsafe extern "C" fn(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32,
-    pub session_open: unsafe extern "C" fn(
-        database: u64,
-        name: *const u8, name_length: usize,
-        application_name: *const u8, application_name_length: usize,
-        authentication: u32,
-        user: *const u8, user_length: usize,
-        secret: *const u8, secret_length: usize,
-        out: *mut u64, error: *mut u64,
-    ) -> i32,
-    pub session_open_as: unsafe extern "C" fn(
-        database: u64,
-        name: *const u8, name_length: usize,
-        application_name: *const u8, application_name_length: usize,
-        principal: u64,
-        out: *mut u64, error: *mut u64,
-    ) -> i32,
-    pub session_user_id: unsafe extern "C" fn(handle: u64, out: *mut u64, error: *mut u64) -> i32,
-    pub session_configure: unsafe extern "C" fn(
-        handle: u64, operation: u64,
-        settings_proto: *const u8, settings_length: usize,
-        txn_proto: *const u8, txn_length: usize,
-        error: *mut u64,
-    ) -> i32,
-    pub session_action: unsafe extern "C" fn(handle: u64, operation: u64, action: u32, error: *mut u64) -> i32,
-    pub session_commit_result: unsafe extern "C" fn(
-        handle: u64, operation: u64, asynchronous: u32, out: *mut RtdbCommitResult, error: *mut u64,
-    ) -> i32,
-    pub session_driver_info: unsafe extern "C" fn(handle: u64, out: *mut u64, error: *mut u64) -> i32,
-    pub operation_new: unsafe extern "C" fn(session: u64, out: *mut u64, error: *mut u64) -> i32,
     pub cancel: unsafe extern "C" fn(handle: u64, error: *mut u64) -> i32,
-    pub statement_new: unsafe extern "C" fn(
-        session: u64, source: *const u8, length: usize, bulk: u32, out: *mut u64, error: *mut u64,
+    pub bytes: unsafe extern "C" fn(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32,
+    pub error_bytes: unsafe extern "C" fn(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32,
+
+    pub database_open: unsafe extern "C" fn(
+        config: RtdbSlice, keystore: *const RtdbKeystore, memory_bytes: usize, out: *mut u64, error: *mut u64,
     ) -> i32,
-    pub statement_set_sql: unsafe extern "C" fn(handle: u64, source: *const u8, length: usize, error: *mut u64) -> i32,
-    pub statement_prepare: unsafe extern "C" fn(handle: u64, operation: u64, error: *mut u64) -> i32,
+    pub database_open_ephemeral: unsafe extern "C" fn(name: RtdbSlice, memory_bytes: usize, out: *mut u64, error: *mut u64) -> i32,
+    pub database_status: unsafe extern "C" fn(database: u64, out: *mut u64, error: *mut u64) -> i32,
+    pub database_drive: unsafe extern "C" fn(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32,
+
+    pub write_open: unsafe extern "C" fn(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32,
+    pub write_change: unsafe extern "C" fn(write: u64, change: RtdbSlice, error: *mut u64) -> i32,
+    pub write_rows: unsafe extern "C" fn(
+        write: u64, table: RtdbSlice, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
+    ) -> i32,
+    pub write_commit: unsafe extern "C" fn(write: u64, receipt: *mut u64, error: *mut u64) -> i32,
+    pub commit_settle: unsafe extern "C" fn(write: u64, receipt: *mut u64, error: *mut u64) -> i32,
+
+    pub database_query: unsafe extern "C" fn(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32,
+    pub cursor_schema: unsafe extern "C" fn(cursor: u64, out: *mut FFI_ArrowSchema, error: *mut u64) -> i32,
+    pub cursor_next: unsafe extern "C" fn(
+        cursor: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, has_batch: *mut u32, error: *mut u64,
+    ) -> i32,
+    pub cursor_next_array: unsafe extern "C" fn(cursor: u64, array: *mut FFI_ArrowArray, has_batch: *mut u32, error: *mut u64) -> i32,
+    pub cursor_consumer_error: unsafe extern "C" fn(cursor: u64, error: *mut u64) -> i32,
+
+    pub session_open: unsafe extern "C" fn(
+        database: u64, name: RtdbSlice, application_name: RtdbSlice, out: *mut u64, error: *mut u64,
+    ) -> i32,
+    pub session_configure: unsafe extern "C" fn(
+        session: u64, operation: u64, settings: RtdbSlice, characteristics: RtdbSlice, error: *mut u64,
+    ) -> i32,
+    pub session_action: unsafe extern "C" fn(session: u64, operation: u64, action: u32, error: *mut u64) -> i32,
+    pub session_commit_result: unsafe extern "C" fn(
+        session: u64, operation: u64, asynchronous: u32, out: *mut RtdbCommitResult, error: *mut u64,
+    ) -> i32,
+    pub session_driver_info: unsafe extern "C" fn(session: u64, out: *mut u64, error: *mut u64) -> i32,
+    pub operation_new: unsafe extern "C" fn(session: u64, out: *mut u64, error: *mut u64) -> i32,
+
+    pub statement_new: unsafe extern "C" fn(session: u64, source: RtdbSlice, bulk: u32, out: *mut u64, error: *mut u64) -> i32,
+    pub statement_set_sql: unsafe extern "C" fn(statement: u64, source: RtdbSlice, error: *mut u64) -> i32,
+    pub statement_prepare: unsafe extern "C" fn(statement: u64, operation: u64, error: *mut u64) -> i32,
     pub statement_bind: unsafe extern "C" fn(
-        handle: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
+        statement: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
     ) -> i32,
     pub statement_bind_retained: unsafe extern "C" fn(
-        handle: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
+        statement: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
     ) -> i32,
     pub statement_schema: unsafe extern "C" fn(
-        handle: u64, operation: u64, parameters: u32, out: *mut FFI_ArrowSchema, error: *mut u64,
+        statement: u64, operation: u64, parameters: u32, out: *mut FFI_ArrowSchema, error: *mut u64,
     ) -> i32,
     pub statement_schema_with_parameters: unsafe extern "C" fn(
-        handle: u64, operation: u64, parameters: *const FFI_ArrowSchema, out: *mut FFI_ArrowSchema, error: *mut u64,
+        statement: u64, operation: u64, parameters: *const FFI_ArrowSchema, out: *mut FFI_ArrowSchema, error: *mut u64,
     ) -> i32,
-    pub statement_query: unsafe extern "C" fn(handle: u64, operation: u64, out: *mut u64, error: *mut u64) -> i32,
-    pub statement_update: unsafe extern "C" fn(handle: u64, operation: u64, affected: *mut i64, error: *mut u64) -> i32,
-    pub cursor_schema: unsafe extern "C" fn(handle: u64, out: *mut FFI_ArrowSchema, error: *mut u64) -> i32,
-    pub cursor_next: unsafe extern "C" fn(
-        handle: u64, out_array: *mut FFI_ArrowArray, out_schema: *mut FFI_ArrowSchema, has_batch: *mut u32, error: *mut u64,
-    ) -> i32,
-    pub cursor_next_array: unsafe extern "C" fn(
-        handle: u64, out_array: *mut FFI_ArrowArray, has_batch: *mut u32, error: *mut u64,
-    ) -> i32,
-    pub cursor_consumer_error: unsafe extern "C" fn(handle: u64, error: *mut u64) -> i32,
+    pub statement_query: unsafe extern "C" fn(statement: u64, operation: u64, out: *mut u64, error: *mut u64) -> i32,
+    pub statement_update: unsafe extern "C" fn(statement: u64, operation: u64, affected: *mut i64, error: *mut u64) -> i32,
 }
 
-static ABI_V6: RtdbAbi = RtdbAbi {
-    major: 6,
-    size: std::mem::size_of::<RtdbAbi>(),
-    database_attach,
-    database_attach_scoped,
-    database_open_ephemeral,
-    database_serving_scope,
-    database_pgwire_port,
-    database_pgwire_client_host,
-    database_flight_sql_port,
-    database_catalog_status,
-    database_auth_method,
-    database_authenticate: auth::database_authenticate,
-    database_start_device_auth: auth::database_start_device_auth,
-    device_auth_url: auth::device_auth_url,
-    device_auth_wait: auth::device_auth_wait,
-    principal_user_id: auth::principal_user_id,
-    memory_used,
+static ABI_V7: RtdbAbiV7 = RtdbAbiV7 {
+    major: 7,
+    size: std::mem::size_of::<RtdbAbiV7>(),
     retain,
     release,
     close,
-    error_bytes,
-    bytes: read_bytes,
-    session_open,
-    session_open_as: auth::session_open_as,
-    session_user_id: auth::session_user_id,
-    session_configure,
-    session_action,
-    session_commit_result,
-    session_driver_info,
-    operation_new,
     cancel,
-    statement_new,
-    statement_set_sql,
-    statement_prepare,
-    statement_bind,
-    statement_bind_retained,
-    statement_schema,
-    statement_schema_with_parameters,
-    statement_query,
-    statement_update,
+    bytes: read_bytes,
+    error_bytes,
+    database_open,
+    database_open_ephemeral,
+    database_status,
+    database_drive,
+    write_open,
+    write_change,
+    write_rows,
+    write_commit,
+    commit_settle,
+    database_query,
     cursor_schema,
     cursor_next,
     cursor_next_array,
     cursor_consumer_error,
+    session_open: sql::session_open,
+    session_configure: sql::session_configure,
+    session_action: sql::session_action,
+    session_commit_result: sql::session_commit_result,
+    session_driver_info: sql::session_driver_info,
+    operation_new: sql::operation_new,
+    statement_new: sql::statement_new,
+    statement_set_sql: sql::statement_set_sql,
+    statement_prepare: sql::statement_prepare,
+    statement_bind: sql::statement_bind,
+    statement_bind_retained: sql::statement_bind_retained,
+    statement_schema: sql::statement_schema,
+    statement_schema_with_parameters: sql::statement_schema_with_parameters,
+    statement_query: sql::statement_query,
+    statement_update: sql::statement_update,
 };
 
-/// Single exported C ABI entry point returning the complete ABI v6 function table.
+/// The only symbol of the library. The table is static and complete.
 #[unsafe(no_mangle)]
-pub extern "C" fn rtdb_abi_v6() -> *const RtdbAbi {
-    &ABI_V6
+pub extern "C" fn rtdb_abi_v7() -> *const RtdbAbiV7 {
+    &ABI_V7
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -258,137 +196,55 @@ unsafe fn output<'a, T>(pointer: *mut T) -> Result<&'a mut T> {
 }
 /// # Safety
 /// The span is an input of the table's contract, and the slice does not outlive the call.
-unsafe fn bytes<'a>(pointer: *const u8, length: usize) -> Result<&'a [u8]> {
-    if length == 0 {
+unsafe fn bytes<'a>(span: RtdbSlice) -> Result<&'a [u8]> {
+    if span.length == 0 {
         return Ok(&[]);
     }
-    if pointer.is_null() || length > isize::MAX as usize {
+    if span.data.is_null() || span.length > isize::MAX as usize {
         return Err(invalid("Input pointer or length is invalid"));
     }
     // SAFETY: the caller's contract. The pointer is not null and the length was checked.
-    Ok(unsafe { std::slice::from_raw_parts(pointer, length) })
+    Ok(unsafe { std::slice::from_raw_parts(span.data, span.length) })
 }
 /// # Safety
 /// As for [`bytes`].
-unsafe fn text<'a>(pointer: *const u8, length: usize) -> Result<&'a str> {
+unsafe fn text<'a>(span: RtdbSlice) -> Result<&'a str> {
     // SAFETY: the caller's contract.
-    std::str::from_utf8(unsafe { bytes(pointer, length) }?).map_err(|_| invalid("Text input is not UTF-8"))
+    std::str::from_utf8(unsafe { bytes(span) }?).map_err(|_| invalid("Text input is not UTF-8"))
 }
-/// # Safety
-/// As for [`bytes`].
-unsafe fn optional_text<'a>(data: *const u8, length: usize) -> Result<Option<&'a str>> {
-    if data.is_null() && length == 0 {
-        Ok(None)
-    } else {
-        // SAFETY: the caller's contract.
-        unsafe { text(data, length).map(Some) }
-    }
-}
+/// Runs one slot. A null `error` only loses the reason: the status is the same.
+///
 /// # Safety
 /// The pointer is null or an output of the table's contract.
-unsafe fn call(error: *mut u64, work: impl FnOnce() -> Result<()>) -> i32 {
-    if error.is_null() {
-        return 1;
-    }
-    // SAFETY: the pointer is not null, so it is a writable output.
-    unsafe { *error = 0; }
-    let result = catch_unwind(AssertUnwindSafe(work))
-        .unwrap_or_else(|_| Err(Anomaly::from_code(crate::errors::PANIC, "A native call panicked")));
-    match result {
-        Ok(()) => 0,
-        Err(failure) => {
-            // SAFETY: as above.
-            unsafe { *error = catch_unwind(AssertUnwindSafe(|| handles::diagnostic(failure))).unwrap_or(1); }
-            1
+unsafe fn call(error: *mut u64, work: impl FnOnce() -> Answer<()>) -> i32 {
+    let answer = catch_unwind(AssertUnwindSafe(|| {
+        keystore::refuse_reentry()?;
+        work()
+    })).unwrap_or_else(|_| Err(Fault::failed(errors::PANIC, "A native call panicked")));
+    // SAFETY: the caller's contract. Null gives no reference.
+    let error = unsafe { error.as_mut() };
+    let (status, reason) = match answer {
+        Ok(()) => (0, 0),
+        Err(fault) => {
+            let status = fault.status as i32;
+            let kept = error.is_some().then(|| catch_unwind(AssertUnwindSafe(|| handles::diagnostic(fault))).unwrap_or(1));
+            (status, kept.unwrap_or(0))
         }
-    }
+    };
+    if let Some(error) = error { *error = reason; }
+    status
 }
 
-unsafe extern "C" fn database_attach(
-    config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
-    out: *mut u64, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call(error, || {
-            let out = output(out)?;
-            *out = 0;
-            let region = attach_region(config, config_length, name, name_length, memory_bytes)?;
-            *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
-            Ok(())
-        })
-    }
+/// Gives a message as a byte value.
+fn message(value: &impl Message, memory: &Arc<MemoryBudget>, standing: &Arc<Standing>) -> Answer<u64> {
+    let value = rtdb_format::ipc::funded::RetainedBytes::new(value.encode_to_vec(), memory)?;
+    let value = handles::NativeBytes { value, memory: Arc::clone(memory), standing: Arc::clone(standing) };
+    Ok(handles::insert(Handle::Bytes(Arc::new(value)))?)
 }
 
-unsafe extern "C" fn database_attach_scoped(
-    config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
-    out: *mut u64, scope: *mut u64, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call(error, || {
-            if out == scope {
-                return Err(invalid("Database and scope outputs must be distinct"));
-            }
-            let out = output(out)?;
-            *out = 0;
-            let scope = output(scope)?;
-            *scope = 0;
-            let region = attach_region(config, config_length, name, name_length, memory_bytes)?;
-            let opened_scope = scope_handle(&region)?;
-            match handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region)))) {
-                Ok(database) => {
-                    *out = database;
-                    *scope = opened_scope;
-                    Ok(())
-                }
-                Err(error) => {
-                    let _ = handles::release(opened_scope);
-                    Err(error)
-                }
-            }
-        })
-    }
-}
-
-unsafe extern "C" fn database_open_ephemeral(
-    name: *const u8, name_length: usize, memory_bytes: usize, out: *mut u64, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call(error, || {
-            let out = output(out)?;
-            *out = 0;
-            let region = region::EmbeddedRegion::open_ephemeral(text(name, name_length)?, memory_bytes)?;
-            *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
-            Ok(())
-        })
-    }
-}
-
-/// # Safety
-/// Both spans are inputs of the table's contract.
-unsafe fn attach_region(
-    config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
-) -> Result<Arc<region::EmbeddedRegion>> {
-    // SAFETY: the caller's contract.
-    unsafe { region::EmbeddedRegion::open(text(config, config_length)?, text(name, name_length)?, memory_bytes) }
-}
-
-fn scope_handle(region: &region::EmbeddedRegion) -> Result<u64> {
-    let memory = region.memory();
-    let value = rtdb_format::ipc::funded::RetainedBytes::new(region.serving_scope_json()?, memory)?;
-    handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))
-}
-
-unsafe extern "C" fn database_serving_scope(database: u64, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let out = output(out)?;
-            *out = 0;
-            let database = handles::database(database)?;
-            let _admitted = database.0.enter()?;
-            *out = scope_handle(&database.0)?;
-            Ok(())
-        })
-    }
+fn vacant(schema: &FFI_ArrowSchema) -> Result<()> {
+    if schema.release.is_some() { return Err(invalid("Output Arrow schema is still owned")); }
+    Ok(())
 }
 
 unsafe extern "C" fn retain(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
@@ -409,15 +265,17 @@ unsafe extern "C" fn release(handle: u64, error: *mut u64) -> i32 {
 unsafe extern "C" fn close(handle: u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
-            match handles::get(handle)? {
+            match handles::any(handle)? {
                 Handle::Database(value) => value.0.close()?,
+                Handle::Durable(value) => value.0.close(),
                 Handle::Session(value) => value.close(),
                 Handle::Statement(value) => value.close(),
                 Handle::Cursor(value) => value.close(),
+                Handle::TypedCursor(value) => value.close(),
+                Handle::Write(value) => value.close(),
                 Handle::Cancellation(value) => value.token.cancel(),
-                Handle::Device(value) => value.close(),
-                Handle::Error(_) | Handle::Bytes(_) | Handle::Principal(_) => {
-                    return Err(invalid("Immutable values are released, not closed"));
+                Handle::Error(_) | Handle::Bytes(_) => {
+                    return Err(Fault::refused(errors::WRONG_HANDLE, "Immutable values are released, not closed"));
                 }
             }
             Ok(())
@@ -425,17 +283,32 @@ unsafe extern "C" fn close(handle: u64, error: *mut u64) -> i32 {
     }
 }
 
-/// Returns a borrowed slice of `rtdb.error.v1.Error` protobuf bytes for an error handle.
+unsafe extern "C" fn cancel(handle: u64, error: *mut u64) -> i32 {
+    unsafe {
+        call(error, || {
+            match handles::get(handle)? {
+                Handle::Cancellation(value) => value.token.cancel(),
+                Handle::Cursor(value) => value.close(),
+                Handle::TypedCursor(value) => value.close(),
+                _ => return Err(Fault::refused(errors::WRONG_HANDLE, "Expected an operation or a cursor")),
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Lends the bytes of an error, which are an `rtdb.embedded.v1.Error`.
 unsafe extern "C" fn error_bytes(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             let out = output(out)?;
+            *out = RtdbSlice { data: std::ptr::null(), length: 0 };
             if handle == 1 {
                 let slice = handles::emergency_error_bytes();
                 *out = RtdbSlice { data: slice.as_ptr(), length: slice.len() };
             } else {
-                let Handle::Error(diagnostic) = handles::get(handle)? else {
-                    return Err(invalid("Expected an error handle"));
+                let Handle::Error(diagnostic) = handles::any(handle)? else {
+                    return Err(Fault::refused(errors::WRONG_HANDLE, "Expected an error handle"));
                 };
                 let slice = diagnostic.wire.as_ref();
                 *out = RtdbSlice { data: slice.as_ptr(), length: slice.len() };
@@ -448,613 +321,222 @@ unsafe extern "C" fn error_bytes(handle: u64, out: *mut RtdbSlice, error: *mut u
 unsafe extern "C" fn read_bytes(handle: u64, out: *mut RtdbSlice, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
+            let out = output(out)?;
+            *out = RtdbSlice { data: std::ptr::null(), length: 0 };
             let Handle::Bytes(bytes) = handles::get(handle)? else {
-                return Err(invalid("Expected a byte value handle"));
+                return Err(Fault::refused(errors::WRONG_HANDLE, "Expected a byte value handle"));
             };
             let bytes = bytes.value.as_ref();
-            *output(out)? = RtdbSlice { data: bytes.as_ptr(), length: bytes.len() };
+            *out = RtdbSlice { data: bytes.as_ptr(), length: bytes.len() };
             Ok(())
         })
     }
 }
 
-unsafe extern "C" fn session_open(
-    database: u64,
-    name: *const u8,
-    name_length: usize,
-    application_name: *const u8,
-    application_name_length: usize,
-    authentication: u32,
-    user: *const u8,
-    user_length: usize,
-    secret: *const u8,
-    secret_length: usize,
-    out: *mut u64,
-    error: *mut u64,
+unsafe extern "C" fn database_open(
+    config: RtdbSlice, keystore: *const RtdbKeystore, memory_bytes: usize, out: *mut u64, error: *mut u64,
 ) -> i32 {
+    unsafe {
+        call(error, || {
+            // First, so that every later refusal releases the keystore.
+            let keys = keystore::Bridge::adopt(keystore)?;
+            let out = output(out)?;
+            *out = 0;
+            let config = wire::OpenConfig::decode(bytes(config)?).map_err(|cause| invalid(format!("Malformed OpenConfig: {cause}")))?;
+            let durable = durable::Durable::open(&config, keys, memory_bytes)?;
+            *out = handles::insert(Handle::Durable(Arc::new(durable::DurableHandle(durable))))?;
+            Ok(())
+        })
+    }
+}
+
+unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usize, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             let out = output(out)?;
             *out = 0;
-            let database = handles::database(database)?;
-            let _admitted = database.0.enter()?;
-            let db_name = text(name, name_length)?;
-            let app_name = text(application_name, application_name_length)?;
-            if db_name.is_empty() {
-                return Err(invalid("session_open requires a non-empty database name"));
-            }
-            if app_name.is_empty() {
-                return Err(invalid("session_open requires a non-empty application_name"));
-            }
-            let principal = auth::authenticate(&database.0, authentication, user, user_length, secret, secret_length, std::ptr::null(), 0)?;
-            let session = database.0.server.node().session(database.0.catalog(db_name)?, principal)?;
-            *out = handles::insert(Handle::Session(statement::SessionHandle::new(
-                Arc::clone(&database.0),
-                session,
-                db_name,
-                app_name,
-            )?))?;
+            let region = region::EmbeddedRegion::open_ephemeral(text(name)?, memory_bytes)?;
+            *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
             Ok(())
         })
     }
 }
 
-/// Applies typed `rtdb.session.v1.Settings` and/or `rtdb.session.v1.TxnCharacteristics` protobuf bytes (Pass N §3.5).
-unsafe extern "C" fn session_configure(
-    handle: u64,
-    operation: u64,
-    settings_proto: *const u8,
-    settings_length: usize,
-    txn_proto: *const u8,
-    txn_length: usize,
-    error: *mut u64,
-) -> i32 {
-    use rtdb_session::session::{
-        AccessSettings, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus,
-    };
-    use rtdb_session::txn::TxnCharacteristics;
-
+unsafe extern "C" fn database_status(database: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
-            let session = handles::session(handle)?;
-            let _admitted = session.region.enter()?;
-            let token = handles::cancellation(operation, &session)?;
-            let settings_bytes = bytes(settings_proto, settings_length)?;
-            let txn_bytes = bytes(txn_proto, txn_length)?;
-            let _budget = session.region.memory().reserve(add(add(settings_bytes.len(), txn_bytes.len())?, 4096)?)?;
-
-            let wire_settings = if settings_bytes.is_empty() && settings_proto.is_null() {
-                None
-            } else {
-                Some(
-                    rtdb_wire::session::v1::Settings::decode(settings_bytes)
-                        .map_err(|cause| invalid(format!("Malformed rtdb.session.v1.Settings: {cause}")))?,
-                )
+            let out = output(out)?;
+            *out = 0;
+            *out = match handles::get(database)? {
+                Handle::Database(value) => {
+                    let region = &value.0;
+                    message(&region.reads(|| Ok(region.status()?))?, region.memory(), region.standing())?
+                }
+                Handle::Durable(value) => message(&value.0.status()?, value.0.memory(), value.0.standing())?,
+                _ => return Err(Fault::refused(errors::WRONG_HANDLE, "Expected a database")),
             };
-            let txn_characteristics = if txn_bytes.is_empty() && txn_proto.is_null() {
-                None
-            } else {
-                let wire = rtdb_wire::session::v1::TxnCharacteristics::decode(txn_bytes)
-                    .map_err(|cause| invalid(format!("Malformed rtdb.session.v1.TxnCharacteristics: {cause}")))?;
-                Some(TxnCharacteristics::try_from(wire)?)
-            };
-
-            let target_catalog = wire_settings
-                .as_ref()
-                .and_then(|s| s.database.as_deref())
-                .map(|db| session.region.catalog(db).map(str::to_owned))
-                .transpose()?;
-
-            let session_handle = Arc::clone(&session);
-            session.region.run(move || async move {
-                let mut native = session_handle.session().await?;
-                token
-                    .run_until_cancelled(async {
-                        native.state().revalidate().await?;
-                        if let Some(wire) = wire_settings {
-                            // The session applies the whole message or refuses it and changes nothing.
-                            native.state_mut().apply_wire_settings(wire, target_catalog)?;
-                        }
-                        if let Some(characteristics) = txn_characteristics {
-                            // The session holds the transaction's characteristics and refuses a late change itself.
-                            let access = match characteristics {
-                                TxnCharacteristics::ReadOnly => AccessSettings::ReadOnly(ReadOnlySettings::default()),
-                                TxnCharacteristics::ReadWrite { key } => {
-                                    AccessSettings::ReadWrite(ReadWriteSettings { key, ..ReadWriteSettings::default() })
-                                }
-                            };
-                            let tx_settings = TransactionSettings { access: Some(access), timezone: OptionUpdate::Unchanged };
-                            if native.state().status() == TransactionStatus::Idle {
-                                native.state_mut().begin_with(tx_settings)?;
-                            } else {
-                                native.state_mut().set_transaction(tx_settings)?;
-                            }
-                        }
-                        Ok(())
-                    })
-                    .await
-                    .ok_or_else(cancelled)?
-            })
+            Ok(())
         })
     }
 }
 
-unsafe extern "C" fn session_driver_info(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
+unsafe extern "C" fn database_drive(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             let out = output(out)?;
             *out = 0;
-            let session = handles::session(handle)?;
-            let _admitted = session.region.enter()?;
-            session.ensure_open()?;
-            let info = rtdb_session::metadata::DriverInfo::default();
-            let payload = serde_json::json!({
-                "server_name": info.server_name,
-                "server_version": info.server_version,
-                "sql_version": info.sql_version,
-                "read_only": info.read_only,
-                "identifier_quote": info.identifier_quote,
-                "supports_transactions": info.supports_transactions,
-                "supports_ddl": info.supports_ddl,
-            });
-            let encoded = serde_json::to_vec(&payload)
-                .map_err(|cause| Anomaly::from_code(crate::errors::DRIVER_INFO, cause.to_string()))?;
-            let memory = session.region.memory();
-            let value = rtdb_format::ipc::funded::RetainedBytes::new(encoded, memory)?;
-            *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
+            let database = handles::durable(database)?;
+            let request = wire::DriveRequest::decode(bytes(request)?).map_err(|cause| invalid(format!("Malformed DriveRequest: {cause}")))?;
+            *out = message(&database.drive(&request)?, database.memory(), database.standing())?;
             Ok(())
         })
     }
 }
 
-unsafe extern "C" fn operation_new(session: u64, out: *mut u64, error: *mut u64) -> i32 {
+unsafe extern "C" fn write_open(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             let out = output(out)?;
             *out = 0;
-            let session = handles::session(session)?;
-            let _admitted = session.region.enter()?;
-            if session.cancellation.is_cancelled() {
-                return Err(closed());
-            }
-            let reservation = session.region.memory().reserve(std::mem::size_of::<handles::OperationToken>() + 256)?;
-            let token = session.cancellation.child_token();
-            *out = handles::insert(Handle::Cancellation(Arc::new(handles::OperationToken {
-                token,
-                session: Arc::clone(&session),
-                _reservation: reservation,
-            })))?;
+            *out = handles::insert(Handle::Write(durable::Write::open(handles::durable(database)?, bytes(request)?)?))?;
             Ok(())
         })
     }
 }
 
-unsafe extern "C" fn cancel(handle: u64, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            match handles::get(handle)? {
-                Handle::Cancellation(value) => value.token.cancel(),
-                Handle::Cursor(value) => value.close(),
-                _ => return Err(invalid("Expected an operation or cursor handle")),
-            }
-            Ok(())
-        })
-    }
+unsafe extern "C" fn write_change(write: u64, change: RtdbSlice, error: *mut u64) -> i32 {
+    unsafe { call(error, || handles::write(write)?.change(bytes(change)?)) }
 }
 
-unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let session = handles::session(handle)?;
-            let _admitted = session.region.enter()?;
-            let token = handles::cancellation(operation, &session)?;
-            let session_handle = Arc::clone(&session);
-            session.region.run(move || async move {
-                let mut state = session_handle.session().await?;
-                let write = if matches!(action, 1 | 3 | 5 | 6) { WriteState::MaybeHeld } else { WriteState::NotSent };
-                token
-                    .run_until_cancelled(async {
-                        state.state().revalidate().await?;
-                        match action {
-                            0 => state.state_mut().set_auto_commit(false).await?,
-                            1 => state.state_mut().set_auto_commit(true).await?,
-                            2 => state.state_mut().begin()?,
-                            3 => {
-                                state.state_mut().commit().await?;
-                            }
-                            4 => state.state_mut().rollback()?,
-                            5 | 6 => {
-                                let mode = if action == 5 {
-                                    rtdb_session::session::CommitMode::Sync
-                                } else {
-                                    rtdb_session::session::CommitMode::Async
-                                };
-                                state.state_mut().commit_tx(Some(mode)).await?.applied()?;
-                            }
-                            7 => state.state_mut().rollback_tx()?,
-                            _ => return Err(invalid("Unknown session action")),
-                        }
-                        Ok(())
-                    })
-                    .await
-                    .ok_or_else(|| cancelled_at(write))?
-            })
-        })
-    }
-}
-
-unsafe extern "C" fn session_commit_result(
-    handle: u64, operation: u64, asynchronous: u32, out: *mut RtdbCommitResult, error: *mut u64,
+unsafe extern "C" fn write_rows(
+    write: u64, table: RtdbSlice, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
 ) -> i32 {
-    use rtdb_session::session::CommitMode;
-
     unsafe {
         call(error, || {
-            let out = output(out)?;
-            *out = RtdbCommitResult::default();
-            let mode = match asynchronous {
-                0 => CommitMode::Sync,
-                1 => CommitMode::Async,
-                _ => return Err(invalid("Commit mode must be 0 (sync) or 1 (async)")),
-            };
-            let session = handles::session(handle)?;
-            let _admitted = session.region.enter()?;
-            let token = handles::cancellation(operation, &session)?;
-            let session_handle = Arc::clone(&session);
-            let result = session.region.run(move || async move {
-                let mut state = session_handle.session().await?;
-                token
-                    .run_until_cancelled(state.state_mut().commit_tx(Some(mode)))
-                    .await
-                    .ok_or_else(|| cancelled_at(WriteState::MaybeHeld))?
-            })?;
-            *out = result.into();
+            let write = handles::write(write)?;
+            let rows = arrow::import_rows(output(array)?, output(schema)?, write.durable().memory())?;
+            write.rows(text(table)?, &rows.schema, rows.rows)
+        })
+    }
+}
+
+unsafe extern "C" fn write_commit(write: u64, receipt: *mut u64, error: *mut u64) -> i32 {
+    unsafe {
+        call(error, || {
+            let receipt = output(receipt)?;
+            *receipt = 0;
+            *receipt = handles::write(write)?.commit()?;
             Ok(())
         })
     }
 }
 
-unsafe extern "C" fn statement_new(
-    session: u64, source: *const u8, length: usize, bulk: u32, out: *mut u64, error: *mut u64,
-) -> i32 {
+unsafe extern "C" fn commit_settle(write: u64, receipt: *mut u64, error: *mut u64) -> i32 {
+    unsafe {
+        call(error, || {
+            let receipt = output(receipt)?;
+            *receipt = 0;
+            *receipt = handles::write(write)?.settle()?;
+            Ok(())
+        })
+    }
+}
+
+unsafe extern "C" fn database_query(database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             let out = output(out)?;
             *out = 0;
-            if bulk > 1 {
-                return Err(invalid("Only CREATE_APPEND bulk ingest is supported"));
-            }
-            let session = handles::session(session)?;
-            let _admitted = session.region.enter()?;
-            let statement = statement::StatementHandle::new(Arc::clone(&session), text(source, length)?, bulk == 1)?;
-            *out = handles::insert(Handle::Statement(statement))?;
+            *out = handles::insert(Handle::TypedCursor(durable::TypedCursor::open(handles::durable(database)?, bytes(request)?)?))?;
             Ok(())
         })
     }
 }
 
-unsafe extern "C" fn statement_set_sql(handle: u64, source: *const u8, length: usize, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let statement = handles::statement(handle)?;
-            let _admitted = statement.session.region.enter()?;
-            statement.replace_source(text(source, length)?, false)
-        })
-    }
-}
-
-unsafe extern "C" fn statement_prepare(handle: u64, operation: u64, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let statement = handles::statement(handle)?;
-            let _admitted = statement.session.region.enter()?;
-            statement.prepare(&handles::cancellation(operation, &statement.session)?)
-        })
-    }
-}
-
-unsafe extern "C" fn statement_bind(
-    handle: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call(error, || {
-            let statement = handles::statement(handle)?;
-            let _admitted = statement.session.region.enter()?;
-            let rows = arrow::import_arguments(output(array)?, output(schema)?, statement.session.region.memory())?;
-            statement.bind(rows)
-        })
-    }
-}
-
-unsafe extern "C" fn statement_bind_retained(
-    handle: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call(error, || {
-            let statement = handles::statement(handle)?;
-            let _admitted = statement.session.region.enter()?;
-            let arguments =
-                arrow::import_retained_arguments(output(array)?, output(schema)?, statement.session.region.memory())?;
-            statement.bind(arguments)
-        })
-    }
-}
-
-unsafe extern "C" fn statement_schema(
-    handle: u64, operation: u64, parameters: u32, out: *mut FFI_ArrowSchema, error: *mut u64,
-) -> i32 {
+unsafe extern "C" fn cursor_schema(cursor: u64, out: *mut FFI_ArrowSchema, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             let out = output(out)?;
-            if out.release.is_some() {
-                return Err(invalid("Output Arrow schema is still owned"));
+            vacant(out)?;
+            match handles::any_cursor(cursor)? {
+                AnyCursor::Sql(cursor) => cursor.region.reads(|| {
+                    Ok(cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)?)
+                }),
+                AnyCursor::Typed(cursor) => {
+                    *out = arrow::export_schema(cursor.schema()?, cursor.durable().memory())?;
+                    Ok(())
+                }
             }
-            let statement = handles::statement(handle)?;
-            let _admitted = statement.session.region.enter()?;
-            let schema = statement.schema(parameters != 0, &handles::cancellation(operation, &statement.session)?)?;
-            *out = arrow::export_schema(&schema.schema, statement.session.region.memory())?;
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn statement_schema_with_parameters(
-    handle: u64, operation: u64, parameters: *const FFI_ArrowSchema, out: *mut FFI_ArrowSchema, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call(error, || {
-            if std::ptr::eq(parameters, out) {
-                return Err(invalid("Parameter and output schemas must be distinct"));
-            }
-            let out = output(out)?;
-            if out.release.is_some() {
-                return Err(invalid("Output Arrow schema is still owned"));
-            }
-            let parameters = parameters.as_ref().ok_or_else(|| invalid("Parameter Arrow schema is null"))?;
-            let statement = handles::statement(handle)?;
-            let _admitted = statement.session.region.enter()?;
-            let token = handles::cancellation(operation, &statement.session)?;
-            let memory = statement.session.region.memory();
-            let types = arrow::read_parameter_types(parameters, memory)?;
-            let schema = statement.schema_with_types(false, Some(types), &token)?;
-            *out = arrow::export_schema(&schema.schema, memory)?;
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn statement_query(handle: u64, operation: u64, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let out = output(out)?;
-            *out = 0;
-            let statement = handles::statement(handle)?;
-            let _admitted = statement.session.region.enter()?;
-            *out = handles::insert(Handle::Cursor(
-                statement.query(&handles::cancellation(operation, &statement.session)?)?,
-            ))?;
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn statement_update(handle: u64, operation: u64, affected: *mut i64, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let out = output(affected)?;
-            *out = -1;
-            let statement = handles::statement(handle)?;
-            let _admitted = statement.session.region.enter()?;
-            *out = statement.update(&handles::cancellation(operation, &statement.session)?)?;
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn cursor_schema(handle: u64, out: *mut FFI_ArrowSchema, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let out = output(out)?;
-            if out.release.is_some() {
-                return Err(invalid("Output Arrow schema is still owned"));
-            }
-            let cursor = handles::cursor(handle)?;
-            let _admitted = cursor.region.enter()?;
-            cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)
         })
     }
 }
 
 unsafe extern "C" fn cursor_next(
-    handle: u64, out_array: *mut FFI_ArrowArray, out_schema: *mut FFI_ArrowSchema, has_batch: *mut u32, error: *mut u64,
+    cursor: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, has_batch: *mut u32, error: *mut u64,
 ) -> i32 {
     unsafe {
         call(error, || {
             let has_batch = output(has_batch)?;
             *has_batch = 0;
-            let out_array = output(out_array)?;
-            let out_schema = output(out_schema)?;
+            let out_array = output(array)?;
+            let out_schema = output(schema)?;
             if out_array.release.is_some() || out_schema.release.is_some() {
-                return Err(invalid("Output Arrow structs are still owned"));
+                return Err(invalid("Output Arrow structs are still owned").into());
             }
-            let cursor = handles::cursor(handle)?;
-            let _admitted = cursor.region.enter()?;
-            let _ = cursor.deliver(
-                |batch| arrow::export_declared_batch(batch, cursor.region.memory()),
-                |(array, schema)| {
-                    *out_array = array;
-                    *out_schema = schema;
-                    *has_batch = 1;
-                },
-            )?;
-            Ok(())
+            let accept = |(array, schema)| {
+                *out_array = array;
+                *out_schema = schema;
+                *has_batch = 1;
+            };
+            match handles::any_cursor(cursor)? {
+                AnyCursor::Sql(cursor) => cursor.region.reads(|| {
+                    cursor.deliver(|batch| arrow::export_declared_batch(batch, cursor.region.memory()), accept)?;
+                    Ok(())
+                }),
+                AnyCursor::Typed(cursor) => {
+                    if let Some(given) = cursor.deliver(|batch| arrow::export_batch(batch, cursor.durable().memory()))? { accept(given); }
+                    Ok(())
+                }
+            }
         })
     }
 }
 
-unsafe extern "C" fn cursor_next_array(
-    handle: u64, out_array: *mut FFI_ArrowArray, has_batch: *mut u32, error: *mut u64,
-) -> i32 {
+unsafe extern "C" fn cursor_next_array(cursor: u64, array: *mut FFI_ArrowArray, has_batch: *mut u32, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
             let has_batch = output(has_batch)?;
             *has_batch = 0;
-            let out_array = output(out_array)?;
+            let out_array = output(array)?;
             if out_array.release.is_some() {
-                return Err(invalid("Output Arrow structs are still owned"));
+                return Err(invalid("Output Arrow structs are still owned").into());
             }
-            let cursor = handles::cursor(handle)?;
-            let _admitted = cursor.region.enter()?;
-            let _ = cursor.deliver(
-                |batch| arrow::export_declared_array(batch, cursor.region.memory()),
-                |array| {
-                    *out_array = array;
-                    *has_batch = 1;
-                },
-            )?;
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn cursor_consumer_error(handle: u64, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            handles::cursor(handle)?.consumer_error();
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn memory_used(database: u64, out: *mut usize, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            *output(out)? = handles::database(database)?.0.memory().used_bytes();
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn database_pgwire_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            *output(out)? = handles::database(database)?.0.endpoints()?.pgwire.map_or(-1, |address| i32::from(address.port()));
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn database_pgwire_client_host(
-    database: u64, out: *mut u8, capacity: usize, length: *mut usize, error: *mut u64,
-) -> i32 {
-    unsafe {
-        call(error, || {
-            write_client_host(handles::database(database)?.0.endpoints()?.pgwire, out, capacity, length)
-        })
-    }
-}
-
-/// # Safety
-/// `out` is null or writable for `capacity` bytes, and `length` is an output of the table's contract.
-unsafe fn write_client_host(
-    address: Option<std::net::SocketAddr>, out: *mut u8, capacity: usize, length: *mut usize,
-) -> Result<()> {
-    // SAFETY: the caller's contract.
-    let length = unsafe { output(length)? };
-    let host = address
-        .map(|address| if address.ip().is_unspecified() { "localhost".to_owned() } else { address.ip().to_string() })
-        .unwrap_or_default();
-    if host.len() > capacity {
-        return Err(Anomaly::from_code(crate::errors::BUFFER_TOO_SMALL, "Host buffer is too small"));
-    }
-    if !host.is_empty() {
-        if out.is_null() {
-            return Err(invalid("Host buffer is null"));
-        }
-        // SAFETY: `out` is not null and has room for `capacity` bytes, which is no less than the host's length.
-        unsafe { std::ptr::copy_nonoverlapping(host.as_ptr(), out, host.len()) };
-    }
-    *length = host.len();
-    Ok(())
-}
-
-unsafe extern "C" fn database_catalog_status(database: u64, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call(error, || {
-            let out = output(out)?;
-            *out = 0;
-            let database = handles::database(database)?;
-            let _admitted = database.0.enter()?;
-            let memory = database.0.memory();
-            let node = database.0.server.node().clone();
-            let snapshot = node.catalog().open_database_map();
-            let bound = snapshot.keys().try_fold(4096, |size, name| add(size, add(1024, mul(16, name.len())?)?))?;
-            let reservation = memory.reserve(bound)?;
-            let applied = database.0.run(move || async move {
-                let mut applied = Vec::with_capacity(snapshot.len());
-                for (name, attached) in snapshot.iter() {
-                    let head = attached
-                        .serving()
-                        .query()
-                        .applied_head(node.cancellation())
-                        .await?;
-                    let cut = head.cut();
-                    let key = (cut.basis.position() > 0)
-                        .then_some((cut.basis.position(), cut.system_time.0));
-                    applied.push((name.clone(), key));
-                }
-                Ok(applied)
-            })?;
-            let status: serde_json::Map<String, serde_json::Value> = applied
-                .into_iter()
-                .map(|(name, key)| {
-                    let entry = match key {
-                        None => serde_json::Value::Null,
-                        Some((tx_id, system_time)) => serde_json::json!([tx_id, system_time]),
-                    };
-                    (name, serde_json::Value::Array(vec![entry]))
-                })
-                .collect();
-            let encoded = serde_json::to_vec(&serde_json::Value::Object(status))
-                .map_err(|cause| Anomaly::from_code(crate::errors::CATALOG_STATUS, cause.to_string()))?;
-            let value = rtdb_format::ipc::funded::RetainedBytes::with_reservation(encoded, reservation)?;
-            *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
-            Ok(())
-        })
-    }
-}
-
-unsafe extern "C" fn database_auth_method(
-    database: u64, user: *const u8, user_length: usize, remote: *const u8, remote_length: usize,
-    out: *mut u32, error: *mut u64,
-) -> i32 {
-    use rtdb_auth::Method;
-
-    unsafe {
-        call(error, || {
-            let database = handles::database(database)?;
-            let _admitted = database.0.enter()?;
-            let method = database
-                .0
-                .server
-                .authenticator()
-                .method_for(optional_text(user, user_length)?, optional_text(remote, remote_length)?);
-            *output(out)? = match method {
-                None => 0,
-                Some(Method::Trust) => 1,
-                Some(Method::Password) => 2,
-                Some(Method::ClientCredentials) => 3,
-                Some(Method::DeviceAuth) => 4,
+            let accept = |array| {
+                *out_array = array;
+                *has_batch = 1;
             };
-            Ok(())
+            match handles::any_cursor(cursor)? {
+                AnyCursor::Sql(cursor) => cursor.region.reads(|| {
+                    cursor.deliver(|batch| arrow::export_declared_array(batch, cursor.region.memory()), accept)?;
+                    Ok(())
+                }),
+                AnyCursor::Typed(cursor) => {
+                    let given = cursor.deliver(|batch| Ok(arrow::export_batch(batch, cursor.durable().memory())?.0))?;
+                    if let Some(array) = given { accept(array); }
+                    Ok(())
+                }
+            }
         })
     }
 }
 
-unsafe extern "C" fn database_flight_sql_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
+unsafe extern "C" fn cursor_consumer_error(cursor: u64, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
-            *output(out)? = handles::database(database)?.0.endpoints()?.flight_sql.map_or(-1, |address| i32::from(address.port()));
+            match handles::any_cursor(cursor)? {
+                AnyCursor::Sql(cursor) => cursor.consumer_error(),
+                AnyCursor::Typed(cursor) => cursor.consumer_error(),
+            }
             Ok(())
         })
     }
@@ -1062,4 +544,3 @@ unsafe extern "C" fn database_flight_sql_port(database: u64, out: *mut i32, erro
 
 #[cfg(test)]
 mod tests;
-pub(crate) mod errors;

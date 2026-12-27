@@ -1,36 +1,73 @@
 = Native embedded ABI
 
-Exposes the in-process RTDB service hosted by `rtdb_host` through one versioned C ABI function table.
+`rtdb-ffi` puts RTDB into another process behind one versioned C function table.
+link:include/rtdb.h[`include/rtdb.h`] is the contract, and this page says how the crate keeps it.
+
 == ABI table
 
-`rtdb-ffi` exports a single symbol `rtdb_abi_v6()` returning a pointer to an immutable `RtdbAbi` struct containing `{ major, size, non-null fn pointers... }`.
-Every entry in `RtdbAbi` is mandatory; any incompatible signature change publishes a new major symbol.
-`include/rtdb.h` declares `RtdbAbi`, `RtdbSlice`, `RtdbCommitResult`, and `rtdb_abi_v6`.
+The library exports one symbol, `rtdb_abi_v7()`, which returns a static `RtdbAbiV7`: `{ major, size }` and 35 function pointers that are never null.
+Any change of the table is a new major with a new symbol.
 
-The database function table exposes no health port.
-An attached node can bind its process probe at the address configured in `process.node.probe`.
+|===
+| Slots | What they are
 
-== Codecs and configuration
+| 1 to 6 | `retain`, `release`, `close`, `cancel`, `bytes`, `error_bytes`
+| 7 to 10 | `database_open`, `database_open_ephemeral`, `database_status`, `database_drive`
+| 11 to 15 | `write_open`, `write_change`, `write_rows`, `write_commit`, `commit_settle`
+| 16 to 20 | `database_query`, `cursor_schema`, `cursor_next`, `cursor_next_array`, `cursor_consumer_error`
+| 21 to 26 | `session_open`, `session_configure`, `session_action`, `session_commit_result`, `session_driver_info`, `operation_new`
+| 27 to 35 | `statement_new`, `statement_set_sql`, `statement_prepare`, `statement_bind`, `statement_bind_retained`, `statement_schema`, `statement_schema_with_parameters`, `statement_query`, `statement_update`
+|===
 
-Arrow C Data is the sole value codec for statement parameter binding, bulk ingestion, and result cursors.
-Statement classification, preparation, result delivery, and writes use the SQL session ports shared with pgwire.
-Queries and `SET` accept one bound row per execution, while a data modification can consume a batch of argument rows.
-Transaction control through SQL is refused in favor of the ABI's transaction functions.
-Transit encoding and `rtdb-pg-codec` are absent from `rtdb-ffi`.
-Session configuration and transaction characteristics (including read-write `ClientKey`) cross `session_configure` as `rtdb.session.v1.Settings` and `rtdb.session.v1.TxnCharacteristics` protobuf bytes.
-After a commit whose outcome is unknown, run the same transaction again under the same `ClientKey`: it is applied once, and a repeat is answered with the first decision.
-If the repeat is refused before a decision and the transaction is to be given up, commit another small transaction under that `ClientKey`. Once it is decided, the first one can no longer be applied. If it is refused as `rtdb/idempotency-conflict`, the first one was decided before, and an exact repeat tells how.
-Errors cross `error_bytes` as `rtdb.error.v1.Error` protobuf bytes with typed `Kind` and `Diagnostics`, carrying no SQLSTATE and no Transit payload.
-`session_open` and `session_open_as` require non-empty `database` and `application_name` strings; application defaults belong in the caller.
+Control messages are protobuf: link:../../proto/rtdb.embedded.v1.proto[`rtdb.embedded.v1`] for the library's own, and `rtdb.session.v1` for the settings of a SQL session.
+Rows are Arrow C data, always as `(array, schema)`.
+The library opens no port and has no logins.
+The process that loads it owns its databases.
 
-== Embedded node and ownership
+== Four outcomes
 
-`database_attach` takes a configuration document (`rtdb_deploy::config::Config`, YAML or JSON) whose process is a node and which leaves `memoryLimitBytes` to the call's `memory_bytes`.
-It opens the document's deployment through `rtdb_deploy::providers::providers`, assembles the node with `rtdb_host::assemble::assemble`, runs its `HostDriver` and attaches one named database in the node's pool through `HostHandle::attach`.
-`database_open_ephemeral` takes no configuration document and assembles one node and its Control process over a fresh, undecorated `rtdb_host::memory::MemoryMedia::new(rtdb_effects::system::effects())`, attaching the named database in-process.
-The host supplies the ephemeral node settings, including the memory cell's keeper limits and loopback addresses.
-`cloudwatch` enables CloudWatch logging through the RTDB host.
-Handles are monotonically allocated 64-bit identities; `retain` creates an alias, `release` invalidates one alias, and `close` tears down the underlying resource and reports teardown failures.
-`EmbeddedRegion` owns the Tokio runtime, the node's `HostHandle`, its `Attachment` and running driver, and an admission `RwLock` that drains admitted calls before shutting down the node. An ephemeral region also owns and shuts down its Control process.
-Memory budget refusals surface directly as errors through `error_bytes`.
-Error handles use a separate 16 MiB diagnostic budget; emergency handle `1` returns static `rtdb.error.v1.Error` bytes if that budget is exhausted.
+A slot returns 0 done, 1 refused, 2 unknown or 3 failed.
+`fault.rs` is the one place that chooses between them.
+A 2, or a panic that the library caught, stops the database: every handle that came from it then answers 3 with `session_stopped`, except to `close` and `release`.
+
+To settle an unknown write, close the database, open the directory again, build the same write under the same retry key, and call `commit_settle`.
+It decides nothing, and tells whether the write was applied, was never decided, or is too old to tell.
+
+Errors are `rtdb.embedded.v1.Error` and share 16 MiB.
+Handle 1 is a static error for the time when that is full.
+
+== Two kinds of database
+
+`database_open` opens a private directory with `rtdb_embedded::EmbeddedDatabase::open_local`.
+It is durable, takes typed writes and answers typed row pages and counts.
+It does not answer SQL.
+The directory holds these files.
+
+|===
+| File | Purpose
+
+| `rtdb.lock` | Held while the database is open. A second opening is refused as `already_open`
+| `rtdb.key` | The key of the directory, wrapped by the host's keystore, and the identity that it belongs to
+| `db/` | The database of `rtdb-embedded`
+|===
+
+The host's keystore is asked once at each opening, and released before `database_open` returns.
+The wrapped key is durable before the database exists.
+There is no rotation of the host key yet.
+
+`database_open_ephemeral` assembles one node and its Control process over a fresh `rtdb_host::memory::MemoryMedia` in this process.
+It answers SQL through the session ports that pgwire uses, and is gone after its close.
+Transaction control goes through `session_action` and not through SQL.
+
+== Ownership
+
+A handle is a library tag, a generation and an index into one table, so a released handle never names a later object.
+The last release of a database closes it, and `close` ends it for every handle.
+`Durable` runs its calls one after another on the calling thread.
+`EmbeddedRegion` owns a Tokio runtime, and an admission lock that drains its calls before the node ends.
+
+== Building
+
+`build.rs` compiles the proto and gives the macOS library the install name `@rpath/librtdb.dylib`.
+Cargo names the artifact after the crate, `librtdb_ffi`, so a package renames it to `librtdb`.
+The `cloudwatch` feature enables CloudWatch logging through the host.

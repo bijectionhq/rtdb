@@ -100,7 +100,7 @@ USES = {
     'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.
     'native-api': 'grpc keys tx',
     'deploy': 'host',
-    'ffi': 'deploy host',
+    'ffi': 'host',
     'sim': 'host',
     'cli': 'deploy host',
 }
@@ -183,7 +183,8 @@ def permits(src_crate, dst_crate, kind):
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if dst == 'embedded':
-        return (src == 'conformance' and kind == 'normal'
+        # The C ABI is the one artifact that ships the embedded composition.
+        return (src in {'conformance', 'ffi'} and kind == 'normal'
                 or src in {'typed-memory', 'host'} and kind == 'dev')
     if dst in EXCLUSIVE:
         return src in EXCLUSIVE[dst]

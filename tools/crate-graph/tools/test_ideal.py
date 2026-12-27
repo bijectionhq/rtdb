@@ -103,6 +103,8 @@ class Architecture(unittest.TestCase):
             packages['rtdb-embedded']['dependencies'].append(dict(name=name, kind=None))
         packages['rtdb-embedded']['dependencies'].append(dict(name='logkeeper-keeper', kind='dev'))
         packages['rtdb-conformance'] = package([('embedded', None)])
+        packages['rtdb-ffi'] = package([('embedded', None), ('embedded', 'dev'), ('deploy', None)])
+        packages['rtdb-cli'] = package([('embedded', None)])
         packages['rtdb-host'] = package([('embedded', 'dev'), ('embedded', 'build')])
         packages['rtdb-typed-memory'] = package([('embedded', 'dev'), ('embedded', None)])
         packages['rtdb-typed-memory']['dependencies'].append(dict(name='logkeeper-local', kind='dev'))
@@ -111,6 +113,9 @@ class Architecture(unittest.TestCase):
             ('dev', 'rtdb-embedded', 'rtdb-typed-memory'),
             ('normal', 'rtdb-embedded', 'logkeeper-keeper'),
             ('build', 'rtdb-host', 'rtdb-embedded'),
+            ('dev', 'rtdb-ffi', 'rtdb-embedded'),
+            ('normal', 'rtdb-ffi', 'rtdb-deploy'),
+            ('normal', 'rtdb-cli', 'rtdb-embedded'),
             ('normal', 'rtdb-typed-memory', 'rtdb-embedded'),
             ('dev', 'rtdb-typed-memory', 'logkeeper-local'),
         })

@@ -202,7 +202,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
   These components have no internal dependencies.
   The typed and hosted engines take no dependency on the experimental store.
-- `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded` and `rtdb-typed-memory` may use dependency-free `logkeeper-durable` for publication barriers.
+- `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded`, `rtdb-typed-memory` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
   The typed database uses its passive local segments for journal frames, retaining decisions and independent replay of their stamps in RTDB.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
 - `rtdb-keys -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
@@ -357,6 +357,7 @@ The cell, session and protocols use `rtdb-database` for its serving and placemen
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the passive typed writer over `logkeeper-local`, and owns the log's client, clock, checkpoint images and session.
 It supplies the [decision log](../../rust/crates/history/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.
 It may use `rtdb-typed-memory`, Foundation's `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract and local log.
+`rtdb-ffi` is the one production crate that depends on it, and Conformance drives it as well.
 The typed engine knows only the two ports, and uses the composition in tests and examples.
 `rtdb-typed-memory` uses Foundation, including the shared judge and read models in `rtdb-typed` and the signed sections in `rtdb-index`.
 Conformance drives `rtdb-typed-memory` through its typed entry points, and Adapter API and Host use it in tests.
@@ -470,15 +471,17 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
   `rtdb-deploy` also renders registers-bucket IAM from the register-family grant classes, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each `aws/terraform/rtdb-pool` root (control-plane record, "Deployment roots").
   The host assembles memory media, and a node presents its own identity on client listeners.
-- `rtdb-ffi` starts an embedded node from a configuration document through `rtdb-deploy` (or ephemerally over `MemoryMedia`) and binds its runtime to the C ABI.
-- `rtdb-ffi` uses `rtdb-session` for SQL classification, preparation, Arrow results, and writes.
+- `rtdb-ffi` is the C ABI of the embedded library, and opens no listener.
+  Its durable database is one directory over `rtdb-embedded`, with typed writes, queries and settlement.
+  Its ephemeral database is a node over `rtdb-host`'s `MemoryMedia`, and uses `rtdb-session` for SQL classification, preparation, Arrow results and writes.
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the ephemeral node settings over its own memory media.
 - `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
   Memory media sit behind `rtdb-host`'s `memory` feature, which only `rtdb-ffi` and tests enable.
   Only `rtdb-log/memory` and tests pull the keeper implementation into the hosted log crate for an in-process keeper set.
   Virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind `sim` for deterministic simulation and tests.
-  No production build (the `rtdb` binary, `rtdb-ffi`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit` or `rtdb-typed-memory`.
+  No production build (the `rtdb` binary, `rtdb-ffi`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`.
+  Of the two, only `rtdb-ffi` may depend on `rtdb-embedded` and `rtdb-typed-memory`.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads the create-only PoolDomain record from `rtdb-identity::issuer_records` for data-pool certificates.
 - `rtdb-sim` hosts the cluster simulation, a world of the engine `dst-engine` that `sim_tree` and `stack dst run rtdb-cluster` search, over `rtdb-host` without client-facing HTTP/gRPC/FlightSQL servers (`default-features = false, features = ["sim", "test-support"]`). No production build links it.
 - `rtdb-host::metrics` installs concrete observers and exposes their measurements to process exporters.
