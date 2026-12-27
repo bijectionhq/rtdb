@@ -2,6 +2,7 @@
   "summary": "Pure decisions for owner-time sessions, answer egress, router generations, speculative costing, revoked principals and peer caches.",
   "caller_sources": [
     "rust/crates/cell/src/peer/idle_owner.rs",
+    "rust/crates/delivery/src/egress.rs",
     "rust/crates/database/src/delivery/egress.rs",
     "rust/crates/index/src/generation.rs",
     "rust/crates/typed/src/optimizer.rs",

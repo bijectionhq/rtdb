@@ -29769,16 +29769,6 @@
         "rtdb_database::delivery::delivery_step::in_range": "rust/crates/database/src/delivery_step.rs",
         "rtdb_database::delivery::delivery_step::separator": "rust/crates/database/src/delivery_step.rs",
         "rtdb_database::delivery::delivery_step::sign": "rust/crates/database/src/delivery_step.rs",
-        "rtdb_database::delivery::egress::egress_step::either": "rust/crates/delivery/src/egress_step.rs",
-        "rtdb_database::delivery::egress::egress_step::falls_short": "rust/crates/delivery/src/egress_step.rs",
-        "rtdb_database::delivery::egress::egress_step::meeting": "rust/crates/delivery/src/egress_step.rs",
-        "rtdb_database::delivery::egress::egress_step::stands": "rust/crates/delivery/src/egress_step.rs",
-        "rtdb_database::delivery::egress::egress_step::timer_act": "rust/crates/delivery/src/egress_step.rs",
-        "rtdb_database::delivery::egress::egress_step::while_live": "rust/crates/delivery/src/egress_step.rs",
-        "rtdb_database::delivery::egress::gate::admits_cutoff": "rust/crates/delivery/src/egress/gate.rs",
-        "rtdb_database::delivery::egress::gate::admits_egress": "rust/crates/delivery/src/egress/gate.rs",
-        "rtdb_database::delivery::egress::gate::bounded_relay": "rust/crates/delivery/src/egress/gate.rs",
-        "rtdb_database::delivery::egress::gate::checked_frame": "rust/crates/delivery/src/egress/gate.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w29_step::comparison_start": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w29_step::counts_row": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
         "rtdb_database::feeds::adapter_changes::adapter_changes_w29_step::holds_no_key": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
@@ -30562,30 +30552,6 @@
           "file": "rust/crates/database/src/feeds/page_end.rs",
           "find": "else if groups == limit { GroupStep::Resume }",
           "replace": "else if groups > limit { GroupStep::Resume }"
-        },
-        "egress_a_dead_incoming_cutoff_is_admitted": {
-          "function": "rtdb_database::delivery::egress::gate::admits_cutoff",
-          "file": "rust/crates/delivery/src/egress/gate.rs",
-          "find": "    !closed && new_live && prior_live",
-          "replace": "    !closed && prior_live"
-        },
-        "egress_a_single_window_is_insufficient": {
-          "function": "rtdb_database::delivery::egress::gate::bounded_relay",
-          "file": "rust/crates/delivery/src/egress/gate.rs",
-          "find": "if windows == 0 { return None; }",
-          "replace": "if windows <= 1 { return None; }"
-        },
-        "egress_lapsed_batch_emits": {
-          "function": "rtdb_database::delivery::egress::gate::checked_frame",
-          "file": "rust/crates/delivery/src/egress/gate.rs",
-          "find": "        None => None,\n        Some(Err(error)) => Some(Err(error)),",
-          "replace": "        None => Some(Ok(frame)),\n        Some(Err(error)) => Some(Err(error)),"
-        },
-        "egress_lapsed_custody_is_ignored": {
-          "function": "rtdb_database::delivery::egress::gate::admits_egress",
-          "file": "rust/crates/delivery/src/egress/gate.rs",
-          "find": "    !closed && cutoff_live && grants_live",
-          "replace": "    !closed && cutoff_live"
         },
         "feed_consults_hidden_image": {
           "function": "rtdb_database::feeds::batch_order::close_plan",
@@ -31440,42 +31406,6 @@
           "find": "    if undone { Some(floor) } else { None }\n",
           "replace": "    Some(floor)\n"
         },
-        "w21_c09_egress_either": {
-          "function": "rtdb_database::delivery::egress::egress_step::either",
-          "file": "rust/crates/delivery/src/egress_step.rs",
-          "find": "        None => other,\n",
-          "replace": "        None => None,\n"
-        },
-        "w21_c09_egress_falls_short": {
-          "function": "rtdb_database::delivery::egress::egress_step::falls_short",
-          "file": "rust/crates/delivery/src/egress_step.rs",
-          "find": "Some(enough) => !enough,",
-          "replace": "Some(enough) => enough,"
-        },
-        "w21_c09_egress_meeting": {
-          "function": "rtdb_database::delivery::egress::egress_step::meeting",
-          "file": "rust/crates/delivery/src/egress_step.rs",
-          "find": "Meet::Both(one, other),",
-          "replace": "Meet::Both(other, one),"
-        },
-        "w21_c09_egress_stands": {
-          "function": "rtdb_database::delivery::egress::egress_step::stands",
-          "file": "rust/crates/delivery/src/egress_step.rs",
-          "find": "        None => true,\n",
-          "replace": "        None => false,\n"
-        },
-        "w21_c09_egress_timer_act": {
-          "function": "rtdb_database::delivery::egress::egress_step::timer_act",
-          "file": "rust/crates/delivery/src/egress_step.rs",
-          "find": "Some(false) => TimerAct::Reset,",
-          "replace": "Some(false) => TimerAct::Keep,"
-        },
-        "w21_c09_egress_while_live": {
-          "function": "rtdb_database::delivery::egress::egress_step::while_live",
-          "file": "rust/crates/delivery/src/egress_step.rs",
-          "find": "    if !live { return None; }\n    Some(value)\n",
-          "replace": "    Some(value)\n"
-        },
         "w22_c07_transaction_anchor_place": {
           "function": "rtdb_database::transaction::transaction_step::anchor_place",
           "file": "rust/crates/database/src/transaction_step.rs",
@@ -32133,6 +32063,16 @@
         "rtdb_delivery::delivery_step::ns_to_duration_parts": "rust/crates/delivery/src/delivery_step.rs",
         "rtdb_delivery::delivery_step::sampled_deadline_open": "rust/crates/delivery/src/delivery_step.rs",
         "rtdb_delivery::delivery_step::wall_arm_covers": "rust/crates/delivery/src/delivery_step.rs",
+        "rtdb_delivery::egress::egress_step::either": "rust/crates/delivery/src/egress_step.rs",
+        "rtdb_delivery::egress::egress_step::falls_short": "rust/crates/delivery/src/egress_step.rs",
+        "rtdb_delivery::egress::egress_step::meeting": "rust/crates/delivery/src/egress_step.rs",
+        "rtdb_delivery::egress::egress_step::stands": "rust/crates/delivery/src/egress_step.rs",
+        "rtdb_delivery::egress::egress_step::timer_act": "rust/crates/delivery/src/egress_step.rs",
+        "rtdb_delivery::egress::egress_step::while_live": "rust/crates/delivery/src/egress_step.rs",
+        "rtdb_delivery::egress::gate::admits_cutoff": "rust/crates/delivery/src/egress/gate.rs",
+        "rtdb_delivery::egress::gate::admits_egress": "rust/crates/delivery/src/egress/gate.rs",
+        "rtdb_delivery::egress::gate::bounded_relay": "rust/crates/delivery/src/egress/gate.rs",
+        "rtdb_delivery::egress::gate::checked_frame": "rust/crates/delivery/src/egress/gate.rs",
         "rtdb_delivery::window_step::Span::closed": "rust/crates/delivery/src/window_step.rs",
         "rtdb_delivery::window_step::Span::left": "rust/crates/delivery/src/window_step.rs",
         "rtdb_delivery::window_step::Span::overlap": "rust/crates/delivery/src/window_step.rs",
@@ -32146,11 +32086,71 @@
           "find": "shared_clocks && instant_ge && wall_arm_covers(wall) && suspend_ge",
           "replace": "instant_ge && wall_arm_covers(wall) && suspend_ge"
         },
+        "egress_a_dead_incoming_cutoff_is_admitted": {
+          "function": "rtdb_delivery::egress::gate::admits_cutoff",
+          "file": "rust/crates/delivery/src/egress/gate.rs",
+          "find": "    !closed && new_live && prior_live",
+          "replace": "    !closed && prior_live"
+        },
+        "egress_a_single_window_is_insufficient": {
+          "function": "rtdb_delivery::egress::gate::bounded_relay",
+          "file": "rust/crates/delivery/src/egress/gate.rs",
+          "find": "if windows == 0 { return None; }",
+          "replace": "if windows <= 1 { return None; }"
+        },
+        "egress_lapsed_batch_emits": {
+          "function": "rtdb_delivery::egress::gate::checked_frame",
+          "file": "rust/crates/delivery/src/egress/gate.rs",
+          "find": "        None => None,\n        Some(Err(error)) => Some(Err(error)),",
+          "replace": "        None => Some(Ok(frame)),\n        Some(Err(error)) => Some(Err(error)),"
+        },
+        "egress_lapsed_custody_is_ignored": {
+          "function": "rtdb_delivery::egress::gate::admits_egress",
+          "file": "rust/crates/delivery/src/egress/gate.rs",
+          "find": "    !closed && cutoff_live && grants_live",
+          "replace": "    !closed && cutoff_live"
+        },
         "handoff_check_ignores_active_expiry": {
           "function": "rtdb_delivery::delivery_step::handoff_check_ok",
           "file": "rust/crates/delivery/src/delivery_step.rs",
           "find": "    !active || (deadline_live && lease_ok)\n}",
           "replace": "    !active || lease_ok\n}"
+        },
+        "w21_c09_egress_either": {
+          "function": "rtdb_delivery::egress::egress_step::either",
+          "file": "rust/crates/delivery/src/egress_step.rs",
+          "find": "        None => other,\n",
+          "replace": "        None => None,\n"
+        },
+        "w21_c09_egress_falls_short": {
+          "function": "rtdb_delivery::egress::egress_step::falls_short",
+          "file": "rust/crates/delivery/src/egress_step.rs",
+          "find": "Some(enough) => !enough,",
+          "replace": "Some(enough) => enough,"
+        },
+        "w21_c09_egress_meeting": {
+          "function": "rtdb_delivery::egress::egress_step::meeting",
+          "file": "rust/crates/delivery/src/egress_step.rs",
+          "find": "Meet::Both(one, other),",
+          "replace": "Meet::Both(other, one),"
+        },
+        "w21_c09_egress_stands": {
+          "function": "rtdb_delivery::egress::egress_step::stands",
+          "file": "rust/crates/delivery/src/egress_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        },
+        "w21_c09_egress_timer_act": {
+          "function": "rtdb_delivery::egress::egress_step::timer_act",
+          "file": "rust/crates/delivery/src/egress_step.rs",
+          "find": "Some(false) => TimerAct::Reset,",
+          "replace": "Some(false) => TimerAct::Keep,"
+        },
+        "w21_c09_egress_while_live": {
+          "function": "rtdb_delivery::egress::egress_step::while_live",
+          "file": "rust/crates/delivery/src/egress_step.rs",
+          "find": "    if !live { return None; }\n    Some(value)\n",
+          "replace": "    Some(value)\n"
         },
         "window_overlap_ignores_shared": {
           "function": "rtdb_delivery::window_step::Span::overlap",

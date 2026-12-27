@@ -1,6 +1,7 @@
 {
   "summary": "Fences stream answer-egress admission and deadline tightening on open streams with live deadlines and grants.",
   "caller_sources": [
+    "rust/crates/delivery/src/egress.rs",
     "rust/crates/database/src/delivery/egress.rs",
     "rust/crates/database/src/delivery/egress/stream.rs"
   ],
