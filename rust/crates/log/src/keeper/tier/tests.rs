@@ -889,7 +889,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
             1_000, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
         ).unwrap());
         let selected = logkeeper_contract::Checkpoint::sealed(
-            &segment, at, end.chain(), NO_ROOT, certificate.clone(), Some(seal),
+            segment.genesis.header(), at, end.chain(), NO_ROOT, certificate.clone(), Some(seal),
         );
         assert!(selected.verify_evidence(identities.as_ref()).is_ok());
         assert!(private.keep_end(&segment, end, seal, certificate).is_none());

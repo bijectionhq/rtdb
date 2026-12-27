@@ -325,7 +325,7 @@ pub fn verify_created_birth_with_replication(
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
     let (genesis, batch) = decode(sealed)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
-    replication.refuse_other(&genesis.members).map_err(|_| SealRefused::OtherReplication)?;
+    rtdb_log::physical::Cause::refuse_other(replication, &genesis.members).map_err(|_| SealRefused::OtherReplication)?;
     if !seal_evidence_step::created_birth_genesis_valid(
         matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Empty { .. }),
         genesis.well_formed_with_replication(replication),

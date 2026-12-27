@@ -2043,13 +2043,13 @@ impl DatabaseLog {
             CheckpointEvidence::Sealed { .. } => Ok(Cow::Borrowed(checkpoint)),
             CheckpointEvidence::Committed { genesis, batch_seal } => {
                 if *genesis != segment.genesis.header() { return Err(Cause::InvalidBasis); }
-                self.verifier.now().replication().refuse_other(&genesis.members)?;
+                logkeeper_proto::Cause::refuse_other(self.verifier.now().replication(), &genesis.members)?;
                 checkpoint.verify_evidence(self.verifier.as_ref()).map_err(|_| Cause::InvalidBasis)?;
                 let fence = self.checked_quorum_fence(segment).await?;
                 let stands = fence.as_ref().map(|(_, end, chain)| (end.0, *chain == checkpoint.chain));
                 match (end_step::fenced(stands, checkpoint.through.0), fence) {
                     (end_step::Fenced::AsSealed, Some((certificate, end, chain))) => Ok(Cow::Owned(Checkpoint::sealed(
-                        segment, end, chain, checkpoint.opaque_root_digest, certificate, Some(*batch_seal),
+                        segment.genesis.header(), end, chain, checkpoint.opaque_root_digest, certificate, Some(*batch_seal),
                     ))),
                     (end_step::Fenced::Unknown, _) => Err(Cause::NotFenced),
                     (end_step::Fenced::Elsewhere | end_step::Fenced::AsSealed, _) => Err(Cause::InvalidBasis),
@@ -2307,7 +2307,7 @@ impl DatabaseLog {
             _ => None,
         };
         if let Some(genesis) = genesis {
-            verifier.now().replication().refuse_other(&genesis.members)?;
+            logkeeper_proto::Cause::refuse_other(verifier.now().replication(), &genesis.members)?;
             genesis.verify_kept(verifier).map_err(|_| Cause::Corrupted)?;
         }
         head.check_basis(&self.log_ref(), verifier)
@@ -2569,12 +2569,12 @@ pub enum QuorumFenced {
 /// Fresh evidence: the caller asked for this fence a moment ago. The binding of the segment is kept evidence even so,
 /// because the segment can be old. A fence that was carried or stored goes to `kept_fenced_end`.
 pub fn fenced_end(verifier: &dyn EvidenceVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
-    certified_end(verifier, segment, |segment| certificate.check(segment, verifier.now()))
+    certified_end(verifier, segment, |segment| segment.fence_end(&certificate, verifier.now()))
 }
 
 /// [`fenced_end`] for a fence that a head or a genesis carries. Kept evidence.
 pub(crate) fn kept_fenced_end(verifier: &dyn EvidenceVerifier, segment: &SegmentRef, carried: &FenceCertificate) -> Result<(Lsn, Digest32)> {
-    certified_end(verifier, segment, |segment| carried.check_kept(segment, verifier))
+    certified_end(verifier, segment, |segment| segment.fence_end_kept(carried, verifier))
 }
 
 /// The rule of both. `checked` judges the replies of the certificate.

@@ -42140,7 +42140,7 @@ rust/crates/writer/src/pipeline/fork.rs	still_applies	shell	holds_stand decides;
 rust/crates/writer/src/pipeline/fork.rs	unrooted	shell	builds one fixed refusal
 rust/crates/writer/src/pipeline/fork/boundary.rs	ambiguous	shell	Constructs LOSS_BOUNDARY_AMBIGUOUS from the boundary diagnostic supplied by the caller
 rust/crates/writer/src/pipeline/fork/boundary.rs	boundary_root	shell	cut_covers and reader_floor of the verified boundary_step decide; rebuild and write give the files
-rust/crates/writer/src/pipeline/fork/boundary.rs	certified_boundary	shell	Checkpoint::boundary of Logkeeper and CertifiedRoot::of decide
+rust/crates/writer/src/pipeline/fork/boundary.rs	certified_boundary	shell	SegmentGenesis::checkpoint_below of Logkeeper and CertifiedRoot::of decide
 rust/crates/writer/src/pipeline/fork/boundary.rs	cover_boundary	shell	arms the erase jobs from the start of each ledger; cover_while_nobody_waits runs them
 rust/crates/writer/src/pipeline/fork/boundary.rs	pending	shell	constructs LOSS_BOUNDARY_PENDING from the diagnostic of the caller
 rust/crates/writer/src/pipeline/fork/boundary.rs	publish_boundary	shell	derives the root again where an erase landed beside it; masking_current and the lease margin decide

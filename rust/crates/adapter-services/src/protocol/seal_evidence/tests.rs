@@ -108,8 +108,8 @@ fn received(evidence: &proto::SealEvidence) -> (SegmentGenesis, VerifiedSeal) {
 
 #[test]
 fn backend_seals_are_signed_and_do_not_widen_their_segment() {
-    let writer = Signer::generate().unwrap();
-    let other = Signer::generate().unwrap();
+    let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
+    let other = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&writer, 1, empty());
     let seed = chain_base(segment.id());
     let limit = segment.last_allowed.0;
@@ -128,7 +128,7 @@ fn backend_seals_are_signed_and_do_not_widen_their_segment() {
 
 #[test]
 fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
-    let first_writer = Signer::generate().unwrap();
+    let first_writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let first = genesis(&first_writer, 1, empty());
     let base = chain_base(first.id());
     let two = leaves(base, &[1, 2]);
@@ -160,7 +160,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
         )
         .unwrap()
     }).collect();
-    let second_writer = Signer::generate().unwrap();
+    let second_writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let second = genesis(&second_writer, 4, Predecessor::Segment {
         id: first.id(), base: Lsn(1), end: Lsn(3), members: members(), chain: three, seal: Some(sealed_three),
         fence: FenceCertificate { replies }, checkpoint: None, header: Box::new(first.header()),
@@ -175,7 +175,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
 
 #[test]
 fn an_equivocating_seal_is_detectable() {
-    let writer = Signer::generate().unwrap();
+    let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&writer, 1, empty());
     let base = chain_base(segment.id());
     let two = leaves(base, &[1, 2]);
@@ -198,7 +198,7 @@ fn an_equivocating_seal_is_detectable() {
     assert!(three.equivocates_with(&detached), "a batch starting where another ends names that end's chain");
     assert!(!floor.end().reaches(&[three, detached], &detached.end()));
 
-    let forger = Signer::generate().unwrap();
+    let forger = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     assert_eq!(VerifiedSeal::verify(&segment, &seal(&forger, &segment, 2, 3, two, leaves(two, &[3]), 3)), Err(SealVerificationError::BadSignature));
     assert!(three.committed());
     assert!(!VerifiedSeal::verify(&segment, &seal(&writer, &segment, 2, 3, two, leaves(two, &[3]), 2)).unwrap().committed(), "an append's seal carries the commit before its batch");
@@ -206,7 +206,7 @@ fn an_equivocating_seal_is_detectable() {
 
 #[test]
 fn a_reseal_of_the_same_batch_end_under_another_previous_is_equivocation() {
-    let writer = Signer::generate().unwrap();
+    let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&writer, 1, empty());
     let base = chain_base(segment.id());
     let one = leaves(base, &[1]);
@@ -225,8 +225,8 @@ fn a_reseal_of_the_same_batch_end_under_another_previous_is_equivocation() {
 
 #[test]
 fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is_refused() {
-    let writer = Signer::generate().unwrap();
-    let prior_writer = Signer::generate().unwrap();
+    let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
+    let prior_writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let prior = genesis(&prior_writer, 1, empty());
     let prior_base = chain_base(prior.id());
     let prior_chain = leaves(prior_base, &[1, 2, 3]);
@@ -278,7 +278,7 @@ pub fn created_birth_evidence(
 ) -> proto::CreatedBirthEvidence {
     use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let mut genesis = genesis(&signer, 1, empty());
     genesis.log_ref = LogRef {
         cluster: ClusterId::new(cell).unwrap(),
@@ -306,7 +306,7 @@ pub fn birth_evidence(
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
     use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let mut genesis = genesis(&signer, 1, empty());
     genesis.log_ref.log = LogId(u128::from_be_bytes(child));
     let genesis = logkeeper_testkit::bind_writer(genesis);
@@ -347,7 +347,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     use rtdb_typed_model::submit::{self as tx, decision};
     use {rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, empty());
     let database = DatabaseId(segment.log_ref.log.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
@@ -454,7 +454,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
 fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
     use rtdb_frame_evidence::{certificate::Invalid, commit_proof::CommitProof};
 
-    let (signer, next_signer) = (Signer::generate().unwrap(), Signer::generate().unwrap());
+    let (signer, next_signer) = (Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap());
     let segment = genesis(&signer, 1, empty());
     let trust = TestIdentities::new();
     let start = chain_base(segment.id());
@@ -504,7 +504,7 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     use rtdb_typed_model::submit::{self as tx, decision};
     use {rtdb_value::coord::DatabaseId, rtdb_domain::retry_identity::RetryIdentity};
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, empty());
     let database = DatabaseId(segment.log_ref.log.0.to_be_bytes());
     let retry = RetryIdentity::perpetual([5; 16]).unwrap();
@@ -557,7 +557,7 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
 fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, empty());
     let database = segment.log_ref.log.0.to_be_bytes();
     let trust = TestIdentities::new();
@@ -645,7 +645,7 @@ fn the_record_of_a_page_stands_at_its_cut_under_a_certified_writer() {
     use proto::read_cut_evidence::{Anchor, Record};
     use rtdb_adapter_api::evidence::{certificate::{PageRecord, sealed_frame as opened}, reply::ReplyVerifier};
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, Predecessor::Empty);
     let database = segment.db.db.0.to_be_bytes();
     let trust = TestIdentities::new();
@@ -685,7 +685,7 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
         super::signed_cut(&CommittedTip { seal: seal.clone(), frame: None, through: rtdb_value::coord::Version(0) }).unwrap()
     };
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, empty());
     let database = segment.log_ref.log.0.to_be_bytes();
     let base = chain_base(segment.id());
@@ -708,7 +708,7 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
     let mut unknown = signed.clone();
     unknown.proof.as_mut().unwrap().kind = u32::MAX;
     assert!(verifier.signed_cut(&unknown, &cut(7)).is_err());
-    let other_signer = Signer::generate().unwrap();
+    let other_signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let other = genesis(&other_signer, 1, empty());
     let forged = seal(&other_signer, &other, 0, 9, chain_base(other.id()), chain_base(other.id()), 9);
     let forged = signed_cut(&WriterSeal { genesis: segment.clone(), seal: Some(forged) });
@@ -727,7 +727,7 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
 fn a_signed_cut_of_an_imported_database_reaches_the_versions_its_frame_states() {
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, empty());
     let database = segment.log_ref.log.0.to_be_bytes();
     let cut = |position| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(position), time_micros: Some(1) };
@@ -831,7 +831,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
     use proto::restore_chain_page::End;
     use rtdb_frame_evidence::frame_header::RestoredControlFields;
 
-    let writer = Signer::generate().unwrap();
+    let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let seg = genesis(&writer, 1, empty());
     let db_id = seg.log_ref.log.0.to_be_bytes();
 
@@ -905,7 +905,7 @@ fn a_lineage_shows_no_restore_without_the_ones_between() {
     use rtdb_frame_evidence::frame_header::RestoredControlFields;
     use rtdb_value::coord::Version;
 
-    let writer = Signer::generate().unwrap();
+    let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let seg = genesis(&writer, 1, empty());
     let id = seg.log_ref.log.0.to_be_bytes();
     let trust = TestIdentities::new();
@@ -952,7 +952,7 @@ fn reverse_pages_remember_nonadjacent_caps_and_commit_order() {
     use rtdb_frame_evidence::{frame_facts::AlignedFacts, frame_header::RestoredControlFields};
     use rtdb_value::coord::Version;
 
-    let writer = Signer::generate().unwrap();
+    let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let seg = genesis(&writer, 1, empty());
     let id = seg.log_ref.log.0.to_be_bytes();
     let fields = |marker, cap, previous: Option<u64>, time| RestoredControlFields {
@@ -1019,7 +1019,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
     use proto::restore_chain_page::End;
     use rtdb_frame_evidence::frame_header::RestoredControlFields;
 
-    let writer = Signer::generate().unwrap();
+    let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let seg = genesis(&writer, 1, empty());
     let db_id = seg.log_ref.log.0.to_be_bytes();
 
@@ -1105,7 +1105,7 @@ fn keeper_votes_and_the_links_to_them_share_one_proof_limit() {
     use {logkeeper_proto::{HeldVotes, Stamps}, logkeeper_contract::PositionState};
     use rtdb_frame_evidence::{certificate::Invalid, commit_proof::{CommitProof, MAX_LINKS, link_budget}};
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, empty());
     let trust = TestIdentities::new();
     let mut previous = chain_base(segment.id());
@@ -1149,7 +1149,7 @@ fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
     use {logkeeper_proto::{HeldVotes, Stamps}, logkeeper_contract::PositionState};
     use rtdb_frame_evidence::{certificate::Invalid, commit_proof::CommitProof};
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, empty());
     let trust = TestIdentities::new();
     let start = chain_base(segment.id());
@@ -1255,7 +1255,7 @@ mod birth_cut {
 
     #[test]
     fn the_birth_record_opens_exactly_its_cut_and_returns_the_origin_and_the_root() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let (forked, first) = (forked_segment(&signer), genesis(&signer, 1, empty()));
         let trust = TestIdentities::new();
         for (segment, birth, offset) in [(&forked, successor(SOURCE), VERSION as i64), (&forked, branch(), VERSION as i64), (&first, import(), VERSION as i64)] {
@@ -1277,7 +1277,7 @@ mod birth_cut {
     #[test]
     fn an_inherited_cut_lies_at_or_below_the_birth() {
         use rtdb_adapter_api::evidence::certificate::verify_inherited_cut;
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let first = genesis(&signer, 1, empty());
         let evidence = evidence(&signer, &first, import(), VERSION as i64, 0);
         for at in [1, VERSION - 1, VERSION] {
@@ -1295,7 +1295,7 @@ mod birth_cut {
     fn a_receipt_of_an_ancestor_is_taken_only_with_the_signed_birth_that_leads_there() {
         use rtdb_adapter_api::evidence::answer::{seal_erasure, Origin};
         use rtdb_trust::capability::PoolSigner;
-        let (signer, trust, pool) = (Signer::generate().unwrap(), TestIdentities::new(), PoolSigner::new(1, &[7; 32]));
+        let (signer, trust, pool) = (Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), TestIdentities::new(), PoolSigner::new(1, &[7; 32]));
         let birth = evidence(&signer, &forked_segment(&signer), successor(SOURCE), VERSION as i64, 0);
         let opened = |issuer: [u8; 16], position: u64, lineage: Vec<proto::ReadCutEvidence>| {
             let erasure = rtdb_typed_model::submit::erasure_id(position, 0);
@@ -1321,7 +1321,7 @@ mod birth_cut {
 
     #[test]
     fn a_birth_never_passes_for_a_record_of_its_cut() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let evidence = evidence(&signer, &forked_segment(&signer), successor(SOURCE), VERSION as i64, 0);
         let selection = Selection { tables: Vec::new(), windows: Vec::new() };
         let ordinary = |evidence: proto::ReadCutEvidence| verify_read_page(
@@ -1341,7 +1341,7 @@ mod birth_cut {
     /// The record is a frame of its own version, one above the cut it states, as a read and a page that end there name it.
     #[test]
     fn a_birth_record_is_the_frame_of_its_own_version_and_of_no_other() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let (forked, first) = (forked_segment(&signer), genesis(&signer, 1, empty()));
         let whole = Selection { tables: Vec::new(), windows: Vec::new() };
         let record = |mut evidence: proto::ReadCutEvidence| {
@@ -1375,7 +1375,7 @@ mod birth_cut {
 
     #[test]
     fn a_birth_of_another_source_database_origin_or_place_is_told_apart() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let segment = forked_segment(&signer);
         let opened = |birth| verify_birth_cut(&evidence(&signer, &segment, birth, VERSION as i64, 0), &cut(VERSION), child().0).unwrap();
         assert_eq!(opened(successor(SOURCE)).succeeds_loss().unwrap(), DatabaseId(SOURCE));
@@ -1390,7 +1390,7 @@ mod birth_cut {
 
         let late = evidence(&signer, &segment, successor(SOURCE), VERSION as i64, 1);
         assert!(verify_birth_cut(&late, &cut(VERSION), child().0).is_err(), "a birth is the first frame of its segment");
-        let forger = Signer::generate().unwrap();
+        let forger = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         assert!(verify_birth_cut(&evidence(&forger, &segment, successor(SOURCE), VERSION as i64, 0), &cut(VERSION), child().0).is_err());
         let first = genesis(&signer, 1, empty());
         assert!(verify_birth_cut(&evidence(&signer, &first, import(), 0, 0), &cut(VERSION), child().0).is_err(),
@@ -1400,7 +1400,7 @@ mod birth_cut {
     /// A lane that starts below the birth takes two inherited pages, then one of this database's own frames.
     #[test]
     fn a_lane_that_starts_below_the_birth_passes_it() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let segment = forked_segment(&signer);
         let birth = evidence(&signer, &segment, successor(SOURCE), VERSION as i64, 0);
         let trust = TestIdentities::new();
@@ -1443,7 +1443,7 @@ mod birth_cut {
 
     #[test]
     fn a_page_states_the_time_that_its_frame_signs() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let segment = genesis(&signer, 1, empty());
         let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, VERSION as i64);
         let header = rtdb_frame_evidence::frame_header::FrameHeader::decode(&frame.header).unwrap();
@@ -1472,7 +1472,7 @@ mod birth_cut {
     /// An import counts its versions on from its cut, so version 42 is its log position 2.
     #[test]
     fn an_import_proves_its_own_later_positions_by_version() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let segment = genesis(&signer, 1, empty());
         let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, VERSION as i64);
         let digest = rtdb_frame_evidence::frame_header::FrameHeader::decode(&frame.header).unwrap().digest();
@@ -1617,7 +1617,7 @@ mod audited_page {
 
     #[test]
     fn an_audited_page_verifies_only_with_every_part_of_every_binding() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let trust = TestIdentities::new();
         let scope = AuditScope { cell: "cell", database: DATABASE, identities: &trust };
         let honest = page(&signer, &genesis(&signer, 1, empty()));
@@ -1645,7 +1645,7 @@ mod audited_page {
 
     #[test]
     fn an_audited_page_of_a_writer_that_nobody_certified_is_refused() {
-        let attacker = Signer::generate().unwrap();
+        let attacker = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let trust = TestIdentities::new();
         let own = SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(), ..genesis(&attacker, 1, empty())
@@ -1670,7 +1670,7 @@ mod single_log_recovery {
 
     /// The first frame of the log of database 7 in `cell`, sealed by a writer that knows the commit of `commit`.
     fn envelope(cell: &str, kind: DecisionKind, ordinal: u32, commit: u64) -> RecoveryCertificateEnvelope {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let mut segment = genesis(&signer, 1, empty());
         segment.log_ref.cluster = ClusterId::new(cell).unwrap();
         let segment = logkeeper_testkit::bind_writer(segment);

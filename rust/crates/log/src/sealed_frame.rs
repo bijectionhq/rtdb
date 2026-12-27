@@ -59,7 +59,7 @@ impl FrameProof {
 
     pub fn verify(&self, witness: &WriterSeal, at: Lsn) -> Result<VerifiedOpening> {
         let seal = witness.seal.as_ref().ok_or_else(malformed)?;
-        self.replication.refuse_other(&witness.genesis.members).map_err(crate::log_error)?;
+        logkeeper_proto::Cause::refuse_other(self.replication, &witness.genesis.members).map_err(crate::log_error)?;
         VerifiedOpening::verify(at, self.opening.clone(), &witness.genesis, seal, &self.path, self.replication)
             .map_err(|_| malformed())
     }
@@ -103,7 +103,7 @@ impl SealedFrames {
     ) -> Result<Self> {
         let seal = batch.seal();
         let genesis = &witness.genesis;
-        replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
+        logkeeper_proto::Cause::refuse_other(replication, &genesis.members).map_err(crate::log_error)?;
         if !sealed_frame_step::batch_admitted(
             witness.seal == Some(seal), genesis.well_formed_with_replication(replication),
             openings.len(), batch.commits().len(),
@@ -403,7 +403,7 @@ impl SealedRestore {
         let genesis = &self.sealed.genesis;
         let seal = self.sealed.seal.as_ref().ok_or_else(malformed)?;
         let marker = self.opening.fields.marker_position;
-        self.frame.replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
+        logkeeper_proto::Cause::refuse_other(self.frame.replication, &genesis.members).map_err(crate::log_error)?;
         if !sealed_frame_w41_step::covers_marker(
             genesis.well_formed_with_replication(self.frame.replication), seal.holds(marker),
         ) {
@@ -523,7 +523,7 @@ pub(crate) mod tests {
 
     #[test]
     fn sealed_restore_round_trips_with_siblings_and_refuses_trailing_or_malformed_bytes() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
 
         let prior_opening = FrameOpening {
@@ -600,7 +600,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_signed_frame_binds_its_version_to_its_own_log_position() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let segment = genesis.id();
         let opening = |text: &[u8]| FrameOpening {
@@ -663,7 +663,7 @@ pub(crate) mod tests {
         use logkeeper_contract::Replication;
         use rtdb_history::lineage::Birth;
 
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let segment = genesis.id();
         let born = |child: u128| FrameOpening {
@@ -701,7 +701,7 @@ pub(crate) mod tests {
     fn a_parked_cut_accepts_the_original_signature_only_for_the_committed_batch() {
         use logkeeper_contract::{Checkpoint, CheckpointEvidence};
 
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let sign = |root, commit| BatchSeal::sign_batch(
             &signer, genesis.id(), Lsn(3), Lsn(0), chain_base(genesis.id()), [8; 32], root, commit,
@@ -726,7 +726,7 @@ pub(crate) mod tests {
     fn one_archived_path_agrees_with_seal_history_and_keeps_the_actual_signature() {
         use logkeeper_contract::{MAX_APPEND_RECORDS, Replication};
 
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let segment = genesis.id();
         let policy = Replication::Standard;
@@ -787,7 +787,7 @@ pub(crate) mod tests {
     fn a_single_keeper_frame_requires_the_local_replication_policy() {
         use logkeeper_contract::Replication;
 
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let at = Lsn(1);
         let mut genesis = test_genesis(&signer, at);
         genesis.members.truncate(1);
@@ -810,7 +810,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn home_search_refuses_opaque_frames_after_authenticating_them() {
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let at = Lsn(1);
         let genesis = test_genesis(&signer, at);
         let header = FrameHeader::Continuing(ContinuingHeader {

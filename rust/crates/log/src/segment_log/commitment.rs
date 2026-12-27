@@ -363,7 +363,7 @@ impl crate::DatabaseLog {
         use crate::segment_continuity::SegmentContinuation;
         use {logkeeper_contract::CheckpointEvidence, logkeeper_proto::{Head, Cause}};
 
-        self.verifier.now().replication().refuse_other(segment.members())?;
+        logkeeper_proto::Cause::refuse_other(self.verifier.now().replication(), segment.members())?;
         if at < segment.genesis.base || !segment.genesis.well_formed_with_replication(self.verifier.now().replication()) {
             return Err(Cause::Corrupted);
         }

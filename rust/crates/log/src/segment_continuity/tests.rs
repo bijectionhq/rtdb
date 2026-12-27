@@ -294,11 +294,11 @@ fn segment_continuity_checks_a_parked_predecessors_fenced_checkpoint() {
     let mut roll = Roll::new();
     let end = BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain };
     let segment = SegmentRef::new(roll.prior.clone());
-    let checkpoint = Checkpoint::sealed(&segment, end.last, end.chain, [5; 32], fence(&roll.identities, &roll.prior, end), Some(roll.held));
+    let checkpoint = Checkpoint::sealed(segment.genesis.header(), end.last, end.chain, [5; 32], fence(&roll.identities, &roll.prior, end), Some(roll.held));
     roll.next.predecessor = Predecessor::Checkpoint(Box::new(checkpoint));
     assert_eq!(roll.check(), Ok(end));
 
-    let writer_checkpoint = Checkpoint::committed(&segment, end.last, end.chain, [5; 32],
+    let writer_checkpoint = Checkpoint::committed(segment.genesis.header(), end.last, end.chain, [5; 32],
         BatchSeal::sign_batch(&roll.writer, end.segment, end.last, roll.held.previous_last,
             roll.held.previous, end.chain, roll.held.plain_root, end.last));
     roll.next.predecessor = Predecessor::Checkpoint(Box::new(writer_checkpoint));
@@ -309,7 +309,7 @@ fn segment_continuity_checks_a_parked_predecessors_fenced_checkpoint() {
 fn a_bare_fence_is_neither_a_wake_nor_a_handover_checkpoint() {
     let mut roll = Roll::new();
     let end = BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain };
-    let bare = Checkpoint::sealed(&SegmentRef::new(roll.prior.clone()), end.last, end.chain,
+    let bare = Checkpoint::sealed(roll.prior.header(), end.last, end.chain,
         logkeeper_contract::NO_ROOT, fence(&roll.identities, &roll.prior, end), Some(roll.held));
     bare.verify_evidence(&roll.identities).unwrap();
 

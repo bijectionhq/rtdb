@@ -426,7 +426,7 @@ impl PoolFeedVerifier {
                 return self.verify_genesis(genesis);
             }
             Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. } =>
-                self.log.verifier.now().replication().refuse_other(&last.members)?,
+                rtdb_log::physical::Cause::refuse_other(self.log.verifier.now().replication(), &last.members)?,
             _ => {}
         }
         log.check_head(&observed.head.value).map_err(|refusal| match refusal {
@@ -438,7 +438,7 @@ impl PoolFeedVerifier {
     /// Refuses a segment that does not verify as `Corrupted`, and one of another replication policy as
     /// [`Cause::OtherReplication`].
     pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
-        self.log.verifier.now().replication().refuse_other(&genesis.members)?;
+        rtdb_log::physical::Cause::refuse_other(self.log.verifier.now().replication(), &genesis.members)?;
         if !feed_step::genesis_scope_valid(
             genesis.verify_kept(self.log.verifier.as_ref()).is_ok(),
             genesis.log_ref.cluster == log_address::cluster(&self.log.scope.cell),

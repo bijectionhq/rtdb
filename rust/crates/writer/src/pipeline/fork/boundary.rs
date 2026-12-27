@@ -6,7 +6,7 @@
 //! This derives it from sealed evidence alone: a reader opened at the head's recorded cut, which replays the newest
 //! root at or below `E` and `P`'s records above it from `P`'s live keepers, exactly to `E`; the state there projected,
 //! every row and every version, into files and a catalog of the database's own, as a regional replacement's image is
-//! (`import`); and the root over them certified by Logkeeper's `Checkpoint::boundary`, the quorum fence `S`'s genesis
+//! (`import`); and the root over them certified by Logkeeper's `SegmentGenesis::checkpoint_below`, the quorum fence `S`'s genesis
 //! carries over `P`'s end and chain. Nothing above `E` is read, and no record is appended to any segment.
 //!
 //! The files are new, so no erase job has seen them: an erase acknowledged past `E`, on `S` or by an ancestor, is in an
@@ -98,7 +98,7 @@ impl WriterCore {
         &self, log: &DatabaseLog, hot: &SegmentGenesis, sealed: SegmentRef, root: RootRef,
     ) -> Result<(Checkpoint, CertifiedRoot)> {
         let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
-        let checkpoint = Checkpoint::boundary(hot, &sealed, digest, log.verifier.as_ref())
+        let checkpoint = hot.checkpoint_below(&sealed, digest, log.verifier.as_ref())
             .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
         let root = CertifiedRoot::of(root, checkpoint.clone(), self.require_prefix()?.consumed())?
             .ok_or_else(|| ambiguous("The carried fence names another history than the reader consumed"))?;

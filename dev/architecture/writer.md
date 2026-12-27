@@ -844,7 +844,7 @@ A gap below an empty expired segment can be repaired exactly as long as the head
 From Logkeeper `d04e28ff0` on, expiry no longer leaves such a gap. The pinned revision is older.
 
 `DatabaseOpener::writerless_boundary` could put a root under such a head without a writer, and nothing uses it for that.
-It opens a reader at the end that the head's genesis records, replays the sealed predecessor exactly to that end, and certifies the root with the fence that the genesis carries (`Checkpoint::boundary`).
+It opens a reader at the end that the head's genesis records, replays the sealed predecessor exactly to that end, and certifies the root with the fence that the genesis carries (`SegmentGenesis::checkpoint_below`).
 It reads nothing of the head's segment and appends nothing, so it works even where the keepers have forgotten that segment.
 It publishes under the epoch of the head's own segment, so it fences no writer that still runs. The register holds its files from the staging on and keeps the first root that covers the position, and a later root of that writer refuses this one.
 It writes the whole database again (`Selection::Whole`), which is why a seat does not do it.

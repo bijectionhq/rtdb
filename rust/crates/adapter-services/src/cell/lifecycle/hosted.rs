@@ -819,7 +819,7 @@ mod tests {
         let cell = Cell::new("c");
         let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
         let cut = SuspensionCut { head_position: 7, cut_version: Version(107), head_version: 6, time_micros: Some(7), frame_digest: Some([3; 32]) };
-        let writer = logkeeper_contract::Signer::generate().unwrap();
+        let writer = logkeeper_contract::Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let segment = crate::protocol::seal_evidence::tests::genesis(&writer, 1, crate::protocol::seal_evidence::tests::empty());
         let frame = crate::protocol::seal_evidence::tests::frame_at(&writer, &segment, 3, 7, 7, 100);
         let kept = KeptSeal::of(&frame).unwrap();

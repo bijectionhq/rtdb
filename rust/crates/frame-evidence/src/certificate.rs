@@ -196,7 +196,7 @@ fn decode_opening<S: AsRef<[u8]>>(
 /// Refuses a segment that another replication policy than that of `trust` wrote. Whoever goes on to call it invalid asks this
 /// first, and asks it of the newest segment of a chain alone.
 fn same_policy(genesis: &SegmentGenesis, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
-    trust.now().replication().refuse_other(&genesis.members).map_err(|_| Invalid::OtherReplication)
+    logkeeper_proto::Cause::refuse_other(trust.now().replication(), &genesis.members).map_err(|_| Invalid::OtherReplication)
 }
 
 /// `trust` certified the genesis's writer key, and the segment has the replication those anchors require.

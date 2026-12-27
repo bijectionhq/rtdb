@@ -99,7 +99,7 @@ fn authenticate_roll(
     use ContinuityRefusal::*;
 
     let replication = verifier.now().replication();
-    if replication.refuse_other(&successor.members).is_err() { return Err(OtherReplication); }
+    if logkeeper_proto::Cause::refuse_other(replication, &successor.members).is_err() { return Err(OtherReplication); }
     if !prior.well_formed_with_replication(replication) || !prior.verify_kept_writer_binding(verifier) {
         return Err(MalformedGenesis);
     }

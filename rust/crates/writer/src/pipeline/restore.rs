@@ -2087,7 +2087,7 @@ impl StampPort<'_, '_> {
             None
         };
         let certificate = self.certificate.take().ok_or_else(invalid_restore)?;
-        let fence = Checkpoint::sealed(segment, end.through(), end.chain(), NO_ROOT, certificate, Some(seal));
+        let fence = Checkpoint::sealed(segment.genesis.header(), end.through(), end.chain(), NO_ROOT, certificate, Some(seal));
         let (park, stored) = root.store(forks.database.store.as_ref(), log, epoch, root.on(fence)?, end).await?;
         self.stored = Some(stored);
         self.sealed = Some(match birth {

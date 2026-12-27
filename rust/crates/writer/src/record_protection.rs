@@ -321,7 +321,7 @@ mod tests {
             Err(error) if error.has_detail(public::PLAIN_COMMITMENT)
         ));
 
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let log_ref = rtdb_log::log_address::log_ref(&rtdb_log::memory::named("cell", "pool").db(db));
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
             writer_binding: logkeeper_testkit::unbound_writer(),

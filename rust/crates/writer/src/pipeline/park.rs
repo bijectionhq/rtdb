@@ -212,7 +212,7 @@ impl SeatLifecycle<'_> {
         let Some(end) = fenced.compared(&self.database.require_prefix()?.consumed()) else {
             return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The park's fence names another history than its image holds"));
         };
-        let image = root.on(Checkpoint::sealed(&segment, end.through(), end.chain(), NO_ROOT, fence, None))?;
+        let image = root.on(Checkpoint::sealed(segment.genesis.header(), end.through(), end.chain(), NO_ROOT, fence, None))?;
         Ok(ColdParked { due, root, image, end, owes_maintenance, non_erase_at, recorded, admission })
     }
 

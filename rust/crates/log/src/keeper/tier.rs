@@ -130,7 +130,7 @@ pub enum KeeperBoundary {
     Reader(super::read_only::Reader),
     Standard { port: Arc<dyn KeeperPort>, placement: Placement },
     #[cfg(any(test, feature = "stream"))]
-    LocalSingleKeeper { identity: logkeeper_net::NodeIdentity, directory: Arc<KeeperDirectory>, runtime: Arc<dyn Monotonic> },
+    LocalSingleKeeper { identity: logkeeper_net::NodeIdentity, directory: Arc<KeeperDirectory>, runtime: Arc<dyn Monotonic>, wall: Arc<dyn bijection_effects::WallClock> },
 }
 
 impl KeeperBoundary {
@@ -144,8 +144,8 @@ impl KeeperBoundary {
             Self::Reader(reader) => Arc::clone(&reader.port),
             Self::Standard { port, .. } => Arc::clone(port),
             #[cfg(any(test, feature = "stream"))]
-            Self::LocalSingleKeeper { identity, directory, runtime } => Arc::new(logkeeper::TransportPort::new(
-                logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone(), Arc::clone(runtime)),
+            Self::LocalSingleKeeper { identity, directory, runtime, wall } => Arc::new(logkeeper::TransportPort::new(
+                logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone(), Arc::clone(runtime), Arc::clone(wall)),
                 Arc::new(identity.clone()),
             )),
         }

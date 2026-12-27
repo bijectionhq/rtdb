@@ -182,7 +182,7 @@
         "rust/crates/deploy/src/providers/keepers.rs"
       ],
       "require": {
-        "the RTDB keeper transport uses Logkeeper's directory": "logkeeper_net::connect\\(\\s*transport_identity, directory\\.discovery\\(\\)\\.clone\\(\\), Arc::clone\\(effects\\.monotonic\\(\\)\\),\\s*\\)"
+        "the RTDB keeper transport uses Logkeeper's directory": "logkeeper_net::connect\\(\\s*transport_identity, directory\\.discovery\\(\\)\\.clone\\(\\), Arc::clone\\(effects\\.monotonic\\(\\)\\), Arc::clone\\(effects\\.wall\\(\\)\\),\\s*\\)"
       },
       "forbid": {
         "RTDB has no keeper family fallback": "\\b(?:own_ip|preferred_by|Family::Ipv4)\\b"

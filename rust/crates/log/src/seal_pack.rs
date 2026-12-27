@@ -98,7 +98,7 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
     let first_batch = seals.first().ok_or_else(malformed)?;
     let first = first_batch.previous_last.next().ok_or_else(malformed)?;
     let last = seals.last().ok_or_else(malformed)?.last;
-    replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
+    logkeeper_proto::Cause::refuse_other(replication, &genesis.members).map_err(crate::log_error)?;
     let count = stated(seals.len())?;
     let frames = rtdb_value::stretch::Stretch::new(first.0, last.0).ok_or_else(malformed)?.len();
     if !seal_pack_step::pack_admitted(frames, openings.len(), MAX_RECORDS, first.0, genesis.base.0)
@@ -191,7 +191,7 @@ pub fn evidence(
     through: Lsn, max: usize, replication: Replication,
 ) -> Result<Vec<WriterSeal>> {
     let genesis = SegmentGenesis::decode(genesis).ok_or_else(malformed)?;
-    replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
+    logkeeper_proto::Cause::refuse_other(replication, &genesis.members).map_err(crate::log_error)?;
     if !genesis.well_formed_with_replication(replication) || genesis.id().0 != segment || genesis.base > header.first
         || !seal_pack_step::birth_at_base(header.birth, genesis.base.0, header.first.0)
         || crate::log_address::database_id(genesis.log_ref.log) != database
@@ -420,7 +420,7 @@ pub(crate) mod tests {
             .into_iter().flat_map(u32::to_be_bytes).collect();
         assert_eq!(birth_pack.opening_ranges(Lsn(1), Lsn(3), &short_genesis).unwrap_err().code.name, "rtdb.adapter/cut-evidence");
 
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let birth_opening = FrameOpening {
             header: FrameHeader::Genesis { segment: genesis.id(),
@@ -546,7 +546,7 @@ pub(crate) mod tests {
     fn a_seal_pack_preserves_a_timed_control_mark_across_decreasing_physical_times() {
         use crate::sealed_frame::SealedFrames;
         use crate::segment_log::commitment::{StoredFrame, frame_digest};
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let header = |digest: [u8; 32], flags, time: i64, offset: u64| {
             let mut bytes = vec![10, 0x81];

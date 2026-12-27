@@ -2534,7 +2534,7 @@ async fn certify_root(
 
 /// The checkpoint of a boundary root at `end`: the sealed segment the seat's segment continues there, named by its
 /// header from the seat's tail and certified by the quorum fence the continuing segment's genesis carries, over
-/// Logkeeper's chain at `end` (Logkeeper `Checkpoint::boundary`, the one builder a writerless boundary root also
+/// Logkeeper's chain at `end` (Logkeeper `SegmentGenesis::checkpoint_below`, the one builder a writerless boundary root also
 /// uses). It never rests on the predecessor writer's seal, whose commit can lie below `end`. A claim that opened from a root
 /// at the boundary has no tail there, so the log is asked for the sealed segment, and the fence decides over the answer.
 async fn boundary_checkpoint(
@@ -2553,7 +2553,7 @@ async fn boundary_checkpoint(
         Some(sealed) => sealed.clone(),
         None => seat.log.segments().predecessor(continuing).await.map_err(rtdb_log::log_error)?.ok_or_else(missing)?,
     };
-    logkeeper_contract::Checkpoint::boundary(&continuing.genesis, &sealed, root, seat.log.verifier.as_ref())
+    continuing.genesis.checkpoint_below(&sealed, root, seat.log.verifier.as_ref())
         .map_err(|refused| Anomaly::from_code(crate::errors::FLUSH, format!("A boundary root's sealed evidence does not certify its boundary: {refused}")))
 }
 
@@ -2570,7 +2570,7 @@ pub(super) fn overtaken_checkpoint(
     segment: &logkeeper_proto::SegmentRef, verifier: &dyn logkeeper_contract::EvidenceVerifier,
     seal: logkeeper_contract::BatchSeal, through: Lsn, root: logkeeper_contract::Digest32,
 ) -> Result<logkeeper_contract::Checkpoint> {
-    let checkpoint = logkeeper_contract::Checkpoint::committed_from(
+    let checkpoint = logkeeper_contract::Checkpoint::committed(
         segment.genesis.header(), through, seal.chain, root, seal,
     );
     checkpoint.verify_evidence(verifier)

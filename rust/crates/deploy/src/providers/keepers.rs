@@ -118,7 +118,7 @@ pub(super) fn open(
         step::Plan::Connect(transport_identity) => {
             let signer = Arc::new(NodeSigner::new(transport_identity.clone(), Arc::clone(effects.wall())));
             let transport = logkeeper_net::connect(
-                transport_identity, directory.discovery().clone(), Arc::clone(effects.monotonic()),
+                transport_identity, directory.discovery().clone(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()),
             );
             let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport), signer.clone()));
             step::renewable(
@@ -126,7 +126,7 @@ pub(super) fn open(
             )
         }
         step::Plan::Local(transport_identity) => (KeeperBoundary::LocalSingleKeeper {
-            identity: transport_identity, directory, runtime: Arc::clone(effects.monotonic()),
+            identity: transport_identity, directory, runtime: Arc::clone(effects.monotonic()), wall: Arc::clone(effects.wall()),
         }, None),
     })
 }

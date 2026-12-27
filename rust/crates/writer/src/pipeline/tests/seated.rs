@@ -6921,7 +6921,7 @@ fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
     };
     use rtdb_log::{sealed_frame::{SealedFrames, SealedRestore}, writer_seal::WriterSeal};
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let at = Lsn(1);
     let log_ref = log_address::log_ref(&rtdb_log::memory::named("cell", "pool").db(Uuid::from_u128(7)));
     let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {

@@ -311,7 +311,7 @@ mod restore_tests {
         use crate::protocol::seal_evidence::tests::sealed_aligned_restore_entry;
         use logkeeper_contract::Signer;
         use rtdb_frame_evidence::frame_header::RestoredControlFields;
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let segment = restore_genesis(&signer, [1; 16]);
         let signed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
             marker_position: Lsn(9), marker_version: Version(52), cap_position: Version(0),
@@ -352,7 +352,7 @@ mod restore_tests {
             proto::ScopeRef { database_id: db.0.as_bytes().to_vec().into(), writer_epoch }, "p", "c",
         );
         let cut = |position| proto::Cut { database_id: db.0.as_bytes().to_vec().into(), position: Some(position), time_micros: None };
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let segment = restore_genesis(&signer, *db.0.as_bytes());
         let sealed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
             marker_position: Lsn(9), marker_version: Version(9), cap_position: Version(0),
@@ -466,7 +466,7 @@ mod suspension_tests {
 
     #[test]
     fn a_suspension_receipt_proves_the_version_of_its_fence_with_nothing_else() {
-        let writer = Signer::generate().unwrap();
+        let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let (scope, later, key) = (scope(4), scope(5), [9; 16]);
         let good = receipt(107, Some(exact(&writer, 3, 7, 7)));
         assert!(checked(&good, &scope, &key));
@@ -478,7 +478,7 @@ mod suspension_tests {
             assert!(!checked(&receipt(told, Some(exact(&writer, 3, 7, 7))), &scope, &key), "{told} is not the version of the frame");
         }
         let (sealed, frame) = exact(&writer, 3, 7, 7);
-        let stranger = exact(&Signer::generate().unwrap(), 3, 7, 7);
+        let stranger = exact(&Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), 3, 7, 7);
         assert!(!checked(&receipt(107, Some((sealed.clone(), stranger.1))), &scope, &key), "a frame of another segment");
         let [id, _, seal] = sealed.batch_fields().unwrap();
         let forged = proto::SealEvidence { proof: Some(proto::CommitProof::batch(id, stranger.0.batch_fields().unwrap()[1], seal)), ..sealed.clone() };
@@ -503,7 +503,7 @@ mod suspension_tests {
 
     #[test]
     fn a_resumption_names_a_later_epoch_at_or_past_the_fence_with_its_own_exact_seal() {
-        let writer = Signer::generate().unwrap();
+        let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let asked_at = |at: u64| proto::ResumeRequest {
             scope: Some(scope(4)), retry_key: vec![8; 16].into(), expected_head: Some(named(at)),
             suspension_retry_key: vec![9; 16].into(),

@@ -248,7 +248,7 @@
         "rust/crates/writer/src/pipeline/fork/boundary.rs"
       ],
       "require": {
-        "the boundary without a writer is the sealed end that its reader consumed": "if self\\.require_prefix\\(\\)\\?\\.head != end \\{\\s*return Err\\([\\s\\S]*?Checkpoint::boundary\\(hot, &sealed, digest, log\\.verifier\\.as_ref\\(\\)\\)[\\s\\S]*?CertifiedRoot::of\\(root, checkpoint\\.clone\\(\\), self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\)\\?\\s*\\.ok_or_else\\([\\s\\S]*?let staged = records\\.stage_boundary\\([\\s\\S]*?put_root\\(store\\.as_ref\\(\\), &staged, &root, 0\\)\\.await\\?;\\s*self\\.cover_boundary\\(registered\\)\\.await\\?;"
+        "the boundary without a writer is the sealed end that its reader consumed": "if self\\.require_prefix\\(\\)\\?\\.head != end \\{\\s*return Err\\([\\s\\S]*?hot\\.checkpoint_below\\(&sealed, digest, log\\.verifier\\.as_ref\\(\\)\\)[\\s\\S]*?CertifiedRoot::of\\(root, checkpoint\\.clone\\(\\), self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\)\\?\\s*\\.ok_or_else\\([\\s\\S]*?let staged = records\\.stage_boundary\\([\\s\\S]*?put_root\\(store\\.as_ref\\(\\), &staged, &root, 0\\)\\.await\\?;\\s*self\\.cover_boundary\\(registered\\)\\.await\\?;"
       }
     },
     {

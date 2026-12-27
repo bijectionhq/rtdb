@@ -285,7 +285,7 @@ struct SealedSubmits {
 impl SealedSubmits {
     fn new(segments: usize) -> Self {
         let segments = (0..segments).map(|index| {
-            let signer = logkeeper_contract::Signer::generate().unwrap();
+            let signer = logkeeper_contract::Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
             let mut genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, crate::protocol::seal_evidence::tests::empty());
             genesis.log_ref.log = logkeeper_contract::LogId(u128::from_be_bytes(DATABASE));
             let genesis = logkeeper_testkit::bind_writer(genesis);

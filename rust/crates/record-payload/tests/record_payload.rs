@@ -130,7 +130,7 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
         batch.push((address, original_salt, stored, header, commit, leaf));
     }
 
-    let signer = Signer::generate().unwrap();
+    let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let log_ref = LogRef { cluster: ClusterId::new("cell").unwrap(), owner: GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new("pool").unwrap()), log: LogId(1) };
     let genesis = SegmentGenesis {
         writer_binding: logkeeper_contract::IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(Vec::new()), logkeeper_contract::ED25519, Vec::new()).unwrap(),

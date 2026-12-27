@@ -700,7 +700,7 @@ impl Seat {
     /// at receipt, and a successor's fence needs an intersecting quorum, so at least one keeper must first see a full
     /// quiet window. The elapsed time runs from the local send of the latest append a quorum acknowledged, before every
     /// such receipt, on the seat's lease clock, which counts a host suspend. Logkeeper's rule decides
-    /// (`bijection_effects::LeaseClock::holds`, CONTRACT §5 "Writer authority and the head lease"): the lease clock's own
+    /// (`logkeeper_proto::HeadLease::holds`, CONTRACT §5 "Writer authority and the head lease"): the lease clock's own
     /// rate bound `holder_rate_ppm` and the rate the members that acknowledged that append signed on it, against the
     /// keepers' `quiet`. This seat adds the signals that end it early: a call that showed the segment fenced, an append
     /// of unknown outcome, a writer due to reseal. It compares no clocks across machines. A restarted or duplicate
@@ -1199,7 +1199,7 @@ impl Seat {
     pub async fn generation(&self) -> ReadResult<Generation> {
         let held = self.held.read().await;
         let writer = held.as_ref().ok_or(Cause::Fenced)?;
-        Generation::of(writer.installed_head()).ok_or(Cause::Corrupted)
+        writer.installed_head().hold().ok_or(Cause::Corrupted)
     }
 
     pub async fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> {

@@ -344,7 +344,7 @@ pub fn fence_refused() -> Anomaly {
 /// on to call it damaged asks this first. Ask it of the newest segment of a chain alone: one log has one policy, so another one
 /// further down is damage.
 pub fn same_policy(verifier: &dyn EvidenceVerifier, members: &[Member]) -> Result<()> {
-    verifier.now().replication().refuse_other(members).map_err(log_error)
+    logkeeper_proto::Cause::refuse_other(verifier.now().replication(), members).map_err(log_error)
 }
 
 /// The basis of a head was refused as `refusal`. All of it says that the evidence is no evidence, but for evidence of another

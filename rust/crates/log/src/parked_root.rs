@@ -111,7 +111,7 @@ impl DatabaseLog {
         &self, segment: &SegmentRef, end: ComparedEnd, seal: BatchSeal, certificate: FenceCertificate,
     ) -> Option<KeptEnd> {
         if fenced_end(self.verifier.as_ref(), segment, certificate.clone()).ok()? != (end.through, end.chain) { return None; }
-        let fence = Checkpoint::sealed(segment, end.through, end.chain, NO_ROOT, certificate, Some(seal));
+        let fence = Checkpoint::sealed(segment.genesis.header(), end.through, end.chain, NO_ROOT, certificate, Some(seal));
         fence.verify_evidence_now(self.verifier.now()).ok()?;
         KeptEnd::of(segment, seal.previous_last, end.through, fence)
     }

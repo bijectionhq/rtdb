@@ -182,7 +182,7 @@ fn hot_after(before: &[u128], members: &[u128]) -> Head {
         log_ref,
         writer: key(1),
         writer_node: logkeeper_contract::NodeId(1),
-        segment_key: logkeeper_contract::Signer::generate().unwrap().public_key(),
+        segment_key: logkeeper_contract::Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap().public_key(),
         base: Lsn(11),
         predecessor,
         members: members.iter().map(member).collect(),

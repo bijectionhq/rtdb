@@ -267,7 +267,7 @@ impl LossRecord {
         verifier: &dyn EvidenceVerifier,
     ) -> ReadResult<SegmentRef> {
         let segment = self.segment.open().ok_or(Cause::Corrupted)?;
-        verifier.now().replication().refuse_other(segment.members())?;
+        logkeeper_proto::Cause::refuse_other(verifier.now().replication(), segment.members())?;
         let unrooted = unrooted(durable);
         let reach = evidence::Reach {
             durable: durable.through().0,

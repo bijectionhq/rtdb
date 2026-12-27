@@ -1983,7 +1983,7 @@ class LogShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "the shipper leaves kept evidence verification to Logkeeper",
-            "self.keepers.ciphertext(segment, fence, verifier)", ("fence.check_kept(segment, verifier)",),
+            "self.keepers.ciphertext(segment, fence, verifier)", ("segment.fence_end_kept(fence, verifier)",),
         )
         self.check_forbidden_replacements(
             shell, "only the listed functions judge by the anchors of kept evidence, because a fresh answer under them lets a retired CA act today",
@@ -1996,8 +1996,8 @@ class LogShellTests(ShellCase):
             ("log/src/segment_log.rs", "RoundJudge::Fresh(seat.log.verifier.now())", "RoundJudge::Kept(seat.log.verifier.as_ref())"),
             ("log/src/segment_log.rs", "header.sealed_idle_witness(&genesis.header(), lsn, seat.log.verifier.now())",
              "header.checked_idle_witness(&genesis.header(), lsn, seat.log.verifier.as_ref())"),
-            ("log/src/database_scope.rs", "certified_end(verifier, segment, |segment| certificate.check(segment, verifier.now()))",
-             "certified_end(verifier, segment, |segment| certificate.check_kept(segment, verifier))"),
+            ("log/src/database_scope.rs", "certified_end(verifier, segment, |segment| segment.fence_end(&certificate, verifier.now()))",
+             "certified_end(verifier, segment, |segment| segment.fence_end_kept(&certificate, verifier))"),
             ("log/src/parked_root.rs", "fence.verify_evidence_now(self.verifier.now())",
              "fence.verify_evidence(self.verifier.as_ref())"),
             ("dr-recovery/src/family_head/recovery/witness/tenure.rs", "evidence.verify_now(self.verifier.now())", "evidence.verify(self.verifier.as_ref())"),
@@ -2016,8 +2016,8 @@ class LogShellTests(ShellCase):
              "certificate.verify(&segment, HeadVersion(self.predecessor), verifier.now())?"),
             ("`open_verified` judges kept evidence", "match frame.opening.header.checked_idle_witness_bound(",
              "match frame.opening.header.sealed_idle_witness("),
-            ("`kept_fenced_end` judges kept evidence", "carried.check_kept(segment, verifier)",
-             "carried.check(segment, verifier.now())"),
+            ("`kept_fenced_end` judges kept evidence", "segment.fence_end_kept(carried, verifier)",
+             "segment.fence_end(carried, verifier.now())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

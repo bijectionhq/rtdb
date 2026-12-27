@@ -581,11 +581,9 @@ impl InProcessKeeperPort {
             Held::Answer(reply) => return Ok(reply),
             Held::Key(name) => name,
         };
-        let Some(key) = self.shared.keys.retired(name).await else {
-            return Ok(SegReply::Refused(SegRefusal::KeyNotRetired));
-        };
-        let caller = self.caller.clone();
-        call.blocking(move |store| store.drop_retired(&caller, key)).await
+        let copies = self.shared.keys.0.read().clone();
+        let drop = logkeeper_keeper::ReadDrop::of(&copies, self.caller.clone(), name).await;
+        call.blocking(move |store| drop.decide(store)).await
     }
 }
 

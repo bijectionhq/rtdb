@@ -243,7 +243,7 @@ mod tests {
         use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
         use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
-        let signer = Signer::generate().unwrap();
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
         let at = Lsn(1);
         let log_ref = rtdb_log::log_address::log_ref(&rtdb_log::memory::named("cell", "pool").db(uuid::Uuid::from_u128(1)));
         let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {

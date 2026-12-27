@@ -1566,7 +1566,7 @@ invariant NoAppendAfterTerminal {
 rule RecoverWriterlessBoundary {
     -- The hot segment's quorum is gone and no writer published a boundary root at sealed_through, so the loss has no point that covers it.
     -- The cell derives that point from sealed evidence alone (Logkeeper SPEC 4 WB1-WB4), for the birth of the loss's successor, before the seal waits out the lost writer's lease:
-    -- a reader opens the head's recorded cut, replays the newest root and the sealed predecessor's records through exactly sealed_through, projects every row and version into files and a catalog of the database's own, and certifies the root with Logkeeper Checkpoint::boundary over the fence the hot genesis carries.
+    -- a reader opens the head's recorded cut, replays the newest root and the sealed predecessor's records through exactly sealed_through, projects every row and version into files and a catalog of the database's own, and certifies the root with Logkeeper SegmentGenesis::checkpoint_below over the fence the hot genesis carries.
     -- It reads no record above sealed_through and appends to no segment.
     -- The masking fold starts from the opening image's mark and reads the masking byte of each record above that image's cut.
     -- Later listings cannot change the opening cut. The mark may not regress, and each page must advance without a gap or overflow.

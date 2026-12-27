@@ -670,7 +670,7 @@ mod tests {
         let mut genesis = successor.genesis;
         let Predecessor::Segment { fence, end, chain, .. } = &mut genesis.predecessor else { unreachable!() };
         fence.replies.truncate(1);
-        assert_eq!(fence.check(&prior, log.verifier.now()), Ok((*end, *chain, false)));
+        assert_eq!(prior.fence_end(fence, log.verifier.now()), Ok((*end, *chain, false)));
         let refused = walk(&log, store.as_ref(), &SegmentRef::new(genesis)).await.unwrap_err();
         assert_eq!(refused.code.name, "rtdb/predecessor-unsigned");
     }

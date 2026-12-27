@@ -88,14 +88,14 @@ pub fn read_only(keepers: KeeperBoundary) -> KeeperBoundary {
     let reader = match keepers {
         KeeperBoundary::Standard { port, placement } => Reader { port: Arc::new(ReadPort(port)), placement, local: None },
         #[cfg(any(test, feature = "stream"))]
-        KeeperBoundary::LocalSingleKeeper { identity, directory, runtime } => {
+        KeeperBoundary::LocalSingleKeeper { identity, directory, runtime, wall } => {
             let caller = identity.caller();
             let local = Local {
                 cluster: caller.cluster.clone(),
                 group: caller.group().cloned(),
                 verifier: Arc::new(logkeeper_proto::LocalSingleKeeperVerifier::new(Arc::new(identity.identity_verifier()))),
             };
-            let transport = logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone(), runtime);
+            let transport = logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone(), runtime, wall);
             let port = Arc::new(logkeeper::TransportPort::new(transport, Arc::new(identity)));
             Reader { port: Arc::new(ReadPort(port)), placement: Placement::Hints(directory), local: Some(local) }
         }
