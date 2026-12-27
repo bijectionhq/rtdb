@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_cell::decide::{LossEvidence, Place};
-use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::outcome::Outcome;
 use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_domain::names::CellName;
 use rtdb_domain::tenant::TenantMember;

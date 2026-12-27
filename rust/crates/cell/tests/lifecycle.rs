@@ -22,7 +22,7 @@ use rtdb_cell::seat::SeatKind;
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_cell_registers::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
-use rtdb_cell_membership::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
+use rtdb_cell_membership::routing::{MembershipRouter as Edge, Next as EdgeNext, RouteControl as Control};
 
 async fn created<L>(registers: &DueStore, node: &Node<L>, name: &str) -> Db {
     node.create(registers, name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create")

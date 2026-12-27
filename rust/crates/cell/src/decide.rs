@@ -16,7 +16,7 @@ use rtdb_cell_registers::pool_name::holder;
 use rtdb_log::{ended::{HeadEnd, head_end}, log_error, terminal::LogEnding};
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::outcome::Outcome;
 
 use crate::lifecycle::succession::{LossRoute, Stage, Stand, loss_route, stand};
 use crate::lifecycle::tenure::Permit;
@@ -192,7 +192,7 @@ pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wake {
     /// Nothing to seal: answer this.
-    Answer(Outcome),
+    Answer(Outcome<Db, Pool>),
     /// Seal the head to `Open{me}`: a wake of a parked head, a takeover the wake's basis admits, or a self-seal.
     Seal,
 }
@@ -229,7 +229,7 @@ pub enum WakeRefused {
     /// and seal again. Never a redirect to this node.
     Wait(Duration),
     /// Another node's writer is alive (S1): the keepers refuse the fence. Send the request to it.
-    Answer(Outcome),
+    Answer(Outcome<Db, Pool>),
     /// The wake fails with the refusal: not a lifecycle refusal, or this node's own segment kept speaking after
     /// [`SILENCE_WAITS`] full waits (a live duplicate process under this node's identity, or member restarts).
     Fail,

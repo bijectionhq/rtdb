@@ -68,7 +68,7 @@ use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::{InUse, WakeK
 use rtdb_cell::PoolLogs;
 use rtdb_cell::lifecycle::LifecycleLogs;
 use rtdb_cell::decide::LossEvidence;
-use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell::lifecycle::acts::{LifecycleActs, RestoreOrder};
 use rtdb_cell::lifecycle::desk::{ActDispatcher, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleRequest};
@@ -1809,7 +1809,7 @@ impl Node {
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 
-fn unexpected(act: &str, outcome: &Outcome) -> Anomaly {
+fn unexpected(act: &str, outcome: &Outcome<Db, Pool>) -> Anomaly {
     Anomaly::from_code(OUTCOME, format!("{act} answered {outcome:?}"))
 }
 

@@ -70,7 +70,7 @@ use rtdb_cell_registers::records::{
 use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
 use rtdb_cell_registers::registers::Registers;
 use rtdb_cell_registers::timing::{ACT_TIMEOUT, ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
-use rtdb_cell_membership::routing::{CellRouter, RouteControl};
+use rtdb_cell_membership::routing::{MembershipRouter, RouteControl};
 use rtdb_cell_registers::standing::Standing;
 use rtdb_value::coord::Version;
 
@@ -116,7 +116,7 @@ impl AdminCall {
 
 /// Peer-protocol [`ActDispatcher`] sending `LifecycleAct` and `LifecycleRead` to pool nodes.
 struct ControlDispatcher {
-    edge: Arc<CellRouter>,
+    edge: Arc<MembershipRouter>,
     dialer: Dialer,
     registers: DueStore,
     heads: Arc<rtdb_log::scoped_head::HeadCensus>,
@@ -380,7 +380,7 @@ pub struct ControlPlane {
     grant_roots: rtdb_cell_registers::grant_roots::GrantRoots,
     proof_clock: Arc<rtdb_trust::trust_roots::CredentialClock>,
     wall: Arc<dyn WallClock>,
-    edge: Arc<CellRouter>,
+    edge: Arc<MembershipRouter>,
     dialer: Dialer,
     dispatcher: Arc<dyn ActDispatcher>,
     desk: LifecycleDesk,
@@ -603,7 +603,7 @@ impl ControlPlane {
             }),
         );
         let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
-        let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
+        let edge = Arc::new(MembershipRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let dispatcher: Arc<dyn ActDispatcher> = Arc::new(ControlDispatcher {
             edge: Arc::clone(&edge), dialer: dialer.clone(), registers: registers.clone(),
@@ -664,7 +664,7 @@ impl ControlPlane {
             }),
         );
         let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
-        let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
+        let edge = Arc::new(MembershipRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let desk = LifecycleDesk::new(
             effects,

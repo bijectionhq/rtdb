@@ -22,7 +22,7 @@ pub(crate) use parking_lot::Mutex;
 pub(crate) use rtdb_budget::memory::MemoryBudget;
 pub(crate) use rtdb_cell::PoolLogs;
 pub(crate) use rtdb_cell::databases::WriterDatabases;
-pub(crate) use {rtdb_cell::decide::LossEvidence, rtdb_cell_membership::outcome::Outcome};
+pub(crate) use {rtdb_cell::decide::LossEvidence, rtdb_cell_records::outcome::Outcome};
 pub(crate) use {rtdb_cell::maintenance::due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership}, rtdb_cell::node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal}};
 
 /// The fixture node owns every due-queue shard of its pool.
@@ -641,7 +641,7 @@ impl<L> Node<L> {
     }
 
     /// Wakes `db` as a serving writer on this node.
-    pub async fn wake(&self, db: Db) -> Result<Outcome> {
+    pub async fn wake(&self, db: Db) -> Result<Outcome<Db, Pool>> {
         self.acts.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await
     }
 }

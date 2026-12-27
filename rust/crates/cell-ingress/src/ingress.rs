@@ -12,7 +12,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell_membership::routing::{Candidate, CellRouter};
+use rtdb_cell_records::routing::{Candidate, CellRouter};
 
 use super::front::{GRPC_ALPN, PGWIRE_ALPN};
 use super::opening_step::{admissible_limits, reserve_connection};
@@ -105,13 +105,13 @@ impl Default for IngressOptions {
 
 pub struct Splice {
     network: Arc<dyn Network>,
-    router: Arc<CellRouter>,
+    router: Arc<dyn CellRouter>,
     options: IngressOptions,
     per_pool: Mutex<BTreeMap<String, usize>>,
 }
 
 impl Splice {
-    pub fn new(network: Arc<dyn Network>, router: Arc<CellRouter>, options: IngressOptions) -> Result<Arc<Self>> {
+    pub fn new(network: Arc<dyn Network>, router: Arc<dyn CellRouter>, options: IngressOptions) -> Result<Arc<Self>> {
         if !admissible_limits(options.maximum_connections, options.maximum_connections_per_pool, options.k, Semaphore::MAX_PERMITS) {
             return Err(Anomaly::from_code(crate::errors::INGRESS_LIMITS, "Ingress connection limits and k must be positive"));
         }
@@ -126,7 +126,7 @@ impl Splice {
         let _connection = self.admit_pool(&pool)
             .ok_or_else(|| Anomaly::overloaded(rtdb_value::error::Overload::Connections, "This pool has reached its connection limit"))?;
         let key = client.peer_addr().to_string();
-        let candidates = self.router.ranked_members(&pool, &key);
+        let candidates = self.router.candidates(&pool, &key, self.options.k);
         let Some((mut node, first)) = self.offer(candidates, &hello).await? else {
             return Err(Anomaly::from_code(crate::errors::NO_NODE, format!("No node serves pool {pool} now")));
         };
@@ -135,10 +135,10 @@ impl Splice {
         Ok(())
     }
 
-    async fn offer(&self, candidates: impl Iterator<Item = Candidate>, hello: &[u8]) -> Result<Option<(NetStream, Vec<u8>)>> {
-        for candidate in candidates.take(self.options.k) {
+    async fn offer(&self, candidates: Vec<Candidate>, hello: &[u8]) -> Result<Option<(NetStream, Vec<u8>)>> {
+        for candidate in candidates {
             // A node advertises where its client front bound; one that serves no client protocol is never offered.
-            let Some(addr) = candidate.record.client() else { continue };
+            let Some(addr) = candidate.client.as_deref() else { continue };
             let reply = self.offer_to(addr, hello).await.map_err(|error| {
                 step::offer_failure(error.is(&rtdb_domain::errors::MEMBER_IPV4.kind), error)
             });

@@ -4041,7 +4041,7 @@ dependencies = [
  "bijection-effects",
  "futures",
  "parking_lot",
- "rtdb-cell-membership",
+ "rtdb-cell-records",
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
@@ -4068,6 +4068,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-buggify",
+ "rtdb-cell-records",
  "rtdb-cell-registers",
  "rtdb-domain",
  "rtdb-effects",
@@ -4089,7 +4090,9 @@ dependencies = [
 name = "rtdb-cell-records"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "rtdb-cell-evidence",
+ "rtdb-domain",
  "rtdb-register-schema",
  "rtdb-value",
  "serde",

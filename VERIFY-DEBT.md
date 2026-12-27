@@ -12059,3 +12059,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - refactor(pool-feed): take keeper evidence through log (unverified)
   Run `cargo test --locked -p rtdb-pool-feed` and `cargo check --locked -p rtdb-log -p rtdb-cell-custody`.
+
+- refactor(cell): isolate ingress routing and lifecycle answers (unverified)
+  Run `cargo test --locked -p rtdb-cell-membership routing`, `cargo test --locked -p rtdb-adapter-services ingress`, `cargo test --locked -p rtdb-host --test edge_ingress` and `cargo test --locked -p rtdb-cell --test lifecycle`.

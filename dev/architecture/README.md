@@ -535,7 +535,7 @@ The keeper adapter implements its advance port, and head access supplies the mat
 The cell keeps the requests, answers and ports.
 The custody adapters own keeper release passes, key rotation, the read-only reclaim implementation and the secondary bucket probe.
 `rtdb-cell-ingress` owns the TLS front, the SNI splice and per-worker upstream connections.
-It asks `IngressDialer` in `rtdb-cell-membership` to authenticate a candidate before opening a channel.
+It takes the `CellRouter` and `IngressDialer` ports from `rtdb-cell-records` to select and authenticate a candidate before opening a channel.
 `rtdb-cell-registers::standing` owns the head annex's seal-gating state machine, including its events, refusals and codec.
 `rtdb-cell-records` declares the register families, typed addresses and portable restore records without linking TLS.
 `rtdb-cell-registers` checks live log and identity evidence and owns the control protocols and lifecycle retry records.

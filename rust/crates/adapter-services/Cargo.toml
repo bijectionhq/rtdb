@@ -11,12 +11,11 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-pool-feed/verus", "rtdb-cell-ingress/verus", "rtdb-cell-membership/verus", "logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-value/verus", "rtdb-wire/verus", "rtdb-frame-evidence/verus"]
+verus = ["rtdb-pool-feed/verus", "rtdb-cell-ingress/verus", "rtdb-cell-records/verus", "logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-value/verus", "rtdb-wire/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
 rtdb-pool-feed.workspace = true
 rtdb-cell-ingress.workspace = true
-rtdb-cell-membership.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-adapter-feeds.workspace = true
 rtdb-cell-records.workspace = true
@@ -68,6 +67,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-cell-membership.workspace = true
 rtdb-writer-index.workspace = true
 rtdb-keys.workspace = true
 rtdb-record-payload.workspace = true

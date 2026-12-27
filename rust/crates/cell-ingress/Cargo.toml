@@ -13,7 +13,7 @@ verify = true
 [features]
 verus = [
     "logkeeper-effects/verus",
-    "rtdb-cell-membership/verus",
+    "rtdb-cell-records/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-identity/verus",
@@ -24,7 +24,7 @@ verus = [
 futures.workspace = true
 logkeeper-effects.workspace = true
 parking_lot.workspace = true
-rtdb-cell-membership.workspace = true
+rtdb-cell-records.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
 rtdb-identity.workspace = true

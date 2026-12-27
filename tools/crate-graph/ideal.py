@@ -95,7 +95,7 @@ USES = {
     'writer-index': 'tx',
     'cell-custody': 'pool-feed cell cell-membership cell-registers',
     'client-api': 'typed-model',  # Typed requests and replies.
-    'cell-ingress': 'cell-membership',
+    'cell-ingress': 'cell-records',
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
     'erase-ledger': 'fold-core',
@@ -139,13 +139,13 @@ USES = {
     'cell-registers': 'cell-records head-look',
     'seal-history': 'cell-registers',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
-    'cell-membership': 'cell-registers',
+    'cell-membership': 'cell-records cell-registers',
     'cell': 'pool-feed adapter-feeds cell-bridge cell-records cell-registers cell-membership database head-look seal-history',
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'grpc wire',
-    'adapter-services': 'pool-feed cell-ingress cell-membership adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-services': 'pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'adapter-feeds grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.

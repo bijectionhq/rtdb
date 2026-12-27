@@ -384,16 +384,18 @@ pub struct Dialer {
 }
 
 #[async_trait::async_trait]
-impl rtdb_cell_membership::routing::IngressDialer for Dialer {
+impl rtdb_cell_records::routing::IngressDialer for Dialer {
+    type Channel = CellChannel;
+
     /// Dials one registered data member as the cell ingress, before a client request can leave the ingress.
-    async fn open_ingress_http2(&self, pool: &rtdb_domain::names::PoolName, member: &rtdb_cell_membership::rank::Candidate) -> Result<CellChannel> {
+    async fn open_ingress_http2(&self, pool: &rtdb_domain::names::PoolName, member: &rtdb_cell_records::routing::Candidate) -> Result<CellChannel> {
         if !self.identity().scope().is_ingress() {
             return Err(unauthenticated());
         }
-        let channel = self.dial_alpn(member.record.addr(), INGRESS_ALPN).await?;
+        let channel = self.dial_alpn(&member.address, INGRESS_ALPN).await?;
         let peer = channel.peer();
         if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member
-            || peer.node.to_string() != member.record.node.as_str() || member.record.writer_key() != Some(peer.key)
+            || peer.node.to_string() != member.node.as_str() || member.writer_key != Some(peer.key)
         {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
         }

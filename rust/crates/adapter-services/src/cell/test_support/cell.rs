@@ -19,7 +19,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::PoolLogs;
 use rtdb_cell::databases::WriterDatabases;
 use rtdb_cell::decide::LossEvidence;
-use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell::maintenance::due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership};
 use rtdb_cell::node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal};
 
@@ -571,7 +571,7 @@ impl Node {
     }
 
     /// Wakes `db` as a serving writer on this node.
-    pub async fn wake(&self, db: Db) -> Result<Outcome> {
+    pub async fn wake(&self, db: Db) -> Result<Outcome<Db, Pool>> {
         self.acts.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await
     }
 }

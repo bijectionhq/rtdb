@@ -6,8 +6,8 @@ use std::{convert::Infallible, net::SocketAddr, sync::{Arc, atomic::{AtomicBool,
 use futures::future::BoxFuture;
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
-use rtdb_cell_ingress::pool_connections::{PoolConnection, PoolConnections, PoolRouter};
-use rtdb_cell_membership::routing::IngressDialer;
+use rtdb_cell_ingress::pool_connections::{PoolConnection, PoolConnections};
+use rtdb_cell_records::routing::{CellRouter, IngressDialer};
 use rtdb_identity::network_caps::RelaySession;
 use crate::data::service::{MAX_MESSAGE_BYTES, check_relay, deadline_exceeded_status, feed_codec::{Delivery, peer_changes}, forwarded_commands, relayed_feed};
 use logkeeper_effects::RelayAnchor;
@@ -63,7 +63,7 @@ impl RoutedIngress {
     /// Routes over `router`'s pool members, dialled through `dialer`, for the clients `clients` admits; each call tries
     /// at most `candidates` members of its pool.
     pub fn new(
-        router: Arc<dyn PoolRouter>, dialer: impl IngressDialer + 'static, clients: ClientPoolTrust, effects: Effects, candidates: usize,
+        router: Arc<dyn CellRouter>, dialer: impl IngressDialer<Channel = rtdb_identity::network_caps::CellChannel> + 'static, clients: ClientPoolTrust, effects: Effects, candidates: usize,
     ) -> Arc<Self> {
         let pools = PoolConnections::new(router, Arc::new(dialer), Arc::clone(effects.monotonic()), candidates, |stream| Box::pin(open_channel(stream)));
         Arc::new(Self { pools, clients: Arc::new(clients), effects })
@@ -284,7 +284,7 @@ fn ingress_refusal(verb: Option<Verb>, status: Status, sent: bool) -> Status {
 
 /// Puts the pool in place of the database that a request names, as its caller would have named it. [`admit_route`]
 /// judges it like any other, so what the certificate grants stays the same.
-async fn route_database<B>(router: &dyn PoolRouter, request: &mut http::Request<B>) -> std::result::Result<(), Status> {
+async fn route_database<B>(router: &dyn CellRouter, request: &mut http::Request<B>) -> std::result::Result<(), Status> {
     let mut call = tonic::Request::new(());
     *call.metadata_mut() = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
     let database = take_database_target(call.metadata_mut()).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
@@ -334,7 +334,7 @@ mod tests {
     use rtdb_domain::names::CellName;
     use rtdb_wire::{data_paths::READ as DATA_READ, pool_relay::OWNER_RELAY_FEATURE};
     use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{DATABASE_TARGET_HEADER, DatabaseTarget, POOL_TARGET_HEADER, target_database, target_owner_feed}};
-    use rtdb_cell_membership::routing::Candidate;
+    use rtdb_cell_records::routing::Candidate;
     use rtdb_value::coord::DatabaseId;
     use std::{collections::BTreeMap, time::{Duration, UNIX_EPOCH}};
 
@@ -525,14 +525,14 @@ mod tests {
     /// The homes that a cell knows. It records the generation that each caller was told.
     struct Homes(BTreeMap<[u8; 16], &'static str>, Mutex<Vec<Option<u64>>>);
 
-    impl PoolRouter for Homes {
+    impl CellRouter for Homes {
         fn home(&self, database: DatabaseId, told: Option<u64>) -> BoxFuture<'_, Result<Option<PoolName>>> {
             self.1.lock().push(told);
             let pool = self.0.get(&database.0).map(|pool| PoolName::try_from((*pool).to_owned())).transpose();
             Box::pin(async move { pool })
         }
 
-        fn candidates(&self, _: &PoolName, _: &str, _: usize) -> Vec<Candidate> { Vec::new() }
+        fn candidates(&self, _: &str, _: &str, _: usize) -> Vec<Candidate> { Vec::new() }
     }
 
     #[tokio::test]

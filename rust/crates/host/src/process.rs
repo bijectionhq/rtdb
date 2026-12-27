@@ -51,7 +51,7 @@ use rtdb_adapter_services::cell::{
     lifecycle::PoolLifecycle,
 };
 #[cfg(feature = "servers")]
-use rtdb_cell_membership::routing::CellRouter;
+use rtdb_cell_membership::routing::MembershipRouter;
 use rtdb_cell_membership::membership::{Membership, MembershipClient};
 #[cfg(feature = "servers")]
 use rtdb_cell_ingress::front::{Front, GrpcIngress, PgwireIngress};
@@ -1841,7 +1841,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let wall = Arc::clone(effects.wall());
     let registers = rtdb_cell_registers::registers::Registers::new(store);
     let membership_client = MembershipClient::new(network.clone(), identity.certified().subject(), identity.trust().clone(), &wall)?;
-    let router = Arc::new(CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall)));
+    let router = Arc::new(MembershipRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall)));
     let membership = Arc::clone(router.membership());
     let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity, options.node_within, wall.clone())?;
     let reader_entropy = effects.entropy().clone();

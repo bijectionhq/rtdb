@@ -21,7 +21,7 @@ use crate::maintenance::due_runner::{
 use crate::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
 use rtdb_fold_persisted::domain_reclaim::DomainReclaim as _;
-use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::outcome::Outcome;
 use crate::decide::Place;
 use rtdb_history::attachment::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, ScopeJobDue};
 use crate::maintenance::database_dues::DatabaseDue;
@@ -163,7 +163,7 @@ pub trait PoolDueWork: Send + Sync {
 
 /// What the wake of an awake due leaves to do. `None`: this node writes the database now, and its writer is asked like a
 /// live one. A redirect ends nothing, because the writer that it names did nothing for the due.
-fn woken(outcome: Outcome) -> Option<FireOutcome> {
+fn woken(outcome: Outcome<Db, Pool>) -> Option<FireOutcome> {
     match outcome {
         Outcome::Writing { .. } | Outcome::Created { .. } => None,
         Outcome::Redirect { .. } => Some(FireOutcome::NotYet),
@@ -1147,8 +1147,8 @@ impl NodeDueExecutor {
     /// asked lost its claim. A visit parks only a writer that something serves, and a drain moves only such a one. The tick
     /// that parks a writer which an act left ([`crate::residency::Residency::left`]) is the last resort and not the way here.
     async fn seat_to_serve(
-        &self, db: Db, seat: impl Future<Output = Result<Outcome>> + Send + 'static,
-    ) -> Result<Outcome> {
+        &self, db: Db, seat: impl Future<Output = Result<Outcome<Db, Pool>>> + Send + 'static,
+    ) -> Result<Outcome<Db, Pool>> {
         let (acts, work) = (Arc::clone(&self.acts), Arc::clone(&self.work));
         self.acts.started().once_it_has_the_turn(Arc::clone(self.log.monotonic()), async move {
             let _kept = acts.residency().tenancy(db);
@@ -1374,7 +1374,7 @@ impl NodeDueExecutor {
         Ok(if self.work.withdraw_late_birth(db).await? { FireOutcome::Done } else { FireOutcome::NotYet })
     }
 
-    fn awake_recover_outcome(result: Result<Outcome>) -> Result<FireOutcome> {
+    fn awake_recover_outcome(result: Result<Outcome<Db, Pool>>) -> Result<FireOutcome> {
         match result {
             Ok(Outcome::Redirect { .. }) => Ok(FireOutcome::NotYet),
             Ok(Outcome::Gone | Outcome::Elsewhere { .. }) => Ok(FireOutcome::Superseded),

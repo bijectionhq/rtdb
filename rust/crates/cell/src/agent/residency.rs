@@ -10,7 +10,7 @@ use futures::future::BoxFuture;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
-use rtdb_store::register::Db;
+use rtdb_store::register::{Db, Pool};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, logkeeper_effects::Monotonic};
 use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::occupancy;
@@ -27,7 +27,8 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::{databases::{WriterDatabases, catalog_name}, decide::Place, peer::Verdict, seat::{Seat, SeatKind}};
 use crate::lifecycle::{dispatch_unavailable, tenure::Serving, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
-use rtdb_cell_membership::{outcome::Outcome, dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
+use rtdb_cell_records::outcome::Outcome;
+use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
 use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
 
 use super::{
@@ -476,7 +477,7 @@ impl NodeServing {
     }
 
     /// Starts the serving region of a wake or handoff that answered `Writing`, unless it already serves.
-    async fn serving(&self, db: Db, kind: WakeKind, outcome: Result<Outcome>, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
+    async fn serving(&self, db: Db, kind: WakeKind, outcome: Result<Outcome<Db, Pool>>, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         if matches!(&outcome, Ok(Outcome::Writing { .. })) {
             let (hold, writer_epoch) = self.serve_seated(db, kind).await?;
             return Ok((self.accept(db, writer_epoch), Some(hold)));
@@ -510,7 +511,7 @@ impl NodeServing {
     }
 
     /// The verdict of a wake, takeover or handoff seal of `db` that seated no writer here ([`Self::serving`]).
-    async fn verdict(&self, db: Db, outcome: Result<Outcome>, budget: &DispatchBudget) -> Result<Verdict> {
+    async fn verdict(&self, db: Db, outcome: Result<Outcome<Db, Pool>>, budget: &DispatchBudget) -> Result<Verdict> {
         match outcome {
             Ok(Outcome::Redirect { writer }) => Ok(Verdict::Redirect { to: self.presence.node_of(self.seats.cell(), writer, budget).await }),
             // The source's head names only the next pool of a chain of moves; the route names where it lives now.

@@ -2585,7 +2585,7 @@ mod tests {
         let registers = Registers::in_memory();
         let records = registers.control_records();
         let wall = rtdb_effects::system::wall();
-        let edge = crate::routing::CellRouter::new(registers.clone(), rtdb_store::register::Cell::new("c"),
+        let edge = crate::routing::MembershipRouter::new(registers.clone(), rtdb_store::register::Cell::new("c"),
             Duration::from_secs(60), None, Arc::clone(&wall));
         let membership = edge.membership();
         let pool = Pool::new("p");

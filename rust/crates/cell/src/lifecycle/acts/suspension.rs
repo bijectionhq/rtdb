@@ -3,7 +3,7 @@
 use rtdb_value::error::public;
 use std::convert::Infallible;
 
-use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::outcome::Outcome;
 use rtdb_effects::plan::drive;
 use rtdb_value::counter::next_u64;
 use rtdb_value::error::{HeldSuspension, MovedHead};

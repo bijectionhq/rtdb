@@ -13,7 +13,7 @@ use std::{convert::Infallible, time::Duration};
 use logkeeper_contract::KeyDigest;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_log::errors::HEAD_MOVED;
-use rtdb_store::register::Db;
+use rtdb_store::register::{Db, Pool};
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::EquivocationReport;
@@ -22,7 +22,7 @@ use super::verbs::quarantined_during;
 use super::wake_run::{self, Act, End, Looked, Told, Unfinished};
 use super::{LifecycleActs, MoveFenceTarget, SealOp, SealOutcome};
 use crate::decide::{self, Place, Wake, WakeRefused};
-use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell_registers::records::under_way;
 use rtdb_cell_registers::standing::Standing;
 use rtdb_cell_membership::membership::WriterAbsence;
@@ -79,7 +79,7 @@ impl WakeBasis {
 
 impl LifecycleActs {
     /// Seats this node's writer of `db` for `kind`, or answers where the request goes instead.
-    pub async fn wake(&self, db: Db, basis: WakeBasis, kind: SeatKind) -> Result<Outcome> {
+    pub async fn wake(&self, db: Db, basis: WakeBasis, kind: SeatKind) -> Result<Outcome<Db, Pool>> {
         let tenancy = self.residency.tenancy(db);
         let _permit = self.residency.admit_wake(db).inspect_err(|refused| self.heads.woken(db, Some(refused)))?;
         let _turn = tenancy.lock_turn().await;
@@ -115,7 +115,7 @@ impl LifecycleActs {
     }
 
     /// Seats this successor over the exact fenced predecessor the old writer handed off.
-    pub async fn handoff(&self, db: Db, handed: Handed) -> Result<Outcome> {
+    pub async fn handoff(&self, db: Db, handed: Handed) -> Result<Outcome<Db, Pool>> {
         let tenancy = self.residency.tenancy(db);
         let _permit = self.residency.admit_wake(db).inspect_err(|refused| self.heads.woken(db, Some(refused)))?;
         let _turn = tenancy.lock_turn().await;
@@ -226,7 +226,7 @@ impl LifecycleActs {
     /// ends a series of refusals: a seated writer can still be released, and a redirect opens nothing.
     pub(super) async fn wake_locked(
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
-    ) -> Result<Outcome> {
+    ) -> Result<Outcome<Db, Pool>> {
         let woken = self.wake_from_head(db, tenancy, basis, kind, handed).await;
         match turn_step::note_of(woken.is_err(), matches!(woken, Ok(Outcome::Writing { .. }))) {
             Note::Opened => self.heads.woken(db, None),
@@ -240,7 +240,7 @@ impl LifecycleActs {
     /// long as the attempts of this wake.
     async fn wake_from_head(
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
-    ) -> Result<Outcome> {
+    ) -> Result<Outcome<Db, Pool>> {
         let first = lent(wake_run::begin(handed.is_some(), WAKE_ATTEMPTS, decide::SILENCE_WAITS), KeptLook::default());
         let Ok((end, _)) = drive(first, |(act, mut kept): (_, KeptLook)| async move {
             let told = self.wake_act(db, tenancy, basis, kind, handed, act, &mut kept).await;
@@ -259,7 +259,7 @@ impl LifecycleActs {
     async fn wake_act(
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
         act: Act<(u64, Place), Standing, Seated, EquivocationReport, Duration>, kept: &mut KeptLook,
-    ) -> Result<Told<(u64, Place), Standing, Seated, EquivocationReport, Duration, Outcome, Anomaly>> {
+    ) -> Result<Told<(u64, Place), Standing, Seated, EquivocationReport, Duration, Outcome<Db, Pool>, Anomaly>> {
         let drops_withdrawn = turn_step::drops_withdrawn(matches!(basis, WakeBasis::Ordinary), handed.is_some());
         let permit = handed.map_or_else(|| basis.permit(), |handed| {
             Permit::Handed { version: handed.version, writer: handed.last_writer }

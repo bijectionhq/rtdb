@@ -14,23 +14,35 @@ use logkeeper_effects::WallClock;
 use rtdb_store::register::{Cell, Db, Millis, Pool, Tagged};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 
-use crate::outcome::Outcome;
+use rtdb_cell_records::outcome::Outcome;
 use crate::dispatch::DispatchBudget;
 use rtdb_cell_registers::timing::millis;
 use crate::membership::{DispatchQuery, DispatchResolution, HomeWriter, Membership, WriterPeer};
 use rtdb_cell_registers::records::{NameRecord, RouteRecord};
 use rtdb_cell_registers::registers::Registers;
 
-pub use crate::rank::Candidate;
+use crate::rank::Candidate;
+use rtdb_domain::names::PoolName;
 
-/// Authenticates a routed member before the ingress hands it a client request.
-#[async_trait::async_trait]
-pub trait IngressDialer: Send + Sync {
-    async fn open_ingress_http2(
-        &self, pool: &rtdb_domain::names::PoolName, member: &Candidate,
-    ) -> rtdb_value::error::Result<rtdb_identity::network_caps::CellChannel>;
+impl rtdb_cell_records::routing::CellRouter for MembershipRouter {
+    fn home(&self, database: DatabaseId, told: Option<u64>) -> futures::future::BoxFuture<'_, Result<Option<PoolName>>> {
+        Box::pin(async move {
+            MembershipRouter::home(self, database, told).await?.map(|pool| PoolName::try_from(pool.as_str().to_owned())).transpose()
+        })
+    }
+
+    fn candidates(&self, pool: &str, hint: &str, limit: usize) -> Vec<rtdb_cell_records::routing::Candidate> {
+        self.ranked_members(pool, hint).take(limit).map(|member| {
+            let record = member.record;
+            rtdb_cell_records::routing::Candidate {
+                node: record.node.as_str().to_owned(),
+                address: record.addr().to_owned(),
+                client: record.client().map(str::to_owned),
+                writer_key: record.writer_key(),
+            }
+        }).collect()
+    }
 }
-
 
 /// A name as the router resolved it: its pool, its database, and the members to try, best first.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,7 +71,7 @@ struct Cached<T> {
 }
 
 /// Cell-wide routing cache for `rtdb-edge` ingress and control routing.
-pub struct CellRouter {
+pub struct MembershipRouter {
     wall: Arc<dyn WallClock>,
     registers: Registers,
     cell: Cell,
@@ -71,7 +83,7 @@ pub struct CellRouter {
     membership: Arc<Membership>,
 }
 
-impl CellRouter {
+impl MembershipRouter {
     pub fn new(
         registers: Registers,
         cell: Cell,
@@ -199,7 +211,7 @@ impl CellRouter {
     }
 
     /// Follows a node's answer for `name`, whose database is `db` in `pool`.
-    pub async fn follow(&self, name: &str, pool: &Pool, db: Db, outcome: &Outcome, deadline: &DispatchBudget) -> Result<Next> {
+    pub async fn follow(&self, name: &str, pool: &Pool, db: Db, outcome: &Outcome<Db, Pool>, deadline: &DispatchBudget) -> Result<Next> {
         match outcome {
             Outcome::Redirect { writer } => match self.membership.resolve_local_writer(
                 &self.registers.control_records(), &self.cell, pool, *writer, self.wall.as_ref(), deadline,
@@ -250,7 +262,7 @@ mod tests {
         let registers = Registers::in_memory();
         let records = registers.control_records();
         let (cell, first, second) = (Cell::new("c"), Pool::new("pool-a"), Pool::new("pool-b"));
-        let router = CellRouter::new(registers.clone(), cell.clone(), Duration::from_secs(600), None, rtdb_effects::system::wall());
+        let router = MembershipRouter::new(registers.clone(), cell.clone(), Duration::from_secs(600), None, rtdb_effects::system::wall());
         let database = DatabaseId([7; 16]);
         let db = Db(database.uuid());
         assert_eq!(router.home(database, None).await.unwrap(), None);
@@ -260,7 +272,9 @@ mod tests {
         records.put_name(&second, "orders", None, &NameRecord::Bound { db, share: None, read_fanout: None }).await.unwrap();
         let moved = records.route_name_to(&cell, "orders", &second, db).await.unwrap();
         assert_eq!(router.home(database, None).await.unwrap(), Some(first));
-        assert_eq!(router.home(database, Some(moved.generation.0)).await.unwrap(), Some(second.clone()));
+        let ingress: &dyn rtdb_cell_records::routing::CellRouter = &router;
+        let home = ingress.home(database, Some(moved.generation.0)).await.unwrap().unwrap();
+        assert_eq!(home.as_str(), second.as_str());
         assert_eq!(router.home(database, None).await.unwrap(), Some(second), "the newer route replaced the cached one");
     }
 }

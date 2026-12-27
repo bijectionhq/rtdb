@@ -19,14 +19,14 @@ use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{LifecycleActs, SealOutcome, WriterSeat};
-use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell_records::restore_points::RestorePoints;
 use crate::seat::SeatKind;
 use rtdb_cell_registers::records::LifecycleOutcome;
 use crate::residency::Tenancy;
 use rtdb_cell_registers::standing::Standing;
 
-fn wake_answer(outcome: Outcome) -> Wake<Pool> {
+fn wake_answer(outcome: Outcome<Db, Pool>) -> Wake<Pool> {
     match outcome {
         Outcome::Writing { .. } => Wake::Writing,
         Outcome::Redirect { .. } => Wake::Redirect,

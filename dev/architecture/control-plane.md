@@ -159,8 +159,8 @@ RTDB does not check the statement against the audience: databases with different
 No reply lists a database's members.
 An opener knows whom the database should admit, computes `Audience::digest` over that and refuses a birth that signs another one under the salt of the reply (`BirthTerms::admits`). A false salt never makes another audience pass.
 The heads batch preserves request order and refuses duplicate identities or more than 1024 entries.
-`rtdb-cell-ingress` (the client splice and front) and `rtdb-adapter-services::ingress` (the cell ingress) route through `rtdb-cell-membership::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`.
-The cell ingress sees it through the port `rtdb_cell_ingress::pool_connections::PoolRouter`, which answers the pool that serves a database and the members that can take a call; no second pool-membership monitor exists.
+`rtdb-cell-ingress` (the client splice and front) and `rtdb-adapter-services::ingress` (the cell ingress) route through `rtdb-cell-membership::routing::MembershipRouter`, which resolves `route/` and ranks a pool's published `PoolView`.
+The cell ingress sees it through the port `rtdb_cell_records::routing::CellRouter`, which answers the pool that serves a database and the members that can take a call; no second pool-membership monitor exists.
 A node's client front (`rtdb_cell_ingress::front`) terminates TLS for its pool's SNI name and speaks the protocol the client's ALPN offers that the node serves, pgwire (`postgresql`) before its gRPC listener (`h2`), which serves Flight SQL beside RTDB's gRPC services.
 The shared `rtdb.error.v1.Error` codec carries the producer's RTDB code for every non-overload Busy in `busy_code`, including through a relay.
 The decoded kind determines retry and effect and holds its own local code.
