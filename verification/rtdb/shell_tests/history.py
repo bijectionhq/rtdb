@@ -633,7 +633,7 @@ class HistoryShellTests(ShellCase):
             ("a pass records its search only after an audit that passed, and keeps the erase owed without one",
              "position, prior.searched.max(searched),", "position, Some(position),"),
             ("a dropped issuer pays the search it owes with its settled disposal",
-             "if evidence.database_owes_a_root(issuer) || unsearched {", "if evidence.database_owes_a_root(issuer) {"),
+             "if erasure_step::owes_discharge(evidence.database_owes_a_root(issuer), unsearched) {", "if evidence.database_owes_a_root(issuer) {"),
             ("a pass asks what is left to search before it refuses an issuer without a root",
              "self.end_searches(issuer, inventory.keys().copied()).await", "Ok::<(), Anomaly>(())"),
             ("the living relatives of an ended issuer are taken over by its erases, and what the issuer owes is asked after that",
@@ -1230,7 +1230,7 @@ class HistoryShellTests(ShellCase):
             ("the cell's purge takes the same masking register as hosted admission",
              ".with_masking_marks(floor.masking_marks().cloned())", ("",)),
             ("the purge keeps a due while a prepared suffix awaits publication",
-             "Ok(_) if prepared => return Err", ("Ok(_) if false => return Err",)),
+             "Ok(_) if prepared => Err", ("Ok(_) if false => Err",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutations)
 

@@ -1235,12 +1235,14 @@ class ReclamationShellTests(ShellCase):
             ("the patch rebuilds metadata over the same blocks and stores only the replacing file",
              "Replacement { file: replacement, overlay }", ("Replacement { file: unfollowed, overlay }",)),
             ("a view replaces metadata and run index from each metadata patch without a dropped list",
-             "replaced.run_index = file.run_index;", ("replaced.artefacts.clear();",)),
+             "replaced.run_index = patch.run_index;", ("replaced.artefacts.clear();",)),
             ("a view replaces metadata and run index from each metadata patch without a dropped list",
-             "replaced.sections = file.sections;", ("", "replaced.sections.clear();")),
+             "replaced.sections = patch.sections;", ("", "replaced.sections.clear();")),
             ("each metadata successor advances the overlay for the same data object",
              "erasure_step::overlay_after(patch_overlay, patch.overlay, patch.file.data.is_some())",
              ("patch_overlay", "erasure_step::overlay_after(patch_overlay, patch.overlay, false)")),
+            ("the final metadata owns its artefacts and the resolved overlay applies only to its data",
+             "erasure_step::attach_overlay(overlay.len())", ("true", "false")),
             ("the final metadata owns its artefacts and the resolved overlay applies only to its data",
              "record.typed_owner_view() == view", ("true",)),
             ("the final metadata owns its artefacts and the resolved overlay applies only to its data",
@@ -1362,14 +1364,15 @@ class ReclamationShellTests(ShellCase):
 
     def test_a_failed_erase_pages_when_in_margin_or_unreadable_without_changing_its_error(self):
         for original, replacements in (
-            ("            Err(error) => error,\n            done => return done,", ("            Err(error) if !error.is(&rtdb_reclaim::physical::ERASURE_INCIDENT.kind) => error,\n            done => return done,",)),
+            ("            Err(error) => {\n                self.resume_after_failure(issuer, &mut pass).await;", ("            Err(error) if !error.is(&rtdb_reclaim::physical::ERASURE_INCIDENT.kind) => {\n                self.resume_after_failure(issuer, &mut pass).await;",)),
             ("if reason == Some(rtdb_reclaim::physical::ERASURE_INCIDENT.name) { continue; }", ("if reason.is_some() { continue; }",)),
             ("code: reason.unwrap_or(error.code.name).to_owned()", ("code: error.code.name.to_owned()",)),
             ("let owed = pass.into_iter().filter_map(|(at, state)| state.outstanding(at));",
              ("let owed = pass.into_iter().take(1);",)),
-            ("Some(erase_by) => within_margin(&self.time, erase_by).await,\n                None => true,",
-             ("Some(_) => true,\n                None => true,", "Some(erase_by) => within_margin(&self.time, erase_by).await,\n                None => false,")),
-            ("self.raise_failure(issuer, position, erase_by, reason, &error);\n            }\n        }\n        Err(error)", ("self.raise_failure(issuer, position, erase_by, reason, &error);\n            }\n        }\n        Ok(BTreeMap::new())",)),
+            ("Some(by) => Some(within_margin(&self.time, by).await),\n            None => None,",
+             ("Some(_) => Some(true),\n            None => None,", "Some(by) => Some(within_margin(&self.time, by).await),\n            None => Some(false),")),
+            ("if !erasure_w29_step::pages(near) { return; }", ("if near != Some(true) { return; }",)),
+            ("self.page_failed_pass(issuer, pass, &error).await;\n                Err(error)", ("self.page_failed_pass(issuer, pass, &error).await;\n                Ok(BTreeMap::new())",)),
         ):
             self.check_rejected_replacements(
                 "page-successors", "the incident path checks every owed deadline, gives each erase its own reason and returns the original error",
