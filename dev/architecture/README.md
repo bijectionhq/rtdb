@@ -23,7 +23,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`, `rtdb-pool-feed` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-log-release` |
-| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs`, `rtdb-fact-store`, `rtdb-bitrot-scrubber`, `rtdb-buffer-pool`, `rtdb-group-commit`, `rtdb-lsm-compactor`, `rtdb-shadow-pager`, `rtdb-sstable`, `rtdb-uring-shell`, `rtdb-vlog`, `rtdb-zone-maps` |
+| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs`, `rtdb-bitrot-scrubber`, `rtdb-buffer-pool`, `rtdb-group-commit`, `rtdb-lsm-compactor`, `rtdb-shadow-pager`, `rtdb-sstable`, `rtdb-uring-shell`, `rtdb-vlog`, `rtdb-zone-maps` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-analytical-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
@@ -157,9 +157,9 @@ Observation recorders and exporters belong at the roots.
 
 The crate-graph check uses this numbered band for both layers.
 
-**Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-trust`, `rtdb-unit-store`, `rtdb-fact-store`, `rtdb-bitrot-scrubber`, `rtdb-buffer-pool`, `rtdb-group-commit`, `rtdb-lsm-compactor`, `rtdb-shadow-pager`, `rtdb-sstable`, `rtdb-uring-shell`, `rtdb-vlog`, `rtdb-zone-maps`.
+**Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-trust`, `rtdb-unit-store`, `rtdb-bitrot-scrubber`, `rtdb-buffer-pool`, `rtdb-group-commit`, `rtdb-lsm-compactor`, `rtdb-shadow-pager`, `rtdb-sstable`, `rtdb-uring-shell`, `rtdb-vlog`, `rtdb-zone-maps`.
 
-**Layer crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`, `rtdb-fact-store`, `rtdb-bitrot-scrubber`, `rtdb-buffer-pool`, `rtdb-group-commit`, `rtdb-lsm-compactor`, `rtdb-shadow-pager`, `rtdb-sstable`, `rtdb-uring-shell`, `rtdb-vlog`, `rtdb-zone-maps`.
+**Layer crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`, `rtdb-bitrot-scrubber`, `rtdb-buffer-pool`, `rtdb-group-commit`, `rtdb-lsm-compactor`, `rtdb-shadow-pager`, `rtdb-sstable`, `rtdb-uring-shell`, `rtdb-vlog`, `rtdb-zone-maps`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
@@ -196,10 +196,9 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-delivery -> rtdb-blob` for held-read authority.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
-- The detached Unix `rtdb-fact-store` may use `rtdb-bitrot-scrubber`, `rtdb-buffer-pool`, `rtdb-group-commit`, `rtdb-lsm-compactor`, `rtdb-shadow-pager`, `rtdb-sstable`, `rtdb-uring-shell`, `rtdb-vlog`, `rtdb-zone-maps`.
   These components have no internal dependencies.
   The typed and hosted engines take no dependency on the experimental store.
-- `rtdb-keys`, `rtdb-fact-store` and `rtdb-store-fs` may use Logkeeper's pure `logkeeper-durable`, whose types give a file its name only after its sync.
+- `rtdb-keys` and `rtdb-store-fs` may use Logkeeper's pure `logkeeper-durable`, whose types give a file its name only after its sync.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
 - `rtdb-keys -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.

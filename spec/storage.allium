@@ -1,12 +1,6 @@
 -- allium: 3
--- The detached Unix fact store keeps the latest labelled byte value per key.
--- One exclusive writer acknowledges groups after the value barrier and the selected WAL or shadow publication.
--- A reader applies clearance to the newest version, including a closed subject, before returning any bytes.
--- A maintenance turn publishes a checked cut, mode, closed subjects, summaries and manifest together.
--- Recovery rejects a damaged checkpoint or mismatched mode before reclaiming files.
--- It reopens the selected suffix and completes outstanding value erasures before serving.
--- Closed subject identifiers cannot be reused.
--- These rules do not give the detached database a typed lineage or hosted writer.
+-- Byte payloads and opaque application labels use ordinary typed columns.
+-- Applications own label interpretation. The local writer owns unit closure and recovery.
 -- A single writer tracks one removal obligation per erased decision while a reachable checkpoint or WAL can name erased rows.
 -- Only a capture after memory settlement followed by successful publication of both names discharges that obligation.
 -- A decision made while copying the capture remains outstanding.

@@ -26,7 +26,6 @@ rtdb-sstable = { path = "rust/crates/sstable" }
 rtdb-uring-shell = { path = "rust/crates/uring-shell" }
 rtdb-vlog = { path = "rust/crates/vlog" }
 rtdb-zone-maps = { path = "rust/crates/zone-maps" }
-rtdb-fact-store = { path = "rust/crates/fact-store" }
 rtdb-reclaim = { path = "rust/crates/reclaim" }
 rtdb-budget = { path = "rust/crates/budget" }
 rtdb-crypto = { path = "rust/crates/crypto" }

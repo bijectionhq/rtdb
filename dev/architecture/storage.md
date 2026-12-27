@@ -1058,15 +1058,13 @@ Keep a random secret and unique nonzero scope outside each directory.
 Authentication detects mix-ups, corruption and substitution across scopes, but cannot detect rollback to an older valid image of the same directory.
 This mechanism provides no replication, external key rotation, recovery of external authority or secure removal of backups and old filesystem blocks.
 
-## Experimental labelled byte storage
+## Embedded byte values
 
-[The detached fact store](../../rust/crates/fact-store/README.md) is a passive single-writer database for Unix.
-It owns the checkpoint, selectable grouped WAL or shadow pages, zone maps, compaction, scrub and erasure of value-log subjects.
-The embedding application supplies an exclusive private directory, trusted masks, subject identities, maintenance turns and authorization.
-An acknowledgement covers one completed group.
-A failed multi-group write may leave a committed prefix.
-Close and reopen the database to resolve the prefix before issuing another mutation.
-The database has no installed application state or typed history.
+An embedding can store bytes and opaque labels in binary columns on the
+[local typed writer](../../rust/crates/typed-memory/examples/local.rs).
+The host interprets the labels, projects authorized fields at the same cut,
+and maps erasure subjects to native units. The typed writer owns recovery,
+publication and unit closure for this schema like any other.
 
 ## Opaque committed images
 
