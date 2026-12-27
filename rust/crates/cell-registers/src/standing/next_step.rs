@@ -1,6 +1,6 @@
 //! What an event may change in the standing that it finds.
 //!
-//! `super::Standing::next` builds the next standing from these answers, and `lawful_step` judges what it built.
+//! `super::Standing::step` builds the next standing from these answers, and `lawful_step` judges what it built.
 //! `verification/verus/w28_c16_steps` mounts this file.
 
 #![forbid(unsafe_code)]
