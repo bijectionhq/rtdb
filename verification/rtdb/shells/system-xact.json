@@ -16,7 +16,7 @@
         "rust/crates/tx-contract/proto/outcome.proto"
       ],
       "require": {
-        "the retired system movement keeps its number and name reserved": "message Mutation \\{\\s*reserved 11;\\s*reserved \"move_bounds\";"
+        "the retired system movement keeps its number and name reserved": "message Mutation \\{\\s*reserved 10, 19;\\s*reserved 11;\\s*reserved \"move_bounds\";"
       }
     },
     {

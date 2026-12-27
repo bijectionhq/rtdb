@@ -5,7 +5,7 @@
         "rust/crates/tx-contract/src/transaction_result.rs"
       ],
       "require": {
-        "the reported and encoded anomaly share the retained outcome and encoding failures propagate": "pub fn error\\(&self\\) -> Option<&Anomaly> \\{\\s*self\\.retained_error\\(\\)\\.map\\(std::ops::Deref::deref\\)\\s*\\}\\s*pub fn encoded_error\\(&self\\) -> Result<Option<RetainedBytes>> \\{\\s*self\\.retained_error\\(\\)\\.map\\(rtdb_tx_contract::diagnostic::RetainedAnomaly::encode\\)\\.transpose\\(\\)\\s*\\}"
+        "the reported and encoded anomaly share the retained outcome and encoding failures propagate": "pub fn error\\(&self\\) -> Option<&Anomaly> \\{\\s*self\\.retained_error\\(\\)\\.map\\(std::ops::Deref::deref\\)\\s*\\}\\s*pub fn encoded_error\\(&self\\) -> Result<Option<RetainedBytes>> \\{\\s*self\\.retained_error\\(\\)\\.map\\(crate::diagnostic::RetainedAnomaly::encode\\)\\.transpose\\(\\)\\s*\\}"
       }
     },
     {
