@@ -40,7 +40,7 @@ mod tests {
         TableDef {
             table: TableName::new("app", "holders").unwrap(),
             columns: vec![ColumnDef { name: "v".into(), ty, nullable: true, backfill: None }],
-            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
         }
     }
 

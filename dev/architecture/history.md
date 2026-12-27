@@ -361,25 +361,6 @@ The adapter checks that the returned floor names the admitted database and that 
 Created and empty-loss births have aligned offset zero, while a fork, filtered or not, begins at the version after that of the root it is born on, which can lie above its physical position.
 A fork filter's canonical form is the compact JSON of its sorted (table, place selector, optional id range) entries, committed in the signed birth as `SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter)`; the domain moved to v3 when byte-range filters were removed.
 
-### Tables exempt from restores
-
-`TableDef.rewind_exempt` declares that no in-place restore takes anything back from a table.
-A caller uses it for rows that must only go forward, such as a ledger of what it has already done outside the database.
-RTDB gives those rows no meaning, and nothing but their definition tells such a table from another.
-
-The flag is carried from the typed definition into the fold's `BranchTable`, for the table and its index tables.
-`DbHead::outlives_restore` is the one question that reads, merges and the rebuilt census ask. A file of an exempt table takes the caps of births and none of a restore.
-
-- **A restore** keeps every row and definition of the table. The registry `sys._tables` is itself one table that rewinds as a whole, so it can't keep one definition above the cut.
-  A restore to a cut below the newest define or drop of an exempt table is therefore refused with `rtdb/restore-exempt-definition`, before anything is appended. A change to the schema of such a table ends the restores to every earlier cut.
-- **A fork** starts with the definition and without a row. Each inherited definition shows rows from the first version of the fork on (`Definitions::empty_exempt_tables`), which is how a definition after a drop hides the rows before it. The files stay shared until compaction drops them. A filtered fork does not write them at all.
-- **A successor after a declared loss** is the same database under another id, so it keeps the rows. The successor of a lost fork keeps none of its parent's.
-- **The copy that a restore can keep** is a fork, so it starts without the rows too.
-
-The first define of a name fixes the flag, across a drop too (`rtdb/rewind-exempt-immutable`).
-Lifetimes, row deadlines, instant series, bounded totals and the text, vector and spatial indexes keep state for the whole database, which a restore takes back for every table at once. An exempt table can have none of them.
-The erase of a unit reaches the rows of an exempt table as it does any other row, and a restore never undoes it.
-
 ## Feed history pins
 
 `PinFeed` creates a named history pin in one database's retention register and logs its own `HistoryPin` control record.

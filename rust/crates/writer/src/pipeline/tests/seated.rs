@@ -5886,7 +5886,7 @@ async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
         ops: vec![Mutation::Define(TableDef {
             table: defined.clone(),
             columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
         })],
     })).await.unwrap();
     let written = first.apply_transaction(&put(2, 1, "once")).await.unwrap();

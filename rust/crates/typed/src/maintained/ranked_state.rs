@@ -4976,7 +4976,6 @@ mod tests {
             expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         };
         describe(
                 &mut session,
@@ -5728,7 +5727,7 @@ mod tests {
                 columns: vec![ColumnDef {
                     name: "reference".into(), ty: ColumnType::Utf8, nullable: true, backfill: None,
                 }],
-                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
             },
             uncovered_fields: BTreeSet::new(), added: BTreeMap::new(), staged: Vec::new(),
         }
@@ -6180,7 +6179,6 @@ mod tests {
             expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         };
         let described = Described {
             def: partner_def,
@@ -6576,7 +6574,6 @@ mod tests {
                         expires: false,
                         place_by: None,
                         domain: None,
-                        rewind_exempt: false,
                     },
                     uncovered_fields: BTreeSet::new(),
                     added: BTreeMap::new(),
@@ -6608,7 +6605,6 @@ mod tests {
             expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         };
         let described = Described {
             def: partner_def,

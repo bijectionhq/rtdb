@@ -437,10 +437,6 @@ struct Dropped {
     visibility: Option<ScopeTagColumn>,
     /// Whether the keys of the table determined its placement. A later definition repeats it.
     placed: bool,
-    /// Whether a restore kept the rows of the table. A later definition repeats it.
-    rewind_exempt: bool,
-    /// The commit that dropped the table.
-    at: Version,
 }
 
 #[derive(Clone, Default)]
@@ -1728,7 +1724,6 @@ impl MemoryDatabase {
             let state = Arc::make_mut(&mut state);
             Arc::make_mut(&mut state.carries).cap(through);
         }
-        if matches!(share, ForkShare::Branch(_)) && state.has_exempt_tables() { Arc::make_mut(&mut state).empty_exempt_tables(); }
         if let ForkShare::Branch(Some(filter)) = share {
             admit_fork_filter(filter)?;
             Arc::make_mut(&mut state).inherit(filter)?;
@@ -1824,7 +1819,6 @@ impl MemoryDatabase {
         state.keep_surviving(&self.state);
         state.generation_floors = self.state.generation_floors.clone();
         self.reflect_into(&mut state, family, retained)?;
-        state.keep_exempt_carries(&self.state, &family.reflect(DatabaseId(self.id), &self.state)?);
         Ok(state)
     }
 
@@ -1845,7 +1839,6 @@ impl MemoryDatabase {
         self.require_open(&family)?;
         let reading = retained.time;
         let cap_time = reading.unwrap_or(Timestamp::MIN);
-        self.state.require_exempt_defined_by(cap)?;
         let mut state = self.rewound_state(retained, &family)?;
         let marker = self.next_cut(time)?;
         let erased = family.closed_units(DatabaseId(self.id));
@@ -3533,23 +3526,6 @@ impl CarryBook {
         self.settled.retain(|_, at| *at <= through);
     }
 
-    /// Drops the carries of `tables`.
-    fn forget(&mut self, tables: &BTreeSet<rtdb_value::id::TableRef>) {
-        self.kept_counts.retain(|(section, _, _), _| !tables.contains(&section.table));
-        self.grouped.retain(|(section, _, _), _| !tables.contains(&section.table));
-        self.settled.retain(|(section, _, _), _| !tables.contains(&section.table));
-    }
-
-    /// Takes the carries of `tables` from `head` in place of its own.
-    fn replace_from(&mut self, head: &Self, tables: &BTreeSet<rtdb_value::id::TableRef>) {
-        self.forget(tables);
-        self.kept_counts.extend(head.kept_counts.iter().filter(|((section, _, _), _)| tables.contains(&section.table))
-            .map(|(key, count)| (key.clone(), *count)));
-        self.grouped.extend(head.grouped.iter().filter(|((section, _, _), _)| tables.contains(&section.table))
-            .map(|(key, summary)| (key.clone(), summary.clone())));
-        self.settled.extend(head.settled.iter().filter(|((section, _, _), _)| tables.contains(&section.table))
-            .map(|(event, at)| (event.clone(), *at)));
-    }
 }
 
 mod state;

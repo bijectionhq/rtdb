@@ -93,7 +93,6 @@ fn guarded_insert_budget() {
             expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         }));
         seed.extend((0..if name == "records" { 100 } else { 16 }).map(|i| put(name, i)));
     }

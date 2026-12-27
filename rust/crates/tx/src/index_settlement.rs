@@ -362,7 +362,6 @@ mod tests {
             expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         });
         let typed_target = index_targets(&defined, 0, now.system_time.0).next().unwrap();
 

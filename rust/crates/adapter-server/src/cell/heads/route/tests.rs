@@ -224,7 +224,6 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
                 }],
                 indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
                 domain: None,
-                rewind_exempt: false,
             }),
             rtdb_typed::submit::Mutation::Put {
                 table,
@@ -577,7 +576,6 @@ async fn private_restore_retry() {
         }],
         indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
-        rewind_exempt: false,
     });
     let (retained, _) = database.adapter_submit(scope_epoch, [1; 32], order(1, define),
         None, DecisionScope::unrestricted()).await.unwrap();

@@ -1655,7 +1655,6 @@ impl Node {
             columns: vec![ColumnDef { name: "v".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
             indexes: vec![], valid_mode: false.into(), expires: expires.is_some(), place_by: None,
             domain: None,
-            rewind_exempt: false,
         }));
         let writes = rows.iter().map(|&(place, id, text)| Mutation::Put {
             table: table.clone(),

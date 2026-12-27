@@ -9,7 +9,7 @@ fn count() -> (Query, proto::ReadPage) {
     let def = TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: ValidMode::None, expires: false, place_by: None, domain: None, rewind_exempt: false,
+        indexes: vec![], valid_mode: ValidMode::None, expires: false, place_by: None, domain: None,
     };
     let answer = proto::Answer {
         answer: Some(Wire::Count(2)),

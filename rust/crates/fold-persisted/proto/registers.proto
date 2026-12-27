@@ -477,8 +477,6 @@ message BranchTableEntry {
   // How many entries each of these lists has. A list that got lost is refused, and never read as an empty one.
   optional uint64 constraints_count = 18;
   optional uint64 grouped_constraints_count = 19;
-  // Whether the table keeps its rows across an in-place restore and leaves them out of a fork. Required, false as well.
-  optional bool rewind_exempt = 20;
 }
 
 message DomainDeclEntry {

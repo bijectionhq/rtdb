@@ -143,7 +143,7 @@ async fn arm_role(writer: &WriterHandle, db: Uuid, key: u8, role: &str, at_micro
         ops.push(Mutation::Define(TableDef {
             table: table(),
             columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
-            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
         }));
         ops.push(Mutation::Put { table: table(), row: PutRow {
             bound_debits: Default::default(), id: b"seat".to_vec(), place: b"home".to_vec(), units: Default::default(),
@@ -202,7 +202,7 @@ async fn the_successor_of_a_lost_database_is_woken_for_its_expiring_rows_and_end
     let table = TableDef {
         table: table(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None, domain: None, rewind_exempt: false,
+        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None, domain: None,
     };
     let mut indexed = table.clone();
     indexed.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });

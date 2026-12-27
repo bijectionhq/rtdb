@@ -532,7 +532,6 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
             Placement::Home(_) => None,
         },
         domain: def.domain.as_ref().map(domain_decl).transpose()?,
-        rewind_exempt: present("definition.rewind_exempt", def.rewind_exempt).map_err(field_refused)?,
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
     Ok(DecodedDefinition { def, visibility, uncovered_fields })
@@ -621,7 +620,6 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
         }),
         uncovered_fields: uncovered_fields.iter().cloned().collect(),
         domain: def.domain.as_ref().map(domain_decl_to_wire),
-        rewind_exempt: Some(def.rewind_exempt),
     }
 }
 
@@ -1660,15 +1658,10 @@ mod tests {
             ("definition.placement", proto::TableDef { placement: None, ..wire.clone() }),
             ("definition.visible_by", proto::TableDef { visible_by: None, ..wire.clone() }),
             ("definition.valid_mode", proto::TableDef { valid_mode: None, ..wire.clone() }),
-            ("definition.expires", proto::TableDef { expires: None, ..wire.clone() }),
-            ("definition.rewind_exempt", proto::TableDef { rewind_exempt: None, ..wire.clone() }),
+            ("definition.expires", proto::TableDef { expires: None, ..wire }),
         ] {
             assert_eq!(definition(&lost).unwrap_err().message(), format!("{field} is missing"));
         }
-        let exempt = proto::TableDef { rewind_exempt: Some(true), ..wire };
-        let DecodedDefinition { def, .. } = definition(&exempt).unwrap();
-        assert!(def.rewind_exempt);
-        assert_eq!(definition_to_wire(&def, None), exempt);
     }
 
     #[test]

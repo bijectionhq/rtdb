@@ -448,7 +448,6 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
                 expires: false,
                 place_by: None,
                 domain: None,
-                rewind_exempt: false,
             }),
             Mutation::Put {
                 table,
@@ -790,7 +789,7 @@ async fn an_erase_settles_only_after(end: WakeEnd) {
     submit(1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
     })]).await;
     let interest = WakeupInterest::new(enrollment, table.clone(), None, None).unwrap();
     submit(2, vec![Mutation::Wakeup(WakeupMutation::Enroll(interest))]).await;
@@ -915,7 +914,6 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
                 expires: false,
                 place_by: None,
                 domain: None,
-                rewind_exempt: false,
             }),
             Mutation::Put {
                 table,
@@ -1143,7 +1141,6 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
                 expires: false,
                 place_by: None,
                 domain: None,
-                rewind_exempt: false,
             }),
             Mutation::Put {
                 table,

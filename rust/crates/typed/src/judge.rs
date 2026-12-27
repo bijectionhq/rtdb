@@ -2336,12 +2336,6 @@ fn materialize<'v, V: Predecessor>(
                 erasures.push(erasure_id(identity.position, ordinal));
             }
             Mutation::RowDeadline(edit) => {
-                // A restore takes back every slot of the database, so a kept row would be fired for once more.
-                if let Some(table) = edit.address.key.typed_table()
-                    && overlay.definition(&table)?.is_some_and(|def| def.rewind_exempt)
-                {
-                    return Err(Refusal::RowDeadline { mutation });
-                }
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
             }
             Mutation::Wakeup(wakeup) => {

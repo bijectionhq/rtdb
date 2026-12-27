@@ -857,7 +857,6 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
             partitioned: Some(domain.partition.is_some()),
             partition_columns: domain.partition_columns().to_vec(),
         }),
-        rewind_exempt: Some(table.rewind_exempt),
     }
 }
 
@@ -899,7 +898,6 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         erasable: SNAPSHOT.required(table.erasable, "a table's erasable flag")?,
         history,
         domain: table.domain.map(decode_domain).transpose()?,
-        rewind_exempt: SNAPSHOT.required(table.rewind_exempt, "whether a table outlives a restore")?,
     })
 }
 

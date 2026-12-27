@@ -602,7 +602,6 @@ pub(super) fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) ->
     let layout = TableDef {
         table: table.clone(), columns, indexes: Vec::new(), valid_mode: true.into(), expires: true, place_by: None,
         domain: None,
-        rewind_exempt: false,
     };
     rows::encode_submit(&layout, puts)
 }

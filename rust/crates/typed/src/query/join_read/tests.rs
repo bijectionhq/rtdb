@@ -44,7 +44,7 @@ fn table(name: &str, columns: &[(&str, ColumnType)], rows: &[(&str, &[Value])]) 
     let def = TableDef {
         table: TableName::new("app", name).unwrap(),
         columns: columns.iter().map(|(name, ty)| ColumnDef { name: (*name).into(), ty: ty.clone(), nullable: true, backfill: None }).collect(),
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
     };
     let rows = rows.iter().map(|(id, values)| Row {
         id: id.as_bytes().to_vec(), place: b"shop".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,

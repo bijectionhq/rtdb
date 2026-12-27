@@ -916,7 +916,6 @@ mod tests {
             indexes: Vec::new(), valid_mode: false.into(), expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         }))]);
         let row = |id: u8, text: &str| Row {
             id: vec![id], place: b"one".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,

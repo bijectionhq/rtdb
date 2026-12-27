@@ -348,14 +348,6 @@ message TableDef {
   DomainDecl domain = 9;
   reserved 10;
   reserved "instant_series";
-  // No restore of the database takes anything back from the table: every row and every change of a row stays, those written after
-  // the restore's cut too. A fork starts with the definition and without a row. A database that goes on after a declared loss
-  // keeps the rows.
-  // A restore to a cut below the newest define or drop of such a table is refused, because its rows would outlive their schema.
-  // Such a table has no lifetime, no row deadline, no instant series, no bounded total, and no text, vector or spatial index.
-  // Fixed by the first define of the name, across a drop too: a define that changes it is refused.
-  // Required, false as well.
-  optional bool rewind_exempt = 13;
 }
 
 // One ordered operation. A put replaces the point, even when the value is identical.

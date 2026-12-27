@@ -1444,7 +1444,6 @@ mod tests {
             expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         };
         let query = Query {
             predicate: Predicate {

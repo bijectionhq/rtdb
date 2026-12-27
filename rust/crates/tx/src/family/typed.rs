@@ -206,7 +206,6 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&ScopeTagColumn>) -> 
             partitioned: Some(domain.partition.is_some()),
             partition_columns: domain.partition_columns().to_vec(),
         }),
-        rewind_exempt: Some(def.rewind_exempt),
     }
 }
 
@@ -241,7 +240,6 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         expires: required(def.expires, "a definition's expiry flag")?,
         place_by: required(def.placed_by_key_place, "whether a definition places by the key")?.then(rtdb_typed::model::PlaceBy::place),
         domain: def.domain.map(domain_of).transpose()?,
-        rewind_exempt: required(def.rewind_exempt, "whether a definition outlives a restore")?,
     })
 }
 
@@ -1917,7 +1915,6 @@ mod tests {
             expires: false,
             place_by: Some(rtdb_typed::model::PlaceBy::place()),
             domain: None,
-            rewind_exempt: false,
         };
         let add = BoundedAdd {
             bound_debits: Default::default(),
@@ -2329,10 +2326,6 @@ mod definition_round_trip {
         assert_eq!(decoded, def);
         let lost = proto::TypedTableDef { placed_by_key_place: None, ..table_def(&def, None) };
         assert!(table_def_of(Some(lost)).is_err(), "a definition says where its rows are");
-        let lost = proto::TypedTableDef { rewind_exempt: None, ..table_def(&def, None) };
-        assert!(table_def_of(Some(lost)).is_err(), "a lost word about restores does not give the rows to one");
-        let exempt = TableDef { rewind_exempt: true, ..def.clone() };
-        assert_eq!(table_def_of(Some(table_def(&exempt, None))).unwrap(), exempt);
         let kept = table_def(&def, None);
         let at = kept.indexes.iter().position(|index| index.name.as_deref() == Some("by_note_total")).unwrap();
         let lost = |lose: fn(&mut proto::typed_index_def::Total)| {

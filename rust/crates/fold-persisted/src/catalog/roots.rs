@@ -354,10 +354,6 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
         return Err(install_refused("The fork catalog belongs to another lineage or parent"));
     }
     let path = registered.path_at(&catalogs.store, selected.basis.version()).await?;
-    let loss = matches!(fork.cut, crate::durable_roots::ForkCut::DeclaredLoss { .. });
-    // The successor of a lost database goes on with its rows. Where the path ends in a fork, the lost fork had no root of its
-    // own yet: the catalog is its parent's, whose rows the fork never had.
-    if !(loss && path.terminal == rtdb_lineage::lineage::Birth::DeclaredLoss) { head = head.without_exempt_rows()?; }
     if let crate::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
         head = succeed_loss(head, lost, path, counters);
     }

@@ -1000,8 +1000,6 @@ message TypedTableDef {
   optional TypedDomainDecl domain = 10;
   reserved 11;
   reserved "instant_series";
-  // Required, false as well: a table that lost it would lose rows to a restore.
-  optional bool rewind_exempt = 13;
 }
 
 message TypedDomainDecl {

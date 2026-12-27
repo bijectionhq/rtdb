@@ -484,7 +484,7 @@ async fn write(schedule: Schedule) -> Written {
     let series = TableDef {
         table: samples(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None }).into(),
-        indexes: vec![], place_by: None, domain: None, rewind_exempt: false,
+        indexes: vec![], place_by: None, domain: None,
     };
     applied(&world, &mut root, epoch, 1, vec![
         // The kept total sums a field of the rows with a unit, so the definition says that no unit covers it.

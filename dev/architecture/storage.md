@@ -926,7 +926,7 @@ An unfiltered child carries the full applicable chain, including through a secon
 The evidence retention rule keeps dense frames from the first retained nonzero cut and one cumulative predecessor for sparse evidence.
 A live receipt can outlast its original frame. Expiry needs a witnessed lower bound and a filtered birth inherits no receipts.
 
-The embedded image formats are `RTDBTMEM` 21 for materialized snapshots and `RTDBTFUL` 22 for full snapshots.
+The embedded image formats are `RTDBTMEM` 18 for materialized snapshots and `RTDBTFUL` 19 for full snapshots.
 Both images authenticate the root's writer discipline and the registered member's checkpoint at capture time. An unclaimed root can still join either kind of directory.
 A registered root requires a registered writer even after a detached copy, checkpoint rotation or WAL replay.
 Individual images carry no live directory lease. Rebinding requires the original discipline and a fresh lease.

@@ -535,7 +535,6 @@ mod tests {
             table, columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         })]);
         // The embedded engine keeps the key of a row until a reclaim, so this erase reaches no row.
         let Evidence::Applied { erasures, .. } = submit(&mut db, 2, vec![Mutation::Erase(EraseUnits {

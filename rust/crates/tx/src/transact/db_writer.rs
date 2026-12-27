@@ -1565,7 +1565,6 @@ fn declared_key_receipt_uses_the_bound_column_coordinate() {
         ],
         indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
-        rewind_exempt: false,
     };
     let enrollment = WakeupInterest::new_keyed(
         uuid::Uuid::from_u128(1), table.clone(), None, KeySelector::DeclaredColumn("queue".into()),

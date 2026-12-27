@@ -364,7 +364,6 @@ fn create_typed_shadow(seed: u64) -> MemoryDatabase {
             expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         })],
     };
     let ev = db

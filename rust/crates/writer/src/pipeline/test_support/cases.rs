@@ -169,7 +169,6 @@ macro_rules! writer_case_helpers {
                 expires: false,
                 place_by: None,
                 domain: None,
-                rewind_exempt: false,
             }
         }
 

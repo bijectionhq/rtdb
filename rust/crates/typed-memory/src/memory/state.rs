@@ -78,63 +78,17 @@ impl State {
         }).collect();
     }
 
-    /// Takes from `head` each table that survives a restore, as the restore finds it: those of the database itself
-    /// ([`rtdb_value::id::survives_restore`]) and those declared exempt. The receipts lie outside the state.
+    /// Takes from `head` each table that survives a restore ([`survives_restore`]), as the restore finds it: the held copies,
+    /// with every release that has reached them. The receipts lie outside the state.
     pub(super) fn keep_surviving(&mut self, head: &State) {
-        let mut kept = head.exempt_tables();
-        kept.extend(head.tables.keys().map(TableName::table_ref).filter(rtdb_value::id::survives_restore));
-        if kept.is_empty() { return; }
-        for (name, table) in head.tables.iter().filter(|(name, _)| kept.contains(&name.table_ref())) {
+        use rtdb_value::id::survives_restore;
+
+        for (name, table) in head.tables.iter().filter(|(name, _)| survives_restore(&name.table_ref())) {
             self.tables.insert(name.clone(), Arc::clone(table));
         }
-        self.sections = self.sections.iter().filter(|(key, _)| state_step::keep_section(kept.contains(&key.table), false))
-            .chain(head.sections.iter().filter(|(key, _)| state_step::keep_section(kept.contains(&key.table), true)))
+        self.sections = self.sections.iter().filter(|(key, _)| state_step::keep_section(survives_restore(&key.table), false))
+            .chain(head.sections.iter().filter(|(key, _)| state_step::keep_section(survives_restore(&key.table), true)))
             .map(|(key, section)| (key.clone(), section.clone())).collect();
-    }
-
-    /// Takes the carries of the exempt tables of `head` from `carries`, which holds every erase that `head` owes.
-    pub(super) fn keep_exempt_carries(&mut self, head: &State, carries: &CarryBook) {
-        let exempt = head.exempt_tables();
-        if !exempt.is_empty() { Arc::make_mut(&mut self.carries).replace_from(carries, &exempt); }
-    }
-
-    pub(super) fn has_exempt_tables(&self) -> bool { self.tables.values().any(|table| table.def.def.rewind_exempt) }
-
-    /// The tables whose rows a restore keeps by their declaration.
-    fn exempt_tables(&self) -> BTreeSet<rtdb_value::id::TableRef> {
-        self.tables.iter().filter(|(_, table)| table.def.def.rewind_exempt).map(|(name, _)| name.table_ref()).collect()
-    }
-
-    /// Whether `name` was declared exempt from restores, or `None` where nothing declared it. A drop keeps the answer.
-    fn rewind_exempt(&self, name: &TableName) -> Option<bool> {
-        self.tables.get(name).map(|table| table.def.def.rewind_exempt)
-            .or_else(|| self.dropped.get(name).map(|table| table.rewind_exempt))
-    }
-
-    /// Refuses a restore to `cap` below the newest definition or drop of an exempt table, as the hosted catalog does.
-    pub(super) fn require_exempt_defined_by(&self, cap: u64) -> Result<()> {
-        let live = self.tables.iter().filter(|(_, table)| table.def.def.rewind_exempt).map(|(name, table)| (name, table.defined_at));
-        let dropped = self.dropped.iter().filter(|(_, table)| table.rewind_exempt).map(|(name, table)| (name, table.at));
-        let Some((name, at)) = live.chain(dropped).find(|(_, at)| at.0 > cap) else { return Ok(()) };
-        Err(Anomaly::from_code(rtdb_history::errors::RESTORE_EXEMPT_DEFINITION,
-            "The cut lies below the newest definition of a table whose rows a restore keeps")
-            .with_context("table", name.table_ref().to_string().into())
-            .with_context("cap-position", cap.into())
-            .with_context("defined-at", at.0.into()))
-    }
-
-    /// Leaves the exempt tables without a row and with their definitions, as a branch is born with them.
-    pub(super) fn empty_exempt_tables(&mut self) {
-        let exempt = self.exempt_tables();
-        self.tables = self.tables.iter().map(|(name, table)| {
-            let table = if table.def.def.rewind_exempt {
-                Arc::new(Table::new(table.def.clone(), table.defined_at, table.visibility.clone(), table.generation))
-            } else { Arc::clone(table) };
-            (name.clone(), table)
-        }).collect();
-        self.sections = self.sections.iter().filter(|(key, _)| !exempt.contains(&key.table))
-            .map(|(key, section)| (key.clone(), section.clone())).collect();
-        Arc::make_mut(&mut self.carries).forget(&exempt);
     }
 
     pub(super) fn events(&self) -> impl Iterator<Item = &Event> {
@@ -146,15 +100,12 @@ impl State {
     }
 
     /// Refuses the table whose definition declares another visibility or another placement than the table has or had when
-    /// it was dropped, says otherwise whether a restore keeps the rows, or declares a first visibility over rows. The hosted catalog refuses the same declarations.
+    /// it was dropped, or a first visibility over rows. The hosted catalog refuses the same declarations.
     pub(super) fn admit_declarations(&self, writes: &[Write], erased: &BTreeSet<KeyId>) -> Result<(), TableName> {
         let (mut dropped, mut put) = (BTreeSet::<&TableName>::new(), BTreeSet::<&TableName>::new());
         let mut placed = BTreeSet::<&TableName>::new();
-        let mut exempt = BTreeMap::<&TableName, bool>::new();
         for write in writes {
             if let Write::Define { def, .. } = write {
-                let held = *exempt.entry(&def.table).or_insert_with(|| self.rewind_exempt(&def.table).unwrap_or(def.rewind_exempt));
-                if held != def.rewind_exempt { return Err(def.table.clone()); }
                 self.admit_placement(&def.table, def.place_by.is_some(), &mut placed)?;
             }
             match write {
@@ -296,7 +247,6 @@ impl State {
                         Arc::make_mut(&mut self.definitions).remove(table);
                         self.dropped.insert(table.clone(), Dropped {
                             visibility: removed.visibility.clone(), placed: removed.def.def.place_by.is_some(),
-                            rewind_exempt: removed.def.def.rewind_exempt, at: Version(at),
                         });
                     }
                     self.expiries = self.expiries.iter().filter(|(_, name, _)| name != table).cloned().collect();

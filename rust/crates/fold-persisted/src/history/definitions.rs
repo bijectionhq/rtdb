@@ -89,46 +89,6 @@ impl Definitions {
         self.tables.iter().filter(|(_, history)| definition_step::is_dropped(history.last().map(|newest| newest.definition.dropped))).map(|(table, _)| table)
     }
 
-    /// Whether `table` was declared exempt from restores. Every definition of a name says the same.
-    pub(crate) fn rewind_exempt(&self, table: &TableRef) -> bool {
-        self.tables.get(table).and_then(|history| history.last()).is_some_and(|newest| newest.definition.rewind_exempt)
-    }
-
-    /// The tables declared exempt from restores, dropped ones and index tables included.
-    pub(crate) fn rewind_exempt_tables(&self) -> impl Iterator<Item = &TableRef> {
-        self.tables.keys().filter(|table| self.rewind_exempt(table))
-    }
-
-    /// Refuses a restore to `cap` that would leave rows of an exempt table under a definition older than they are. The
-    /// registry rewinds as one table, so it can keep no single definition above the cap.
-    pub(crate) fn require_exempt_defined_by(&self, cap: u64) -> Result<()> {
-        let later = self.tables.iter().filter(|(table, _)| self.rewind_exempt(table))
-            .find(|(_, history)| history.last().is_some_and(|newest| !newest.line().reached_by(cap)));
-        let Some((table, history)) = later else { return Ok(()) };
-        let mut refused = Anomaly::from_code(rtdb_history::errors::RESTORE_EXEMPT_DEFINITION,
-            "The cut lies below the newest definition of a table whose rows a restore keeps")
-            .with_context("table", table.to_string().into())
-            .with_context("cap-position", cap.into());
-        if let Some(newest) = history.last() { refused = refused.with_context("defined-at", newest.basis.position().into()); }
-        Err(refused)
-    }
-
-    /// Starts each exempt table without a row, for a branch whose first own version is `first`: each of its definitions shows
-    /// rows from there on, as one after a drop does. The schema stays, at every inherited version.
-    pub(crate) fn empty_exempt_tables(&mut self, first: Version) {
-        let exempt: Vec<_> = self.rewind_exempt_tables().cloned().collect();
-        for table in exempt {
-            let Some(history) = self.tables.get(&table) else { continue };
-            let emptied = history.iter().map(|defined| {
-                let mut defined = defined.clone();
-                defined.definition.generation = first.0;
-                defined
-            }).collect();
-            self.tables.insert(table, Arc::new(emptied));
-        }
-        self.typed = Default::default();
-    }
-
     /// The version below which no read at or after `horizon` shows a row of `table`: a drop hides every row written before
     /// it from each definition that follows, and the reads that resolve to an earlier definition are over. With a later
     /// `horizon` the bound only rises. A dropped table that was not defined again shows no row at all. `None` where no such
@@ -285,23 +245,6 @@ mod tests {
             definitions.define(table.clone(), definition, cut, Timestamp::MIN, 16).unwrap();
         }
         assert_eq!(definitions.redefined_as_dropped().collect::<Vec<_>>(), [(&same, 4)]);
-    }
-
-    #[test]
-    fn a_cap_below_the_newest_definition_of_an_exempt_table_is_refused_and_a_branch_shows_none_of_its_rows() {
-        let (docs, ledger) = (TableRef::new("public", "docs"), TableRef::new("public", "ledger"));
-        let mut definitions = Definitions::default();
-        for (table, at, dropped, rewind_exempt) in [(&ledger, 2, false, true), (&docs, 6, false, false), (&ledger, 4, true, true)] {
-            let cut = Cut { basis: Basis::new([1; 16], at), system_time: Timestamp(at as i64 * 10) };
-            let definition = BranchTable { generation: at, dropped, rewind_exempt, ..BranchTable::default() };
-            definitions.define(table.clone(), definition, cut, Timestamp::MIN, 16).unwrap();
-        }
-        assert_eq!(definitions.rewind_exempt_tables().collect::<Vec<_>>(), [&ledger]);
-        definitions.require_exempt_defined_by(4).unwrap();
-        assert_eq!(definitions.require_exempt_defined_by(3).unwrap_err().code, rtdb_history::errors::RESTORE_EXEMPT_DEFINITION);
-        definitions.empty_exempt_tables(Version(9));
-        let generations = |table: &TableRef| definitions.tables.get(table).unwrap().iter().map(|defined| defined.definition.generation).collect::<Vec<_>>();
-        assert_eq!((generations(&ledger), generations(&docs)), (vec![9, 9], vec![6]));
     }
 
     #[test]

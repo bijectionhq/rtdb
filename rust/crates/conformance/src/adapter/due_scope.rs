@@ -21,7 +21,6 @@ impl Adapter {
             expires: false,
             place_by: None,
             domain: None,
-            rewind_exempt: false,
         };
         let wakeup = Uuid::new_v4();
         let place = b"tenant\0scope".to_vec();

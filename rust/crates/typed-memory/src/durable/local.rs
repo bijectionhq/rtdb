@@ -869,7 +869,7 @@ mod tests {
             ops: vec![Mutation::Define(TableDef {
                 table: TableName::new("app", "items").unwrap(),
                 columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
             })],
         }
     }

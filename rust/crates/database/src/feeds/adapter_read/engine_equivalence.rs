@@ -247,7 +247,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
         let mut before = submit(vec![Mutation::Define(TableDef {
             table: table(),
             columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
         })]).await;
         for id in 0..ROWS {
             // Bytes that do not compress.
@@ -830,7 +830,7 @@ fn define(valid_time: bool) -> Mutation {
     Mutation::Define(TableDef {
         table: table(),
         columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: valid_time.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+        indexes: vec![], valid_mode: valid_time.into(), expires: false, place_by: None, domain: None,
     })
 }
 
@@ -1235,7 +1235,7 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
         records.indexes = vec![IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } }];
         let samples = TableName::new("app", "samples").unwrap();
         let series = TableDef {
-            table: samples.clone(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, rewind_exempt: false, place_by: None, expires: false,
+            table: samples.clone(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, place_by: None, expires: false,
             columns: ["value", "label"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
             }).into(),
@@ -1537,7 +1537,7 @@ pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>
     for (flushed, restored) in [(false, false), (false, true), (true, false), (true, true)] {
         run(R::create(*ID.as_bytes()), async |mut pair| {
             let def = TableDef {
-                table: table(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, rewind_exempt: false, place_by: None, expires: false,
+                table: table(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, place_by: None, expires: false,
                 columns: ["value", "label"].map(|name| ColumnDef {
                     name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
                 }).into(),
@@ -1741,7 +1741,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
             columns: [("seq", ColumnType::Int64), ("member", ColumnType::Binary)].map(|(name, ty)| ColumnDef {
                 name: name.into(), ty, nullable: false, backfill: None,
             }).into(),
-            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None, domain: None,
         };
         let row = |id, place: &[u8], unit: &[u8]| {
             let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
@@ -2023,7 +2023,7 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
             columns: [("seq", ColumnType::Int64), ("member", ColumnType::Binary)].map(|(name, ty)| ColumnDef {
                 name: name.into(), ty, nullable: false, backfill: None,
             }).into(),
-            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None, domain: None,
         };
         let row = |id: u32, place: &[u8], expires: Option<i64>| {
             let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
@@ -2176,7 +2176,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
     run((), async |pair| {
         let key = InstantSeriesKey::new(table().table_ref(), PLACE.to_vec(), vec![7]);
         let def = TableDef {
-            table: table(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, rewind_exempt: false, place_by: None, expires: false,
+            table: table(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, place_by: None, expires: false,
             columns: ["value", "label"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
             }).into(),

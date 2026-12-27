@@ -3,8 +3,7 @@
 //! A restore keeps the database id, its log, its keys and every piece of monotone or erasure state: erase
 //! deadlines, notices, ancestors, fork pins, custody revocations and transfers, and the Store floors. It ends the history
 //! pins and scoped holds whose target it undid, and keeps every other.
-//! It keeps every row and definition of a table declared exempt from restores, and is refused below the newest of those definitions.
-//! It rolls the other definitions back to those set through the restore's version, drops the custody groups created after it that
+//! It rolls the definitions back to those set through the restore's version, drops the custody groups created after it that
 //! nothing has revoked or released, and caps every file the catalog admitted up to the restore as a fork caps its
 //! parent's, so the history after that time reads as never written; erases are never capped, so an erase between that
 //! time and the restore stays applied.
@@ -185,7 +184,7 @@ impl IndexHead {
     /// - `clear`: emptied, because nothing at the cap can still own it.
     ///
     /// Every row rewinds under the lineage's cap except those of the tables that survive a restore
-    /// ([`DbHead::outlives_restore`]), which stay in place. A receipt is the evidence that its key was used: a lookup
+    /// ([`rtdb_value::id::survives_restore`]), which stay in place. A receipt is the evidence that its key was used: a lookup
     /// answers one the restore undid as a redacted row (`Lineage::receipt_undone`). A copy under a retention hold is all that is
     /// left of a source whose erase stays applied. Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
     /// The restore record is the durable end of every session and hold claim whose target lies in the undone interval
@@ -197,7 +196,7 @@ impl IndexHead {
             cut: _, // keep: the head stays below the marker, which the catalog advances to (`HeadState::restored`)
             witness: _, // keep: keeper-witnessed bounds on now are monotone
             lineage, // keep, with the restore's link, and a cap on every file admitted before its record
-            definitions, // rewind, except those of the tables exempt from restores
+            definitions, // rewind
             retention, // end: session and hold claims targeting the undone interval; keep the window and the raised floor
             admitted: _, // keep: schema admission is monotone
             erasure: _, // keep: an erase between the cap and the marker stays applied
@@ -223,7 +222,6 @@ impl IndexHead {
         if !cold_index.lies_under(rtdb_value::coord::Version(at)) {
             return Err(cold_index.past_marker(rtdb_value::coord::Version(at)));
         }
-        definitions.require_exempt_defined_by(position)?;
         lineage.restore(restore)?;
         definitions.restore(position, changed);
         global_generations.rewind(rtdb_value::coord::Version(position));
@@ -251,8 +249,7 @@ impl Definitions {
 
 }
 
-/// Each table's definitions set by `cap`, without the tables that had none then: what a restore keeps. The tables exempt from
-/// restores have no later one ([`Definitions::require_exempt_defined_by`]).
+/// Each table's definitions set by `cap`, without the tables that had none then: what a restore keeps.
 fn definitions_set_by(definitions: &Map<TableRef, Arc<Vec<Defined>>>, cap: u64) -> Map<TableRef, Arc<Vec<Defined>>> {
     definitions.iter().filter_map(|(table, history)| {
         let history = history.iter().filter(|defined| defined.line().reached_by(cap)).cloned().collect::<Vec<_>>();

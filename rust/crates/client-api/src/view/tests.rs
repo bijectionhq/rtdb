@@ -53,7 +53,7 @@ fn table() -> TableSchema {
         def: TableDef {
             table: TableName::new("app", "notes").unwrap(),
             columns: vec![ColumnDef { name: "at".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
         },
         visibility: None,
     }

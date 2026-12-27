@@ -705,7 +705,7 @@ mod tests {
         use crate::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, TableDef, ValidMode}};
 
         let def = TableDef {
-            table: TableName::new("app", "ticks").unwrap(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, rewind_exempt: false,
+            table: TableName::new("app", "ticks").unwrap(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None,
             place_by: None, expires: false,
             columns: ["value", "label"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
