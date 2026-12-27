@@ -11453,3 +11453,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **test(fold-persisted): exercise root deadlines on the injected clock (unverified)**
   Owes the supplied-clock regression and durable_roots fetch tests with locked dependencies.
+
+- **feat(contracts): publish RTDB verification areas (unverified)**
+  Reviewed by reading only.
+  Every area in `contracts/verification.json` is `unproved`.
+  Owes `python3 -I -B dev/lint-verification-contract.py --selftest` and `python3 -I -B dev/lint-verification-contract.py` in `dev/lint-vocabulary.sh`.

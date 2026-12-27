@@ -66,6 +66,15 @@ When you change a statement or a setting that an invariant rests on, change the 
 The script also refuses a bucket, a listener or a launch template that it does not know.
 The tests of the module judge what Terraform makes of the text.
 
+== The verification contract
+
+`contracts/verification.json` publishes RTDB's proof areas for cross-repository drift checks.
+The prefixes `lean/`, `link/`, `tla/` and `verus/` identify modules, registered equivalences, TLA+ suites and Verus areas respectively.
+The Verus areas include those checked against pinned Logkeeper sources.
+When you add, rename or remove an area, update the contract in the same commit.
+Use `unproved` until a run on the current inputs justifies `pass` or `fail`.
+`dev/lint-verification-contract.py` checks the format and the area list without running proofs or certifying their results.
+
 == Moving the Logkeeper pin
 
 `Cargo.toml` decides which Logkeeper commit RTDB uses, and every other pin site must name the same commit.
