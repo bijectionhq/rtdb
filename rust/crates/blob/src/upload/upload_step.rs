@@ -101,6 +101,34 @@ pub fn settle_staged_upload(
     }
 }
 
+/// Content convergence credits the same bytes from any operation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if settlement is Unsettled { unsettled }
+                   else if settlement is Conflict { conflict }
+                   else { won },
+))]
+pub(crate) fn content_projection<T>(settlement: StagedUploadSettlement, won: T, conflict: T, unsettled: T) -> T {
+    match settlement {
+        StagedUploadSettlement::Owned | StagedUploadSettlement::OtherOperation => won,
+        StagedUploadSettlement::Conflict => conflict,
+        StagedUploadSettlement::Unsettled => unsettled,
+    }
+}
+
+/// A create-only attempt loses to any rival and can resend only on absence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if settlement is Owned { landed }
+                   else if settlement is Unsettled { resend }
+                   else { lost },
+))]
+pub(crate) fn operation_projection<T>(settlement: StagedUploadSettlement, landed: T, lost: T, resend: T) -> T {
+    match settlement {
+        StagedUploadSettlement::Owned => landed,
+        StagedUploadSettlement::OtherOperation | StagedUploadSettlement::Conflict => lost,
+        StagedUploadSettlement::Unsettled => resend,
+    }
+}
+
 /// Strength of the provider answer for one exact native handle.
 /// The caller checks identity before using either projection.
 #[derive(Clone, Copy)]

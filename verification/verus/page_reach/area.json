@@ -209,6 +209,7 @@
     "proof::pages::after_page": "rust/crates/blob/src/object/gathering.rs",
     "proof::pages::is_whole": "rust/crates/blob/src/object/gathering.rs",
     "proof::pages::earlier": "rust/crates/blob/src/object/gathering.rs",
+    "proof::pages::later": "rust/crates/blob/src/object/gathering.rs",
     "proof::pages::began_after": "rust/crates/blob/src/object/gathering.rs",
     "proof::pages::ReadSince::earliest": "rust/crates/blob/src/object/gathering.rs",
     "proof::pages::ReadSince::follows": "rust/crates/blob/src/object/gathering.rs",

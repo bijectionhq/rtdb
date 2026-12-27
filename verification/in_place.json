@@ -7852,7 +7852,9 @@
         "rtdb_blob::upload::upload_step::attachment": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::cancel_physically_settled": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::committed_first": "rust/crates/blob/src/upload/upload_step.rs",
+        "rtdb_blob::upload::upload_step::content_projection": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::fenced_content": "rust/crates/blob/src/upload/upload_step.rs",
+        "rtdb_blob::upload::upload_step::operation_projection": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::recheck_after_cancel": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::settle_cancelled_upload": "rust/crates/blob/src/upload/upload_step.rs",
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
@@ -7921,6 +7923,13 @@
           "replace": "matches!(completed, Ok(_))",
           "defect": "Treats an early lookup miss as a commit."
         },
+        "blob-content-projection": {
+          "function": "rtdb_blob::upload::upload_step::content_projection",
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "StagedUploadSettlement::OtherOperation => won,",
+          "replace": "StagedUploadSettlement::OtherOperation => conflict,",
+          "defect": "Denies content convergence when another operation stored the same bytes."
+        },
         "blob-deletion-order": {
           "function": "rtdb_blob::provider::versions::versions_w51_step::deletion_order",
           "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
@@ -7941,6 +7950,13 @@
           "find": "    if repeated { Err(()) } else { Ok(next) }\n",
           "replace": "    if !repeated { Err(()) } else { Ok(next) }\n",
           "defect": "Accepts a repeated cursor and rejects a fresh one."
+        },
+        "blob-operation-projection": {
+          "function": "rtdb_blob::upload::upload_step::operation_projection",
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "StagedUploadSettlement::OtherOperation | StagedUploadSettlement::Conflict => lost,",
+          "replace": "StagedUploadSettlement::OtherOperation | StagedUploadSettlement::Conflict => landed,",
+          "defect": "Attributes a rival publication to the caller."
         },
         "blob-recheck-after-cancel": {
           "function": "rtdb_blob::upload::upload_step::recheck_after_cancel",
@@ -8534,14 +8550,16 @@
         "w37_c02_upload_staged_upload_content": {
           "function": "rtdb_blob::upload::staged_upload_content",
           "file": "rust/crates/blob/src/upload.rs",
-          "find": "Unsettled => ImmutableSettlement::Unsettled,\n    }\n}\n",
-          "replace": "Unsettled => ImmutableSettlement::Conflict,\n    }\n}\n"
+          "find": "ImmutableSettlement::Won, ImmutableSettlement::Conflict, ImmutableSettlement::Unsettled",
+          "replace": "ImmutableSettlement::Won, ImmutableSettlement::Conflict, ImmutableSettlement::Conflict",
+          "defect": "Reports absence as a definite content conflict."
         },
         "w37_c02_upload_staged_upload_operation": {
           "function": "rtdb_blob::upload::staged_upload_operation",
           "file": "rust/crates/blob/src/upload.rs",
-          "find": "Unsettled => TaggedSettlement::Resend,\n    }\n}\n",
-          "replace": "Unsettled => TaggedSettlement::Lost,\n    }\n}\n"
+          "find": "TaggedSettlement::Landed, TaggedSettlement::Lost, TaggedSettlement::Resend",
+          "replace": "TaggedSettlement::Landed, TaggedSettlement::Lost, TaggedSettlement::Lost",
+          "defect": "Reports an absent create as lost rather than eligible for resend."
         },
         "w46-a15-io-lane-priority-index": {
           "function": "rtdb_blob::io_lane::io_lane_w46_step::priority_index",

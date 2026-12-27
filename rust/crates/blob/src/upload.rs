@@ -24,13 +24,9 @@ pub use upload_step::{
     }
 ))]
 pub fn staged_upload_content(settlement: StagedUploadSettlement) -> ImmutableSettlement {
-    match settlement {
-        StagedUploadSettlement::Owned | StagedUploadSettlement::OtherOperation => {
-            ImmutableSettlement::Won
-        }
-        StagedUploadSettlement::Conflict => ImmutableSettlement::Conflict,
-        StagedUploadSettlement::Unsettled => ImmutableSettlement::Unsettled,
-    }
+    upload_step::content_projection(
+        settlement, ImmutableSettlement::Won, ImmutableSettlement::Conflict, ImmutableSettlement::Unsettled,
+    )
 }
 
 /// Projects this observation onto the same create-only mutation as the operation id.
@@ -43,11 +39,9 @@ pub fn staged_upload_content(settlement: StagedUploadSettlement) -> ImmutableSet
     }
 ))]
 pub fn staged_upload_operation(settlement: StagedUploadSettlement) -> TaggedSettlement {
-    match settlement {
-        StagedUploadSettlement::Owned => TaggedSettlement::Landed,
-        StagedUploadSettlement::OtherOperation | StagedUploadSettlement::Conflict => TaggedSettlement::Lost,
-        StagedUploadSettlement::Unsettled => TaggedSettlement::Resend,
-    }
+    upload_step::operation_projection(
+        settlement, TaggedSettlement::Landed, TaggedSettlement::Lost, TaggedSettlement::Resend,
+    )
 }
 
 #[cfg(test)]

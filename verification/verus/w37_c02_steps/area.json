@@ -23,7 +23,9 @@
     "proof::upload_step::committed_first": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::recheck_after_cancel": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::attachment": "rust/crates/blob/src/upload/upload_step.rs",
-    "proof::upload_step::fenced_content": "rust/crates/blob/src/upload/upload_step.rs"
+    "proof::upload_step::fenced_content": "rust/crates/blob/src/upload/upload_step.rs",
+    "proof::upload_step::content_projection": "rust/crates/blob/src/upload/upload_step.rs",
+    "proof::upload_step::operation_projection": "rust/crates/blob/src/upload/upload_step.rs"
   },
   "controls": {
     "w37_c02_upload_settle_staged_upload": {
@@ -175,6 +177,40 @@
         {
           "file": "rust/crates/blob/src/upload/upload_step.rs",
           "function": "fenced_content",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob-content-projection": {
+      "defect": "Denies content convergence when another operation stored the same bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "StagedUploadSettlement::OtherOperation => won,",
+          "replace": "StagedUploadSettlement::OtherOperation => conflict,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "function": "content_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob-operation-projection": {
+      "defect": "Attributes a rival publication to the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "find": "StagedUploadSettlement::OtherOperation | StagedUploadSettlement::Conflict => lost,",
+          "replace": "StagedUploadSettlement::OtherOperation | StagedUploadSettlement::Conflict => landed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/upload/upload_step.rs",
+          "function": "operation_projection",
           "category": "postcondition not satisfied"
         }
       ]

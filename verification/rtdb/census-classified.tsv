@@ -3656,8 +3656,8 @@ rust/crates/blob/src/store.rs	read	shell	the shared store passes the call on to 
 rust/crates/blob/src/store.rs	replace	shell	the shared store passes the call on to the store it holds
 rust/crates/blob/src/store.rs	stage	shell	the shared store passes the call on to the store it holds
 rust/crates/blob/src/store.rs	transfer_fork	shell	the default refuses as unsupported; the shared store passes the call on to the store it holds
-rust/crates/blob/src/upload.rs	staged_upload_content	shell	one content settlement for each answer of upload_step::settle_staged_upload; its contract waits for an in-place run
-rust/crates/blob/src/upload.rs	staged_upload_operation	shell	one operation settlement for each answer of upload_step::settle_staged_upload; its contract waits for an in-place run
+rust/crates/blob/src/upload.rs	staged_upload_content	shell	Binds the three Logkeeper ImmutableSettlement outcomes to upload_step::content_projection.
+rust/crates/blob/src/upload.rs	staged_upload_operation	shell	Binds the three Logkeeper TaggedSettlement outcomes to upload_step::operation_projection.
 rust/crates/budget/src/admission.rs	charge	shell	admission_w41_step::is_within decides; passes an admitted charge on
 rust/crates/budget/src/admission.rs	headroom	shell	tells nothing by default
 rust/crates/budget/src/admission.rs	over_allowance	shell	words one refusal
