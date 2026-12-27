@@ -321,7 +321,7 @@ struct Observations {
 }
 
 impl Observations {
-    fn position(&self, mark: Mark) -> u64 {
+    fn receipt_position(&self, mark: Mark) -> u64 {
         self.receipts[mark].position
     }
 
@@ -355,7 +355,7 @@ impl Observations {
                 self.stages.insert("uncovered", ([0; 32], coverage));
             }
             (Refusal::BasisAfterPredecessor { guard, predecessor }, Expected::FutureBasis { guard: wanted, at_least }) => {
-                assert!(checks::future_basis(guard, *wanted, predecessor.0, self.position(at_least)));
+                assert!(checks::future_basis(guard, *wanted, predecessor.0, self.receipt_position(at_least)));
             }
             (cause, expected) => panic!("expected {expected:?}, received {cause:?}"),
         }
@@ -399,7 +399,7 @@ impl Observations {
 
     fn description(&mut self, description: Described, def: &TableDef, added: &BTreeMap<String, Mark>, stage: Option<&Stage>) {
         assert_eq!(&description.def, def);
-        let positions = added.iter().map(|(name, mark)| (name.clone(), self.position(mark))).collect::<BTreeMap<_, _>>();
+        let positions = added.iter().map(|(name, mark)| (name.clone(), self.receipt_position(mark))).collect::<BTreeMap<_, _>>();
         assert_eq!(description.added, positions);
         match (stage, description.staged.as_slice()) {
             (None, []) => {}
@@ -449,7 +449,7 @@ impl Observations {
             Operation::Timeline(timeline) => self.timeline(runner, vector, timeline, expected).await?,
             Operation::Evolution { current, proposed } => Self::evolution(vector, current, proposed, expected),
             Operation::Seal => Self::seal(runner, expected).await?,
-            Operation::Fork { at } => runner.fork(self.position(at)).await?,
+            Operation::Fork { at } => runner.fork(self.receipt_position(at)).await?,
             Operation::SealedIndexedChanges { after, selection } => self.sealed(runner, vector, after, selection, expected).await?,
         }
         Ok(())
@@ -508,7 +508,7 @@ impl Observations {
 
     async fn read(&mut self, runner: &mut impl Runner, vector: &Vector, database: Database,
         at: Option<Mark>, query: &Query, expected: &Expected) -> Result<()> {
-        let cut = at.map(|mark| self.position(mark));
+        let cut = at.map(|mark| self.receipt_position(mark));
         let read = runner.read(database, cut, query).await?;
         self.check_read(vector, query, cut, read, expected);
         Ok(())
@@ -530,7 +530,7 @@ impl Observations {
         use rtdb_typed_model::{count_contributors::Request, query::Shape};
 
         let Expected::CountContributors { count, rows } = expected else { panic!("expected a count contributor page") };
-        let at = self.position(at);
+        let at = self.receipt_position(at);
         let original = runner.read(Database::Parent, Some(at), query).await?;
         assert_eq!(original.position, at);
         assert_eq!(original.answer, ReadAnswer::Count(*count));
@@ -558,9 +558,9 @@ impl Observations {
     async fn sealed(&self, runner: &mut impl Runner, vector: &Vector, after: Mark,
         selection: &Selection, expected: &Expected) -> Result<()> {
         let Expected::SealedIndexed { keys, registry_changed_at } = expected else { panic!("expected a sealed indexed window") };
-        let window = runner.sealed_indexed_changes(self.position(after), selection).await?;
+        let window = runner.sealed_indexed_changes(self.receipt_position(after), selection).await?;
         assert_eq!(&window.keys, keys, "{}", vector.name);
-        assert_eq!(window.registry_changed_at, registry_changed_at.map(|mark| self.position(mark)), "{}", vector.name);
+        assert_eq!(window.registry_changed_at, registry_changed_at.map(|mark| self.receipt_position(mark)), "{}", vector.name);
         Ok(())
     }
 
@@ -570,7 +570,7 @@ impl Observations {
                 self.events(runner, vector, after, through, target, expected).await?;
             }
             Timeline::Changes { after, through, selection } => {
-                let rows = runner.changes(self.position(after), self.position(through), selection).await?;
+                let rows = runner.changes(self.receipt_position(after), self.receipt_position(through), selection).await?;
                 Self::admitted(selection, &rows);
                 Self::images(vector, rows, expected);
             }
@@ -594,19 +594,19 @@ impl Observations {
             InterestTarget::Selection(selection) => Interest::Selection(selection.clone()),
             InterestTarget::HeldAnswer(mark) => Interest::HeldAnswer { sealed: self.answers[mark].sealed.clone() },
         };
-        let actual = runner.interest_events(self.position(after), self.position(through), &interest).await?;
+        let actual = runner.interest_events(self.receipt_position(after), self.receipt_position(through), &interest).await?;
         let actual_events = actual.events.iter()
             .map(|(at, change)| (*at, change.place.clone(), change.id.clone(), EventKind::of(&change.action)))
             .collect::<Vec<_>>();
         let expected_events = events.iter()
-            .map(|(mark, place, id, kind)| (self.position(mark), place.clone(), id.clone(), *kind))
+            .map(|(mark, place, id, kind)| (self.receipt_position(mark), place.clone(), id.clone(), *kind))
             .collect::<Vec<_>>();
         assert_eq!(actual_events, expected_events, "{}", vector.name);
         let expected_ranges = ranges.iter()
-            .map(|(place, mark)| (rtdb_value::place::place_key_range(place).expect("a valid place").0, self.position(mark)))
+            .map(|(place, mark)| (rtdb_value::place::place_key_range(place).expect("a valid place").0, self.receipt_position(mark)))
             .collect::<BTreeMap<_, _>>();
         assert_eq!(actual.ranges, expected_ranges, "{}", vector.name);
-        assert_eq!(actual.invalidated, invalidated.map(|mark| self.position(mark)), "{}", vector.name);
+        assert_eq!(actual.invalidated, invalidated.map(|mark| self.receipt_position(mark)), "{}", vector.name);
         Ok(())
     }
 
@@ -646,12 +646,12 @@ impl Observations {
 
     async fn raise_floor(&self, runner: &mut impl Runner, vector: &Vector, through: Mark, expected: &Expected) -> Result<()> {
         use rtdb_history::history_pin::{FloorClamp, FloorHolder, RaisedFloor};
-        let requested = self.position(through);
+        let requested = self.receipt_position(through);
         let RaisedFloor { floor, clamp } = runner.raise_floor(requested).await?;
         assert_eq!(clamp.map(|c| c.at), checks::clamp_at(floor, requested), "{}", vector.name);
         match expected {
             Expected::FloorPinnedAt(pinned) => {
-                assert_eq!(floor, self.position(pinned));
+                assert_eq!(floor, self.receipt_position(pinned));
                 assert_eq!(clamp, Some(FloorClamp { at: floor, holder: FloorHolder::ForkBirth }));
             }
             _ => panic!("expected a pinned floor"),
