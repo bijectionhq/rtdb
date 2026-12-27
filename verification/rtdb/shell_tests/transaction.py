@@ -2376,7 +2376,7 @@ class TransactionShellTests(ShellCase):
             ("if self.cut == at {\n            self.coverages.clear();", "if self.cut != at {\n            let _ = &self.coverages;"))
         self.check_rejected_replacements(
             shell, "coverage evidence cannot be reused at another decision basis",
-            "self.settled_deadlines.clear();", ("",))
+            "if fresh.cut != at {", ("if fresh.cut == at {",))
         self.check_rejected_replacements(
             shell, "coverage evidence cannot be reused at another decision basis",
             "self.merge(fresh)?;", ("",))
