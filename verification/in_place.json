@@ -54408,7 +54408,10 @@
         "rtdb_history::succession::Succession::takes_over": "rust/crates/history/src/succession.rs",
         "rtdb_history::succession::Timers::with": "rust/crates/history/src/succession.rs",
         "rtdb_history::succession::inherit": "rust/crates/history/src/succession.rs",
-        "rtdb_history::succession::timers": "rust/crates/history/src/succession.rs"
+        "rtdb_history::succession::timers": "rust/crates/history/src/succession.rs",
+        "rtdb_history::merkle_bounds::range_proof_end": "rust/crates/history/src/merkle_bounds.rs",
+        "rtdb_history::merkle_bounds::tree_root_valid": "rust/crates/history/src/merkle_bounds.rs",
+        "rtdb_history::merkle_bounds::merkle_run_end": "rust/crates/history/src/merkle_bounds.rs"
       },
       "areas_only": [
         "rust/crates/history/src/lineage/audience/layout.rs",
@@ -55726,6 +55729,24 @@
           "file": "rust/crates/history/src/proof_w45_step.rs",
           "find": "    actual == expected && size != 0",
           "replace": "    size != 0"
+        },
+        "range_rejects_last_leaf": {
+          "function": "rtdb_history::merkle_bounds::range_proof_end",
+          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "find": "Some(end) if end <= size => Some(end),",
+          "replace": "Some(end) if end < size => Some(end),"
+        },
+        "empty_tree_accepts_noncanonical_root": {
+          "function": "rtdb_history::merkle_bounds::tree_root_valid",
+          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "find": "    size <= max_leaves && (size != 0 || root_is_empty)\n}",
+          "replace": "    size <= max_leaves\n}"
+        },
+        "merkle_run_counts_one_leaf": {
+          "function": "rtdb_history::merkle_bounds::merkle_run_end",
+          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "find": "first.checked_add(n as u64)",
+          "replace": "first.checked_add(1)"
         }
       }
     },
