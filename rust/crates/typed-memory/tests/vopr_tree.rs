@@ -499,6 +499,35 @@ impl BranchOracle {
         self.head
     }
 
+    fn nearest_retained_cut(&self, cut: u64, min_cut: u64) -> u64 {
+        let lo = self.floor.max(min_cut);
+        let target = cut.clamp(lo, self.head);
+        if self.cuts.contains_key(&target) {
+            return target;
+        }
+        self.cuts
+            .range(lo..=target)
+            .next_back()
+            .or_else(|| self.cuts.range(target..=self.head).next())
+            .map(|(&k, _)| k)
+            .unwrap_or(self.head)
+    }
+
+    fn pick_retained_cut(&self, rng: &mut SplitMix64, min_cut: u64, exclude_head: bool) -> u64 {
+        let lo = self.floor.max(min_cut);
+        let hi = if exclude_head {
+            self.head.saturating_sub(1)
+        } else {
+            self.head
+        };
+        let choices: Vec<u64> = self.cuts.range(lo..=hi).map(|(&k, _)| k).collect();
+        if choices.is_empty() {
+            self.head
+        } else {
+            choices[rng.range_usize(choices.len())]
+        }
+    }
+
     fn min_pin_cut(&self) -> Option<u64> {
         self.pins.values().map(|p| p.after).min()
     }
@@ -1216,9 +1245,7 @@ impl Universe {
                 };
                 let po = &self.branches[parent].oracle;
                 let cut = if po.head > po.floor.max(1) && rng.gen_bool(70, 100) {
-                    let lo = po.floor.max(1);
-                    let span = (po.head - lo) as usize;
-                    lo + rng.range_usize(span) as u64
+                    po.pick_retained_cut(rng, 1, true)
                 } else {
                     po.head
                 };
@@ -1258,12 +1285,7 @@ impl Universe {
                 }
             }
             7 => {
-                let lo = o.floor.max(1);
-                let cut = if o.head > lo {
-                    lo + rng.range_usize((o.head - lo) as usize) as u64
-                } else {
-                    o.head
-                };
+                let cut = o.pick_retained_cut(rng, 1, true);
                 Op::PinCut { branch, cut }
             }
             8 => Op::ReleasePin { branch },
@@ -1271,16 +1293,15 @@ impl Universe {
                 let target = if o.head > o.floor && rng.gen_bool(80, 100) {
                     o.head
                 } else if o.head > o.floor {
-                    o.floor + 1 + rng.range_usize((o.head - o.floor) as usize) as u64
+                    o.pick_retained_cut(rng, o.floor + 1, false)
                 } else {
                     o.head
                 };
                 Op::ReclaimFloor { branch, target }
             }
             10 => {
-                let lo = o.floor.max(1);
-                let cut = if o.head > lo && rng.gen_bool(80, 100) {
-                    lo + rng.range_usize((o.head - lo) as usize) as u64
+                let cut = if o.head > o.floor.max(1) && rng.gen_bool(80, 100) {
+                    o.pick_retained_cut(rng, 1, true)
                 } else {
                     o.head
                 };
@@ -1799,16 +1820,25 @@ impl Universe {
 
         let (child_db, child_oracle, features) = {
             let parent_slot = &self.branches[parent];
-            let cut = cut.clamp(parent_slot.oracle.floor.max(1), parent_slot.oracle.head);
+            let cut = parent_slot.oracle.nearest_retained_cut(cut, 1);
+            let child_head = if cut < parent_slot.oracle.head {
+                parent_slot.oracle.head + 1
+            } else {
+                cut
+            };
             let child_db = parent_slot
                 .db
                 .fork(child_id, cut, [8; 32], ForkShare::Branch(None))
                 .expect("fork at retained cut must succeed");
-            assert_eq!(child_db.cut().basis.position(), cut);
+            assert_eq!(child_db.birth_position(), cut);
+            assert_eq!(child_db.cut().basis.position(), child_head);
 
             let inherited_truth = Arc::clone(&parent_slot.oracle.cuts[&cut]);
             let mut child_cuts = imbl::OrdMap::new();
-            child_cuts.insert(cut, inherited_truth);
+            child_cuts.insert(cut, Arc::clone(&inherited_truth));
+            if child_head != cut {
+                child_cuts.insert(child_head, inherited_truth);
+            }
 
             let mut features = 0u32;
             let forked_hist =
@@ -1823,7 +1853,7 @@ impl Universe {
                 tag: child_tag,
                 birth: cut,
                 floor: cut,
-                head: cut,
+                head: child_head,
                 clock: child_db.cut().system_time.0,
                 retry_seq: 0,
                 depth_in_lineage: parent_slot.oracle.depth_in_lineage.saturating_add(1),
@@ -2169,7 +2199,7 @@ impl Universe {
         if slot.oracle.pins.len() >= MAX_PINS_PER_BRANCH {
             return 0;
         }
-        let target = cut.clamp(slot.oracle.floor.max(1), slot.oracle.head);
+        let target = slot.oracle.nearest_retained_cut(cut, 1);
         let next_time = slot.oracle.clock + 1;
         let req = FeedPinRequest {
             database: DatabaseId(slot.oracle.id),
@@ -2235,7 +2265,7 @@ impl Universe {
 
     fn exec_reclaim_floor(&mut self, branch: usize, target: u64) -> u32 {
         let slot = &mut self.branches[branch];
-        let requested = target.min(slot.oracle.head);
+        let requested = slot.oracle.nearest_retained_cut(target, 0);
         let old_floor = slot.oracle.floor;
         let expected_floor = slot.oracle.expected_floor(requested);
         let min_pin = slot.oracle.min_pin_cut();
@@ -2348,7 +2378,7 @@ impl Universe {
     fn exec_historical_check(&mut self, branch: usize, cut: u64, vt: i64) -> u32 {
         let multi_branch = self.branches.len() > 1;
         let slot = &mut self.branches[branch];
-        let cut = cut.clamp(slot.oracle.floor.max(1), slot.oracle.head);
+        let cut = slot.oracle.nearest_retained_cut(cut, 1);
         Self::assert_branch_batch_matches(
             slot,
             &[
