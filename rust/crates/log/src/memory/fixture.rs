@@ -1,6 +1,6 @@
 //! In-process keeper cell with a manually advanced clock and injectable network faults.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use super::*;
 use bytes::Bytes;
 use logkeeper::Objects;
@@ -68,7 +68,7 @@ struct Partition {
     fence: Vec<KeeperId>,
 }
 
-type Partitions = Arc<Mutex<HashMap<logkeeper_contract::SegmentId, Partition>>>;
+type Partitions = Arc<Mutex<BTreeMap<logkeeper_contract::SegmentId, Partition>>>;
 
 struct CellShared {
     node_ports: logkeeper::NodePorts,
@@ -84,15 +84,15 @@ struct CellShared {
     segment_keys: Arc<dyn SegmentKeys>,
     partitions: Partitions,
     /// Segments whose writer's calls no longer reach the keepers, by the writer's key.
-    silenced: Arc<Mutex<HashMap<logkeeper_contract::SegmentId, KeyDigest>>>,
+    silenced: Arc<Mutex<BTreeMap<logkeeper_contract::SegmentId, KeyDigest>>>,
     /// Who keeps the claims of each node that serves, one per node as a process has one.
-    claims: Mutex<HashMap<NodeId, crate::served::ClaimKeeper>>,
+    claims: Mutex<BTreeMap<NodeId, crate::served::ClaimKeeper>>,
 }
 
 struct CellClocks {
     lower: i64,
     upper: i64,
-    keepers: HashMap<KeeperId, KeeperClock>,
+    keepers: BTreeMap<KeeperId, KeeperClock>,
 }
 
 /// One keeper incarnation's clock: its constant offset from the cell's wall clock, and its reading when it started.
@@ -169,7 +169,7 @@ fn seeded_signer(keeper: KeeperId) -> Result<Signer> {
 pub use logkeeper_keeper::WalSyncTotals;
 
 /// A measurement never keeps a stopped store alive or crosses a restart.
-pub struct WalSample(HashMap<KeeperId, (Weak<KeeperStore>, WalSyncTotals)>);
+pub struct WalSample(BTreeMap<KeeperId, (Weak<KeeperStore>, WalSyncTotals)>);
 
 impl WalSample {
     /// Sum replica-local work. A quorum can finish before the last replica.
@@ -196,7 +196,7 @@ impl KeeperCell {
 
     pub fn wal_sample(&self) -> Option<WalSample> {
         let shared = self.shared.keepers.disk_shared()?;
-        let mut stores = HashMap::new();
+        let mut stores = BTreeMap::new();
         for (&id, slot) in &shared.slots {
             let current = slot.read();
             let store = current.as_ref()?;
@@ -486,7 +486,7 @@ impl KeeperCell {
 struct Silenceable {
     inner: Arc<dyn KeeperPort>,
     partitions: Partitions,
-    silenced: Arc<Mutex<HashMap<logkeeper_contract::SegmentId, KeyDigest>>>,
+    silenced: Arc<Mutex<BTreeMap<logkeeper_contract::SegmentId, KeyDigest>>>,
 }
 
 impl Silenceable {

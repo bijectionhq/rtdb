@@ -5,12 +5,12 @@ minus `rtdb-effects` and the build-script helper `rtdb-wire-build`) may not reac
 network, a thread sleep, a spawned thread, the process environment, a child
 process, or ambient randomness.
 
-The DECIDING crates also hold no hash map or hash set: a walk of one is in a
+The DECIDING crates draw no ambient randomness and hold no hash map or hash set: a walk of one is in a
 random order in each process, and their results reach log bytes, page names,
 answers and replayed decisions. A lookup may stay hashed in a file that allows
 `clippy::disallowed_types` with a reason. Clippy checks the scope of each allowance.
 
-No crate below the roots may read an OS clock either, except the `CLOCK_READERS`:
+No crate below the roots may start a Tokio timer or read an OS clock, except the `CLOCK_READERS`:
 time arrives as data or through the runtime port (`WallClock`, `Monotonic`). Which
 clock a decision may use is enforced by types and is not checked here. A listed
 reader that no longer reads a clock is itself a violation. The same crates draw every identity from the `Entropy` port
@@ -35,7 +35,7 @@ import ideal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
+TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support', 'test-fixtures'}
 PURE = {
     name
     for name, band in ideal.MAP.items()
@@ -45,7 +45,8 @@ PURE = {
 # The crates whose results are folded, signed, answered or replayed: the pure ones, the write path, and the
 # deciding crates of the other bands.
 DECIDING = PURE | {name for name, band in ideal.MAP.items() if band == 'Write path'} | {f'rtdb-{name}' for name in (
-    'auth', 'cell-due', 'cow-tree', 'delivery', 'lineage', 'reclaim', 'reclaim-ledger', 'session',
+    'adapter-server', 'auth', 'blob', 'cell', 'cell-due', 'cow-tree', 'database', 'delivery', 'flight-sql',
+    'grpc', 'identity', 'keys', 'lineage', 'log', 'pgwire', 'reclaim', 'reclaim-ledger', 'session', 'store', 'trust',
 )}
 HASH_ALLOWANCE = re.compile(
     r'#!?\s*\[\s*allow\s*\(\s*clippy::disallowed_types\s*,\s*reason\s*=\s*"[^"]+"\s*,?\s*\)\s*\]'
@@ -62,6 +63,10 @@ PORTS = {'rtdb-effects'}
 
 EFFECTS = {
     # Before `runtime`, which matches the same path.
+    'timer': re.compile(
+        r'\b(?:use\s+)?tokio\s*::\s*(?:\{[^;]*?\b)?time\s*::\s*(?:\{[^}]*?\b)?(?:sleep(?:_until)?|timeout(?:_at)?)\b'
+    ),
+    'runtime_access': re.compile(r'\.\s*spawn\s*\(|\bHandle\s*::\s*current\b'),
     'spawn': re.compile(r'\btokio\s*::\s*(?:task\s*::\s*)?spawn(?:_local)?\b|\buse\s+tokio\s*::[^;]*\bspawn\b'),
     'identity': re.compile(r'\bUuid\s*::\s*(?:new_v[1467]|now_v[67])\b|\bSystemRandom\b'),
     'runtime': re.compile(
@@ -92,7 +97,7 @@ EFFECTS = {
 ALL = re.compile('|'.join(f'(?P<{k}>{rx.pattern})' for k, rx in EFFECTS.items()))
 HINT = re.compile(
     r'tokio|async_std|smol|std\s*::\s*(?:fs|net|env|process)|\{[^}]*\b(?:fs|net)\b|'
-    r'File\s*::|Tcp|Udp|sleep|thread|rng|OsRng|getrandom|rand\s*::|env\s*::|'
+    r'File\s*::|Tcp|Udp|sleep|timeout|spawn|Handle|thread|rng|OsRng|getrandom|rand\s*::|env\s*::|'
     r'::\s*now\b|UNIX_EPOCH|clock_gettime|Hash(?:Map|Set)|n[eo]w_v[1467]|SystemRandom'
 )
 
@@ -107,8 +112,10 @@ def forbidden(crate_name):
     if crate_name in BELOW_ROOTS - PORTS:
         kinds |= {'spawn', 'identity'}
     if crate_name in DECIDING:
-        kinds.add('hash_order')
-    return kinds | {'clock'} if crate_name in CLOCKLESS else kinds
+        kinds |= {'hash_order', 'random'}
+    if crate_name in PURE or crate_name in CLOCKLESS or crate_name in DECIDING:
+        kinds |= {'clock', 'timer'}
+    return kinds
 
 
 def matches(code):
@@ -161,7 +168,7 @@ def scan(root, crates):
         c = crates.get(name)
         if c and not any(reads_clock(source) for source in c.files.values()):
             violations.append((name, os.path.relpath(__file__, root), 0, 'clock', 'CLOCK_READERS entry reads no clock'))
-    for name in sorted(PURE | CLOCKLESS):
+    for name in sorted(PURE | CLOCKLESS | DECIDING):
         c = crates.get(name)
         if not c:
             continue
@@ -310,7 +317,20 @@ def selftest():
         ),
     ]
 
+    for crate in ('rtdb-recovery-proof', 'rtdb-cell', 'rtdb-net'):
+        for method in ('sleep', 'sleep_until', 'timeout', 'timeout_at'):
+            mutants.append((f'{crate} uses {method}', crate, 'src/lib.rs', f'tokio::time::{method}(d);', 'timer'))
+        mutants.append(('timer import', crate, 'src/lib.rs', 'use tokio::time::{Duration, timeout as wait};', 'timer'))
+        mutants.append(('nested timer import', crate, 'src/lib.rs', 'use tokio::{sync::Notify, time::sleep};', 'timer'))
+    for crate in ('rtdb-value', 'rtdb-trust'):
+        for source in ('rand_core::OsRng', 'getrandom::fill(buf)'):
+            mutants.append((source, crate, 'src/lib.rs', source, 'random'))
+    for source in ('executor.spawn(work)', 'Handle::current()'):
+        mutants.append((source, 'rtdb-query', 'src/lib.rs', source, 'runtime_access'))
+
     positives = [
+        ('injected timer', 'rtdb-database', 'src/lib.rs', 'clock.sleep_until(deadline).await;', cg.PROD, ()),
+        ('runtime timer port', 'rtdb-effects', 'src/lib.rs', 'tokio::time::sleep(delay).await;', cg.PROD, ()),
         (
             'pure crate #[test] function',
             'rtdb-value',
@@ -479,7 +499,7 @@ def main(argv=None, loaded=None):
         by_kind = collections.Counter(kind for _, _, _, kind, _ in violations)
         by_crate = collections.Counter(crate for crate, _, _, _, _ in violations)
         print(
-            f'PURITY: {len(violations)} forbidden effects in {len(PURE | CLOCKLESS)} crates: '
+            f'PURITY: {len(violations)} forbidden effects in {len(PURE | CLOCKLESS | DECIDING)} crates: '
             + ', '.join(f'{k} {by_kind[k]}' for k in EFFECTS if by_kind[k])
         )
         if by_crate:

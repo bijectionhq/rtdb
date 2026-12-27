@@ -1,6 +1,7 @@
 """Run the crate-graph checks over one load of the manifests and workspace source."""
 
 import argparse
+import json
 from pathlib import Path
 import sys
 
@@ -23,9 +24,9 @@ REPO = Path(__file__).resolve().parents[2]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--landing", action="store_true", help="run the pre-push checks")
+    parser.add_argument("--meta", type=Path, help="use this workspace metadata instead of reading manifests")
     args = parser.parse_args()
-    meta = meta_from_manifests.metadata(REPO)
+    meta = json.loads(args.meta.read_text()) if args.meta else meta_from_manifests.metadata(REPO)
     loaded = cg.load(meta)[1:]
     failed = persisted.main(["--check"], loaded=loaded)
     failed |= cyclegate.main([], loaded=loaded)
@@ -34,10 +35,9 @@ def main():
     failed |= production_features.check(meta)
     failed |= kernel_vocabulary.check(REPO)
     failed |= error_codes.main(["--check"], loaded=loaded)
-    if not args.landing:
-        failed |= stalerefs.main(["--repo", str(REPO), "--check"], loaded=loaded)
-        failed |= purity.main(["--check"], loaded=loaded)
-        failed |= sealed.main(["--check"], loaded=loaded)
+    failed |= stalerefs.main(["--repo", str(REPO), "--check"], loaded=loaded)
+    failed |= purity.main(["--check"], loaded=loaded)
+    failed |= sealed.main(["--check"], loaded=loaded)
     return failed
 
 

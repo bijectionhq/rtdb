@@ -5,7 +5,7 @@ Because `rtdb-blob` sits below `rtdb-unit-store`, Rust cannot seal `OpenedProvid
 crate at compile time.
 This check closes that escape hatch in production code:
 
-1. `open_units` may appear in production code only in `crates/blob/src/spaces.rs` (its definition) and
+1. A method access to open_units may appear in production code only in `crates/blob/src/spaces.rs` (its definition) and
    `crates/unit-store/src/unit_store.rs` (its sole consumer, `UnitStore::open_provider`).
 2. Outside `rtdb-blob` and `rtdb-unit-store`, production code may neither name `UnitSpace` nor call
    `units.{publish, publish_file, stage}(...)`.
@@ -28,7 +28,9 @@ OPEN_UNITS_ALLOWED_PATHS = {
 }
 UNIT_SPACE_ALLOWED_CRATES = {'rtdb-blob', 'rtdb-unit-store'}
 
-OPEN_UNITS_RE = re.compile(r'\bopen_units\b')
+# The typed erasure judge also has an unrelated free function and module named open_units.
+# Catch method calls, method values and qualified (including UFCS) forms.
+OPEN_UNITS_RE = re.compile(r'(?:\.|::)\s*open_units\b(?!\s*::(?!\s*<))')
 UNIT_SPACE_TYPE_RE = re.compile(r'\bUnitSpace\b')
 UNITS_WRITE_RE = re.compile(
     r'\bunits\s*\.\s*(publish|publish_file|stage)\s*(?:::\s*<[^>]*>\s*)?\('
@@ -134,7 +136,11 @@ def selftest():
         ),
     ]
 
+    mutants.append(('qualified method', 'rtdb-cell', 'crates/cell/src/lib.rs',
+                    'let open = OpenedProvider::open_units;'))
     positives = [
+        ('typed judge', 'rtdb-typed', 'crates/typed/src/judge.rs',
+         'use crate::erase::open_units::{Barred, open_units}; fn judge() { open_units(input); }', cg.PROD, ()),
         (
             'store-fs #[cfg(test)] open_units and units.publish',
             'rtdb-store-fs',

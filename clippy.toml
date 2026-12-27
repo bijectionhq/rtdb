@@ -1,6 +1,5 @@
-# The clocks and the randomness that deciding code may not reach, and the calls that name a file. A crate opts in from its `lib.rs` with
-# `#![cfg_attr(not(test), deny(clippy::disallowed_methods))]`; elsewhere the workspace allows the lint. Time arrives as
-# data or through `logkeeper_effects` (`WallClock`, `Monotonic`), randomness through its `Entropy`,
+# The workspace denies ambient clocks, tasks, randomness and unchecked file publication.
+# Time arrives through logkeeper_effects (WallClock, Monotonic), randomness through Entropy,
 # and a task starts with `rtdb_effects::task::spawn`.
 # `tools/crate-graph/purity.py` holds every crate below the roots to the clock half without a build. This list resolves
 # types, so it also sees `Instant::elapsed`.
@@ -12,9 +11,15 @@ disallowed-methods = [
     { path = "std::time::Instant::elapsed", reason = "take the time as data, or read `Monotonic`" },
     { path = "tokio::time::Instant::now", reason = "take the time as data, or read `Monotonic`", allow-invalid = true },
     { path = "tokio::time::Instant::elapsed", reason = "take the time as data, or read `Monotonic`", allow-invalid = true },
+    { path = "tokio::time::sleep", reason = "wait through the monotonic clock port", allow-invalid = true },
+    { path = "tokio::time::sleep_until", reason = "wait through the monotonic clock port", allow-invalid = true },
+    { path = "tokio::time::timeout", reason = "wait through the monotonic clock port", allow-invalid = true },
+    { path = "tokio::time::timeout_at", reason = "wait through the monotonic clock port", allow-invalid = true },
     { path = "libc::clock_gettime", reason = "take the time as data, or read the runtime port", allow-invalid = true },
     { path = "chrono::Utc::now", reason = "take the time as data, or read `WallClock`", allow-invalid = true },
     { path = "chrono::Local::now", reason = "take the time as data, or read `WallClock`", allow-invalid = true },
+    { path = "getrandom::getrandom", reason = "draw from Entropy", allow-invalid = true },
+    { path = "getrandom::fill", reason = "draw from Entropy", allow-invalid = true },
     { path = "rand::random", reason = "draw from `Entropy`", allow-invalid = true },
     { path = "rand::random_range", reason = "draw from `Entropy`", allow-invalid = true },
     { path = "rand::random_bool", reason = "draw from `Entropy`", allow-invalid = true },
@@ -40,6 +45,7 @@ disallowed-methods = [
 # one. The crates in `DECIDING` of `purity.py` opt in with `deny(clippy::disallowed_types)`, and `purity.py` holds them to
 # the same rule without a build. A lookup stays hashed only under a stated reason.
 disallowed-types = [
+    { path = "rand_core::OsRng", reason = "draw from Entropy", allow-invalid = true },
     { path = "std::collections::HashMap", reason = "use BTreeMap, or allow a lookup whose walk decides nothing and say why" },
     { path = "std::collections::HashSet", reason = "use BTreeSet, or allow a lookup whose walk decides nothing and say why" },
     { path = "imbl::HashMap", reason = "use OrdMap", allow-invalid = true },

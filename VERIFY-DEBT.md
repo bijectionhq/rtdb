@@ -11371,3 +11371,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **R3 deterministic collections (2026-12-27, unverified).** Cell scheduling, keeper lookup and predecessor traversal, blob staging and the SQL parse cache use ordered collections.
   The fresh-probe cache only prunes expired weak handles and the in-flight read table performs keyed operations only.
   Owes targeted cell admission, follower, handoff and recovery tests, log predecessor and in-memory keeper tests, blob staging and I/O lane tests, pgwire cache tests and simulation replay.
+- **R3 purity and gate coverage (2026-12-27, unverified).** Both static modes run every crate-graph check, including the third-party policy through the architecture check.
+  The clock and randomness fences expose direct timers, runtime access and entropy sources that still need to move to ports.
+  Owes workspace Clippy with inherited method denials, target-specific Rust checks of the expanded deciding set, the full static shell suite and a resolved dependency check.
+  The typed erasure judge’s free function is distinct from the provider method guarded by the sealed-storage check.

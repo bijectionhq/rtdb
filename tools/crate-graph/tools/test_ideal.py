@@ -629,6 +629,14 @@ mod relocated {
             'rtdb-tx does not use tokio: remove it from the entry in third_party.json',
         ])
 
+    def test_deciding_services_cannot_acquire_ambient_crypto_or_cloud_clients(self):
+        policy = {'X-1': {'aws-lc-rs': ['crypto']}, 'L-client': {'aws-sdk-kms': []}}
+        for name in 'trust identity database cell log keys store blob grpc flight-sql pgwire adapter-server'.split():
+            crate = f'rtdb-{name}'
+            wrong = third_party.problems(policy, {'rtdb-crypto': {'aws-lc-rs'}, crate: {'aws-lc-rs', 'aws-sdk-kms'}},
+                                         third_party.purity.DECIDING)
+            self.assertEqual(len(wrong), 2, crate)
+
     def test_third_party_reads_what_ships(self):
         dep = lambda name, kind=None, source='registry+https://github.com/rust-lang/crates.io-index': dict(
             name=name, kind=kind, source=source)

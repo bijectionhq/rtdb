@@ -6,9 +6,13 @@ X-n is a row of the Premise ledger in `spec/rtdb.allium`. L-n is a row of "Third
 The value names the `purity.DECIDING` crates that may declare the crate: "*" is every one and [] is none.
 Development dependencies and the acceptance suite are not checked. `ideal.py --check` runs this.
 """
+import argparse
 import json
 from pathlib import Path
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import production_features
 import purity
 
 POLICY = Path(__file__).resolve().parent / 'third_party.json'
@@ -48,3 +52,13 @@ def problems(policy, crates, deciding):
 
 def check(packages):
     return problems(json.loads(POLICY.read_text()), declared(packages), purity.DECIDING)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--meta', type=Path, required=True)
+    args = parser.parse_args()
+    problems_found = check(production_features.workspace_packages(json.loads(args.meta.read_text())))
+    for problem in problems_found:
+        print('third-party:', problem, file=sys.stderr)
+    sys.exit(int(bool(problems_found)))
