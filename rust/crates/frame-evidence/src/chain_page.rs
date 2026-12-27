@@ -67,6 +67,20 @@ pub enum ClaimedEnd {
     Floor(u64),
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ClaimedEnd {
+    /// The authenticated head names the first page to fetch, or ends at birth.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match tip.named() { Some(marker) => Self::More(marker), None => Self::Birth },
+    ))]
+    pub(crate) fn after_head(tip: &RestoredControlFields) -> Self {
+        match tip.previous_marker {
+            Some(marker) => Self::More(marker.0),
+            None => Self::Birth,
+        }
+    }
+}
+
 /// Why a page's entries are refused.
 pub enum Refused<E> {
     /// The entry's own evidence does not open.

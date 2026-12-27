@@ -18532,7 +18532,7 @@ rust/crates/frame-evidence/src/retained.rs	terminal	shell	Names the claim carrie
 rust/crates/frame-evidence/src/retained.rs	tip	shell	Projects the current head and frame to retained_step::marker_observed and tip_agrees.
 rust/crates/frame-evidence/src/retained.rs	verify_page	shell	Forwards authentication and maps the error and end from ChainPage.
 rust/crates/frame-evidence/src/retained.rs	verify_retained	shell	Supplies nonempty retained evidence to ChainPage under a verified tip.
-rust/crates/frame-evidence/src/retained.rs	walk	shell	Awaits pages and supplies authenticated evidence to ChainPage with the issued continuation.
+rust/crates/frame-evidence/src/retained.rs	walk	shell	Starts from ClaimedEnd::after_head, bounds each fetched page and submits it to ChainPage with the issued continuation.
 rust/crates/frame-evidence/src/unborn.rs	bytes	shell	writes the parts of a receipt in their order
 rust/crates/frame-evidence/src/unborn.rs	child	shell	reads the names and the id of the database
 rust/crates/frame-evidence/src/unborn.rs	decode	shell	reads the parts of a receipt in their order; is_whole refuses more bytes
@@ -18547,6 +18547,7 @@ rust/crates/frame-evidence/src/writer_evidence.rs	feed_key	shell	SHA-256 genesis
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis_chain	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	open_frame	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
+rust/crates/frame-evidence/src/writer_evidence.rs	opens_log	shell	Projects the predecessor variant and first position into commitment::is_create_segment.
 rust/crates/frame-evidence/src/writer_evidence.rs	pool	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	relation_to	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	segment	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment

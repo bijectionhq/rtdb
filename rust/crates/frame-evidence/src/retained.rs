@@ -111,7 +111,7 @@ where
     Read: Future<Output = std::result::Result<std::result::Result<Page<R, B>, F>, E>>,
 {
     let mut previous = Vec::new();
-    let claim = tip.previous_marker.map_or(ClaimedEnd::Birth, |v| ClaimedEnd::More(v.0));
+    let claim = ClaimedEnd::after_head(&tip);
     let mut next = verify_page::<_, E>(database, RestoreChainStart::FromHead(Some(&tip)),
         std::slice::from_ref(&tip), |row| Ok(*row), claim)?;
     while let VerifiedChainEnd::More(cursor) = next {

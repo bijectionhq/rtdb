@@ -55915,6 +55915,7 @@
         "rtdb_frame_evidence::chain_page::ChainPage::read": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::ChainPage::take": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::ChainPage::unanchored": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::ClaimedEnd::after_head": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::RestoreContinuation::marker": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::budget": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::graded": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -56293,6 +56294,12 @@
           "find": "matches!(kind, DecisionKind::Submit)",
           "replace": "matches!(kind, DecisionKind::Submit | DecisionKind::Register)",
           "defect": "A register, which changed no row, passes for evidence that its version was committed."
+        },
+        "restore_head_ends_before_predecessor": {
+          "function": "rtdb_frame_evidence::chain_page::ClaimedEnd::after_head",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "Some(marker) => Self::More(marker.0),",
+          "replace": "Some(marker) => Self::Birth,"
         },
         "retained_ancestry_policy__covering_floor_keeps_the_floor_of_an_expired_incarnation": {
           "function": "rtdb_frame_evidence::retained_step::covering_floor",

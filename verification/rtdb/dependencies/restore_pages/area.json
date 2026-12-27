@@ -43,6 +43,7 @@
     "proof::walk::grows": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::walk::same_verdict": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::pages::directions": "verification/verus/restore_spans/pages.rs",
+    "proof::chain_page::ClaimedEnd::after_head": "rust/crates/frame-evidence/src/chain_page.rs",
     "proof::chain_page::RestoreContinuation::marker": "rust/crates/frame-evidence/src/chain_page.rs",
     "proof::chain_page::ChainPage::open": "rust/crates/frame-evidence/src/chain_page.rs",
     "proof::chain_page::RestoreContinuation::names": "rust/crates/frame-evidence/src/chain_page.rs",
@@ -66,6 +67,23 @@
     "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs"
   },
   "controls": {
+    "restore_head_ends_before_predecessor": {
+      "defect": "The retained walk stops at birth despite a named predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "Some(marker) => Self::More(marker.0),",
+          "replace": "Some(marker) => Self::Birth,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "function": "after_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "equal_floor_does_not_bind_cut": {
       "defect": "A different cut at the observed floor passes.",
       "mutate": [
