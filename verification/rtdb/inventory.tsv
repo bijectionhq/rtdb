@@ -1695,6 +1695,8 @@ rust/crates/cell/src/pool_reads/family_step.rs	family_walk	verus	keep	r-w2-fold	
 rust/crates/cell/src/pool_reads/pool_reads_step.rs	w16_c07_steps	verus	keep	r-w1-core	W16-C07: Pure decisions for refusal codes, join traversal, selection forms, spilled join frames, pool reads and attested key buckets. (w16_c07_steps)	design	active
 rust/crates/cell/src/pool_reads/reach_step.rs	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	inferred	active
 rust/crates/cell/src/pool_reads/still_head.rs	followed_head	verus	keep	r-w1-core	A followed replica answers for the present only from the newest head [rtdb-cell]	design	active
+rust/crates/cell/src/recovery_key_bucket.rs	w19_c18_steps	verus	keep	r-w1-core	Simulated secondary bucket outages and lost write acknowledgements	inferred	active
+rust/crates/cell/src/recovery_key_bucket/write_step.rs	w19_c18_steps	verus	keep	r-w1-core	Simulated secondary bucket outages and lost write acknowledgements	design	active
 rust/crates/cell/src/residency.rs	admission_step	verus	keep	r-w1-core	Node admission: room, the wake share, the paces and the bounded queue, and the slot of a wake [rtdb-cell]	inferred	active
 rust/crates/cell/src/residency.rs	entry_step	verus	keep	r-w6-tenure	RTDB.Writer.SuspensionKind.enter: a seat held only to erase answers any other use suspended, never not held [spec/writer.allium; rtdb-cell]	inferred	active
 rust/crates/cell/src/residency.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active

@@ -11866,7 +11866,8 @@
         "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
         "rust/crates/cell/src/lifecycle/seats/roll_run.rs",
         "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
-        "rust/crates/cell/src/lifecycle/tenure.rs"
+        "rust/crates/cell/src/lifecycle/tenure.rs",
+        "rust/crates/cell/src/recovery_key_bucket/write_step.rs"
       ],
       "required": {
         "rtdb_cell::admin::admin_step::mutates": "rust/crates/cell/src/admin_step.rs",

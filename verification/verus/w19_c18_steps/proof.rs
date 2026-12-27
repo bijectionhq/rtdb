@@ -8,6 +8,8 @@ mod dispatch_step;
 mod addresses_step;
 #[path = "../../../rust/crates/cell/src/second_key_bucket_step.rs"]
 mod second_key_bucket_step;
+#[path = "../../../rust/crates/cell/src/recovery_key_bucket/write_step.rs"]
+mod write_step;
 #[path = "../../../rust/crates/cell-due/src/due_runner/watch_step.rs"]
 mod watch_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/buckets_step.rs"]

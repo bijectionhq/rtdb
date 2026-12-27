@@ -7289,6 +7289,13 @@ rust/crates/cell/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses
 rust/crates/cell/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension
 rust/crates/cell/src/read_only_reclaim.rs	run_erasures	shell	a read follower refuses it
 rust/crates/cell/src/read_only_reclaim.rs	successors_through	shell	passes the call to the reach
+rust/crates/cell/src/recovery_key_bucket.rs	get	shell	passes reads directly to the memory bucket
+rust/crates/cell/src/recovery_key_bucket.rs	list	shell	passes through the requested prefix
+rust/crates/cell/src/recovery_key_bucket.rs	list_sizes_page	shell	forwards the prefix, resume key and page limit
+rust/crates/cell/src/recovery_key_bucket.rs	name	shell	returns the memory bucket name
+rust/crates/cell/src/recovery_key_bucket.rs	put_if	shell	counts polls and stored writes around the bucket call and delivers the refusal or lost acknowledgement selected by write_step
+rust/crates/cell/src/recovery_key_bucket.rs	put_retired	shell	passes the retirement marker and condition through without write fault injection
+rust/crates/cell/src/recovery_key_bucket.rs	versioning	shell	forwards the bucket versioning query
 rust/crates/cell/src/residency.rs	admit_wake	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/residency.rs	after	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/residency.rs	attach	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 5 <= 8)

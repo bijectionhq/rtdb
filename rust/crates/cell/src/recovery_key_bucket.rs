@@ -1,5 +1,7 @@
 //! A key bucket whose writes a test makes fail.
 
+mod write_step;
+
 /// Fail only selected secondary writes. Reads and unrelated key creation remain available.
 pub struct RecoveryKeyBucket {
     pub inner: keyhome::MemoryKeyBucket,
@@ -24,22 +26,27 @@ impl logkeeper_proto::Objects for RecoveryKeyBucket {
         &'a self, path: &'a str, bytes: bytes::Bytes, condition: logkeeper_proto::Condition,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
         Box::pin(async move {
-            if let Some(writes) = self.faults.lock().get_mut(path) {
-                writes.polled += 1;
-                if !writes.available {
+            {
+                let mut faults = self.faults.lock();
+                let watched = faults.get_mut(path).map(|writes| {
+                    writes.polled += 1;
+                    (writes.available, writes)
+                });
+                if let Some(writes) = write_step::blocked(watched) {
                     writes.busy += 1;
                     return Err(logkeeper_proto::RegisterError::Busy);
                 }
             }
-            let result = self.inner.put_if(path, bytes, condition).await;
-            if result.is_ok() && let Some(writes) = self.faults.lock().get_mut(path) {
+            let tag = self.inner.put_if(path, bytes, condition).await?;
+            let mut faults = self.faults.lock();
+            let lose = faults.get_mut(path).and_then(|writes| {
                 writes.stored += 1;
-                if let Some(lost) = writes.lose_reply.take() {
-                    let _ = lost.send(());
-                    return Err(logkeeper_proto::RegisterError::Ambiguous);
-                }
-            }
-            result
+                writes.lose_reply.take()
+            });
+            write_step::reply(tag, lose).map_err(|lost| {
+                let _ = lost.send(());
+                logkeeper_proto::RegisterError::Ambiguous
+            })
         })
     }
 }
