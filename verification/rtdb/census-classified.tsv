@@ -35892,8 +35892,10 @@ rust/crates/typed-engine/src/query/window.rs	value	shell	thin partitioned window
 rust/crates/typed-engine/src/query/window.rs	window_fallback_strategy	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
 rust/crates/typed-engine/src/query/window.rs	window_nulls_last	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
 rust/crates/typed-engine/src/query/window.rs	window_rejection_reason	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
+rust/crates/typed-engine/src/read.rs	active_routers	shell	Loads routers under loads_routers and indexes the generations accepted by router_fits and takes_over.
 rust/crates/typed-engine/src/read.rs	add_batch	shell	Visits the residual selection mask and records nonempty groups selected by takes_group.
 rust/crates/typed-engine/src/read.rs	add_range	shell	Reads a signed count and contributor digest and applies bound_step::add_mass to the running count.
+rust/crates/typed-engine/src/read.rs	add_vectors	shell	Reports staged work under counts_addition and passes each row to the ranking.
 rust/crates/typed-engine/src/read.rs	add_whole_ranges	shell	Visits each admitted range and reports the total counted by add_range.
 rust/crates/typed-engine/src/read.rs	admits_row	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-engine/src/read.rs	admitted_staged_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -35926,10 +35928,13 @@ rust/crates/typed-engine/src/read.rs	evaluate_fused	shell	Runs expanded reads wi
 rust/crates/typed-engine/src/read.rs	evaluate_item	shell	Routes one query to its spatial or nearest join reader or a single-query page evaluation.
 rust/crates/typed-engine/src/read.rs	evaluate_pages	shell	Dispatches a page batch using page_policy::batch_mode and reports direct read work.
 rust/crates/typed-engine/src/read.rs	evaluate_sequence	shell	Executes dependent queries at one cut, retaining their answers and work in input order.
+rust/crates/typed-engine/src/read.rs	execute_vector	shell	Dispatches the chosen rank strategy and feeds the scoped ranges and admitted additions to its scorer.
 rust/crates/typed-engine/src/read.rs	expand_queries	shell	Checks fusion cursors and projections and expands component requests alongside their slot markers.
 rust/crates/typed-engine/src/read.rs	expiry_order	shell	Checks lifetime index eligibility with may_order_expiry before obtaining the admitted expiry range.
 rust/crates/typed-engine/src/read.rs	finish_aggregate	shell	Uses is_fragment to assemble the resumed page or final summary with the selected contributor digest.
 rust/crates/typed-engine/src/read.rs	first_fact	shell	checks a cursor against proved bounds
+rust/crates/typed-engine/src/read.rs	flat_vector_plan	shell	Copies the chosen fallback into work and the exact vector route.
+rust/crates/typed-engine/src/read.rs	flat_vector_scores	shell	Loads the selected sections, resolves permitted versions and forwards retained sources to the vector scorer.
 rust/crates/typed-engine/src/read.rs	fold_groups	shell	Streams tuples to the fold under the is_full bound and checks counted mass with mass_left.
 rust/crates/typed-engine/src/read.rs	for_predicate	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	for_ranges	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -35987,6 +35992,8 @@ rust/crates/typed-engine/src/read.rs	point_keys	shell	delegates point-key admiss
 rust/crates/typed-engine/src/read.rs	prefix_batch	shell	Uses batch_has_room, aggregate_stops and aggregate_batch_splits to buffer whole prefixes and leave the first excluded key pending.
 rust/crates/typed-engine/src/read.rs	prefix_bytes	shell	Translates checked scratch addition failure into resource exhaustion.
 rust/crates/typed-engine/src/read.rs	primary_is_restricted	shell	reads the first place window only without a point set and forwards both observations to restricts_primary
+rust/crates/typed-engine/src/read.rs	probe_cells	shell	Checks each router bound with cosine_bound before any probe may certify recall.
+rust/crates/typed-engine/src/read.rs	probe_routers	shell	Loads generation sections and merges probes in bound order with required_cells and cell_is_required accounting.
 rust/crates/typed-engine/src/read.rs	project_nearest_left	shell	projects each row of the left page
 rust/crates/typed-engine/src/read.rs	push	shell	charges a complete key through page_takes and appends projected slices in valid-start order
 rust/crates/typed-engine/src/read.rs	range	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -36013,8 +36020,10 @@ rust/crates/typed-engine/src/read.rs	replay_fusion	shell	supplies staged rows an
 rust/crates/typed-engine/src/read.rs	replay_ordered	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-engine/src/read.rs	replay_ranked	shell	dispatches recorded reads to the text, vector or shared-selection fusion operator
 rust/crates/typed-engine/src/read.rs	report_total_plan	shell	Reports the total index plan after table scope sanitization.
+rust/crates/typed-engine/src/read.rs	report_vector	shell	Stamps the executed route and reports candidate and section work from the finished nearest page.
 rust/crates/typed-engine/src/read.rs	require_membership_table	shell	names the refusal of read_step::check_membership_table
 rust/crates/typed-engine/src/read.rs	require_point_groups	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-engine/src/read.rs	required_calibration	shell	Obtains a calibrated cell count or forwards activation and predecessor equality to awaits_calibration.
 rust/crates/typed-engine/src/read.rs	reserve_prefix	shell	Charges the scratch difference returned by select_step::shortfall.
 rust/crates/typed-engine/src/read.rs	resolve_place_set	shell	thin collection traversal shell over bounded entries
 rust/crates/typed-engine/src/read.rs	resume	shell	builds the cursor that a proved resume mode names
@@ -36031,6 +36040,8 @@ rust/crates/typed-engine/src/read.rs	rows	shell	thin forwarding shell delegating
 rust/crates/typed-engine/src/read.rs	rows_with_staged	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-engine/src/read.rs	scope	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-engine/src/read.rs	scope_reach	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-engine/src/read.rs	score_probes	shell	Scores routed cells under may_end_ranking, certifies_page and cells_left before checking refuses_uncalibrated.
+rust/crates/typed-engine/src/read.rs	score_unrouted	shell	Reads flat places without routers, combines their statistics and scores covered rows under the flat place limit.
 rust/crates/typed-engine/src/read.rs	score_vector_candidates	shell	reads each batch of candidates and hands it to rank_nominated
 rust/crates/typed-engine/src/read.rs	section	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	section_places	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -36079,7 +36090,11 @@ rust/crates/typed-engine/src/read.rs	unit_row_units	shell	thin forwarding shell 
 rust/crates/typed-engine/src/read.rs	unit_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	unknown_table	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	unordered	shell	maps each shape to its operator
+rust/crates/typed-engine/src/read.rs	vector_ann_answer	shell	Binds the learned cursor to the ordered router and flat inputs and orchestrates their calibrated ranking.
 rust/crates/typed-engine/src/read.rs	vector_column	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-engine/src/read.rs	vector_footprint	shell	Installs the exact or router-sensitive dependency selected by ignores_routers.
+rust/crates/typed-engine/src/read.rs	vector_meta	shell	Builds exact page metadata only under ranked_meta_admitted for the requested projection.
+rust/crates/typed-engine/src/read.rs	vector_page	shell	Opens scoped places and passes visibility, exactness and router availability to plan_rank.
 rust/crates/typed-engine/src/read.rs	vector_rank	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-engine/src/read.rs	vector_routing	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	visibility_column	shell	thin forwarding shell delegating to its underlying helper or verified rule

@@ -3336,7 +3336,7 @@ async fn ordered_answer<S: RankedPageSource>(
 #[allow(clippy::too_many_arguments)]
 async fn vector_page<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary<'_>, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
+    budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], work: Option<&mut QueryWork>,
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Vector { index: name, near, after, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
@@ -3344,7 +3344,6 @@ async fn vector_page<S: RankedPageSource>(
         let (_, ranking) = boundary.vector_rank(query, &defined.def, [0; 32])?;
         return ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0);
     }
-    let previous_entries = work.as_ref().map(|work| work.index_entries);
     let table = defined.def.table.table_ref();
     let (places, access) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
     let places = &places;
@@ -3355,21 +3354,7 @@ async fn vector_page<S: RankedPageSource>(
         return Err(invalid_predicate("No vector projection"));
     };
     let mode = Nearness::resolve(*near, *recall);
-    let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
-    if page_policy::loads_routers(access.rows() == RowAccess::All, places.len(), mode.requires_exact()) {
-        for router in captured.routers(budget).await? {
-            let scope = &router.generation.id().scope;
-            if !answer_step::router_fits(
-                scope.table == table, scope.table_generation == key.generation, scope.projection == key.identity,
-                places.contains(&scope.place),
-            )
-                || !router.takes_over(active.get(&scope.place), boundary.cut().basis.version())
-            {
-                continue;
-            }
-            active.insert(scope.place.clone(), router);
-        }
-    }
+    let active = active_routers(captured, boundary, &key, &table, places, access, mode, budget).await?;
     let allow_cost = table_allow_cost_alternatives(
         &defined.def,
         captured.visibility_column(&table).is_some(),
@@ -3385,6 +3370,63 @@ async fn vector_page<S: RankedPageSource>(
         has_active_router: !active.is_empty(),
         router_forced_exact: false,
     });
+    let scan = VectorScan { name, key, places, access, mode, ranges, active, rank_plan };
+    execute_vector(captured, boundary, defined, query, scan, budget, additions, work, max_page_bytes).await
+}
+
+struct VectorScan<'a> {
+    name: &'a str,
+    key: SectionKey,
+    places: &'a BTreeSet<Vec<u8>>,
+    access: RankedAccess<'a>,
+    mode: Nearness,
+    ranges: Vec<KeyRange>,
+    active: BTreeMap<Vec<u8>, CommittedRouter>,
+    rank_plan: crate::planning::PlanChoice<RankStrategy>,
+}
+
+async fn active_routers<S: RankedPageSource>(
+    captured: &S, boundary: RankBoundary<'_>, key: &SectionKey, table: &TableRef, places: &BTreeSet<Vec<u8>>,
+    access: RankedAccess<'_>, mode: Nearness, budget: &mut S::Budget,
+) -> Result<BTreeMap<Vec<u8>, CommittedRouter>> {
+    let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
+    if page_policy::loads_routers(access.rows() == RowAccess::All, places.len(), mode.requires_exact()) {
+        for router in captured.routers(budget).await? {
+            let scope = &router.generation.id().scope;
+            if !answer_step::router_fits(
+                &scope.table == table, scope.table_generation == key.generation, scope.projection == key.identity,
+                places.contains(&scope.place),
+            )
+                || !router.takes_over(active.get(&scope.place), boundary.cut().basis.version())
+            {
+                continue;
+            }
+            active.insert(scope.place.clone(), router);
+        }
+    }
+    Ok(active)
+}
+
+fn flat_vector_plan(
+    name: &str, rank_plan: crate::planning::PlanChoice<RankStrategy>, work: Option<&mut QueryWork>,
+) -> rtdb_typed_model::query::VectorRoute {
+    let exact_fallback = match rank_plan.plan {
+        RankStrategy::VectorExact { exact_fallback } => exact_fallback,
+        _ => None,
+    };
+    if let Some(work) = work {
+        work.path(AccessPath::VectorExact, Some(name));
+        work.set_plan(rank_plan.receipt);
+        work.exact_fallback = exact_fallback;
+    }
+    exact_fallback.map_or(rtdb_typed_model::query::VectorRoute::Flat, rtdb_typed_model::query::VectorRoute::Fallback)
+}
+
+async fn execute_vector<S: RankedPageSource>(
+    captured: &S, boundary: RankBoundary<'_>, defined: &Defined, query: &Query, scan: VectorScan<'_>,
+    budget: &mut S::Budget, additions: &[&Row], mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
+) -> Result<Answer<AdapterRow>> {
+    let VectorScan { name, key, places, access, mode, ranges, active, rank_plan } = scan;
     if rank_plan.plan == RankStrategy::VectorApproximate {
         let flat = places.iter().filter(|place| !active.contains_key(*place)).map(Vec::as_slice).collect();
         if let Some(work) = &mut work {
@@ -3399,6 +3441,7 @@ async fn vector_page<S: RankedPageSource>(
         ).await?;
         return Ok(answer);
     }
+    let previous_entries = work.as_ref().map(|work| work.index_entries);
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
         .chain_update(joined(&key.identity, &key.generation.to_be_bytes())).finalize().into();
     let (plan, ranking) = boundary.vector_rank(query, &defined.def, generation)?;
@@ -3407,46 +3450,66 @@ async fn vector_page<S: RankedPageSource>(
     if bound_step::ranks_without_router(captured.vector_routing() == VectorRouting::Exact, access == RankedAccess::Unrestricted) {
         ranking = ranking.without_router();
     }
-    let exact_fallback = match rank_plan.plan {
-        RankStrategy::VectorExact { exact_fallback } => exact_fallback,
-        _ => None,
-    };
-    if let Some(work) = &mut work {
-        work.path(AccessPath::VectorExact, Some(name));
-        work.set_plan(rank_plan.receipt);
-        work.exact_fallback = exact_fallback;
-    }
+    let route = flat_vector_plan(name, rank_plan, work.as_deref_mut());
+    add_vectors(query, additions, &mut ranking, work.as_deref_mut(), budget)?;
+    flat_vector_scores(captured, defined, &key, &ranges, places, access, &plan, &mut ranking, query.predicate.valid, work.as_deref_mut(), budget).await?;
+    let ranges_bytes = ranked_range_bytes(&ranges, max_page_bytes)?;
+    let meta = vector_meta(captured, defined, query, &key, mode, access);
+    let footprint = vector_footprint(query, key, ranges, mode, access);
+    let answer = ranking.finish_bounded(Some(footprint), meta, ranges_bytes)?;
+    report_vector(answer, route, work, previous_entries)
+}
+
+fn add_vectors(
+    query: &Query, additions: &[&Row], ranking: &mut VectorRanking<'_, AdapterOrigin>, mut work: Option<&mut QueryWork>,
+    budget: &mut impl Admission,
+) -> Result<()> {
     for row in additions {
-        if let Some(work) = &mut work && query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid) {
+        if let Some(work) = &mut work && read_w29_step::counts_addition(
+            query.predicate.admits_place(&row.place), query.predicate.valid.admits(&row.valid),
+        ) {
             work.examined(1, false);
         }
         ranking.add(row, &AdapterOrigin::Staged, None, budget)?;
     }
-    if !ranges.is_empty() {
-        let sought = KeyRanges::of(&ranges);
-        let sections = captured.sections(&key, &sought, &[], budget).await?;
-        let held = Sought::new(sought, sections)?;
-        let mut sources = held.at(places);
-        let admitted = if let RankedAccess::Versions(_) = access {
-            let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
-                .collect::<Result<BTreeSet<_>>>()?;
-            let rows = ranked_points(captured, defined, &keys, budget).await?;
-            Some(rows.into_iter().flatten().map(|(version, _)| version).collect())
-        } else {
-            None
-        };
-        if let Some(admitted) = &admitted {
-            sources = sources.into_iter().map(|source| RankedSectionsAtPlace {
-                place: source.place,
-                sections: source.sections.with_admitted_versions(Some(admitted)),
-            }).collect();
-        }
-        plan.retain_scoring_sources(&mut sources)?;
-        let candidates = sources.iter().flat_map(|source| plan.score(source));
-        score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
+    Ok(())
+}
+
+async fn flat_vector_scores<S: RankedPageSource>(
+    captured: &S, defined: &Defined, key: &SectionKey, ranges: &[KeyRange], places: &BTreeSet<Vec<u8>>, access: RankedAccess<'_>,
+    plan: &VectorCandidates<'_>, ranking: &mut VectorRanking<'_, AdapterOrigin>, valid: ValidSelect,
+    work: Option<&mut QueryWork>, budget: &mut S::Budget,
+) -> Result<()> {
+    if ranges.is_empty() { return Ok(()); }
+    let sought = KeyRanges::of(ranges);
+    let sections = captured.sections(key, &sought, &[], budget).await?;
+    let held = Sought::new(sought, sections)?;
+    let mut sources = held.at(places);
+    let admitted = if let RankedAccess::Versions(_) = access {
+        let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
+            .collect::<Result<BTreeSet<_>>>()?;
+        let rows = ranked_points(captured, defined, &keys, budget).await?;
+        Some(rows.into_iter().flatten().map(|(version, _)| version).collect())
+    } else {
+        None
+    };
+    if let Some(admitted) = &admitted {
+        sources = sources.into_iter().map(|source| RankedSectionsAtPlace {
+            place: source.place,
+            sections: source.sections.with_admitted_versions(Some(admitted)),
+        }).collect();
     }
-    let ranges_bytes = ranked_range_bytes(&ranges, max_page_bytes)?;
-    let meta = if mode.requires_exact() && read_step::ranked_meta_admitted(
+    plan.retain_scoring_sources(&mut sources)?;
+    let candidates = sources.iter().flat_map(|source| plan.score(source));
+    score_vector_candidates(captured, defined, candidates, ranking, work, budget, valid, None).await?;
+    Ok(())
+}
+
+fn vector_meta<S: RankedPageSource>(
+    captured: &S, defined: &Defined, query: &Query, key: &SectionKey, mode: Nearness, access: RankedAccess<'_>,
+) -> Option<RankedPageMeta> {
+    let table = defined.def.table.table_ref();
+    if mode.requires_exact() && read_step::ranked_meta_admitted(
         access == RankedAccess::Unrestricted,
         captured.visibility_column(&table).is_none(),
         defined.def.valid_time(),
@@ -3464,26 +3527,37 @@ async fn vector_page<S: RankedPageSource>(
         })
     } else {
         None
-    };
+    }
+}
+
+fn vector_footprint(
+    query: &Query, key: SectionKey, ranges: Vec<KeyRange>, mode: Nearness, access: RankedAccess<'_>,
+) -> ReadFootprint {
     // Explicitly exact requests and label-scoped reads never consult a learned router,
     // so router lifecycle transitions and calibrations cannot change their answer.
     // An approximate request that fell back only because no router is active yet still
     // watches routers so a subsequent activation wakes it.
     let exact_without_router = answer_step::ignores_routers(mode.requires_exact(), access.rows() == RowAccess::All);
-    let footprint = if exact_without_router {
+    if exact_without_router {
         ReadFootprint { derived: Some(DerivedFootprint::exact_vector_ranges(key, ranges)), ..(&query.predicate).into() }
     } else {
         range_footprint(&query.predicate, key, ranges)
-    };
-    let Answer::Nearest { page, mut served } = ranking.finish_bounded(Some(footprint), meta, ranges_bytes)? else {
+    }
+}
+
+fn report_vector(
+    mut answer: Answer<AdapterRow>, route: rtdb_typed_model::query::VectorRoute,
+    work: Option<&mut QueryWork>, previous_entries: Option<u64>,
+) -> Result<Answer<AdapterRow>> {
+    let Answer::Nearest { served, .. } = &mut answer else {
         return Err(invalid_predicate("A vector ranking answers a nearest page"));
     };
-    served.route = exact_fallback.map_or(rtdb_typed_model::query::VectorRoute::Flat, rtdb_typed_model::query::VectorRoute::Fallback);
+    served.route = route;
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
         work.ranked_candidates = served.examined;
         work.section(bound_step::read_entries(previous_entries, work.index_entries));
     }
-    Ok(Answer::Nearest { page, served })
+    Ok(answer)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3493,7 +3567,6 @@ async fn vector_ann_answer<S: RankedPageSource>(
     additions: &[&Row], mut work: Option<&mut QueryWork>,
     max_page_bytes: Option<u64>, footprint: ReadFootprint, ranges_bytes: u64,
 ) -> Result<Answer<AdapterRow>> {
-    let cut = boundary.cut();
     let Shape::Vector { vector, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let vector: Vec<_> = vector.iter().map(|component| component.0).collect();
@@ -3509,12 +3582,26 @@ async fn vector_ann_answer<S: RankedPageSource>(
     }
     let (plan, ranking) = boundary.vector_rank(query, &defined.def, generation.finalize().into())?;
     let mut ranking = ranking.calibrated().with_max_page_bytes(max_page_bytes);
-    for row in additions {
-        if let Some(work) = &mut work && query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid) {
-            work.examined(1, false);
-        }
-        ranking.add(row, &AdapterOrigin::Staged, None, budget)?;
-    }
+    add_vectors(query, additions, &mut ranking, work.as_deref_mut(), budget)?;
+    let probes = probe_routers(captured, boundary.cut(), &routers, &vector, &ranking, budget).await?;
+    let inspected = score_unrouted(captured, defined, key, flat, &plan, &mut ranking, query.predicate.valid, work.as_deref_mut(), budget).await?;
+    let omitted_bound = score_probes(captured, defined, probes, inspected, &plan, &mut ranking, query.predicate.valid, work.as_deref_mut(), budget).await?;
+    let answer = ranking.finish_calibrated_bounded(omitted_bound, Some(footprint), None, ranges_bytes)?;
+    report_vector(answer, rtdb_typed_model::query::VectorRoute::Router, work, previous_entries)
+}
+
+struct VectorProbes<'a, H> {
+    inputs: Vec<(&'a rtdb_index::generation::RouterGenerationId, H)>,
+    cells: Vec<(f64, usize, Vec<u32>, bool)>,
+    calibration_remaining: usize,
+    omitted_bound: Option<f64>,
+    awaiting_activation_calibration: bool,
+}
+
+async fn probe_routers<'a, S: RankedPageSource>(
+    captured: &S, cut: Cut, routers: &'a [CommittedRouter], vector: &[f32],
+    ranking: &VectorRanking<'_, AdapterOrigin>, budget: &mut S::Budget,
+) -> Result<VectorProbes<'a, S::Sections>> {
     let mut inputs = Vec::new();
     let mut cells = Vec::new();
     let mut calibration_remaining = 0;
@@ -3523,23 +3610,9 @@ async fn vector_ann_answer<S: RankedPageSource>(
     for (place, router) in routers.iter().enumerate() {
         let id = router.generation.id();
         let range = rtdb_index::projection::vector_generation_range(&id.scope.place, id.staged_at.0);
-        let sections = captured.sections(&router.key, &KeyRanges::from(&range), &routers, budget).await?;
-        let calibrated = match &router.calibration {
-            Some(calibration) => ranking.calibrated_cells(calibration, router.model.leaves()),
-            None => {
-                // Once the reader advances past activation, an older retained cut can
-                // still establish recall without reaching into later model versions.
-                let at = Some(cut.basis.version());
-                awaiting_activation_calibration = bound_step::awaits_calibration(
-                    awaiting_activation_calibration, router.activation() == at, captured.applied_version() == at,
-                );
-                0
-            }
-        };
-        let mut local = router.model.probe(&vector)?;
-        if local.iter().any(|cell| !(0.0..=2.0).contains(&cell.lower_bound)) {
-            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance bound"));
-        }
+        let sections = captured.sections(&router.key, &KeyRanges::from(&range), routers, budget).await?;
+        let calibrated = required_calibration(captured, cut, router, ranking, &mut awaiting_activation_calibration);
+        let mut local = probe_cells(router, vector)?;
         // A required cell beyond the ceiling still prevents an earlier
         // recall stop. Only exact exclusion can discharge that obligation.
         calibration_remaining += answer_step::required_cells(calibrated, local.len());
@@ -3552,6 +3625,39 @@ async fn vector_ann_answer<S: RankedPageSource>(
         inputs.push((id, sections));
     }
     cells.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)).then(left.2.cmp(&right.2)));
+    Ok(VectorProbes { inputs, cells, calibration_remaining, omitted_bound, awaiting_activation_calibration })
+}
+
+fn required_calibration<S: RankedPageSource>(
+    captured: &S, cut: Cut, router: &CommittedRouter, ranking: &VectorRanking<'_, AdapterOrigin>,
+    awaiting: &mut bool,
+) -> usize {
+    match &router.calibration {
+        Some(calibration) => ranking.calibrated_cells(calibration, router.model.leaves()),
+        None => {
+            // Once the reader advances past activation, an older retained cut can
+            // still establish recall without reaching into later model versions.
+            let at = Some(cut.basis.version());
+            *awaiting = bound_step::awaits_calibration(
+                *awaiting, router.activation() == at, captured.applied_version() == at,
+            );
+            0
+        }
+    }
+}
+
+fn probe_cells(router: &CommittedRouter, vector: &[f32]) -> Result<Vec<rtdb_index::router::RouterCell>> {
+    let local = router.model.probe(vector)?;
+    if local.iter().any(|cell| !read_w29_step::cosine_bound(cell.lower_bound >= 0.0, cell.lower_bound <= 2.0)) {
+        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance bound"));
+    }
+    Ok(local)
+}
+
+async fn score_unrouted<S: RankedPageSource>(
+    captured: &S, defined: &Defined, key: &SectionKey, flat: Vec<&[u8]>, plan: &VectorCandidates<'_>,
+    ranking: &mut VectorRanking<'_, AdapterOrigin>, valid: ValidSelect, mut work: Option<&mut QueryWork>, budget: &mut S::Budget,
+) -> Result<VectorStatistics> {
     let mut inspected = VectorStatistics::default();
     for place in flat {
         let range = rtdb_index::projection::vector_flat_range(place);
@@ -3561,8 +3667,17 @@ async fn vector_ann_answer<S: RankedPageSource>(
         inspected = inspected.combine(local)?;
         if local.covered_candidates == 0 { continue; }
         let limit = ranking.flat_place_limit();
-        score_vector_candidates(captured, defined, plan.score(&source), &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, Some(limit)).await?;
+        score_vector_candidates(captured, defined, plan.score(&source), ranking, work.as_deref_mut(), budget, valid, Some(limit)).await?;
     }
+    Ok(inspected)
+}
+
+async fn score_probes<S: RankedPageSource>(
+    captured: &S, defined: &Defined, probes: VectorProbes<'_, S::Sections>, mut inspected: VectorStatistics,
+    plan: &VectorCandidates<'_>, ranking: &mut VectorRanking<'_, AdapterOrigin>, valid: ValidSelect,
+    mut work: Option<&mut QueryWork>, budget: &mut S::Budget,
+) -> Result<Option<f64>> {
+    let VectorProbes { inputs, cells, mut calibration_remaining, mut omitted_bound, awaiting_activation_calibration } = probes;
     for (bound, place, path, required) in cells {
         // Every retained bound precedes all excluded cells across all places.
         if bound_step::may_end_ranking(calibration_remaining, ranking.passed_small_population_bound()) && ranking.certifies_page(bound) {
@@ -3573,21 +3688,12 @@ async fn vector_ann_answer<S: RankedPageSource>(
         let (id, sections) = inputs.get(place).ok_or_else(|| invalid_predicate("A vector cell names no router"))?;
         let source = RankedSectionsAtPlace { place: &id.scope.place, sections: sections.read() };
         let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
-        score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
+        score_vector_candidates(captured, defined, candidates, ranking, work.as_deref_mut(), budget, valid, None).await?;
     }
     if read_w29_step::refuses_uncalibrated(awaiting_activation_calibration, ranking.passed_small_population_bound()) {
         return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_UNCALIBRATED, "The router's activation cut is awaiting its first calibration"));
     }
-    let mut answer = ranking.finish_calibrated_bounded(omitted_bound, Some(footprint), None, ranges_bytes)?;
-    let Answer::Nearest { served, .. } = &mut answer else {
-        return Err(invalid_predicate("A vector ranking answers a nearest page"));
-    };
-    served.route = rtdb_typed_model::query::VectorRoute::Router;
-    if let Some((work, previous_entries)) = work.zip(previous_entries) {
-        work.ranked_candidates = served.examined;
-        work.section(bound_step::read_entries(previous_entries, work.index_entries));
-    }
-    Ok(answer)
+    Ok(omitted_bound)
 }
 
 /// A missing lookup is not evidence that the point had no visible version.

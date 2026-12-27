@@ -98,3 +98,26 @@ pub(super) fn seek_total(total: Option<u64>, part: Option<u64>) -> Option<u64> {
 pub(super) fn stops_measuring(loses: bool, counted: bool) -> bool {
     if counted { loses } else { true }
 }
+
+/// Only staged rows in both the requested place and the valid slice count as examined.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !place || !valid))]
+pub(super) fn counts_addition(place: bool, valid: bool) -> bool {
+    place && valid
+}
+
+/// Both ordered comparisons must hold. An unordered bound satisfies neither.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !nonnegative || !within_diameter))]
+pub(super) fn cosine_bound(nonnegative: bool, within_diameter: bool) -> bool {
+    nonnegative && within_diameter
+}
+
+#[cfg(test)]
+#[test]
+fn vector_work_and_bounds_require_both_checks() {
+    for pair in [(true, false), (false, true), (false, false), (true, true)] {
+        assert_eq!(counts_addition(pair.0, pair.1), pair == (true, true));
+    }
+    for distance in [0.0_f64, 2.0, -0.5, 2.5, f64::NAN] {
+        assert_eq!(cosine_bound(distance >= 0.0, distance <= 2.0), (0.0..=2.0).contains(&distance));
+    }
+}

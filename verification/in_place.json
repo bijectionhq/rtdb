@@ -133041,6 +133041,8 @@
         "rtdb_typed_engine::read::page_room::history_cost": "rust/crates/typed-engine/src/read/page_room.rs",
         "rtdb_typed_engine::read::page_room::most_edits": "rust/crates/typed-engine/src/read/page_room.rs",
         "rtdb_typed_engine::read::read_w29_step::cell_is_required": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+        "rtdb_typed_engine::read::read_w29_step::cosine_bound": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+        "rtdb_typed_engine::read::read_w29_step::counts_addition": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::page_lookahead": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::reads_epochs": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::refuses_uncalibrated": "rust/crates/typed-engine/src/read/read_w29_step.rs",
@@ -134045,6 +134047,20 @@
           "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if read_target > held_items { read_target - held_items } else { 1 }",
           "replace": "    if read_target > held_items { read_target - held_items } else { 0 }"
+        },
+        "read_w29_step_cosine_bound": {
+          "function": "rtdb_typed_engine::read::read_w29_step::cosine_bound",
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "find": "    nonnegative && within_diameter",
+          "replace": "    nonnegative || within_diameter",
+          "defect": "A negative or oversized router bound passes one of the comparisons."
+        },
+        "read_w29_step_counts_addition": {
+          "function": "rtdb_typed_engine::read::read_w29_step::counts_addition",
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "find": "    place && valid\n}",
+          "replace": "    place || valid\n}",
+          "defect": "A staged vector counts when it lies outside the requested slice."
         },
         "read_w31_step_total_span": {
           "function": "rtdb_typed_engine::read::read_w31_step::total_span",

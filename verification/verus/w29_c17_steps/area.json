@@ -14,6 +14,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::read_w29_step::cosine_bound": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+    "proof::read_w29_step::counts_addition": "rust/crates/typed-engine/src/read/read_w29_step.rs",
     "proof::family_w29_step::intake_advances": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
     "proof::family_w29_step::retirement_replaces": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
     "proof::family_w29_step::route_follows": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
@@ -56,6 +58,40 @@
     "proof::laws::a_reused_bucket_is_counted_once": "verification/verus/w29_c17_steps/laws.rs"
   },
   "controls": {
+    "w29_c17_steps_cosine_bound": {
+      "defect": "A negative or oversized router bound passes one of the comparisons.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "find": "    nonnegative && within_diameter",
+          "replace": "    nonnegative || within_diameter"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "function": "cosine_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_steps_counts_addition": {
+      "defect": "A staged vector counts when it lies outside the requested slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "find": "    place && valid\n}",
+          "replace": "    place || valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "function": "counts_addition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w29_c17_family_intake_advances": {
       "defect": "Refuses a second publication of one epoch.",
       "mutate": [
