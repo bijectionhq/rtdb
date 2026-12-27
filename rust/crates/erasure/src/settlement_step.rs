@@ -48,6 +48,15 @@ pub(super) fn prepared_action<E>(reading: Result<bool, E>) -> Result<Prepared, E
     }
 }
 
+/// Only issuer coverage from the commissioned recovery bucket can support a receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_bucket && covered),
+))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.RecoverySource
+pub(super) fn recovery_source(same_bucket: bool, covered: bool) -> bool {
+    !(!same_bucket || !covered)
+}
+
 /// A receipt waits for every older-mask root and for a search that reaches the erase.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!root_owed && !search_owed),
@@ -197,6 +206,10 @@ mod tests {
         assert_eq!(prepared_action::<u8>(Ok(false)), Ok(Prepared::Publish));
         assert_eq!(prepared_action::<u8>(Ok(true)), Ok(Prepared::Withdraw));
         assert_eq!(prepared_action(Err(8)), Err(8));
+        assert!(recovery_source(true, true));
+        assert!(!recovery_source(false, true));
+        assert!(!recovery_source(true, false));
+        assert!(!recovery_source(false, false));
         assert!(read_subjects(false, false));
         assert!(!read_subjects(false, true));
         assert!(!read_subjects(true, false));

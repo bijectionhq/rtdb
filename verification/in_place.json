@@ -29688,6 +29688,7 @@
         "rtdb_erasure::settlement::settlement_step::payment_covers": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::prepared_action": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::read_logs": "rust/crates/erasure/src/settlement_step.rs",
+        "rtdb_erasure::settlement::settlement_step::recovery_source": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::read_subjects": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::skip_resolution": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::source_stands": "rust/crates/erasure/src/settlement_step.rs",
@@ -30829,6 +30830,12 @@
           "file": "rust/crates/erasure/src/settlement_step.rs",
           "find": "if leaves_member { return false; }",
           "replace": "if leaves_member { return true; }"
+        },
+        "w15_c01_settlement_recovery_source": {
+          "function": "rtdb_erasure::settlement::settlement_step::recovery_source",
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "!(!same_bucket || !covered)",
+          "replace": "covered"
         },
         "w15_c01_settlement_read_subjects": {
           "function": "rtdb_erasure::settlement::settlement_step::read_subjects",

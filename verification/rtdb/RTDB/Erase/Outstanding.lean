@@ -126,6 +126,8 @@ theorem reopened_payment_is_covered {Db T : Type} {units resolves own source sel
   subst selected
   exact ⟨nonempty, original, reopened.2.2, reopened.2.1, later, paid, exactJob⟩
 
+def RecoverySource (sameBucket covered : Bool) : Prop := sameBucket = true ∧ covered = true
+
 def MayReadSubjects (root search : Bool) : Prop := root = false ∧ search = false
 
 def MaskAudited (passed debt : Bool) : Prop := passed = true ∧ debt = false

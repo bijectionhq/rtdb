@@ -35,6 +35,9 @@ use self::{lost_regions::{LostRegions, outstanding_since}, source_region::{Purge
 use crate::progress::{EraseEvidence, EraseProgressRecords, RewriteWork};
 use crate::receipt::{Discharge, FamilyReceipt, Owed, Position, settle, standing::{Archived, Claim, Shown, still_stands}};
 
+type PaidWindow = (FamilyReceipt, Vec<(u64, EraseEvidence)>);
+type LaterJobs = BTreeMap<u64, (BTreeSet<[u8; 32]>, EraseEvidence, bool)>;
+
 /// An erase whose ledger entry is covered by its issuer's publication boundary.
 pub struct CommittedErase { basis: Basis, entry: Entry }
 
@@ -412,31 +415,49 @@ impl<'a> ErasureRecords<'a> {
         } else {
             None
         };
-        if entry.recovery_bucket.as_deref() != self.store.recovery_bucket()
-            || !evidence.covered.contains_key(&self.issuer) || !evidence.recovery_settled()
-        {
-            return Ok(Settlement::Pending);
-        }
-        if !settlement_step::read_subjects(evidence.owes_a_root(), evidence.owes_search(self.issuer, position, entry)) {
-            return Ok(Settlement::Pending);
-        }
-        let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
-        let family_mask_digest = erase_ledger::family_mask_digest(self.issuer, units, &subjects);
-        if !evidence.audited_under(&family_mask_digest) {
-            return Ok(Settlement::Pending);
-        }
-        let models = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap_or_default();
-        let Some(routers) = evidence.retired_routers(*self.issuer.as_bytes(), Version(position), models.into_keys()) else {
+        let Some((family_mask_digest, routers)) = self.audited_routers(position, entry, &evidence).await? else {
             return Ok(Settlement::Pending);
         };
         let kept_totals = entry.kept_totals.clone();
+        let Some((settlement, purge)) = self.reviewed_purge(position, entry, evidence, receipt).await? else {
+            return Ok(Settlement::Pending);
+        };
+        let Some(parts) = self.resolutions_settled(position, entry, &settlement).await? else { return Ok(Settlement::Pending) };
+        Ok(Settlement::Purged(Settled { routers, kept_totals, purge, settlement, family_mask_digest, parts }))
+    }
+
+    async fn audited_routers(
+        &self, position: u64, entry: &Entry, evidence: &EraseEvidence,
+    ) -> Result<Option<([u8; 32], BTreeSet<RouterRetirement>)>> {
+        let same_bucket = entry.recovery_bucket.as_deref() == self.store.recovery_bucket();
+        if !settlement_step::recovery_source(same_bucket, evidence.covered.contains_key(&self.issuer)) || !evidence.recovery_settled() {
+            return Ok(None);
+        }
+        if !settlement_step::read_subjects(evidence.owes_a_root(), evidence.owes_search(self.issuer, position, entry)) {
+            return Ok(None);
+        }
+        let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
+        let family_mask_digest = erase_ledger::family_mask_digest(self.issuer, entry.units.as_slice(), &subjects);
+        if !evidence.audited_under(&family_mask_digest) {
+            return Ok(None);
+        }
+        let models = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap_or_default();
+        let Some(routers) = evidence.retired_routers(*self.issuer.as_bytes(), Version(position), models.into_keys()) else {
+            return Ok(None);
+        };
+        Ok(Some((family_mask_digest, routers)))
+    }
+
+    async fn reviewed_purge(
+        &self, position: u64, entry: &Entry, evidence: EraseEvidence, receipt: Option<PaidWindow>,
+    ) -> Result<Option<(DurableSettlement, MemberPurge)>> {
         let settlement = durable_settlement(position, &evidence, receipt.as_ref().map(|(receipt, _)| receipt));
         if !settlement_step::read_logs(
             settlement.settles(DatabaseId::from_uuid(self.issuer), position),
             entry.discharged_by(self.issuer.into_bytes(), &settlement),
             leaves_a_member(&evidence, &settlement),
         ) {
-            return Ok(Settlement::Pending);
+            return Ok(None);
         }
         let mut purge = MemberPurge::read(self, position, evidence).await?;
         if let Some((receipt, later)) = receipt {
@@ -446,10 +467,9 @@ impl<'a> ErasureRecords<'a> {
             purge.attribute(receipt.work);
         }
         if settlement.members.keys().any(|db| !purge.logs.contains_key(&db.uuid())) {
-            return Ok(Settlement::Pending);
+            return Ok(None);
         }
-        let Some(parts) = self.resolutions_settled(position, entry, &settlement).await? else { return Ok(Settlement::Pending) };
-        Ok(Settlement::Purged(Settled { routers, kept_totals, purge, settlement, family_mask_digest, parts }))
+        Ok(Some((settlement, purge)))
     }
 
     /// When the last entry settled that names rows of the erase by unit at `position` in place of its own: those of an issuer
@@ -486,14 +506,8 @@ impl<'a> ErasureRecords<'a> {
         Ok(Some(settled))
     }
 
-    /// The family purge receipt of the originating erase by unit at `position` ([`settle`]), with the progress records of
-    /// each later position it settled from; `Owed` while it owes anything.
-    /// Only a later erase that closes every unit this one closes is read, since only its rewrite can discharge this one.
-    async fn family_receipt(
-        &self, position: u64, entry: &Entry, evidence: &EraseEvidence,
-    ) -> Result<std::result::Result<(FamilyReceipt, Vec<(u64, EraseEvidence)>), Owed>> {
-        let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();
-        let mut read: BTreeMap<u64, (BTreeSet<[u8; 32]>, EraseEvidence, bool)> = BTreeMap::new();
+    async fn later_jobs(&self, position: u64, units: &BTreeSet<[u8; 32]>) -> Result<LaterJobs> {
+        let mut read = LaterJobs::new();
         let listed = erase_ledger::listed(self.store, self.domain, self.issuer).await?;
         for later in listed.into_iter().filter(|later| *later > position) {
             let Some(committed) = self.committed(later).await? else { continue };
@@ -504,6 +518,17 @@ impl<'a> ErasureRecords<'a> {
             if progress.audits.still_reached() { continue; }
             read.insert(later, (closes, progress, committed.entry.recovery_bucket.as_deref() == self.store.recovery_bucket()));
         }
+        Ok(read)
+    }
+
+    /// The family purge receipt of the originating erase by unit at `position` ([`settle`]), with the progress records of
+    /// each later position it settled from; `Owed` while it owes anything.
+    /// Only a later erase that closes every unit this one closes is read, since only its rewrite can discharge this one.
+    async fn family_receipt(
+        &self, position: u64, entry: &Entry, evidence: &EraseEvidence,
+    ) -> Result<std::result::Result<PaidWindow, Owed>> {
+        let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();
+        let mut read = self.later_jobs(position, &units).await?;
         let positions: BTreeMap<u64, Position<'_>> = std::iter::once((position, Position { units: &units, evidence }))
             .chain(read.iter().map(|(at, (closes, progress, _))| (*at, Position { units: closes, evidence: progress })))
             .collect();

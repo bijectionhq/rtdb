@@ -28,6 +28,13 @@
     "theorem": "link_audited_under_flag"
   },
   {
+    "name": "a_different_recovery_bucket_still_counts",
+    "file": "rust/crates/erasure/src/settlement_step.rs",
+    "find": "ensures out == (same_bucket && covered)",
+    "replace": "ensures out == covered",
+    "theorem": "link_recovery_source"
+  },
+  {
     "name": "a_search_debt_cannot_stop_settlement",
     "file": "rust/crates/erasure/src/settlement_step.rs",
     "find": "ensures out == (!root_owed && !search_owed)",

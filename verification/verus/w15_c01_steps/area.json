@@ -59,6 +59,7 @@
     "proof::settlement_step::payment_covers": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::borrowed_job": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::prepared_action": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::recovery_source": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::read_subjects": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::read_logs": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::skip_resolution": "rust/crates/erasure/src/settlement_step.rs",
@@ -760,6 +761,23 @@
         {
           "file": "rust/crates/erasure/src/settlement_step.rs",
           "function": "prepared_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_recovery_source": {
+      "defect": "Accepts a receipt without issuer coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "!(!same_bucket || !covered)",
+          "replace": "same_bucket"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "recovery_source",
           "category": "postcondition not satisfied"
         }
       ]

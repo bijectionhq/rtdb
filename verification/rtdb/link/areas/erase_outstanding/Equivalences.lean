@@ -69,6 +69,10 @@ theorem link_audited_under_flag (passed debt : Bool) :
     audited_under_flag passed debt ↔ Outstanding.MaskAudited passed debt := by
   cases passed <;> cases debt <;> simp [audited_under_flag, Outstanding.MaskAudited]
 
+theorem link_recovery_source (sameBucket covered : Bool) :
+    recovery_source sameBucket covered ↔ Outstanding.RecoverySource sameBucket covered := by
+  cases sameBucket <;> cases covered <;> simp [recovery_source, Outstanding.RecoverySource]
+
 theorem link_read_subjects (root search : Bool) :
     read_subjects root search ↔ Outstanding.MayReadSubjects root search := by
   cases root <;> cases search <;> simp [read_subjects, Outstanding.MayReadSubjects]
@@ -90,6 +94,7 @@ theorem link_prepared_action_spec {E : Type} [Nonempty E] (reading : Except E Bo
 
 #print axioms link_waits_for_audit_flag
 #print axioms link_audited_under_flag
+#print axioms link_recovery_source
 #print axioms link_read_subjects
 #print axioms link_read_logs
 #print axioms link_prepared_action_spec

@@ -12920,7 +12920,7 @@ rust/crates/erasure/src/settlement.rs	coverage_proof	shell	asked_step::asked_at 
 rust/crates/erasure/src/settlement.rs	discharge_current	shell	still_stands decides; maps the archived discharge and the claim to its arguments
 rust/crates/erasure/src/settlement.rs	discharge_sources	shell	end_differs of settlement_step.rs decides; reads each disposal and groups the members by source
 rust/crates/erasure/src/settlement.rs	durable_settlement	shell	copies the covered members and the family receipt's discharges into one map
-rust/crates/erasure/src/settlement.rs	family_receipt	shell	Reads later committed supersets without an outstanding audit finding. Calls settle, projects the paying member into payment_covers and takes each later job through borrowed_job. The purge-receipt shell pins these lookups. Open callee: settle.
+rust/crates/erasure/src/settlement.rs	family_receipt	shell	Reads later_jobs for settle and checks each discharge at its source via payment_covers before taking each borrowed_job
 rust/crates/erasure/src/settlement.rs	hold	shell	member_log::holds decides; wraps its answer
 rust/crates/erasure/src/settlement.rs	include	shell	summed of settlement_step.rs and member_log::joined decide; adds one job's facts to the family's
 rust/crates/erasure/src/settlement.rs	kept	shell	asks the last word, the ledger and the last word again; an entry that a begun sweep took is none
@@ -12939,12 +12939,15 @@ rust/crates/erasure/src/settlement.rs	resolution_settled	shell	later of settleme
 rust/crates/erasure/src/settlement.rs	resolutions_settled	shell	originates, owes_rows, skip_resolution and later of settlement_step.rs decide; reads each member's resolution
 rust/crates/erasure/src/settlement.rs	retired	shell	reads the retirement and the archived receipt; a retired erase without one is an error
 rust/crates/erasure/src/settlement.rs	settled_at	shell	reads the retired state, then the live one, and takes the time of a purged one
-rust/crates/erasure/src/settlement.rs	settlement	shell	Reads the family receipt and progress, applying originates, read_subjects, audited_under and read_logs before collecting log and resolution evidence. The purge-receipt shell pins the issuer, search, scope and staging refusals.
+rust/crates/erasure/src/settlement.rs	settlement	shell	Reads progress and any originating family receipt before joining audited routers, reviewed logs and settled resolutions
 rust/crates/erasure/src/settlement.rs	source_logs	shell	log_stands of settlement_step.rs decides for each log; reads the job's logs and its progress again
 rust/crates/erasure/src/settlement.rs	source_progress	shell	source_stands of settlement_step.rs decides; reads the job's progress
 rust/crates/erasure/src/settlement.rs	sources_current	shell	asks discharge_sources, closed_again, source_progress and source_logs in turn and collects the logs
 rust/crates/erasure/src/settlement.rs	standing_members	shell	lists the members that the settlement does not record as disposed
 rust/crates/erasure/src/settlement.rs	state	shell	foreign_cut of settlement_step.rs decides the refusal; asks `settlement` and wraps its answer
+rust/crates/erasure/src/settlement.rs	later_jobs	shell	Reads later committed supersets and records progress and recovery mount identity only after checking outstanding audit findings
+rust/crates/erasure/src/settlement.rs	reviewed_purge	shell	Requires read_logs for the durable discharge before reading each contributing job and checking the named logs
+rust/crates/erasure/src/settlement.rs	audited_routers	shell	Projects issuer coverage and mount identity into recovery_source and checks read_subjects and the audited mask before collecting retired routers
 rust/crates/erasure/src/settlement/carried.rs	carried	shell	Reads carried marks and checked losses, applies carried_observation to line and receipt dates and reports outstanding_since on a pending decision
 rust/crates/erasure/src/settlement/lost_regions.rs	outstanding_since	shell	Groups outstanding losses by region and folds settlement_step::earliest_loss over each group
 rust/crates/erasure/src/settlement/lost_regions.rs	read	shell	Partitions replaced_regions by checked region_destruction reads and hashes the signed bytes, propagating read and encoding failures

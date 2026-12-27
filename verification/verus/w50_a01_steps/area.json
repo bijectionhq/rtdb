@@ -17,6 +17,7 @@
   "required_functions": {
     "proof::collection_w50_step::retire_checkpoint": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::separate_batch": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::warn_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::release_ring": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::probe_upload": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -70,6 +71,23 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "function": "separate_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-warn-custody": {
+      "defect": "Warns even though no superseded objects are waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    late && waiting && !released\n",
+          "replace": "    late && !released\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "warn_custody",
           "category": "postcondition not satisfied"
         }
       ]
