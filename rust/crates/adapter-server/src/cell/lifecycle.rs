@@ -192,19 +192,28 @@ impl BoundLifecycle {
     }
 
     pub async fn fork(&self, request: DecodedFork) -> Ordered<ForkAnswer> {
-        let replay = matches!(request.mode, Some(proto::ForkMode::ReplayOnly | proto::ForkMode::ResolveForkExpiry));
-        let resolving = request.mode == Some(proto::ForkMode::ResolveForkExpiry);
-        match self.run(Request::Fork(request)).await {
-            Ok(Done::Forked(forked)) => Ok(ForkAnswer::Born(forked)),
-            Ok(Done::EndedChild(end)) if replay => Ok(ForkAnswer::Ended(end)),
-            // Only the desk's explicit answers can certify absence. A lower-level refusal
-            // may speak about an individual attempt or a different order.
-            Ok(Done::NeverAttached) if resolving => Ok(ForkAnswer::NeverAttached),
-            Ok(Done::NeverAdmitted) if resolving => Ok(ForkAnswer::NeverAdmitted),
-            Err(error) if resolving && matches!(error.reason(), Reason::ForkDiscardSelected(_) | Reason::ForkReservationMissing(_)) =>
-                Err(Refused::open(unavailable())),
-            Err(error) => Err(error),
-            _ => Err(Refused::open(unavailable())),
+        use lifecycle_step::{ForkQuestion, fork_answer};
+        let question = match request.mode {
+            Some(proto::ForkMode::ReplayOnly) => ForkQuestion::Replay,
+            Some(proto::ForkMode::ResolveForkExpiry) => ForkQuestion::Resolve,
+            Some(proto::ForkMode::Order | proto::ForkMode::Unspecified) | None => ForkQuestion::Order,
+        };
+        let report = Self::fork_report(self.run(Request::Fork(request)).await);
+        fork_answer(question, report).ok_or_else(|| Refused::open(unavailable()))?
+    }
+
+    fn fork_report(answer: Ordered<Done>) -> lifecycle_step::ForkReport<ForkAnswer, Refused> {
+        use lifecycle_step::ForkReport::*;
+        match answer {
+            Ok(Done::Forked(forked)) => Birth(ForkAnswer::Born(forked)),
+            Ok(Done::EndedChild(end)) => End(ForkAnswer::Ended(end)),
+            Ok(Done::NeverAttached) => Absence(ForkAnswer::NeverAttached),
+            Ok(Done::NeverAdmitted) => Absence(ForkAnswer::NeverAdmitted),
+            Err(error) => {
+                let indirect = matches!(error.reason(), Reason::ForkDiscardSelected(_) | Reason::ForkReservationMissing(_));
+                Refusal(error, indirect)
+            }
+            Ok(_) => Unexpected,
         }
     }
 

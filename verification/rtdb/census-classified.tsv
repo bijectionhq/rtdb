@@ -1519,7 +1519,9 @@ rust/crates/adapter-server/src/cell/lifecycle.rs	discard_fork	shell	one order; a
 rust/crates/adapter-server/src/cell/lifecycle.rs	drop_database	shell	one order; another kind of answer is refused
 rust/crates/adapter-server/src/cell/lifecycle.rs	erasure_proof	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/cell/lifecycle.rs	fmt	shell	writes the name of the type
+rust/crates/adapter-server/src/cell/lifecycle.rs	fork	shell	projects the requested mode and applies fork_answer to the desk report, mapping no answer to an open refusal
 rust/crates/adapter-server/src/cell/lifecycle.rs	fork_database	shell	one fork between two checks of the actor; another kind of answer is refused
+rust/crates/adapter-server/src/cell/lifecycle.rs	fork_report	shell	projects typed desk results and marks the two indirect refusal kinds for fork_answer
 rust/crates/adapter-server/src/cell/lifecycle.rs	fork_verb	shell	names the verb of the two orders over a fork
 rust/crates/adapter-server/src/cell/lifecycle.rs	founder_refusal	shell	maps each refusal of its group to its anomaly
 rust/crates/adapter-server/src/cell/lifecycle.rs	grant_refusal	shell	maps each refusal of its group to its anomaly

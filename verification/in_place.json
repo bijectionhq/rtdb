@@ -4126,6 +4126,7 @@
         "rtdb_adapter_server::cell::lifecycle::in_place::in_place_w40_step::is_judged": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
         "rtdb_adapter_server::cell::lifecycle::in_place::in_place_w40_step::is_same": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
         "rtdb_adapter_server::cell::lifecycle::in_place::in_place_w40_step::is_settled": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::lifecycle_step::fork_answer": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_server::cell::lifecycle::lifecycle_step::made_as_asked": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_server::cell::lifecycle::lifecycle_step::names_limit": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
         "rtdb_adapter_server::cell::lifecycle::lifecycle_step::names_writer": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
@@ -5325,6 +5326,12 @@
           "find": "    if held < committed { Some(committed) } else { None }\n}",
           "replace": "    None\n}"
         },
+        "ordinary_fork_discloses_ended_child": {
+          "function": "rtdb_adapter_server::cell::lifecycle::lifecycle_step::fork_answer",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "(Order, End(_)) => None,",
+          "replace": "(Order, End(a)) => Some(Ok(a)),"
+        },
         "ordinary_pin_skips_write_right": {
           "function": "rtdb_adapter_server::protocol::status::effect::pin_needs_write",
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
@@ -5540,6 +5547,12 @@
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "find": "None => PageRoute::Missing,",
           "replace": "None => PageRoute::Direct(None),"
+        },
+        "resolution_reports_indirect_absence": {
+          "function": "rtdb_adapter_server::cell::lifecycle::lifecycle_step::fork_answer",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "(Resolve, Refusal(_, true)) => None,",
+          "replace": "(Resolve, Refusal(error, true)) => Some(Err(error)),"
         },
         "restore_cap_substitution": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::restore_matches",
