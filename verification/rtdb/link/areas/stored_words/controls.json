@@ -1,0 +1,58 @@
+[
+  {
+    "name": "alias_compare_tags",
+    "file": "rust/crates/tx/src/family/words.rs",
+    "find": "(is_ge <==> code == 6)",
+    "replace": "(is_ge <==> code == 5)",
+    "theorem": "link_compare_tag"
+  },
+  {
+    "name": "alias_side_tags",
+    "file": "rust/crates/tx/src/family/words.rs",
+    "find": "(is_through <==> code == 2)",
+    "replace": "(is_through <==> code == 1)",
+    "theorem": "link_side_tag"
+  },
+  {
+    "name": "alias_overflow_tags",
+    "file": "rust/crates/tx/src/family/words.rs",
+    "find": "(is_clamp <==> code == 2)",
+    "replace": "(is_clamp <==> code == 1)",
+    "theorem": "link_overflow_tag"
+  },
+  {
+    "name": "alias_expiry_tags",
+    "file": "rust/crates/tx/src/family/words.rs",
+    "find": "(is_fold <==> code == 1)",
+    "replace": "(is_fold <==> code == 0)",
+    "theorem": "link_expiry_tag"
+  },
+  {
+    "name": "alias_branch_tags",
+    "file": "rust/crates/tx/src/family/words.rs",
+    "find": "(is_alternative <==> code == 2)",
+    "replace": "(is_alternative <==> code == 1)",
+    "theorem": "link_branch_tag"
+  },
+  {
+    "name": "alias_minimum_arm_tags",
+    "file": "rust/crates/tx/src/family/words.rs",
+    "find": "(is_commit_relative <==> code == 2)",
+    "replace": "(is_commit_relative <==> code == 1)",
+    "theorem": "link_minimum_arm_tag"
+  },
+  {
+    "name": "alias_time_unit_tags",
+    "file": "rust/crates/tx/src/family/words.rs",
+    "find": "(is_nanosecond <==> code == 4)",
+    "replace": "(is_nanosecond <==> code == 3)",
+    "theorem": "link_time_unit_tag"
+  },
+  {
+    "name": "repeat_position",
+    "file": "rust/crates/tx/src/family/words.rs",
+    "find": "index == Some(ordinal)",
+    "replace": "index == Some(position)",
+    "theorem": "link_version_fields"
+  }
+]

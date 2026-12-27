@@ -5,7 +5,9 @@
     "rust/crates/tx/src/family/typed.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "--cfg",
+    "stored_words_model"
   ],
   "required_functions": {
     "proof::words::table": "rust/crates/tx/src/family/words.rs",
