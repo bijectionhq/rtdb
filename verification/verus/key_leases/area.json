@@ -249,6 +249,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_live_lease_releases_its_erase": {
+      "defect": "An unexpired lease whose scope reaches the erase lets it proceed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if rows[i].scope.holds_erase(reflected_at, bound) && !past(rows[i].lease_deadline) { return true; }",
+          "replace": "if rows[i].scope.holds_erase(reflected_at, bound) && !past(rows[i].lease_deadline) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "erase_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

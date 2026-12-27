@@ -409,6 +409,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "lose_the_accepted_end": {
+      "defect": "A correctly ordered and matched submission loses its accepted end.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "find": "    (sent, accepts)\n}",
+          "replace": "    (sent, None)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "function": "submission",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

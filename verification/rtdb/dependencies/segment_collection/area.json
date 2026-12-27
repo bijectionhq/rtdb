@@ -1845,7 +1845,7 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "witnessed_candidate",
-          "category": "precondition not satisfied"
+          "category": "postcondition not satisfied"
         }
       ]
     },

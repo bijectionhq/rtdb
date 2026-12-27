@@ -23,7 +23,8 @@
     "proof::laws::an_open_claim_leaves_the_log_open": "verification/verus/ended_node/laws.rs",
     "proof::laws::a_new_claim_requires_a_statement": "verification/verus/ended_node/laws.rs",
     "proof::laws::a_repeat_after_a_crash_ends_the_same": "verification/verus/ended_node/laws.rs",
-    "proof::laws::the_end_covers_every_claim": "verification/verus/ended_node/laws.rs"
+    "proof::laws::the_end_covers_every_claim": "verification/verus/ended_node/laws.rs",
+    "proof::settle_node::go_on": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs"
   },
   "controls": {
     "a_late_claim_goes_unreported": {
@@ -328,6 +329,40 @@
         {
           "file": "rust/crates/log/src/ended_node/covered_end.rs",
           "function": "covered_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "begin_skips_inspection": {
+      "defect": "Forget the log before inspecting the claims.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+          "find": "ask(Act::Look, Stage::Looking, given_up)",
+          "replace": "ask(Act::Forget, Stage::Forgetting, given_up)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forgetting_restarts_inspection": {
+      "defect": "Look again instead of forgetting the settled log.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+          "find": "ask(Act::Forget, Stage::Forgetting, given_up)",
+          "replace": "ask(Act::Look, Stage::Looking, given_up)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+          "function": "go_on",
           "category": "postcondition not satisfied"
         }
       ]

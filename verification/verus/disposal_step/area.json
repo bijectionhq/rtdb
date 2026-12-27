@@ -369,6 +369,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "publish_without_the_last_lease": {
+      "defect": "Publication compares only the prepared receipt and forgets the final lease.",
+      "mutate": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "find": "publishable(prepared.joined(leases), fresh)",
+          "replace": "publishable(prepared, fresh)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "function": "the_final_read_covers_the_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
