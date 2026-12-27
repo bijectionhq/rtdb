@@ -6,6 +6,22 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A withheld arm has only its digest. Blinding belongs to retained operations.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (primary == !kept && (blinded ==> kept)),
+))]
+pub(super) fn arm_fields(kept: bool, primary: bool, blinded: bool) -> bool {
+    if kept { !primary } else { primary && !blinded }
+}
+
+/// A retained arm must account for its fence lineage and its binding marker.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (lineage && (named == writes_binding)),
+))]
+pub(super) fn arm_writes(lineage: bool, named: bool, writes_binding: bool) -> bool {
+    lineage && named == writes_binding
+}
+
 /// Whether a record names an actor exactly where its fences need one, and a lineage where the batch writes a fence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (actor == needs_actor && (writes_fence ==> lineage)),

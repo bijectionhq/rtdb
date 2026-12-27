@@ -188,11 +188,15 @@ impl RecordedSubmission {
             names_binding: message.names_binding.is_some(),
         };
         let kept = answered.kept();
-        if !submission.fences_agree() || submission.primary.is_some() == kept
-            || (!kept && submission.blinding.is_some())
-            || (kept && (!submission.submit.fence_lineage_matches_writes()
-                || submission.names_binding != submission.submit.binding_points().next().is_some()))
+        if !submission.fences_agree()
+            || !step::arm_fields(kept, submission.primary.is_some(), submission.blinding.is_some())
         {
+            return Err(invalid_record());
+        }
+        if kept && !step::arm_writes(
+            submission.submit.fence_lineage_matches_writes(), submission.names_binding,
+            submission.submit.binding_points().next().is_some(),
+        ) {
             return Err(invalid_record());
         }
         Ok(submission)

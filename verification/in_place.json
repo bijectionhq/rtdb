@@ -104503,6 +104503,8 @@
         "rtdb_tx::family::request::kept_arm::kind_of": "rust/crates/tx/src/family/request/kept_arm.rs",
         "rtdb_tx::family::request::placed::bind": "rust/crates/tx/src/family/request/placed.rs",
         "rtdb_tx::family::request::placed::split_place": "rust/crates/tx/src/family/request/placed.rs",
+        "rtdb_tx::family::request::recorded::recorded_step::arm_fields": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+        "rtdb_tx::family::request::recorded::recorded_step::arm_writes": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx::family::request::recorded::recorded_step::custody_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx::family::request::recorded::recorded_step::fences_named": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx::family::request::recorded::recorded_step::intent_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
@@ -105571,6 +105573,18 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_arm_fields": {
+          "function": "rtdb_tx::family::request::recorded::recorded_step::arm_fields",
+          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "find": "if kept { !primary } else { primary && !blinded }",
+          "replace": "if kept { !primary } else { primary }"
+        },
+        "tx_arm_writes": {
+          "function": "rtdb_tx::family::request::recorded::recorded_step::arm_writes",
+          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "find": "lineage && named == writes_binding",
+          "replace": "named == writes_binding"
+        },
         "tx_deadline_fits": {
           "function": "rtdb_tx::transact::decide::decide_w31_step::deadline_fits",
           "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",

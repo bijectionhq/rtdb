@@ -34533,6 +34533,7 @@ rust/crates/tx/src/family/request/recorded.rs	maintenance	shell	kept_arm::kind_o
 rust/crates/tx/src/family/request/recorded.rs	message	shell	puts each value in the field that names it
 rust/crates/tx/src/family/request/recorded.rs	of	shell	keeps the arm that the answer names
 rust/crates/tx/src/family/request/recorded.rs	of_canonical	shell	records and encodes
+rust/crates/tx/src/family/request/recorded.rs	of_message	shell	Decode the retained submission and pass its fence, arm and binding evidence to fences_agree, arm_fields and arm_writes.
 rust/crates/tx/src/family/request/recorded.rs	payload	shell	splits the prefixes off
 rust/crates/tx/src/family/request/recorded.rs	refused	shell	records a refusal
 rust/crates/tx/src/family/request/recorded.rs	retained_publication_intent	shell	forms the retained intent of a publication

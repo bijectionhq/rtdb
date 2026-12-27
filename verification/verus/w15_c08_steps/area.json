@@ -54,6 +54,8 @@
     "proof::fields_step::longest_key": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::fields_step::interval_fits": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::fields_step::feed_name": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
+    "proof::recorded_step::arm_fields": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+    "proof::recorded_step::arm_writes": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::fences_named": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::intent_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::keeps_actor": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
@@ -72,6 +74,40 @@
     "proof::columnar_step::decimal_scale": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs"
   },
   "controls": {
+    "tx_arm_fields": {
+      "defect": "A withheld arm accepts blinding alongside its digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "find": "if kept { !primary } else { primary && !blinded }",
+          "replace": "if kept { !primary } else { primary }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "function": "arm_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_arm_writes": {
+      "defect": "A retained arm accepts a fence lineage inconsistent with its writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "find": "lineage && named == writes_binding",
+          "replace": "named == writes_binding"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+          "function": "arm_writes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_transition_escapes_its_selection": {
       "defect": "A table interest receives a selection transition without the grant.",
       "mutate": [
