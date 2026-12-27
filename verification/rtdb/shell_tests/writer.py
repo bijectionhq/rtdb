@@ -5148,7 +5148,7 @@ class WriterShellTests(ShellCase):
             ('read-reply-edep', 'R103 census status and page carry the admitted maximum',
              'edep::encode(custody_edep, edep::Opening::SingleLog, page.cut.basis.position())', ('Ok(None)',)),
             ('read-reply-edep', 'R103 a relayed point read requires and carries its peer maximum',
-             'observe_wire_edep(&report, refusal.admitted_edep())?;', ('',)),
+             'observe_wire_edep(report, refusal.admitted_edep())?;', ('',)),
             ('read-reply-edep', 'R103 a refused point read has already observed its cut and mask',
              'work.observe_cover(evidence.edep_at(version)?)?;', ('',)),
             ('read-reply-edep', 'R103 embedded point reads and refusals observe the same retained register and mask',

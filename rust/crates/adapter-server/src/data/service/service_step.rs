@@ -245,3 +245,11 @@ pub fn dispatch_group_of(code: u8) -> DispatchGroup {
         _ => DispatchGroup::Unknown,
     }
 }
+
+/// A relayed stream may carry only the witness installed at this hop.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if routed { installed } else { None },
+))]
+pub fn stream_witness<W>(routed: bool, installed: Option<W>) -> Option<W> {
+    if relay_witness_forwards(routed, installed.is_some()) { installed } else { None }
+}

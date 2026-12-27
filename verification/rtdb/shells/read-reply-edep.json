@@ -46,7 +46,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{\\s*crate::protocol::status::observe_read_edep\\(&report, page\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{\\s*observe_wire_edep\\(&report, refusal\\.admitted_edep\\(\\)\\)\\?;\\s*\\}.*?yield\\s+reply;"
+        "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{\\s*crate::protocol::status::observe_read_edep\\(report, page\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{\\s*observe_wire_edep\\(report, refusal\\.admitted_edep\\(\\)\\)\\?;\\s*\\}.*?Self::check_relayed_reply\\(&reply, asked, certified, &report\\)\\?;.*?yield\\s+reply;"
       }
     },
     {

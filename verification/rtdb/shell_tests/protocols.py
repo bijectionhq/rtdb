@@ -2991,7 +2991,7 @@ class ProtocolsShellTests(ShellCase):
         for original in (
             "            Some(answer.admit(egress).ok_or_else(relay_read_deadline)?)",
             "                    Err(relay_read_deadline())?;",
-            "service_step::relay_witness_forwards(routed, wire_witness.is_some())",
+            "service_step::stream_witness(routed, wire_witness)",
         ):
             self.check_rejected_replacements("certified-read-index", law, original, ("",))
 
@@ -3026,6 +3026,8 @@ class ProtocolsShellTests(ShellCase):
              "let (index, fanout) = self.obtain_read_index(admitted, ask, metadata, routing).await?;",
              ("let (index, fanout) = cached_head();",)),
             ("a hosted head read certifies before using a placed follower",
+             "let (exact, _) = reader_bounds(at);", ("let (exact, _) = reader_bounds(ReadCut::Head);",)),
+            ("a hosted head read certifies before using a placed follower",
              "index_step::follower_index(exact, index.basis.position(), (index, fanout))",
              ("index_step::follower_index(None, index.basis.position(), (index, fanout))",
               "index_step::follower_index(exact, u64::MAX, (index, fanout))")),
@@ -3049,7 +3051,7 @@ class ProtocolsShellTests(ShellCase):
              "request.database.map(|id| u128::from_be_bytes(id.0)), u128::from_be_bytes(basis.database_id()),",
              ("None, u128::from_be_bytes(basis.database_id()),",)),
             ("a relay checks the cut of a peer's pages against the read and its certificate",
-             "observe_wire_edep(&report, refusal.admitted_edep())?;", ("",)),
+             "observe_wire_edep(report, refusal.admitted_edep())?;", ("",)),
             ("a relay checks the cut of a peer's pages against the read and its certificate",
              "check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;", ("",)),
             ("the follower relay carries the certified basis separately from the query",

@@ -182,3 +182,16 @@ pub(crate) fn read_path<I>(seat: ReadSeat, index: Option<I>, relayed: bool) -> R
         None => if matches!(seat, ReadSeat::Certified) && !relayed { ReadPath::Follower } else { ReadPath::Open },
     }
 }
+
+/// Exact reads alone constrain a follower certificate. A minimum stays a lower bound for the reader.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == match cut { ReadCut::Exact(n) => Some(n), _ => None },
+    out.1 == match cut { ReadCut::AtLeast(n) => Some(n), _ => None },
+))]
+pub(crate) fn reader_bounds(cut: ReadCut) -> (Option<u64>, Option<u64>) {
+    match cut {
+        ReadCut::Exact(position) => (Some(position), None),
+        ReadCut::AtLeast(position) => (None, Some(position)),
+        ReadCut::Head | ReadCut::Speculative => (None, None),
+    }
+}

@@ -98,7 +98,7 @@ use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, right_of};
 use crate::protocol::decode::data::{DecodedChangesOpen, DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
-use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
+use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, reader_bounds, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -1147,13 +1147,9 @@ impl DataService {
                 Some(routing) => {
                     let ask = DecodedReadIndex { name: name.to_owned(), database, writer_epoch, want_signed_cut };
                     let (index, fanout) = self.obtain_read_index(admitted, ask, metadata, routing).await?;
-                    let exact = match at {
-                        ReadCut::Exact(position) => Some(position),
-                        ReadCut::Head | ReadCut::AtLeast(_) | ReadCut::Speculative => None,
-                    };
-                    let Some((index, fanout)) = index_step::follower_index(exact, index.basis.position(), (index, fanout)) else {
-                        return Err(unavailable_status("The writer has not certified the requested position", RefusalEffect::NotApplied));
-                    };
+                    let (exact, _) = reader_bounds(at);
+                    let (index, fanout) = index_step::follower_index(exact, index.basis.position(), (index, fanout))
+                        .ok_or_else(|| unavailable_status("The writer has not certified the requested position", RefusalEffect::NotApplied))?;
                     let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
                     return Ok(ReadPlaced::Peer(follower, Some(index)));
                 }
@@ -1283,11 +1279,7 @@ impl DataService {
     async fn reader(
         &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, at: ReadCut,
     ) -> Result<Placed<ReadCall>, Status> {
-        let (exact, at_least) = match at {
-            ReadCut::Exact(position) => (Some(position), None),
-            ReadCut::AtLeast(position) => (None, Some(position)),
-            ReadCut::Head | ReadCut::Speculative => (None, None),
-        };
+        let (exact, at_least) = reader_bounds(at);
         let ReadConsistency::Bounded(read) = ReadConsistency::of(writer_epoch, exact, at_least) else {
             return self.at_writer(admitted, name, writer_epoch).await;
         };
@@ -1631,6 +1623,14 @@ impl DataService {
         };
         require_owner_scope(origin.authorized_pool.is_some(),
             matches!(first.command.as_ref(), Some(Command::Open(open)) if open.owner_scope.is_some()))?;
+        self.open_changes(admitted, metadata, first, commands, deadline).await
+    }
+
+    async fn open_changes(
+        &self, admitted: Admitted, metadata: MetadataMap, first: proto::ChangesCommand,
+        commands: Streaming<proto::ChangesCommand>, deadline: Option<Tick>,
+    ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
+        use proto::changes_command::Command;
         let Some(Command::Open(open)) = first.command.as_ref() else {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
@@ -1644,6 +1644,14 @@ impl DataService {
         }
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
         let open = DecodedChangesOpen::try_from(open)?;
+        self.route_live_changes(admitted, metadata, first, open, commands, deadline).await
+    }
+
+    async fn route_live_changes(
+        &self, admitted: Admitted, metadata: MetadataMap, first: proto::ChangesCommand, open: DecodedChangesOpen,
+        commands: Streaming<proto::ChangesCommand>, deadline: Option<Tick>,
+    ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
+        let origin = admitted.origin();
         if let Some(scope) = &open.owner_scope {
             let DataRoutes::Pool(routes) = &self.0.routes else {
                 return Err(forbidden_status("An owner-scoped feed requires a data pool"));
@@ -1792,22 +1800,36 @@ impl DataService {
         } else {
             None
         };
-        let mut replies = replies.into_inner();
+        self.relay_read_response(admitted, replies.into_inner(), asked, certified, report, deadline, wire_witness)
+    }
+
+    fn check_relayed_reply(
+        reply: &proto::ReadReply, asked: ReadCut, certified: Option<Cut>, report: &ReadReport,
+    ) -> Result<(), Status> {
+        match &reply.outcome {
+            Some(proto::read_reply::Outcome::Page(page)) => {
+                crate::protocol::status::observe_read_edep(report, page)?;
+                check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;
+            }
+            Some(proto::read_reply::Outcome::Refusal(refusal)) => {
+                observe_wire_edep(report, refusal.admitted_edep())?;
+            }
+            None => Err(internal_status("Missing read reply outcome", RefusalEffect::NotApplied))?,
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn relay_read_response(
+        &self, admitted: Admitted, mut replies: Streaming<proto::ReadReply>, asked: ReadCut,
+        certified: Option<Cut>, report: ReadReport, deadline: Option<Tick>, wire_witness: Option<RelayWitness>,
+    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let fenced = wire_witness.is_some();
         let routed = admitted.routed_delivery();
         let monotonic = Arc::clone(&self.0.monotonic);
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
             while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
-                match &reply.outcome {
-                    Some(proto::read_reply::Outcome::Page(page)) => {
-                        crate::protocol::status::observe_read_edep(&report, page)?;
-                        check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;
-                    }
-                    Some(proto::read_reply::Outcome::Refusal(refusal)) => {
-                        observe_wire_edep(&report, refusal.admitted_edep())?;
-                    }
-                    None => Err(internal_status("Missing read reply outcome", RefusalEffect::NotApplied))?,
-                }
+                Self::check_relayed_reply(&reply, asked, certified, &report)?;
                 if matches!(leaves(fenced, read_reply_kind(&reply)), Leaves::Fault) {
                     Err(relay_read_deadline())?;
                 }
@@ -1815,9 +1837,7 @@ impl DataService {
             }
         });
         let mut response = Response::new(replies);
-        if service_step::relay_witness_forwards(routed, wire_witness.is_some())
-            && let Some(witness) = wire_witness
-        {
+        if let Some(witness) = service_step::stream_witness(routed, wire_witness) {
             set_relay_witness(response.metadata_mut(), &witness)?;
         }
         Ok(response)

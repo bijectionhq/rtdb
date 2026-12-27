@@ -4149,6 +4149,7 @@
         "rtdb_adapter_server::data::service::service_step::relayed_page_database_matches": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::scan_permit_expired": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::single_witness": "rust/crates/adapter-server/src/data/service/service_step.rs",
+        "rtdb_adapter_server::data::service::service_step::stream_witness": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::submit_frame_matches_session": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::unary_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::unary_step::after_handoff": "rust/crates/adapter-server/src/data/service/unary_step.rs",
@@ -4409,6 +4410,7 @@
         "rtdb_adapter_server::protocol::read_step::may_leave": "rust/crates/adapter-server/src/protocol/read_step.rs",
         "rtdb_adapter_server::protocol::read_step::read_path": "rust/crates/adapter-server/src/protocol/read_step.rs",
         "rtdb_adapter_server::protocol::read_step::read_seat": "rust/crates/adapter-server/src/protocol/read_step.rs",
+        "rtdb_adapter_server::protocol::read_step::reader_bounds": "rust/crates/adapter-server/src/protocol/read_step.rs",
         "rtdb_adapter_server::protocol::read_step::relayed_cut": "rust/crates/adapter-server/src/protocol/read_step.rs",
         "rtdb_adapter_server::protocol::release::release_step::holds_release": "rust/crates/adapter-server/src/protocol/release_step.rs",
         "rtdb_adapter_server::protocol::release::release_step::taken": "rust/crates/adapter-server/src/protocol/release_step.rs",
@@ -4632,6 +4634,12 @@
           "find": "if fences || requested != actual",
           "replace": "if requested != actual"
         },
+        "a_final_read_hop_discloses_the_origin_witness": {
+          "function": "rtdb_adapter_server::data::service::service_step::stream_witness",
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "if relay_witness_forwards(routed, installed.is_some()) { installed } else { None }",
+          "replace": "if installed.is_some() { installed } else { None }"
+        },
         "a_foreign_hint_advances_home": {
           "function": "rtdb_adapter_server::cell::heads::route::page_step::may_advance_home",
           "file": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
@@ -4722,6 +4730,12 @@
           "file": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
           "find": "    every && !filtered\n}",
           "replace": "    every\n}"
+        },
+        "a_minimum_becomes_an_exact_certificate": {
+          "function": "rtdb_adapter_server::protocol::read_step::reader_bounds",
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "find": "ReadCut::AtLeast(position) => (None, Some(position)),",
+          "replace": "ReadCut::AtLeast(position) => (Some(position), None),"
         },
         "a_missing_signed_term_matches": {
           "function": "rtdb_adapter_server::cell::lifecycle::hosted_step::term_mismatch",
