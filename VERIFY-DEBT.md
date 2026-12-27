@@ -10763,3 +10763,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes the ref `refs/rtdb/evidence`: nothing publishes it, so Bijection can't yet assume these contracts from a signed record. Its `publication` replay and `absence_guard/owners.rs` stay in its repository until it drops them.
 - **tidy(derivation): custody of derived copies leaves `rtdb-typed` (2026-12-27, by reading).** `replication::custody` and its proved step are `rtdb_derivation::custody` now.
   Owes the build and tests of `rtdb-derivation`, `rtdb-typed` and `rtdb-typed-memory`, the area `w34_c06_steps`, the in-place controls of both crates and a regenerated `census.tsv`. `Cargo.lock` was edited by hand. Nothing was compiled, proved or run.
+- **refactor(index)!: a read guard leaves RTDB as one versioned token (2026-12-27, by reading).** `rtdb_index::guard_token::GuardToken` frames every sealed derived read, recorded answer and reaction layout.
+  Owes the build and tests of `rtdb-index`, `rtdb-unit-store`, `rtdb-database`, `rtdb-tx`, `rtdb-typed`, `rtdb-typed-memory` and `rtdb-adapter-server`, `rtdb-host --test noninterference`, and the shells `answer-guard` and `derived-read-footprint` with their mutants, whose patterns follow the new text. Nothing was compiled, proved or run.
+  Tokens of an earlier build do not open.

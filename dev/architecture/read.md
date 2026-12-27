@@ -769,6 +769,8 @@ Such a read serves a caller that presents nothing of it, as an old cut is read: 
 It carries the frame and the Exact seal of its cut only if `require_cut_evidence` is set, because they prove the position and not the answers.
 Every check of erasure, labels, epochs and the history window is the same as in another read.
 A typed mutation submits the opaque bytes through `Guard.witnessed`.
+Those bytes, and those of `Answer.recorded_answer`, are an encoded `GuardToken` (`rtdb_index::guard_token`): a format version and a sealed premise.
+Every issuer seals one and every opener refuses another version, so a caller holds no index section, summary or place range that it could read.
 The writer opens the seal and checks its scope, restore incarnation and retained cut at the ordered predecessor.
 It seeks the changed keys at the selected places, reconstructs the signed commits from the retained versions with the apply deriver, and uses the shared matcher to decide the guard.
 The guard admits each sign under the visibility of the version it names, including a retraction caused by a hidden replacement.

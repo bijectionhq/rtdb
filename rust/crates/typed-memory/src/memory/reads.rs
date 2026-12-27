@@ -247,7 +247,7 @@ impl MemoryDatabase {
     ) -> Result<AnswerObservation> {
         let (handle, body, recipe) = answer.record_parts()?;
         let sealer = TokenSealer::new(self.id);
-        let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();
+        let sealed = GuardToken::sealed(sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes()).encode();
         let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
         pending.push((handle, HeldAnswer { body, erasure: answer.erasure().clone() }));
         Ok(AnswerObservation { sealed, recipe })
@@ -351,7 +351,8 @@ impl MemoryDatabase {
             let Some(payload) = evidence.encode()? else {
                 return if matches!(query.shape, Shape::EmptyRange { .. }) { Err(DerivedReadToken::invalid()) } else { Ok(None) };
             };
-            TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
+            TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload)
+                .map(|sealed| Some(GuardToken::sealed(sealed.into_bytes()).encode()))
         }).collect::<Result<_>>()?;
         // A later page or fused component can fail or be cancelled before the caller gets any handles.
         let mut pending = Vec::new();

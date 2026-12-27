@@ -921,6 +921,7 @@ entity TypedRead {
     -- For a fixed point without expiry, a checked whole domain covering every put can conservatively reject an unchanged page.
     -- Its equality alone cannot redeem a witness under a different scope.
     -- A witnessed guard sends the sealed dependency unchanged.
+    -- A guard token states its format version before the sealed premise. A token of another version is refused as an invalid witness, and no caller reads or builds one.
     -- The unsharded decision authenticates it and judges ordered signed commits between its captured cut and the decision predecessor.
     -- A live Changes interest can redeem the same dependency for as long as its cut is retained.
     -- Its own effective read scope must match the seal at registration and renewal.

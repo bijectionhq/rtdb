@@ -45,9 +45,10 @@ message Guard {
     Unchanged unchanged = 1;
     // No row version visible at the decision satisfies the predicate.
     Predicate absent = 2;
-    // The opaque derived dependency returned by an index-served Read.
+    // The guard token returned by an index-served Read, passed back verbatim.
+    // RTDB alone issues and opens one: a caller neither decodes nor builds it.
     bytes witnessed = 3;
-    // The opaque recorded answer returned in Answer.recorded_answer.
+    // The guard token returned in Answer.recorded_answer, passed back verbatim.
     bytes answer = 4;
   }
   // Replay inputs paired with the recorded-answer handle.

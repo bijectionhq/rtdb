@@ -1033,7 +1033,7 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             "derived-read-footprint",
             "the shared witness opener authenticates before decoding either representation",
-            "let payload = open_read_token::<DerivedReadToken>(database, keys, token).await?;",
+            "let payload = open_read_token::<DerivedReadToken>(database, keys, GuardToken::open(token)?).await?;",
             ("let payload = token;",),
         )
         self.check_rejected_replacements(
@@ -6174,7 +6174,7 @@ class TransactionShellTests(ShellCase):
              "After::Row(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),",
              "After::Row(position) => compare(position),"),
             ("the recorder authenticates the answer-purpose seal before decoding evidence",
-             "tokens::open_read_token::<AnswerReadToken>(database, keys, sealed).await",
+             "tokens::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(sealed)?).await",
              "Ok(sealed)"),
             ("the recorder authenticates the answer-purpose seal before decoding evidence",
              "tokens::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await",

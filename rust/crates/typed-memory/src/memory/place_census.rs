@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, future::ready};
 
-use rtdb_index::{occupancy, read_token::{DerivedReadToken, TokenPayload, TokenSealer}, section::{EraseMask, IndexRead, Section}};
+use rtdb_index::{guard_token::GuardToken, occupancy, read_token::{DerivedReadToken, TokenPayload, TokenSealer}, section::{EraseMask, IndexRead, Section}};
 use rtdb_index_witness::witness::{PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence};
 use rtdb_value::{
     coord::{DatabaseId, Version},
@@ -79,7 +79,7 @@ impl MemoryDatabase {
             |cursor| ready(sealer.seal::<PageToken>(0, &self.key, &cursor.encode()).map(|seal| seal.into_bytes())),
             |evidence| ready(evidence.encode().and_then(|bytes| {
                 let bytes = bytes.ok_or_else(DerivedReadToken::invalid)?;
-                sealer.seal::<DerivedReadToken>(0, &self.key, &bytes).map(|seal| seal.into_bytes())
+                sealer.seal::<DerivedReadToken>(0, &self.key, &bytes).map(|seal| GuardToken::sealed(seal.into_bytes()).encode())
             })),
         ).await?;
         Ok(ObservedPage { page, order_time: self.order_time(), custody_edep: report.evidence().cover })

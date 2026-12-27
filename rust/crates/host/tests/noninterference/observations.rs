@@ -11,7 +11,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures::TryStreamExt;
 use prost::Message;
 use rtdb_adapter_api::{DataClient, data::v1 as data};
-use rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, TokenPayload, TokenSealer};
+use rtdb_index::{guard_token::GuardToken, read_token::{AnswerReadToken, AnswerRecipeToken, TokenPayload, TokenSealer}};
 use rtdb_native_api::grpc::NativeClient;
 use rtdb_wire::v1 as native;
 use tonic::{Code, Request, Status, metadata::MetadataMap, transport::Channel};
@@ -318,6 +318,9 @@ pub async fn data_read(
         match reply.outcome.as_mut().expect("Data.Read returns a page or typed refusal") {
             data::read_reply::Outcome::Page(page) => {
                 for answer in &mut page.answers {
+                    if !answer.recorded_answer.is_empty() {
+                        answer.recorded_answer = GuardToken::open(&answer.recorded_answer).expect("a guard token").to_vec().into();
+                    }
                     observe_answer_token::<AnswerReadToken>(&tokens, &mut answer.recorded_answer);
                     observe_answer_token::<AnswerRecipeToken>(&tokens, &mut answer.answer_recipe);
                 }

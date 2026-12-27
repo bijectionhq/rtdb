@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use {
-    rtdb_index::{read_token::{DerivedReadToken, TokenPayload, TokenSealer}, token_place::{lasts, of_reader}},
+    rtdb_index::{guard_token::GuardToken, read_token::{DerivedReadToken, TokenPayload, TokenSealer}, token_place::{lasts, of_reader}},
     rtdb_index_witness::witness::WitnessEvidence,
     rtdb_keys::tokens::{SealingTokenKey, TokenKeyMaterial, TokenKeyRing},
 };
@@ -231,7 +231,7 @@ where
     S: Clone + serde::Serialize + serde::de::DeserializeOwned,
     A: Clone + serde::Serialize + serde::de::DeserializeOwned,
 {
-    let payload = open_read_token::<DerivedReadToken>(database, keys, token).await?;
+    let payload = open_read_token::<DerivedReadToken>(database, keys, GuardToken::open(token)?).await?;
     WitnessEvidence::decode(&payload)
 }
 
@@ -353,8 +353,8 @@ async fn open_token<P: TokenPayload>(
 }
 
 impl TokenIssuer {
-    pub fn seal_derived_read(&self, evidence: &[u8]) -> Result<Vec<u8>> {
-        self.seal_read_token::<DerivedReadToken>(evidence)
+    pub fn seal_derived_read(&self, evidence: &[u8]) -> Result<GuardToken> {
+        self.seal_read_token::<DerivedReadToken>(evidence).map(GuardToken::sealed)
     }
 
     pub fn seal_read_token<P: TokenPayload>(&self, payload: &[u8]) -> Result<Vec<u8>> {
@@ -520,7 +520,7 @@ mod tests {
         let witness = WitnessEvidence::new(cut, 0, &ScopeFilter::Unrestricted, (),
             DerivedFootprint::summary(section, ranges, summary), Timestamp(13));
         let proof = issuer(database, Arc::clone(&ring)).await.unwrap()
-            .seal_derived_read(&witness.encode().unwrap().unwrap()).unwrap();
+            .seal_derived_read(&witness.encode().unwrap().unwrap()).unwrap().encode();
         assert_eq!(open_derived_witness(database, ring.as_ref(), &proof).await.unwrap(), witness);
         assert_eq!(open_derived_witness::<(), TotalWitness>(Uuid::from_u128(43), ring.as_ref(), &proof).await.unwrap_err().kind,
             DerivedReadToken::invalid().kind);

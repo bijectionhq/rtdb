@@ -260,9 +260,11 @@ pub enum Guard {
     Unchanged { predicate: Predicate, since: u64 },
     /// No row version visible at the predecessor satisfies `predicate`.
     Absent { predicate: Predicate },
-    /// An authenticated dependency of an earlier index-served read.
+    /// An authenticated dependency of an earlier index-served read: an encoded
+    /// [`GuardToken`](rtdb_index::guard_token::GuardToken), exactly as the read answered it.
     Witnessed { sealed: Vec<u8> },
-    /// An authenticated earlier answer, compared only when its dependency may have changed.
+    /// An authenticated earlier answer, compared only when its dependency may have changed. `sealed` is an
+    /// encoded [`GuardToken`](rtdb_index::guard_token::GuardToken) too.
     Answer { sealed: Vec<u8>, recipe: Vec<u8> },
     Global { record: GlobalRef, generation: Version },
 }

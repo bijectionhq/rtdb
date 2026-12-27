@@ -26,6 +26,7 @@ pub mod direction;
 pub mod encoding;
 pub mod errors;
 pub mod generation;
+pub mod guard_token;
 pub mod kept_total;
 pub mod lifecycle;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

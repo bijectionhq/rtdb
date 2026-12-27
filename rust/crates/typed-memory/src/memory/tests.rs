@@ -4919,7 +4919,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
     let broad = capture(&db, query);
     assert_eq!(broad.sealed.len(), narrow.sealed.len());
     assert_eq!(broad.recipe.len(), narrow.recipe.len());
-    let handle = TokenSealer::new(db.id).open::<AnswerReadToken>(0, &db.key, &broad.sealed).unwrap();
+    let handle = TokenSealer::new(db.id).open::<AnswerReadToken>(0, &db.key, GuardToken::open(&broad.sealed).unwrap()).unwrap();
     assert_eq!(handle.len(), AnswerHandle::WIDTH);
     assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].body.len() > 16 * 1024);
     let live = db.open_recorded_answer(&broad.sealed, &broad.recipe, &BTreeSet::new()).unwrap();
@@ -7110,7 +7110,7 @@ fn journaled_observations_require_the_issuing_head_and_an_intact_record() {
     assert!(recovered.answers.lock().unwrap().is_empty());
     recovered.restore_journal_answers(&record).unwrap();
     let guard = page.recorded_answers.into_iter().next().flatten().unwrap();
-    let sealed = TokenSealer::new(recovered.id).open::<AnswerReadToken>(0, &recovered.key, &guard.sealed).unwrap();
+    let sealed = TokenSealer::new(recovered.id).open::<AnswerReadToken>(0, &recovered.key, GuardToken::open(&guard.sealed).unwrap()).unwrap();
     assert!(recovered.answers.lock().unwrap().contains_key(&AnswerHandle::from_bytes(&sealed).unwrap()));
     apply(&mut recovered, 2, vec![put(1, "one", b"unit/one")]);
     assert!(recovered.restore_journal_answers(&record).is_err());

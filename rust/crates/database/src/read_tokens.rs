@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use {
     rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing},
+    rtdb_index::guard_token::GuardToken,
     rtdb_index::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, SectionCursorToken, TokenPayload},
 };
 use rtdb_index_witness::witness::WitnessEvidence;
@@ -152,7 +153,7 @@ impl ReadTokens {
     }
 
     /// Seal the finest cover that fits. The entire place scope is the last fallback.
-    pub async fn seal_witness(&self, evidence: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> Result<Option<Vec<u8>>> {
+    pub async fn seal_witness(&self, evidence: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> Result<Option<GuardToken>> {
         if !self.is_own(evidence.cut().basis.database_id()) {
             return Err(DerivedReadToken::invalid());
         }
@@ -175,7 +176,7 @@ impl ReadTokens {
         &self, token: &[u8], recipe: Option<&[u8]>, head: &crate::serving::AdapterWitnessHead, scope: &ScopeFilter,
         charge: &mut rtdb_budget::memory::MemoryReservation,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<Filter>)> {
-        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), token).await?;
+        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(token)?).await?;
         let handle = AnswerHandle::from_bytes(&address)?;
         let body = self.answers.redeem(handle).await?;
         charge.extend(body.len().saturating_mul(4))?;
@@ -197,7 +198,7 @@ impl ReadTokens {
     pub(crate) async fn open_count_answer(
         &self, request: &rtdb_typed::count_contributors::Request, budget: &mut impl rtdb_typed::read::Admission,
     ) -> Result<RecordedAnswer> {
-        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), &request.handle).await?;
+        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(&request.handle)?).await?;
         let handle = AnswerHandle::from_bytes(&address)?;
         let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &request.answer_recipe).await?;
         let retained = self.answers.redeem(handle).await?;
@@ -229,7 +230,7 @@ impl ReadTokens {
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let recipe = issuer.seal_read_token::<AnswerRecipeToken>(&recipe)?;
         self.answers.home.hold(admission, handle, body).await?;
-        let sealed = issuer.seal_read_token::<AnswerReadToken>(&handle.to_bytes())?;
+        let sealed = GuardToken::sealed(issuer.seal_read_token::<AnswerReadToken>(&handle.to_bytes())?).encode();
         issuer.check_readable().await?;
         Ok(AnswerObservation { sealed, recipe })
     }

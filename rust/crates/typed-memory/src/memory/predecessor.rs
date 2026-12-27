@@ -700,8 +700,9 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> {
         let codec = TokenSealer::new(self.db.id);
-        if codec.generation::<LayoutToken>(sealed).is_ok() {
-            return self.layout_witness_conflict(&codec, sealed);
+        let layout = GuardToken::open(sealed).map_err(|_| WitnessError::Invalid)?;
+        if codec.generation::<LayoutToken>(layout).is_ok() {
+            return self.layout_witness_conflict(&codec, layout);
         }
         let witness = self.db.open_witness(sealed).map_err(|_| WitnessError::Invalid)?;
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;

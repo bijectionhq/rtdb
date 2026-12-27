@@ -915,7 +915,7 @@ impl ReadCall {
                             ) =>
                         {
                             let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
-                            tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?
+                            tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?.map(|token| token.encode())
                         }
                         _ => None,
                     };

@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Deref, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
-use rtdb_index::read_token::TokenSealer;
+use rtdb_index::{guard_token::GuardToken, read_token::TokenSealer};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress, Slot, Slots, armings::snapshot_armings, continued_slots, ended_slot::{Slice, has_ended}, reconcile_restored_slots, restored_wake::may_have_consumed};
 use rtdb_value::{
     coord::{DatabaseId, Version},
@@ -143,7 +143,7 @@ impl MemoryDatabase {
         let witness = LayoutWitness {
             incarnation: self.state.incarnation, observed: cut.basis.version(), principal, id, layout,
         };
-        let witness = TokenSealer::new(self.id).seal::<LayoutToken>(0, &self.key, &witness.encode())?.into_bytes();
+        let witness = GuardToken::sealed(TokenSealer::new(self.id).seal::<LayoutToken>(0, &self.key, &witness.encode())?.into_bytes()).encode();
         Ok(LayoutRead { cut, layout, witness })
     }
 

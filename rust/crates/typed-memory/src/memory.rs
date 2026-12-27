@@ -48,7 +48,7 @@ use rtdb_typed::{
     total_basis::TotalBasis,
 };
 
-use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer}, section::{HeadSection, IndexDelta, Section, SectionKey}};
+use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, guard_token::GuardToken, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer}, section::{HeadSection, IndexDelta, Section, SectionKey}};
 use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::{DerivedMatcher, KeptCount, ReadPlaces, SummaryClock, WitnessEvidence}};
 
 #[macro_use]
@@ -2548,7 +2548,7 @@ impl MemoryDatabase {
     ) -> Result<RegisteredWitness> {
         self.require_ordinary_history()?;
         let sealer = TokenSealer::new(self.id);
-        let address = sealer.open::<AnswerReadToken>(0, &self.key, sealed)?;
+        let address = sealer.open::<AnswerReadToken>(0, &self.key, GuardToken::open(sealed)?)?;
         let handle = AnswerHandle::from_bytes(&address)?;
         let recipe = recipe.map(|recipe| sealer.open::<AnswerRecipeToken>(0, &self.key, recipe)).transpose()?;
         let ledger = self.erasures.lock().expect("memory erase ledger");
@@ -2574,7 +2574,7 @@ impl MemoryDatabase {
 
     fn open_recorded_answer(&self, sealed: &[u8], recipe: &[u8], erased: &BTreeSet<KeyId>) -> Result<RecordedAnswer> {
         let sealer = TokenSealer::new(self.id);
-        let address = sealer.open::<AnswerReadToken>(0, &self.key, sealed)?;
+        let address = sealer.open::<AnswerReadToken>(0, &self.key, GuardToken::open(sealed)?)?;
         let handle = AnswerHandle::from_bytes(&address)?;
         let recipe = sealer.open::<AnswerRecipeToken>(0, &self.key, recipe)?;
         self.retained(handle.position).map_err(|_| AnswerReadToken::invalid())?;
@@ -2614,7 +2614,7 @@ impl MemoryDatabase {
     }
 
     fn open_witness(&self, sealed: &[u8]) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
-        let payload = TokenSealer::new(self.id).open::<DerivedReadToken>(0, &self.key, sealed)?;
+        let payload = TokenSealer::new(self.id).open::<DerivedReadToken>(0, &self.key, GuardToken::open(sealed)?)?;
         WitnessEvidence::decode(&payload)
     }
 

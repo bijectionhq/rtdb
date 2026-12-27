@@ -152,8 +152,8 @@ pub async fn open_adapter_answer(
     database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
     answers: &dyn AnswerHolds, sealed: &[u8], recipe: &[u8],
 ) -> Result<rtdb_typed::recorded_answer::RecordedAnswer> {
-    use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken};
-    let address = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerReadToken>(database, keys, sealed).await?;
+    use rtdb_index::{guard_token::GuardToken, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken}};
+    let address = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(sealed)?).await?;
     let handle = AnswerHandle::from_bytes(&address)?;
     let recipe = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await?;
     let held = answers.redeem(handle).await?;
