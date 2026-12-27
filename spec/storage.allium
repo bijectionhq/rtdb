@@ -148,6 +148,12 @@
 -- Checkpointing increments the generation without consuming a turn and retires all covered objects before acknowledging.
 -- An attachment decision must fit alongside the separate bound on the resulting full checkpoint and its framing.
 -- An uncertain attachment returns the keeper expectation for settlement after complete replay. Physical settlement cannot release a host reply.
+-- Derivation custody binds a source birth and one immutable output birth before publication.
+-- A locator is exclusive until a move or a release. A move requires the former locator and identical birth.
+-- Neither an empty image, a different birth nor a generation below the observed generation discharges a visit.
+-- A change to the cut or linked closure ledger invalidates live acknowledgements. Terminal evidence survives.
+-- Only the terminal evidence held for that exact birth permits release. A failed visit advances the fair cursor.
+-- The cursor and yield to ordinary work survive reopening, including after a one-step interrupted sweep.
 -- An uncertain publication stops the attachment until reopening. An unselected staging file cannot advance its state.
 -- Logkeeper classifies each physical append or replacement as held, refused or unknown independently of earlier attempts, on real and simulated media.
 -- RTDB preserves the exact installation, incarnation, position and digest for settlement after recovery, including when a held reply could not be delivered.

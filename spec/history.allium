@@ -1946,6 +1946,9 @@ invariant AlignedBirth {
 -- It returns the exact displaced head observed under that borrow.
 -- A retained copy belongs to that source even if an inherited erase moved the suspended member beyond its original fence.
 -- The local rewind marker takes its position and logical commit stamp from that source.
+-- Replaying the original order requires cap <= fence <= source and equality of the two readings at the same cap and fence.
+-- An unchanged order has cap = source and no marker. Otherwise the marker is exactly source + 1 without wrap.
+-- Rewind alone advances the writer epoch and advances it exactly once without wrap.
 -- Recovery binds the live or retired copy to the exact source and compares the surviving marker with its derived position and stamp.
 -- A terminal split seals the published current head only after every child is distinct, live, directly forked at the named source and has the committed filter.
 -- Only attached forks qualify. A pending preparation, direct member, retired identity or terminal fork cannot qualify, even with a matching host receipt.
@@ -1985,6 +1988,10 @@ invariant AlignedBirth {
 -- Reopening requires the owner's exact selected cursor.
 -- A signed-weight correction advances one release or fails without changing the prior population.
 -- An overflow, underflow, regression or scope change cannot install a partial correction.
+-- A durable projected population binds its key interpretation and its exact relation selection to the source tip.
+-- A revalidated current tip needs no rewrite. Each source step, even a silent one, contributes one ordered correction.
+-- Bounded pages stage a single target checkpoint. No intermediate answer or partial page can become the restart point.
+-- Invalidated or collected inputs require retirement against the original source before a new baseline. A replaced source confers no such authority.
 
 -- A retained-place export admits every page at one exact basis under one place grant.
 -- An ordered selection names distinct table and place pairs. Every before and after image belongs to one pair.

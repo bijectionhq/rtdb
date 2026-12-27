@@ -1082,6 +1082,86 @@ mod tests {
     }
 
     #[test]
+    fn population_refusal_retries_the_whole_suffix_after_restart() -> io::Result<()> {
+        use crate::durable::{
+            decisions::AttachmentJournal, population::{Failure, Input, Projection, Selection, maintain},
+            transitions as source,
+        };
+        use rtdb_typed::{model::PLACE, submit::PutRow};
+        use rtdb_value::labels::Visibility;
+
+        struct Count;
+        impl Projection for Count {
+            type Key = [u8; 32];
+            type State = (i64, usize);
+            type Output = Self::State;
+            type Error = Failure;
+            fn project(&self, row: &source::Record) -> Result<Self::Key, Failure> { Ok(row.key) }
+            fn fold(&self, state: &mut Self::State, input: Input<Self::Key>) -> Result<(), Failure> {
+                let weights = match input {
+                    Input::Seed(rows) => rows,
+                    Input::Correction(rows) => { state.1 += 1; rows }
+                };
+                state.0 += weights.values().sum::<i64>();
+                Ok(())
+            }
+            fn result(&self, state: Self::State) -> Result<Self::Output, Failure> { Ok(state) }
+        }
+
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&path)?;
+        let source_dir = || rtdb_embedded::Directory::new(path.join("source"));
+        let view_dir = || rtdb_embedded::Directory::new(path.join("view"));
+        let mut db = LocalDatabase::create(source_dir(), ID, KEY)?;
+        let mut journal = AttachmentJournal::create(view_dir(), [31; 16], [41; 32], &[])?;
+        let mut schema = request();
+        let Some(Mutation::Define(def)) = schema.ops.pop() else { unreachable!() };
+        let table = def.table.clone();
+        schema.ops.push(Mutation::DefineGoverned { def, visibility: Visibility { column: PLACE.into() } });
+        let access = DecisionVisibility::unrestricted();
+        assert!(matches!(db.submit(&schema, [4; 32], &access, Timestamp(1))?, Ok(Evidence::Applied { .. })));
+        let plan = |cut, limit| Selection {
+            cut, scope: b"count/1", relations: vec![source::relation(&table, b"one")],
+            max_keys: std::num::NonZeroUsize::new(limit).unwrap(),
+        };
+        let first = complete(maintain(&db, plan(db.current_cut()?, 1), &Count, &mut journal, None,
+            |tip, state| { assert_eq!(state, (0, 0)); Ok(tip.clone()) })).unwrap();
+        let generation = journal.generation();
+        for (tag, place) in [(2, b"two"), (3, b"one"), (4, b"one")] {
+            let put = Mutation::Put {
+                table: table.clone(),
+                row: PutRow {
+                    bound_debits: Default::default(), id: vec![tag], place: place.to_vec(),
+                    units: std::collections::BTreeSet::from([vec![tag]]), valid_from: None, valid_to: None,
+                    expires: None, columns: Default::default(),
+                },
+            };
+            let body = Submit { retry_key: retry_key(tag), ops: vec![put], ..request() };
+            assert!(matches!(db.submit(&body, [4; 32], &access, Timestamp(tag.into()))?, Ok(Evidence::Applied { .. })));
+        }
+        assert!(matches!(complete(maintain(&db, plan(db.current_cut()?, 1), &Count, &mut journal,
+            Some(&first), |_, _| -> Result<(), Failure> { panic!("released a partial count") })), Err(Failure::Budget)));
+        assert_eq!(journal.generation(), generation);
+        drop(journal);
+        drop(db);
+
+        let db = LocalDatabase::open(source_dir(), ID, KEY, || Timestamp(5))?;
+        let mut journal = AttachmentJournal::open(view_dir(), [31; 16], [41; 32])?;
+        let second = complete(maintain(&db, plan(db.current_cut()?, 2), &Count, &mut journal, Some(&first),
+            |tip, state| {
+                assert_eq!(state, (2, 3)); // includes the unselected turn
+                Ok(tip.clone())
+            })).unwrap();
+        let generation = journal.generation();
+        complete(maintain(&db, plan(db.current_cut()?, 2), &Count, &mut journal, Some(&second),
+            |tip, state| { assert_eq!(tip, &second); assert_eq!(state, (2, 0)); Ok(()) })).unwrap();
+        assert_eq!(journal.generation(), generation);
+        drop(journal);
+        drop(db);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
     fn archive_requires_exact_predecessor_and_keeps_empty_steps_after_restart() -> io::Result<()> {
         use crate::durable::transitions::{self as source, Edit};
         use crate::durable::{decisions::AttachmentJournal, derivation::{self, Registration}};

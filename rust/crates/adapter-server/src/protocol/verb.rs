@@ -30,6 +30,7 @@ macro_rules! verbs {
 verbs! {
     ReadFences,
     OwnerCounterPage,
+    ObserveTransitions,
     ReadGlobalGenerations,
     SubscribeGlobalChanges,
     ListFenceEnrollments,

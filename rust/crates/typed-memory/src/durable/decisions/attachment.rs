@@ -96,6 +96,10 @@ impl AttachmentJournal {
         require!(!matches!(self.lease, Lease::Stopped), "reopen stopped attachment");
         Ok(self.storage.root().1.split_at(HEADER).1)
     }
+    /// The keeper chooses this birth independently of name, key and directory.
+    /// A journal taken over or moved keeps it. A newly created one does not.
+    pub fn incarnation(&self) -> [u8; 16] { self.storage.incarnation() }
+
     pub fn generation(&self) -> u64 { self.generation }
     pub fn through(&self) -> u64 { self.storage.root().0 }
     pub fn records(&self) -> u64 { attachment_step::suffix(self.through(), self.storage.end()) }

@@ -10,6 +10,7 @@ mod family_member;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_wait;
 mod owner_counters;
+mod observations;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod role;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

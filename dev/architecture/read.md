@@ -11,6 +11,39 @@ An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## Private transition observations
+
+The [typed observation engine](../../rust/crates/typed/src/replication/observation.rs) owns baseline, continuation and erasure reconciliation.
+A custody owner names one to 256 distinct application table and place pairs.
+The engine sorts them and uses a separate place grant for every row query.
+Each source tip binds the database, writer, birth when known, exact ancestry, selection, catalog, position, time and the units of retained images.
+An owner replacing its population carries dependencies from older images that still exist in its custody.
+A tip is a private checkpoint and grants no read authority.
+The owner must keep its own accepted checkpoint and prevent rollback or substitution.
+
+A continuation opens the predecessor before returning a heartbeat or suggesting a shorter interval.
+Changes include both images of a replacement, a full catalog on change and a turn even at positions with no selected edits.
+Collection, invalidation, replacement and budget exhaustion have distinct outcomes.
+Reconciliation intersects the caller's dependencies with the admitted closure, including retired unit runs.
+It may outlive collection when the durable birth matches.
+A missing required opening or unresolved ledger lookup refuses the request.
+
+The [embedded adapter](../../rust/crates/typed-memory/src/durable/transitions.rs) keeps the owner guard through publication and may narrow comparison to changed addresses.
+The [hosted writer](../../rust/crates/database/src/serving/observations.rs) compares bounded pages from one admitted head and carries the ordinary read delivery guard.
+The hosted Data.ObserveTransitions call requires a writer epoch and an exact birth capability with unrestricted Read, ReadProtected and Export rights.
+The signed access must permit shape and export.
+The pool signs the complete request including a fresh 32-byte client challenge and the exact answer bytes.
+Verify against the admitted cell, pool and signer activation before decoding.
+This statement authenticates what the serving pool said.
+It does not prove execution against an independent copy of the log.
+
+The wire carries bounded JSON request and answer values, with at most 2 MiB each.
+A hosted request allows 64 turns, 1,024 catalog or row page reads and 256 KiB for selected images and catalog changes.
+Larger requests can require a narrower selection or an earlier target.
+The hosted reader requires Home frame openings and a place-governed table without partition placement.
+Inherited cuts, unavailable exact frames, placed streams, instant series and expiring tables are outside this path.
+The [differential scenario](../../rust/crates/host/tests/typed_engine_equivalence.rs) compares a seated writer with the embedded reader, including erasure after a suffix.
+
 ## Embedded relational statements
 
 [Statement](../../rust/crates/typed-memory/src/memory/relations.rs) owns a passive execution over a borrowed database head with an explicit authorized set of places.

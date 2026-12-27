@@ -490,6 +490,14 @@ A rewind checks the cap, deadlines and marker before registering the optional co
 The copy starts from the old head and appears in the same intake epoch as the marker.
 The caller holds the exclusive turn through publication of the directory, receipt and any host evidence.
 
+On recovery, [retained restore admission](../../rust/crates/typed/src/suspension/recovery.rs)
+uses the same order and marker rules as writer reconstruction.
+The cap cannot exceed the suspension fence and the displaced head cannot precede it.
+A cap at the fence must carry the same reading. An inherited erase can put the displaced head beyond the fence.
+Only a rewind has a marker, immediately after that head even when the fence is older.
+It advances the writer epoch once. Neither position nor epoch may wrap.
+The host authenticates the fence, writer, successor and any requested copy identity.
+
 The host owns naming, token keys, suspension, custody, reservation evidence and the retention tier.
 RTDB checks the closing head and physical parentage before sealing the writer.
 `Families::seal_split` requires a published writer and accepts live forks both before and after attachment.
@@ -540,6 +548,25 @@ The directory image alone contains no engine history.
 The memory snapshot file format for an individual engine and the local WAL directory remain single-database formats.
 For atomic local persistence use the [family journal](storage.md#local-durable-families) under one directory lock.
 Its publication does not span machines.
+
+## Maintaining a projection across local restarts
+
+[Population maintenance](../../rust/crates/typed-memory/src/durable/population.rs)
+accepts a trusted local source, a private attachment journal and a projection.
+The caller supplies the authorized relations, exact current cut, key count limit and a scope
+that changes with the key codec, grant or program. Only the source tip and the scoped
+[contribution image](../../rust/crates/typed/src/replication/population.rs) survive a restart.
+The reducer starts afresh after the source admits the predecessor. Each subsequent turn
+supplies consolidated signed weights, including an empty correction for a silent step.
+
+The caller retains the expected tip independently. A current tip replays the answer without
+rewriting the journal. Otherwise RTDB narrows oversized suffixes to complete pages, folds them
+in order and checkpoints once at the target. An indivisible oversized turn or failed fold
+leaves the old checkpoint selected. An invalidation or collected prefix requires retirement
+under the original authority. A different writer cannot authorize that retirement.
+The final source guard covers the release callback. A callback failure after publication
+does not undo the checkpoint. The host owns delivery retries, dormant journal reconciliation
+and custody of the journal, keys and external copies.
 
 ## Reading pool history
 

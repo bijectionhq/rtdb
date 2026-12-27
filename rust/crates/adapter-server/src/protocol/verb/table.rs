@@ -14,6 +14,7 @@ use vstd::prelude::*;
 pub enum Verb {
     ReadFences,
     OwnerCounterPage,
+    ObserveTransitions,
     ReadGlobalGenerations,
     SubscribeGlobalChanges,
     ListFenceEnrollments,
@@ -138,7 +139,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateInstallation
         | Verb::DeleteInstallation => Work::ChangesByOrder,
-        Verb::ReadFences | Verb::OwnerCounterPage | Verb::ReadGlobalGenerations | Verb::SubscribeGlobalChanges
+        Verb::ReadFences | Verb::OwnerCounterPage | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::SubscribeGlobalChanges
         | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::PlanJoinOrder | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
         | Verb::WatchIndexCoverage | Verb::Place | Verb::PlaceCensus | Verb::Changes | Verb::SealedChanges

@@ -266,6 +266,7 @@ pub(crate) fn key_claim(keyed: bool, sent: bool) -> KeyClaim {
 pub(crate) enum WriterRead {
     ReadFences,
     OwnerCounterPage,
+    ObserveTransitions,
     ReadGlobalGenerations,
     WatchIndexCoverage,
     LookupReactionLane,
@@ -278,6 +279,7 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
     match read {
         WriterRead::ReadFences => Verb::ReadFences,
         WriterRead::OwnerCounterPage => Verb::OwnerCounterPage,
+        WriterRead::ObserveTransitions => Verb::ObserveTransitions,
         WriterRead::ReadGlobalGenerations => Verb::ReadGlobalGenerations,
         WriterRead::WatchIndexCoverage => Verb::WatchIndexCoverage,
         WriterRead::LookupReactionLane => Verb::LookupReactionLane,
@@ -291,7 +293,7 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
 pub(crate) fn needs_witness(verb: Verb) -> bool {
     match verb {
         Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage
-        | Verb::ReadGlobalGenerations | Verb::WatchIndexCoverage | Verb::LookupReactionLane
+        | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::WatchIndexCoverage | Verb::LookupReactionLane
         | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,
         Verb::SubscribeGlobalChanges | Verb::ListFenceEnrollments | Verb::SwapFenceLineage | Verb::ReadFenceActor
         | Verb::ReadIndex | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage
@@ -422,7 +424,7 @@ mod tests {
     #[test]
     fn a_writer_read_has_the_verb_of_its_name() {
         for read in [
-            WriterRead::ReadFences, WriterRead::OwnerCounterPage, WriterRead::ReadGlobalGenerations, WriterRead::WatchIndexCoverage,
+            WriterRead::ReadFences, WriterRead::OwnerCounterPage, WriterRead::ReadGlobalGenerations, WriterRead::ObserveTransitions, WriterRead::WatchIndexCoverage,
             WriterRead::LookupReactionLane, WriterRead::LookupReactionLayout, WriterRead::ReadRecoveryCertificate,
         ] {
             assert_eq!(format!("{read:?}"), format!("{:?}", writer_read_verb(read)));

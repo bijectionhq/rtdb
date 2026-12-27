@@ -105,30 +105,75 @@ pub fn reconcile(
     }).map_err(|reason| CommitError::Refused(io::Error::other(reason)))?
 }
 
-/// A durable set of obligations for one source. Routes are opaque to RTDB.
-/// Register before the first publication. A crash can leave an outstanding
-/// obligation, never an unregistered copy. Neither opening nor enumerating
-/// a registry asserts that any copy was retired.
+pub use rtdb_typed::replication::custody::{Obligation, Phase, RegistrationId};
+use rtdb_typed::replication::custody::Inventory;
+use sha2::{Digest as _, Sha256};
+
+/// A fact about an opened destination. Journal births come from the keeper.
+/// For external objects the trusted host authenticates the permanent object id.
+#[derive(Clone, Copy, Debug)]
+pub struct Destination {
+    id: RegistrationId,
+    generation: u64,
+    populated: bool,
+    head: [u8; 32],
+}
+
+impl Destination {
+    pub fn attachment(journal: &AttachmentJournal) -> io::Result<Self> {
+        if journal.records() != 0 { return Err(invalid()); }
+        Ok(Self {
+            id: Sha256::new_with_prefix(b"rtdb/attachment/v1").chain_update(journal.incarnation()).finalize().into(),
+            generation: journal.generation(), head: Sha256::digest(journal.root()?).into(),
+            populated: !journal.root()?.is_empty(),
+        })
+    }
+
+    pub fn external(birth: [u8; 32], revision: u64, head: [u8; 32]) -> Self {
+        Self {
+            id: Sha256::new_with_prefix(b"rtdb/external/v1").chain_update(birth).finalize().into(),
+            generation: revision, head, populated: revision != 0,
+        }
+    }
+
+    pub fn id(self) -> RegistrationId { self.id }
+
+    pub fn admits(self, id: RegistrationId, entry: &Obligation) -> bool {
+        self.id == id && self.generation >= entry.generation
+            && (self.generation > entry.generation || self.head == entry.head)
+            && (self.populated || matches!(entry.phase, Phase::Bound))
+    }
+
+    pub fn live(self) -> Visit { Visit { destination: self, terminal: None } }
+
+    /// The custodian has verified a terminal checkpoint or signed handoff.
+    pub fn retired(self, evidence: [u8; 32]) -> Visit {
+        Visit { destination: self, terminal: Some(evidence) }
+    }
+}
+
+pub struct Visit {
+    destination: Destination,
+    terminal: Option<[u8; 32]>,
+}
+
 pub struct Registry {
     journal: AttachmentJournal,
 }
 
-pub type RegistrationId = [u8; 32];
+const INDEX: &[u8; 8] = b"RTDBIDX2";
+const INDEX_LIMIT: u64 = 8 << 20;
+const MAX_ROUTES: usize = 4096;
 
-type Identity = ([u8; 16], [u8; 32], [u8; 16]);
-type Routes = std::collections::BTreeMap<RegistrationId, (Vec<u8>, Option<u64>)>;
-type Index = (Identity, Routes, [u8; 32]);
-
-#[derive(Clone)]
-pub struct Obligation {
-    pub route: Vec<u8>,
-    /// None means publication or reconciliation may be incomplete.
-    /// A successful visit describes this cut only, never a future erase.
-    pub reconciled_at: Option<u64>,
+#[derive(Default, Debug)]
+pub struct Progress {
+    pub at: u64,
+    pub visited: usize,
+    pub pending: usize,
+    pub failed: Vec<RegistrationId>,
 }
 
-const INDEX: &[u8; 8] = b"RTDBIDX1";
-const INDEX_LIMIT: u64 = 8 << 20;
+fn refused() -> CommitError { CommitError::Refused(invalid()) }
 
 impl Registry {
     pub fn from_journal(journal: AttachmentJournal) -> io::Result<Self> {
@@ -138,111 +183,163 @@ impl Registry {
         Ok(registry)
     }
 
-    fn index(&self) -> io::Result<Option<Index>> {
+    pub fn incarnation(&self) -> [u8; 16] { self.journal.incarnation() }
+
+    pub fn is_empty(&self) -> io::Result<bool> { Ok(self.journal.root()?.is_empty()) }
+
+    fn index(&self) -> io::Result<Option<Inventory>> {
         let root = self.journal.root()?;
         if root.is_empty() { return Ok(None); }
         let body = root.strip_prefix(INDEX).ok_or_else(invalid)?;
-        codec().with_limit(INDEX_LIMIT).deserialize(body).map(Some).map_err(|_| invalid())
+        let index: Inventory = codec().with_limit(INDEX_LIMIT).deserialize(body).map_err(|_| invalid())?;
+        let mut locators = std::collections::BTreeSet::new();
+        if index.entries.len() > MAX_ROUTES || index.entries.values().any(|e|
+            e.route.is_empty() || e.route.len() > 16384 || !locators.insert(e.locator)
+        ) { return Err(invalid()); }
+        Ok(Some(index))
     }
 
-    fn admitted(&self, source: &dyn Source) -> io::Result<(Index, u64, Option<super::AnswerGuard>)> {
+    fn admitted(&self, source: &dyn Source) -> io::Result<(Inventory, u64, Option<super::AnswerGuard>)> {
         let db = source.snapshot()?;
         let (cut, guard) = source.guard_cut()?;
+        if cut != db.cut() { return Err(invalid()); }
         let database = cut.basis.database_id();
         let writer = db.local_writer().public;
         let incarnation = source.incarnation().ok_or_else(invalid)?;
-        if cut != db.cut() { return Err(invalid()); }
-        let identity = (database, writer, incarnation);
-        // A linked erase can change this member's ledger without changing
-        // its position. An earlier visit must not settle that new obligation.
-        use sha2::{Digest as _, Sha256};
+        let at = cut.basis.position();
+        // A linked erase can change this member's ledger without a local write.
         let mut stamp = Sha256::new_with_prefix(b"rtdb/derivation/coverage/v1");
-        stamp.update(cut.basis.position().to_be_bytes());
+        stamp.update(at.to_be_bytes());
         for unit in db.transition_closures() { stamp.update(unit); }
-        let stamp = stamp.finalize().into();
-        let mut index = self.index()?.unwrap_or_else(|| (identity, Routes::new(), stamp));
-        if index.0 != identity { return Err(invalid()); }
-        if index.2 != stamp {
-            for (_, checked) in index.1.values_mut() { *checked = None; }
-            index.2 = stamp;
+        let coverage = stamp.finalize().into();
+        let mut index = self.index()?.unwrap_or_else(|| Inventory {
+            database, writer, incarnation, coverage, entries: Default::default(), after: None, yield_to_host: false,
+        });
+        if index.database != database || index.writer != writer || index.incarnation != incarnation {
+            return Err(invalid());
         }
-        Ok((index, cut.basis.position(), guard))
+        if index.coverage != coverage {
+            for entry in index.entries.values_mut() {
+                if !matches!(entry.phase, Phase::Retired { .. }) { entry.reconciled_at = None; }
+            }
+            index.coverage = coverage;
+        }
+        Ok((index, at, guard))
     }
 
-    fn save(&mut self, index: &Index) -> Result<(), CommitError> {
+    fn save(&mut self, index: &Inventory) -> Result<(), CommitError> {
         let mut bytes = INDEX.to_vec();
-        codec().with_limit(INDEX_LIMIT).serialize_into(&mut bytes, index)
-            .map_err(|_| CommitError::Refused(invalid()))?;
+        codec().with_limit(INDEX_LIMIT).serialize_into(&mut bytes, index).map_err(|_| refused())?;
+        if bytes.len() > INDEX_LIMIT as usize { return Err(refused()); }
         self.journal.checkpoint(&bytes)?;
         Ok(())
     }
 
-    pub fn register(
-        &mut self, source: &dyn Source, id: RegistrationId, route: Vec<u8>,
+    /// An empty attachment or a reserved external identity binds before the
+    /// first write. Each new publication clears an earlier acknowledgement.
+    /// A move requires the original birth and the old locator as a fence.
+    pub fn bind(
+        &mut self, source: &dyn Source, target: Destination, locator: [u8; 32],
+        route: Vec<u8>, moved_from: Option<[u8; 32]>,
     ) -> Result<(), CommitError> {
         let (mut index, _, _guard) = self.admitted(source).map_err(CommitError::Refused)?;
-        if route.is_empty() || route.len() > 16384 { return Err(CommitError::Refused(invalid())); }
-        if let Some(known) = index.1.get(&id) {
-            if known.0 != route { return Err(CommitError::Refused(invalid())); }
-            if known.1.is_none() { return Ok(()); }
-        } else if index.1.len() >= 4096 {
-            return Err(CommitError::Refused(invalid()));
+        if route.is_empty() || route.len() > 16384 || index.entries.iter().any(|(id, entry)|
+            *id != target.id && entry.locator == locator
+        ) { return Err(refused()); }
+        match index.entries.get(&target.id) {
+            Some(old) if target.admits(target.id, old) && !matches!(old.phase, Phase::Retired { .. })
+                && match moved_from {
+                    Some(previous) => previous == old.locator && previous != locator,
+                    None => old.locator == locator && old.route == route,
+                } => {}
+            None if index.entries.len() < MAX_ROUTES && moved_from.is_none() && !target.populated => {}
+            _ => return Err(refused()),
         }
-        index.1.insert(id, (route, None));
+        index.entries.insert(target.id, Obligation {
+            locator, route, generation: target.generation, head: target.head, reconciled_at: None,
+            phase: if target.populated { Phase::Published } else { Phase::Bound },
+        });
+        self.save(&index)
+    }
+
+    /// Fence a published head before delivering its result. A publication
+    /// does not by itself discharge the source closure obligation.
+    pub fn published(&mut self, source: &dyn Source, target: Destination) -> Result<(), CommitError> {
+        let (mut index, _, _guard) = self.admitted(source).map_err(CommitError::Refused)?;
+        let entry = index.entries.get_mut(&target.id).ok_or_else(refused)?;
+        if !target.populated || !target.admits(target.id, entry) || matches!(entry.phase, Phase::Retired { .. }) {
+            return Err(refused());
+        }
+        entry.phase = Phase::Published;
+        entry.generation = target.generation;
+        entry.head = target.head;
+        entry.reconciled_at = None;
         self.save(&index)
     }
 
     pub fn obligations(
         &self, source: &dyn Source,
     ) -> io::Result<std::collections::BTreeMap<RegistrationId, Obligation>> {
-        let (index, _, _guard) = self.admitted(source)?;
-        Ok(index.1.into_iter().map(|(id, (route, reconciled_at))| {
-            (id, Obligation { route, reconciled_at })
-        }).collect())
+        Ok(self.admitted(source)?.0.entries)
     }
 
-    /// The host owns the meaning of each route and what constitutes a
-    /// successful custody action. Visit every route even after a failure.
-    /// After an uncertain publication, replay the idempotent visits.
-    pub fn reconcile_all<E>(
-        &mut self, source: &dyn Source, mut visit: impl FnMut(RegistrationId, &[u8]) -> Result<(), E>,
-    ) -> Result<(u64, std::collections::BTreeMap<RegistrationId, E>), CommitError> {
-        self.reconcile_matching(source, |id, route| Some(visit(id, route)))
-    }
-
-    /// A separately provisioned custodian may be responsible for some
-    /// entries. Skipping one neither clears its debt nor revokes its receipt.
-    pub fn reconcile_matching<E>(
-        &mut self, source: &dyn Source,
-        mut visit: impl FnMut(RegistrationId, &[u8]) -> Option<Result<(), E>>,
-    ) -> Result<(u64, std::collections::BTreeMap<RegistrationId, E>), CommitError> {
-        let (mut index, at, _guard) = self.admitted(source).map_err(CommitError::Refused)?;
-        let mut pending = std::collections::BTreeMap::new();
-        let mut changed = false;
-        for (&id, entry) in &mut index.1 {
-            let Some(result) = visit(id, &entry.0) else { continue };
-            let old = entry.1;
-            entry.1 = match result {
-                Ok(()) => Some(at),
-                Err(error) => { pending.insert(id, error); None }
-            };
-            changed |= old != entry.1;
-        }
-        if changed { self.save(&index)?; }
-        Ok((at, pending))
-    }
-}
-
-impl Registry {
-    /// A host with custody of only one route can settle only that route.
-    pub fn reconcile_one(
-        &mut self, source: &dyn Source, id: RegistrationId, visit: impl FnOnce(&[u8]) -> io::Result<()>,
+    /// Release is an explicit host action, separate from a successful sweep.
+    pub fn release(
+        &mut self, source: &dyn Source, id: RegistrationId, receipt: [u8; 32],
     ) -> Result<(), CommitError> {
+        let (mut index, _, _guard) = self.admitted(source).map_err(CommitError::Refused)?;
+        if !matches!(index.entries.get(&id).map(|e| e.phase), Some(Phase::Retired { receipt: held }) if held == receipt) {
+            return Err(refused());
+        }
+        index.entries.remove(&id);
+        self.save(&index)
+    }
+
+    /// Rotate after failures as well as successes. A host turn after a
+    /// custody visit survives process restart. Explicit sweeps ignore the turn.
+    pub fn reconcile(
+        &mut self, source: &dyn Source, limit: usize, scheduled: bool,
+        mut visit: impl FnMut(RegistrationId, &Obligation) -> Option<Visit>,
+    ) -> Result<Progress, CommitError> {
         let (mut index, at, _guard) = self.admitted(source).map_err(CommitError::Refused)?;
-        let entry = index.1.get_mut(&id).ok_or_else(|| CommitError::Refused(invalid()))?;
-        let result = visit(&entry.0);
-        entry.1 = result.is_ok().then_some(at);
+        let mut result = Progress { at, ..Default::default() };
+        let pending = |index: &Inventory| index.entries.values().filter(|e| e.pending()).count();
+        let mut queue: Vec<_> = index.entries.iter().filter_map(|(&id, e)| {
+            (e.pending() || (!scheduled && !matches!(e.phase, Phase::Retired { .. }))).then_some(id)
+        }).collect();
+        if limit == 0 || queue.is_empty() || (scheduled && index.yield_to_host) {
+            if limit != 0 && scheduled && index.yield_to_host {
+                index.yield_to_host = false;
+                self.save(&index)?;
+            }
+            result.pending = pending(&index);
+            return Ok(result);
+        }
+        if let Some(after) = index.after {
+            let start = queue.partition_point(|id| *id <= after);
+            queue.rotate_left(start);
+        }
+        for id in queue.into_iter().take(limit) {
+            let entry = index.entries.get_mut(&id).ok_or_else(refused)?;
+            let evidence = visit(id, entry).filter(|v| v.destination.admits(id, entry) && v.destination.populated);
+            if let Some(Visit { destination, terminal }) = evidence {
+                entry.generation = destination.generation;
+                entry.head = destination.head;
+                entry.phase = match terminal {
+                    None => Phase::Published,
+                    Some(receipt) => Phase::Retired { receipt },
+                };
+                entry.reconciled_at = Some(at);
+            } else {
+                entry.reconciled_at = None;
+                result.failed.push(id);
+            }
+            index.after = Some(id);
+            result.visited += 1;
+        }
+        index.yield_to_host = scheduled;
+        result.pending = pending(&index);
         self.save(&index)?;
-        result.map_err(CommitError::Refused)
+        Ok(result)
     }
 }

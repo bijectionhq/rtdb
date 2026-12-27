@@ -1,0 +1,145 @@
+//! One admitted writer head covers every predecessor, page and closure lookup.
+use super::{CutOpening, HostedDatabase, TypedCut, interrupted};
+use crate::{ReadAdmission, read_capture::CapturedHead, read_files::DatabaseFiles, read_progress::read_past_erase};
+use std::collections::BTreeSet;
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+use tokio_util::sync::CancellationToken;
+use rtdb_history::archive::{Digest, Refusal};
+use rtdb_typed::{
+    filter::Keyset,
+    model::{PLACE, Row, TableDef, TableName},
+    query::{Answer, Query},
+    read::{Read, ReadReport, TypedAnswer},
+    replication::{Frontier, observation::{Capture, Observation, Request}},
+};
+use rtdb_value::{
+    coord::TimedCut as Cut,
+    error::{Anomaly, ForbiddenKind, IncorrectKind, Kind, Result},
+    labels::ReaderScope,
+};
+use sha2::{Digest as _, Sha256};
+
+struct ObservationCapture<'a> {
+    db: &'a HostedDatabase,
+    head: &'a CapturedHead,
+    files: &'a DatabaseFiles,
+    admission: &'a ReadAdmission,
+    report: &'a ReadReport,
+    frontier: Frontier,
+    pages: AtomicUsize,
+}
+
+type Observed<T> = std::result::Result<T, Refusal>;
+
+impl ObservationCapture<'_> {
+    async fn page(&self, position: u64, query: Query, scope: &ReaderScope) -> Observed<TypedAnswer> {
+        if self.pages.fetch_add(1, Ordering::Relaxed) >= 1024 { return Err(Refusal::TooLarge); }
+        let cut = self.stamp(position).await?;
+        let options = crate::feeds::TypedReadOptions { max_page_bytes: Some(2 << 20), ..Default::default() };
+        let register = self.head.census_register_at(position).clone();
+        let rows = self.db.execute_typed_read_queries(
+            self.head, self.files, &[query], cut, register, scope, false, options, self.report,
+        ).await.map_err(|_| Refusal::InvalidHistory)?;
+        if rows.cut != cut || rows.answers.len() != 1 { return Err(Refusal::InvalidHistory); }
+        let answer = rows.answers.into_iter().next().ok_or(Refusal::InvalidHistory)?;
+        if answer.visibility_column.as_deref() != Some(PLACE) || answer.def.place_by.is_some() {
+            return Err(Refusal::InvalidHistory);
+        }
+        Ok(answer)
+    }
+}
+
+impl Capture for ObservationCapture<'_> {
+    fn frontier(&self) -> Frontier { self.frontier }
+
+    fn closed(&self, dependencies: &BTreeSet<Digest>) -> Observed<BTreeSet<Digest>> {
+        use rtdb_erase_ledger::erase_ledger::closes_one;
+        let masks = self.head.fold().snapshot().lineage_erasures();
+        let mut closed = BTreeSet::new();
+        // Retired masks may require an asynchronous page fetch. Refuse until
+        // coverage is known, even if the in-memory set is empty.
+        for unit in dependencies {
+            if closes_one(masks, None, [*unit]).map_err(|_| Refusal::OutsideArchive)? {
+                closed.insert(*unit);
+            }
+        }
+        Ok(closed)
+    }
+
+    async fn ancestry(&self, position: u64) -> Observed<Option<Digest>> {
+        self.admission.require_cut(position).map_err(|_| Refusal::OutsideArchive)?;
+        let opening = self.db.handle.read_cut_opening(position).await.map_err(|_| Refusal::OutsideArchive)?;
+        match opening {
+            Some(CutOpening::Frame(exact)) if !exact.frame.opening.header.requires_extension() => Ok(Some(exact.digest())),
+            _ => Err(Refusal::OutsideArchive),
+        }
+    }
+
+    async fn stamp(&self, position: u64) -> Observed<Cut> {
+        self.admission.require_cut(position).map_err(|_| Refusal::OutsideArchive)?;
+        let cut = crate::ordered_reads::adapter_read_cut(self.head, self.files, Some(position))
+            .await.map_err(|_| Refusal::OutsideArchive)?;
+        if cut.basis.position() != position || cut.basis.database_id() != self.frontier.database {
+            return Err(Refusal::InvalidHistory);
+        }
+        Ok(cut)
+    }
+
+    async fn describe(&self, table: &TableName, position: u64) -> Observed<TableDef> {
+        let request = Read::Describe { table: table.clone() };
+        let answer = self.page(position, request.into(), &ReaderScope::Unrestricted).await?;
+        if !matches!(answer.answer, Answer::Described(_)) { return Err(Refusal::InvalidHistory); }
+        Ok((*answer.def).clone())
+    }
+
+    async fn read(&self, position: u64, query: Query, scope: &ReaderScope)
+        -> Observed<(Vec<Row>, Option<Keyset>)> {
+        let answer = self.page(position, query, scope).await?;
+        let Answer::Rows { rows, resume } = answer.answer else { return Err(Refusal::InvalidHistory) };
+        Ok((rows.into_iter().map(|(row, _)| row).collect(), resume))
+    }
+}
+
+impl HostedDatabase {
+    /// Private custody only. The caller must additionally admit Export for
+    /// this exact birth and retain delivery authority through serialization.
+    pub async fn observe_transitions(
+        &self, request: &Request, scope: &ReaderScope, cancellation: &CancellationToken,
+    ) -> Result<crate::delivery::cleared::Answer<Observation>> {
+        let denied = || Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+            "Transition export requires an unrestricted database birth");
+        if *scope != ReaderScope::Unrestricted { return Err(denied()); }
+        let (pool, birth) = self.capability_scope().filter(|(_, key)| !key.is_empty()).ok_or_else(denied)?;
+        let mut hash = Sha256::new_with_prefix(b"rtdb/transition/hosted/v1\0");
+        hash.update(self.database_id());
+        hash.update((pool.len() as u64).to_be_bytes());
+        hash.update(pool.as_bytes());
+        hash.update(birth);
+        let writer: Digest = hash.finalize().into();
+        let mut incarnation = [0; 16];
+        incarnation.copy_from_slice(&writer[..16]);
+        let report = &ReadReport::default();
+        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
+            let (admission, captured) = self.admit_cut(TypedCut::Head).await?;
+            let admission = &admission;
+            let (value, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
+                captured, None, Some(report), |head, read_ctx| async move {
+                    let files = self.storage.with_read_context(&read_ctx);
+                    let frontier = Frontier {
+                        database: self.database_id(), writer, incarnation: Some(incarnation),
+                        head: head.cut().basis.position(), floor: head.floor_version().0.max(admission.floor_in_force()),
+                    };
+                    let db = ObservationCapture {
+                        db: self, head: &head, files: &files, admission, report, frontier, pages: AtomicUsize::new(0),
+                    };
+                    request.clone().execute(&db, 256 << 10, 64).await.map_err(|reason| match reason {
+                        Refusal::OutsideArchive => Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE,
+                            "Transition evidence unavailable at this cut"),
+                        _ => Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                            "Invalid or oversized transition observation"),
+                    })
+                }).await?;
+            Ok(crate::delivery::cleared::Answer::captured(value, delivery))
+        })).await.ok_or_else(interrupted)?
+    }
+}

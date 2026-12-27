@@ -219,7 +219,7 @@ impl AdmittedRoutes for DataService {
             | data_paths::READ_PIN_REGISTER | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
                 => Some(Route::Writer),
             data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
-            | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
+            | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
             | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
@@ -252,7 +252,7 @@ impl AdmittedRoutes for DataService {
     /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
     fn statement_time(&self, path: &str) -> Option<Duration> {
         matches!(path, data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SEALED_READ | data_paths::FAMILY_MEMBER_PAGE
-            | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS
+            | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS
             | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT).then_some(self.0.read_time)
     }
 }
@@ -2473,7 +2473,7 @@ fn route_group_code(path: &str) -> u8 {
         | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::SEALED_READ => 1,
         data_paths::READ_FENCES | data_paths::WATCH_INDEX_COVERAGE | data_paths::LIST_FENCE_ENROLLMENTS
         | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR | data_paths::SUBSCRIBE_GLOBAL_CHANGES
-        | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS
+        | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS
         | data_paths::LOOKUP_REACTION_LAYOUT | data_paths::LOOKUP_REACTION_LANE => 2,
         data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
         | data_paths::READ_PIN_REGISTER | data_paths::HANDOFF | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
@@ -2632,6 +2632,7 @@ impl DataService {
                 CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             data_paths::OWNER_COUNTER_PAGE => unary_route!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
+            data_paths::OBSERVE_TRANSITIONS => unary_route!(service, request, observe_transitions, proto::ObserveTransitionsRequest, proto::ObserveTransitionsReply),
             data_paths::READ_GLOBAL_GENERATIONS => unary_route!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
             data_paths::LOOKUP_REACTION_LAYOUT => unary_route!(service, request, lookup_reaction_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
             data_paths::LOOKUP_REACTION_LANE => unary_route!(service, request, lookup_reaction_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
@@ -2902,7 +2903,7 @@ mod tests {
     fn read_only_relays_stamp_not_applied_on_bare_peer_errors() {
         for verb in [
             Verb::PlanJoinOrder, Verb::Place, Verb::PlaceCensus, Verb::Changes, Verb::ReadFences,
-            Verb::LookupReactionLayout, Verb::LookupReactionLane, Verb::ReadGlobalGenerations,
+            Verb::LookupReactionLayout, Verb::LookupReactionLane, Verb::ReadGlobalGenerations, Verb::ObserveTransitions,
             Verb::OwnerCounterPage, Verb::WatchIndexCoverage, Verb::EraseStatus,
             Verb::ReadRecoveryCertificate,
         ] {

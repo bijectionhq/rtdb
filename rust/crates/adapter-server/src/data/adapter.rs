@@ -602,6 +602,35 @@ impl ReadCall {
         self.attachment().named_global_changes(keys, after, &self.reader_scope()).await
     }
 
+    pub(crate) async fn observe_transitions(
+        &self, body: proto::ObserveTransitionsRequest,
+    ) -> Outcome<(Cleared<proto::ObserveTransitionsReply>, AnswerRelease)> {
+        use rtdb_typed::replication::observation;
+        self.bound_scope().await?;
+        let rights = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
+        let permit = self.authorize(rights)?.ok_or_else(|| Reason::Forbidden(Default::default()))?;
+        if *permit.reader_scope() != ReaderScope::Unrestricted {
+            return Err(Reason::Forbidden(Default::default()));
+        }
+        let request: observation::Request = observation::from_wire(&body.selection)
+            .map_err(|_| Reason::InvalidRequest(Default::default()))?;
+        let reading = self.attachment().observe_transitions(&request, permit.reader_scope(), &self.cancellation)
+            .await.map_err(|error| refusal_of(&error))?;
+        let answer = reading.render(|value| -> Outcome<_> {
+            let bytes = observation::encode(&value).map_err(|_| Reason::InvalidRequest(Default::default()))?;
+            let mut reply = proto::ObserveTransitionsReply { observation: bytes.into(), seal: Default::default() };
+            pool_statement(&self.principal, |origin, signer| {
+                rtdb_adapter_api::evidence::answer::seal_transitions(&mut reply, &body, origin, signer)
+            })?;
+            if reply.seal.is_empty() { return Err(Reason::Unavailable(Default::default())); }
+            Ok(reply)
+        })?;
+        let cleared = answer.clear(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+        self.bound_scope_after_snapshot(self.monotonic.now()).await?;
+        self.authorize(rights)?.ok_or_else(|| Reason::Forbidden(Default::default()))?;
+        Ok((cleared, self.answer_release().await?))
+    }
+
     pub(crate) async fn global_generations(
         &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
     ) -> Outcome<(Cleared<proto::ReadGlobalGenerationsReply>, AnswerRelease)> {

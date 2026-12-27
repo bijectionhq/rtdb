@@ -1429,20 +1429,24 @@ mod tests {
         assert_ne!(store.observe_source(root, |source| source.incarnation())?, Some(birth));
         let inventory_path = path.with_extension("routes");
         let routes = || rtdb_embedded::Directory::new(&inventory_path);
-        use crate::durable::{decisions::AttachmentJournal, derivation::Registry};
+        use crate::durable::{decisions::AttachmentJournal, derivation::{Destination, Registry}};
         let mut registry = Registry::from_journal(AttachmentJournal::create(routes(), [7; 16], [8; 32], &[])?)?;
+        let candidate = |n, revision| Destination::external([n; 32], revision, [n; 32]);
+        let mut ordered = [1u8, 2];
+        ordered.sort_by_key(|&n| candidate(n, 0).id());
+        let [first, second] = ordered;
         store.observe_source(child, |source| {
-            for id in [1u8, 2] {
-                registry.register(source, [id; 32], vec![id]).unwrap();
+            for n in ordered {
+                registry.bind(source, candidate(n, 0), [n; 32], vec![n], None).unwrap();
             }
-            assert!(registry.register(source, [1; 32], vec![7]).is_err());
-            let mut visits = Vec::new();
-            let (_, failures) = registry.reconcile_all(source, |id, _| {
-                visits.push(id);
-                if id == [1; 32] { Err("offline") } else { Ok(()) }
+            assert!(registry.bind(source, candidate(3, 0), [first; 32], vec![first], None).is_err());
+            let visit = registry.reconcile(source, 1, true, |id, _| {
+                assert_eq!(id, candidate(first, 0).id());
+                // A receipt for an unrelated copy cannot satisfy this obligation.
+                Some(candidate(second, 1).live())
             }).unwrap();
-            assert_eq!(visits, [[1; 32], [2; 32]]);
-            assert_eq!(failures.len(), 1);
+            assert_eq!(visit.pending, 2);
+            assert_eq!(visit.failed, [candidate(first, 0).id()]);
         })?;
         drop(registry);
         store.checkpoint()?;
@@ -1465,13 +1469,31 @@ mod tests {
         assert!(next.observe_source(root, |source| registry.obligations(source))?.is_err());
         next.observe_source(child, |source| {
             assert_eq!(source.incarnation(), Some(birth));
-            let recovered = registry.obligations(source).unwrap();
-            assert_eq!(recovered[&[1; 32]].reconciled_at, None);
-            assert_eq!(recovered[&[2; 32]].reconciled_at, Some(applied.basis.position()));
-            registry.reconcile_one(source, [1; 32], |_| Ok(())).unwrap();
-            assert!(registry.obligations(source).unwrap().values().all(|entry| entry.reconciled_at.is_some()));
-            registry.register(source, [1; 32], vec![1]).unwrap();
-            assert!(registry.obligations(source).unwrap()[&[1; 32]].reconciled_at.is_none());
+            assert_eq!(registry.obligations(source).unwrap().len(), 2);
+            let host = registry.reconcile(source, 1, true, |_, _| panic!("must yield across restart")).unwrap();
+            assert_eq!(host.visited, 0);
+            let second_visit = registry.reconcile(source, 1, true, |id, _| {
+                assert_eq!(id, candidate(second, 0).id());
+                Some(candidate(second, 5).live())
+            }).unwrap();
+            assert_eq!(second_visit.pending, 1);
+            let b = candidate(second, 0).id();
+            assert_eq!(registry.obligations(source).unwrap()[&b].reconciled_at, Some(applied.basis.position()));
+            assert!(registry.release(source, b, [9; 32]).is_err());
+            assert!(registry.bind(source, candidate(second, 4), [second; 32], vec![second], None).is_err());
+            assert!(registry.published(source, Destination::external([second; 32], 5, [88; 32])).is_err());
+            registry.published(source, candidate(second, 6)).unwrap();
+            assert!(registry.obligations(source).unwrap()[&b].pending());
+            assert!(registry.published(source, candidate(second, 5)).is_err());
+            let both = registry.reconcile(source, 2, false, |id, _| {
+                if id == b { Some(candidate(second, 6).retired([9; 32])) }
+                else { Some(candidate(first, 1).live()) }
+            }).unwrap();
+            assert_eq!(both.pending, 0);
+            assert!(registry.release(source, b, [8; 32]).is_err());
+            registry.release(source, b, [9; 32]).unwrap();
+            registry.bind(source, candidate(first, 1), [first; 32], vec![first], None).unwrap();
+            assert!(registry.obligations(source).unwrap()[&candidate(first, 0).id()].pending());
         })?;
         drop(registry);
         fs::remove_dir_all(inventory_path)?;

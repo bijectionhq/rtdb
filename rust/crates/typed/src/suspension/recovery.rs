@@ -50,6 +50,25 @@ impl Journal {
     }
 }
 
+fn restoration(
+    bound: bool, fence: u64, cap: u64, source: u64, rewind: Option<(u64, bool)>,
+) -> Restored {
+    if !step::may_restore(bound, fence, cap, source) { return Restored::Refused; }
+    step::restored(cap, source, rewind)
+}
+
+/// Check a retained decision before rebuilding the writer register. The
+/// authenticated receipt supplies the writer epoch and, for a rewind, the
+/// marker position and successor epoch in the same writer lineage. Only
+/// the original reading can name the fence. A linked erase may have moved
+/// the source since suspension, so the marker follows the displaced source.
+pub fn retained_restore(
+    fence: u64, cap: u64, same_cut: bool, source: u64, writer_epoch: u64, rewind: Option<(u64, u64)>,
+) -> bool {
+    let order = rewind.map(|(at, next)| (at, super::step::next_epoch(writer_epoch) == Ok(next)));
+    !matches!(restoration(cap != fence || same_cut, fence, cap, source, order), Restored::Refused)
+}
+
 /// One member's reconstruction. Only the last accepted transition can
 /// describe the standing register. Earlier receipts still bind their keys.
 pub struct Recovery<W, S, R> {
@@ -105,8 +124,9 @@ impl<W: Writer, S: Clone + Eq, R: Eq> Recovery<W, S, R> {
     /// The journal binds the pre-restore head. Only inherited erases can
     /// advance it under the fence. A rewind appends exactly one marker.
     pub fn restore(&mut self, writer: W, fence: &S, cap: u64, source: u64, rewind: Option<(W, u64)>) -> bool {
-        if !step::may_restore(self.is_bound(writer, fence), self.through, cap, source) { return false; }
-        match (step::restored(cap, source, rewind.map(|(next, marker)| (marker, self.succeeds(next)))), rewind) {
+        let outcome = restoration(self.is_bound(writer, fence), self.through, cap, source,
+            rewind.map(|(next, marker)| (marker, self.succeeds(next))));
+        match (outcome, rewind) {
             (Restored::Unchanged, _) => true,
             (Restored::Rewound(marker), Some((next, _))) => {
                 self.register = Standing::serving(next);
@@ -147,6 +167,22 @@ mod tests {
         assert!(history.ordered(swapped, encode).is_none());
         history.order.reverse();
         assert!(history.ordered(records(), encode).is_none());
+    }
+
+    #[test]
+    fn retained_orders_bind_the_exact_source_and_suspension_reading() {
+        assert!(retained_restore(10, 10, true, 10, 3, None));
+        assert!(retained_restore(10, 10, true, 11, 3, Some((12, 4))));
+        assert!(!retained_restore(10, 10, true, 11, 3, Some((12, 5))));
+        assert!(!retained_restore(10, 10, true, 11, u64::MAX, Some((12, 0))));
+        assert!(!retained_restore(10, 10, false, 11, 3, Some((12, 4))));
+        assert!(!retained_restore(10, 10, true, 10, 3, Some((11, 4))));
+        assert!(!retained_restore(10, 10, true, 11, 3, None));
+        assert!(!retained_restore(10, 9, false, 11, 3, Some((11, 4))));
+        assert!(!retained_restore(10, 9, false, 11, 3, Some((13, 4))));
+        assert!(!retained_restore(10, 11, false, 12, 3, Some((13, 4))));
+        assert!(!retained_restore(10, 8, false, u64::MAX, 3, Some((0, 4))));
+        assert!(retained_restore(u64::MAX, u64::MAX, true, u64::MAX, u64::MAX, None));
     }
 
     #[test]

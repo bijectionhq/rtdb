@@ -3,6 +3,8 @@
 //! A reset destroys the entire old suffix, including payloads before an erase.
 
 pub mod population;
+pub mod observation;
+pub mod custody;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replication_step;
 
@@ -13,7 +15,7 @@ use std::{collections::{BTreeSet, VecDeque}, num::NonZeroUsize, sync::Arc};
 /// A decision about a consumer's independently retained predecessor.
 /// Quiet advancement is a Changes value, even if its projected edits are empty.
 /// The backend must authenticate observations before constructing this value.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Continuation<C, T, I = BTreeSet<[u8; 32]>, F = u64> {
     Current(C),
     Changes(T),

@@ -27,6 +27,11 @@ impl Reference for Embedded {
 
     fn cut(&self) -> TimedCut { self.0.cut() }
 
+    async fn observe(&self, request: rtdb_typed::replication::observation::Request)
+        -> rtdb_typed::replication::observation::Observation {
+        rtdb_typed_memory::durable::transitions::reference_observation(&self.0, request).await.unwrap()
+    }
+
     fn control(&mut self, cut: TimedCut) { self.0.replay_control(cut); }
 
     fn submit(&mut self, request: &Submit, visibility: &DecisionVisibility, time: Timestamp) -> Evidence {
@@ -78,6 +83,11 @@ impl Reference for Embedded {
             WitnessVerdict::Stable { recheck_at } => Ok(recheck_at),
         }
     }
+}
+
+#[test]
+fn transition_observations() {
+    engine_equivalence::transition_observations::<Embedded>();
 }
 
 #[test]

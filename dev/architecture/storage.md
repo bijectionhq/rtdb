@@ -1179,12 +1179,24 @@ checkpoints the predecessor with the opaque application image. Incremental
 replacement requires the exact predecessor and retains its dependencies.
 A host can reconcile an idle journal without decoding the image. Retirement
 publishes a tombstone with the predecessor digest and observation position.
-A registry carries an opaque route for each obligation in a private attachment.
-Register before publishing. Reconciliation visits each selected route, keeps
-failed visits pending and records the last successful observation. A change to
-the closure set invalidates the acknowledgements even if the member position
-was stationary. The host owns routes, schedule, authorization, keys and
-other copies. An index admits 4096 routes of up to 16 KiB within an 8 MiB image. A tombstone makes no claim about external copies.
+An inventory binds the source birth and each destination birth independently.
+An attachment takes its birth from its keeper. A host authenticates the
+identity and increasing revision of an external object. An exclusive locator
+routes work and can change on an explicit move of the original object.
+Reserve an empty destination before the first publication. Bind again before
+an update. Record the published generation and head digest before returning
+the result. This leaves coverage outstanding until a successful visit.
+A head at the same generation must match the recorded digest. A visit must return the same birth, a populated image and at least
+the last observed generation. A failed visit remains pending. A linked erase
+invalidates a live acknowledgement even when this member did not advance.
+
+An ordinary success cannot release an obligation. A custodian first verifies
+terminal evidence for the original destination. The host can then release it
+by that exact receipt. The host owns the meaning of terminal evidence, the
+independent custody of other copies and the schedule. The registry checkpoints
+the cursor even on failure and yields to the host on alternate scheduled calls.
+Explicit sweeps also revisit already acknowledged live destinations. The index
+admits 4096 routes of up to 16 KiB within an 8 MiB image.
 
 ## Opaque committed images
 

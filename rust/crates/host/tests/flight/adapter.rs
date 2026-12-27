@@ -2790,6 +2790,36 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     #[tokio::test]
+    async fn an_epoch_and_configured_principal_do_not_grant_private_transition_export() {
+        use rtdb_typed::replication::observation::{Request, encode, relation};
+        let running = start().await;
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(
+            Arc::clone(seat.handle()), Arc::clone(&cell.memory),
+        ).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+        let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
+        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
+        running.node.attach_hosted(
+            "tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: 1 }, permit,
+        ).await.unwrap();
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+        let table = rtdb_typed::model::TableName::new("app", "records").unwrap();
+        let selection = Request::Baseline {
+            relations: vec![relation(&table, b"one")], dependencies: Default::default(),
+        };
+        let request = client.request(proto::ObserveTransitionsRequest {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
+            selection: encode(&selection).unwrap().into(), nonce: Bytes::from_static(&[7; 32]),
+        });
+        let status = client.client.observe_transitions(request).await.unwrap_err();
+        let refusal = decode_status_refusal(&status).unwrap();
+        assert!(matches!(refusal.reason, Some(Reason::Forbidden(_) | Reason::Unauthorized(_))));
+        running.stop().await;
+    }
+
+    #[tokio::test]
     async fn global_generations_read_at_the_publication_cut_after_the_head_advances() {
         use rtdb_typed::submit::GlobalRef;
 

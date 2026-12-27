@@ -18,6 +18,11 @@ pub enum Error {
     Gap,
 }
 
+/// A key that can be retained in a durable population. The selection binds
+/// the meaning and codec of the key, including any program generation.
+pub trait Contribution: Ord + Clone + Serialize + serde::de::DeserializeOwned {}
+impl<K: Ord + Clone + Serialize + serde::de::DeserializeOwned> Contribution for K {}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Image<S, C, K> {

@@ -90,6 +90,8 @@ pub trait Reference {
 
     fn create(id: [u8; 16]) -> Self;
     fn cut(&self) -> TimedCut;
+    fn observe(&self, request: rtdb_typed::replication::observation::Request)
+        -> impl Future<Output = rtdb_typed::replication::observation::Observation>;
     fn control(&mut self, cut: TimedCut);
     fn submit(&mut self, request: &Submit, visibility: &DecisionVisibility, time: Timestamp) -> Evidence;
     fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> std::result::Result<ObservedEpochs, EpochRefusal>;
@@ -861,6 +863,73 @@ fn point(id: u32) -> Query {
         column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_be_bytes().to_vec()),
     });
     query
+}
+
+pub fn transition_observations<R: Reference>() {
+    use rtdb_typed::replication::{Continuation, observation::{self, Observation, Request}};
+    use rtdb_typed::submit::EraseUnits;
+
+    async fn hosted(db: &HostedDatabase, request: Request) -> Observation {
+        let cancel = CancellationToken::new();
+        let body = observation::encode(&request).unwrap();
+        let request = observation::from_wire(&body).unwrap();
+        let reading = db.observe_transitions(&request, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let encoded = reading.render(|answer| observation::encode(&answer)).unwrap();
+        let (bytes, _grants) = encoded.clear(&cancel).await.unwrap().into_parts();
+        observation::from_wire(&bytes).unwrap()
+    }
+
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        pair.hosted = pair.hosted.with_capability_scope("pool".into(), ID.as_bytes().to_vec());
+        let Mutation::Define(def) = define(false) else { unreachable!() };
+        pair.apply(vec![governed(def, rtdb_typed::model::PLACE)]).await;
+        let Mutation::Put { table: name, mut row } = put(1, 10, None) else { unreachable!() };
+        row.units.insert(b"unit/gone".to_vec());
+        pair.apply(vec![Mutation::Put { table: name, row }]).await;
+        let baseline = Request::Baseline {
+            relations: vec![observation::relation(&table(), PLACE)], dependencies: BTreeSet::new(),
+        };
+        assert!(pair.hosted.observe_transitions(&baseline, &reader(&[PLACE]), &CancellationToken::new()).await.is_err());
+        let Observation::Baseline { tip: remote, baseline: rows } = hosted(&pair.hosted, baseline.clone()).await
+            else { panic!("hosted baseline") };
+        let Observation::Baseline { tip: local, baseline: expected } = pair.embedded.observe(baseline).await
+            else { panic!("embedded baseline") };
+        assert_eq!(rows.records.len(), 1);
+        assert_eq!(observation::encode(&rows).unwrap(), observation::encode(&expected).unwrap());
+        assert_eq!(remote.dependencies, local.dependencies);
+        assert_eq!(remote.position, local.position);
+        let resume = |prior| Request::Resume { prior, through: None };
+        let mut malformed = remote.clone();
+        malformed.digest[0] ^= 1;
+        assert!(pair.hosted.observe_transitions(
+            &resume(malformed), &ReaderScope::Unrestricted, &CancellationToken::new(),
+        ).await.is_err());
+        assert!(matches!(hosted(&pair.hosted, resume(remote.clone())).await, Observation::Resumed(Continuation::Current(_))));
+        assert!(matches!(pair.embedded.observe(resume(local.clone())).await, Observation::Resumed(Continuation::Current(_))));
+        pair.apply(vec![put(2, 20, None)]).await;
+        let Observation::Resumed(Continuation::Changes((remote, edits))) = hosted(&pair.hosted, resume(remote)).await
+            else { panic!("hosted suffix") };
+        let Observation::Resumed(Continuation::Changes((local, expected))) = pair.embedded.observe(resume(local)).await
+            else { panic!("embedded suffix") };
+        assert!(edits.iter().any(|turn| !turn.edits.is_empty()));
+        assert_eq!(observation::encode(&edits).unwrap(), observation::encode(&expected).unwrap());
+        pair.apply(vec![Mutation::Erase(EraseUnits {
+            units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None,
+        })]).await;
+        let affected = BTreeSet::from([observation::unit_id(b"unit/gone")]);
+        for answer in [
+            hosted(&pair.hosted, resume(remote.clone())).await,
+            pair.embedded.observe(resume(local.clone())).await,
+        ] {
+            assert!(matches!(answer, Observation::Resumed(Continuation::Invalidated { closed }) if closed == affected));
+        }
+        for answer in [
+            hosted(&pair.hosted, Request::Reconcile { prior: remote }).await,
+            pair.embedded.observe(Request::Reconcile { prior: local }).await,
+        ] {
+            assert!(matches!(answer, Observation::Reconciled { closed, .. } if closed == affected));
+        }
+    });
 }
 
 pub fn primary_pages_and_invalid_cursors<R: Reference>() {
