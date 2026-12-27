@@ -44467,6 +44467,7 @@ rust/crates/writer/src/pipeline/writer/ports.rs	uploads_held	shell	thin writer-p
 rust/crates/writer/src/pipeline/writer/ports.rs	withdraw	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/publication.rs	abandon_publication	shell	hands each request of abandon_run to the method that answers it
 rust/crates/writer/src/pipeline/writer/publication.rs	abandon_refused	shell	maps each refusal of abandon_run to the anomaly that the caller hears
+rust/crates/writer/src/pipeline/writer/publication.rs	admit_stage_lease	shell	Validates interest and publication admission and supplies the keeper witness to may_lease before sealing the admitted deadline.
 rust/crates/writer/src/pipeline/writer/publication.rs	begin_publication	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	build_publish_request	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	commit_staging_root	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
@@ -44480,6 +44481,7 @@ rust/crates/writer/src/pipeline/writer/publication.rs	heard	shell	Staging custod
 rust/crates/writer/src/pipeline/writer/publication.rs	install_stage	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	prepare_decision	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	prepare_restore_staging_release	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
+rust/crates/writer/src/pipeline/writer/publication.rs	prepare_stage_body	shell	Draws the salt and captures the ledger mark when attach_stage_lineage requires it.
 rust/crates/writer/src/pipeline/writer/publication.rs	prior_abandon	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	publication_decision_time	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	publication_pages	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
@@ -44508,7 +44510,10 @@ rust/crates/writer/src/pipeline/writer/publication.rs	retire_unheld_payloads	she
 rust/crates/writer/src/pipeline/writer/publication.rs	send_decision	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	settle_earlier_decision	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	settle_erased_staging	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
+rust/crates/writer/src/pipeline/writer/publication.rs	stage_guard_prefix	shell	Reads the durable prefix for guards that expose a predicate and forwards the staged guard verdict.
+rust/crates/writer/src/pipeline/writer/publication.rs	stage_refusal	shell	Maps each PartError to the corresponding typed anomaly.
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_stored_part	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
+rust/crates/writer/src/pipeline/writer/publication.rs	stage_within_room	shell	Checks the part, rights and units under its admitted lease, then stages and installs the directory edit before retiring replaced payload keys.
 rust/crates/writer/src/pipeline/writer/publication.rs	upload	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/record_sections.rs	claimed	shell	Maps the database and epoch checked by PublishableNow::append_by to the claimed value and optional Timestamp, or ROOT_OVERTAKEN
 rust/crates/writer/src/pipeline/writer/record_sections.rs	files	shell	Forwards each file entry with the deadline returned by claimed

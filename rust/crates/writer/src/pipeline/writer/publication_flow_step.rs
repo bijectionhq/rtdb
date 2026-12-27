@@ -157,3 +157,13 @@ pub fn commit_staging_root_noop(same_root: bool) -> bool {
 pub fn earlier_decision_is_writer(is_writer: bool) -> bool {
     is_writer
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !empty))]
+pub fn attach_stage_lineage(empty: bool) -> bool {
+    !empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !empty && !unrestricted))]
+pub fn check_stage_rights(empty: bool, unrestricted: bool) -> bool {
+    !(empty || unrestricted)
+}

@@ -286,11 +286,9 @@ impl WriterCore {
         Ok(released)
     }
 
-    async fn stage_within_room(
-        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-        key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
-        staging_limit: u64, visibility: &DecisionScope,
-    ) -> Result<crate::publication::StagedPart> {
+    async fn admit_stage_lease(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, body: rtdb_tx::publication::StoredPartBody,
+    ) -> Result<(rtdb_tx::publication::StoredPartBody, Timestamp)> {
         use rtdb_tx::publication::StageLease;
 
         // A part that nobody renews must end by itself, so no part is held without an end.
@@ -306,49 +304,72 @@ impl WriterCore {
                 "A stage lease must expire after the keeper witness and within thirty seconds"));
         }
         let body = body.with_stage_lease(StageLease::Admitted { until, witnessed_upper: witnessed.upper() });
+        Ok((body, until))
+    }
+
+    fn stage_refusal(error: rtdb_tx::publication::PartError) -> Anomaly {
+        use rtdb_tx::publication::PartError;
+        match error {
+            PartError::WriterControl => Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure"),
+            PartError::UnitIdTooShort => rtdb_value::key_id::unit_id_too_short(),
+            PartError::MissingIncarnation => Anomaly::from_code(
+                Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                "A global expectation needs the database incarnation",
+            ),
+            PartError::InvalidEncoding | PartError::CellMismatch => Anomaly::from_code(
+                rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range",
+            ),
+        }
+    }
+
+    async fn stage_guard_prefix(
+        &self, part: &rtdb_tx::publication::Part,
+    ) -> Result<Option<rtdb_fold_persisted::history::StagedUnchangedPrefix>> {
+        if !part.guards().any(|guard| guard.predicate().is_some()) {
+            return Ok(None);
+        }
+        let (prefix, _) = self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
+            state.check_staged_guards(reads, part)
+        }).await?;
+        Ok(prefix)
+    }
+
+    fn prepare_stage_body(
+        &self, body: rtdb_tx::publication::StoredPartBody, units: &rtdb_tx::publication::StageUnits,
+    ) -> Result<crate::publication::PreparedStagePart> {
+        // Whoever knows the salt can test guesses of an erased body, so it is drawn at random and never derived from it.
+        let mut salt = [0; 32];
+        self.buffers.object_store().keys().entropy().fill_bytes(&mut salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
+        if !publication_flow_step::attach_stage_lineage(units.is_empty()) {
+            Ok(crate::publication::PreparedStagePart::new(body, salt))
+        } else {
+            let lineage = self.erasure_reader.reading().ok_or_else(no_writer)?.mark().clone();
+            let mark = lineage.newest(*self.options.database.as_bytes());
+            let closures = std::iter::empty();
+            crate::publication::PreparedStagePart::at_attach_grant(body, salt, closures, mark, lineage)
+        }
+    }
+
+    async fn stage_within_room(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+        key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
+        staging_limit: u64, visibility: &DecisionScope,
+    ) -> Result<crate::publication::StagedPart> {
+        let (body, until) = self.admit_stage_lease(admission, id, body).await?;
         let part = body.part();
         let head = self.applied_head()?;
         let snapshot = head.snapshot();
-        let staged_units = part.validate_stage(snapshot, key.cell).map(|units| units.asking(body.looked_up())).map_err(|error| {
-            use rtdb_tx::publication::PartError;
-            match error {
-                PartError::WriterControl => Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure"),
-                PartError::UnitIdTooShort => rtdb_value::key_id::unit_id_too_short(),
-                PartError::MissingIncarnation => Anomaly::from_code(
-                    Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
-                    "A global expectation needs the database incarnation",
-                ),
-                _ => Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range"),
-            }
-        })?;
+        let staged_units = part.validate_stage(snapshot, key.cell).map(|units| units.asking(body.looked_up())).map_err(Self::stage_refusal)?;
         self.require_stage_rights(part, &staged_units, visibility).await?;
         self.require_staging_units_open(&staged_units).await?;
         self.require_open_key(id, None).await?;
-        let unchanged_prefix = if part.guards().any(|guard| matches!(guard,
-            rtdb_typed_model::submit::Guard::Absent { .. } | rtdb_typed_model::submit::Guard::Unchanged { .. })) {
-            let (prefix, _) = self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
-                state.check_staged_guards(reads, part)
-            }).await?;
-            prefix
-        } else {
-            None
-        };
+        let unchanged_prefix = self.stage_guard_prefix(part).await?;
         let pages = self.publication_pages().await?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.require_prefix()?.transactions.head().meta;
         let predecessor = meta.staging_root().clone();
         let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, until).await?;
-        // Whoever knows the salt can test guesses of an erased body, so it is drawn at random and never derived from it.
-        let mut salt = [0; 32];
-        self.buffers.object_store().keys().entropy().fill_bytes(&mut salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
-        let mut prepared = if staged_units.is_empty() {
-            crate::publication::PreparedStagePart::new(body, salt)
-        } else {
-            let lineage = self.erasure_reader.reading().ok_or_else(no_writer)?.mark().clone();
-            let mark = lineage.newest(*self.options.database.as_bytes());
-            let closures = std::iter::empty();
-            crate::publication::PreparedStagePart::at_attach_grant(body, salt, closures, mark, lineage)?
-        };
+        let mut prepared = self.prepare_stage_body(body, &staged_units)?;
         prepared.unchanged_prefix = unchanged_prefix;
         let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit).await?;
         let edit = edit.unwrap_or_else(|| StagingRootEdit::new(predecessor.clone(), predecessor));
@@ -537,7 +558,7 @@ impl WriterCore {
     async fn require_stage_rights(
         &mut self, part: &rtdb_tx::publication::Part, units: &rtdb_tx::publication::StageUnits, visibility: &DecisionScope,
     ) -> Result<()> {
-        if units.is_empty() || visibility.writes_every_label() { return Ok(()); }
+        if !publication_flow_step::check_stage_rights(units.is_empty(), visibility.writes_every_label()) { return Ok(()); }
         let read = self.erasure_reader.require_reading()?;
         self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
             state.require_stage_rights(reads, part, read.erasures(), visibility)

@@ -3204,7 +3204,7 @@ class TransactionShellTests(ShellCase):
             ("a Stage, a Publish and an Abandon have a key",
              "asked::keyed(reply, control, Submission::AfterCut)", "asked::boxed(reply, control, Submission::AfterCut)"),
             ("Stage judges the rights to a row before it tells of its units, whether or not one is closed",
-             "        if units.is_empty() || visibility.writes_every_label() { return Ok(()); }", "        return Ok(());"),
+             "        if !publication_flow_step::check_stage_rights(units.is_empty(), visibility.writes_every_label()) { return Ok(()); }", "        return Ok(());"),
             ("Stage asks the rights to every row that its units go with",
              "                if admitted { Ok(()) } else {", "                if true { Ok(()) } else {"),
             ("Stage asks the rights to every row that its units go with",

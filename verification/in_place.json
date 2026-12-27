@@ -124235,6 +124235,8 @@
         "rtdb_writer::pipeline::writer::ports::ports_step::local_head_status_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::masks_use_live_snapshot": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::region_exposure_versions": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+        "rtdb_writer::pipeline::writer::publication_flow_step::attach_stage_lineage": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+        "rtdb_writer::pipeline::writer::publication_flow_step::check_stage_rights": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
         "rtdb_writer::pipeline::writer::publication_flow_step::commit_staging_root_noop": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
         "rtdb_writer::pipeline::writer::publication_flow_step::discard_over_skipped": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
         "rtdb_writer::pipeline::writer::publication_flow_step::discard_released_any": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
@@ -128697,6 +128699,13 @@
           "find": "    !in_flight && !unclaimed\n}",
           "replace": "    !in_flight\n}"
         },
+        "writer_attach_stage_lineage": {
+          "function": "rtdb_writer::pipeline::writer::publication_flow_step::attach_stage_lineage",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "find": "    !empty\n}",
+          "replace": "    empty\n}",
+          "defect": "Stores a part with protected units without its lineage mark."
+        },
         "writer_batch_take_grant": {
           "function": "rtdb_writer::pipeline::sequencer::Batch::take_grant",
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
@@ -128747,6 +128756,13 @@
           "find": "if quorum && evidence.is_none() {",
           "replace": "if quorum && !replayed && evidence.is_none() {",
           "defect": "Permit replay without the requested quorum evidence."
+        },
+        "writer_check_stage_rights": {
+          "function": "rtdb_writer::pipeline::writer::publication_flow_step::check_stage_rights",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "find": "    !(empty || unrestricted)",
+          "replace": "    !empty",
+          "defect": "Rechecks rights even when every label is writable."
         },
         "writer_complete_attempt_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::complete_attempt",
