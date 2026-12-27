@@ -95,13 +95,6 @@ pub struct Aggregate {
 /// The totals of each table that has a live row, by its name.
 pub type TableTotals = BTreeMap<TableRef, Totals>;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FilteredBirthCensus {
-    pub position: u64,
-    pub time: Timestamp,
-    pub aggregate: Aggregate,
-}
-
 impl Aggregate {
     /// The totals of the table `id`, which are zero where it has no live row.
     pub fn table(&self, id: Iid) -> Totals { self.tables.get(&id).copied().unwrap_or_default() }

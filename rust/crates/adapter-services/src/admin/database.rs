@@ -1,7 +1,7 @@
 use rtdb_grpc::status;
 
 use rtdb_cell_registers::records::Db;
-use rtdb_domain::tenant::TenantSelector;
+use rtdb_domain::tenant::PrincipalIdentity;
 use tonic::Status;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +33,7 @@ pub enum DatabaseAdminAction<'a> {
 pub trait DatabaseAdminAuthority: std::fmt::Debug + Send + Sync {
     fn authorize(
         &self,
-        actor: &TenantSelector,
+        actor: &PrincipalIdentity,
         action: DatabaseAdminAction<'_>,
     ) -> rtdb_value::error::Result<()>;
 }

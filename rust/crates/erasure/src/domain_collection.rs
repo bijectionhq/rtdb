@@ -9,7 +9,6 @@ use rtdb_fold_persisted::{catalog::roots::{FollowedSuccessors, SuccessorSource},
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, physical::{Head, Versioned}, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
 use rtdb_log::ended::LogEnded;
-use rtdb_fork_staging::staging::ForkStaging;
 use rtdb_store::register::Db;
 use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
@@ -137,10 +136,6 @@ impl DomainCollection {
 
     pub fn options(&self) -> &ErasureOptions {
         &self.options
-    }
-
-    pub fn fork_staging(&self, database: Db) -> Result<ForkStaging> {
-        ForkStaging::new(&self.registers, self.domain.as_str(), database)
     }
 
     pub async fn dispose(

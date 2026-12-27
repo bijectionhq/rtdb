@@ -26,10 +26,6 @@ pub enum DueKind {
     Awake,
     /// `unbound/<db>`: armed before a create. No name binds the head: end it.
     Unbound,
-    /// `fork/<C>`: armed before a fork. Edge still pending, or no name binds `C`: end it.
-    Fork,
-    /// A unique storage admission. The marker stays until the preparer's writes are settled.
-    ForkStaging,
     /// `fork_edge/<C>`: armed before a fork opens its edge, naming the parent. Close the edge and release its hold:
     /// by then `C` never bound, ended, or bound and only the edge's own close failed.
     ForkEdge,
@@ -80,7 +76,7 @@ verus! {
 
 /// Several dues of this kind can stand for one database at once, and only the token after its id tells them apart.
 pub open spec fn several_per_database(kind: DueKind) -> bool {
-    kind is ForkStaging || kind is ForkEdge || kind is LateBirth || kind is RegisterDisposal || named_by_token(kind)
+    kind is ForkEdge || kind is LateBirth || kind is RegisterDisposal || named_by_token(kind)
 }
 
 /// `DueMarker::from_index` reads the token of such a due and refuses one that is not of its form.
@@ -90,13 +86,13 @@ pub open spec fn named_by_token(kind: DueKind) -> bool {
 
 /// The due was armed on this pool before a step of the life of a database, and asks what became of that step here.
 pub open spec fn asks_about_a_step_here(kind: DueKind) -> bool {
-    kind is Unbound || kind is Fork || kind is ForkStaging || kind is ForkEdge || kind is LateBirth || kind is Dispose
+    kind is Unbound || kind is ForkEdge || kind is LateBirth || kind is Dispose
         || kind is RegisterDisposal || kind is Restore
 }
 
 /// The due takes away what other records still say of a disposed database, or what a late writer of it still stores.
 pub open spec fn cleans_after_disposal(kind: DueKind) -> bool {
-    kind is ForkStaging || kind is ForkEdge || kind is LateBirth || kind is RegisterDisposal
+    kind is ForkEdge || kind is LateBirth || kind is RegisterDisposal
 }
 
 /// Another alert says that a due of this kind keeps failing.
@@ -128,7 +124,7 @@ impl DueKind {
         match self {
             Self::Awake | Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
             | Self::RowExpiry | Self::FinishErase | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
-            Self::Unbound | Self::Fork | Self::ForkStaging
+            Self::Unbound
             | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
         }
     }
@@ -138,8 +134,8 @@ impl DueKind {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == cleans_after_disposal(self)))]
     pub fn outlives_disposal(self) -> bool {
         match self {
-            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,
-            Self::Awake | Self::Unbound | Self::Fork | Self::Dispose | Self::Erasure | Self::Collect | Self::Maintenance | Self::IndexExpiry
+            Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,
+            Self::Awake | Self::Unbound | Self::Dispose | Self::Erasure | Self::Collect | Self::Maintenance | Self::IndexExpiry
             | Self::PinExpiry | Self::RowExpiry | Self::FinishErase | Self::AfterErase
             | Self::ScopeJob | Self::Restore => false,
         }
@@ -163,7 +159,7 @@ impl DueKind {
             // The successor of a refused loss waits until the head of the lost database moves on. That can be lawful, has no
             // bound, and can need a person.
             Self::Unbound => Some(Told { after: DAY, every: Some(WEEK) }),
-            Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::Collect
+            Self::Awake | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::Collect
             | Self::Maintenance | Self::IndexExpiry | Self::PinExpiry | Self::RegisterDisposal
             | Self::RowExpiry | Self::FinishErase | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
         }
@@ -183,7 +179,7 @@ impl DueKind {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures several_per_database(self) ==> out))]
     pub(crate) fn keeps_id_when_retimed(self) -> bool {
         match self {
-            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal
+            Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal
             | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry | Self::FinishErase => true,
             _ => false,
         }

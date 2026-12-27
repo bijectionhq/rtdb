@@ -138,7 +138,6 @@ pub fn route_wait_clamped(wait_millis: u32, max_wait_millis: u64) -> u64 {
     if w <= max_wait_millis { w } else { max_wait_millis }
 }
 
-/// Whether `ListForksRequest.after` carries a continuation database id.
 #[cfg_attr(verus_keep_ghost, verus_spec(has_after =>
     ensures
         has_after == (after_len > 0),

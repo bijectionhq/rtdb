@@ -11,8 +11,6 @@ use vstd::prelude::*;
 pub enum Order {
     Create,
     Fork,
-    PrepareFork,
-    Attach,
     Restore,
     Other,
 }
@@ -22,8 +20,6 @@ pub enum Order {
 pub enum Plan {
     /// The one that the request names.
     Named,
-    /// A new one, for the fork that a restore keeps.
-    Fresh,
     Nothing,
 }
 
@@ -32,7 +28,7 @@ verus! {
 
 /// Whether the order gives a database its first life or its name.
 pub open spec fn makes(order: Order) -> bool {
-    order is Create || order is Fork || order is PrepareFork || order is Attach
+    order is Create || order is Fork
 }
 
 }
@@ -64,37 +60,36 @@ pub(super) fn own_receipt(own: Option<bool>) -> bool {
 /// of its database leads.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> order is Create || order is Attach,
+        out <==> order is Create,
         out ==> makes(order),
 ))]
 pub(super) fn receipt_at_birth(order: Order) -> bool {
     match order {
-        Order::Create | Order::Attach => true,
-        Order::Fork | Order::PrepareFork | Order::Restore | Order::Other => false,
+        Order::Create => true,
+        Order::Fork | Order::Restore | Order::Other => false,
     }
 }
 
 /// Whether an order makes the state of a database again from an earlier cut of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> order is Fork || order is PrepareFork || order is Restore,
+    ensures out <==> order is Fork || order is Restore,
 ))]
 pub(super) fn rebuilds_base(order: Order) -> bool {
     match order {
-        Order::Fork | Order::PrepareFork | Order::Restore => true,
-        Order::Create | Order::Attach | Order::Other => false,
+        Order::Fork | Order::Restore => true,
+        Order::Create | Order::Other => false,
     }
 }
 
-/// The id that the receipt of an order plans. `keeps` says whether a restore keeps what it replaces under a new name.
+/// The id that the receipt of an order plans.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Named <==> makes(order),
-        out is Fresh <==> order is Restore && keeps,
 ))]
-pub(super) fn plan(order: Order, keeps: bool) -> Plan {
+pub(super) fn plan(order: Order) -> Plan {
     match order {
-        Order::Create | Order::Fork | Order::PrepareFork | Order::Attach => Plan::Named,
-        Order::Restore => if keeps { Plan::Fresh } else { Plan::Nothing },
+        Order::Create | Order::Fork => Plan::Named,
+        Order::Restore => Plan::Nothing,
         Order::Other => Plan::Nothing,
     }
 }
@@ -110,16 +105,6 @@ pub(super) fn window_seconds(stated: Option<u64>) -> u64 {
         Some(seconds) => seconds,
         None => 0,
     }
-}
-
-/// The byte of a database's lineage policy in a fingerprint.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        immutable ==> out == 1,
-        !immutable ==> out == 0,
-))]
-pub(super) fn lineage_policy_tag(immutable: bool) -> u8 {
-    if immutable { 1 } else { 0 }
 }
 
 /// The byte of a founder in a fingerprint. `id_chosen` says whether the caller chose the id of a declared founder, and is

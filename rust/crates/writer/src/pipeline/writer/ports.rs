@@ -17,11 +17,9 @@ use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed_model::submit::HistoryWindow;
 use rtdb_value::coord::TerminalCut;
-use rtdb_fork_staging::staging::WritingForkStaging;
 use rtdb_fold_persisted::obligations::Disposition;
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use {
-    rtdb_history::fork_scope::ForkScopeFilter,
     rtdb_typed_model::submit::{AdapterHandoff, AdapterWriter},
     rtdb_value::{coord::{TimedCut as Cut, Version, WriterEpoch}, timestamp::Timestamp},
 };
@@ -114,8 +112,7 @@ pub(super) enum WriterControl {
     DropParkedHistory { log: DatabaseLog, segment: SegmentRef, coverage: Checkpoint, reply: Reply<()> },
     PendingLineageMasks(Reply<bool>),
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
-    FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkScopeFilter, cut: Cut, staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
-    SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
+    SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
     ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
     ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
@@ -189,8 +186,6 @@ pub(super) enum AfterCutControl {
         child: Uuid,
         from: ForkFrom,
         window: Option<Duration>,
-        selection: Option<(ForkScopeFilter, Cut)>,
-        staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
         reply: Reply<ColdImage>,
     },
@@ -629,12 +624,8 @@ impl WriterControl {
                 let r = db.forks().cold_fork_point(child, from).await;
                 finish(db, status, reply, r);
             }
-            Self::FilteredBirth { child, origin, window, filter, cut, staging, terms, reply } => {
-                let result = db.forks().filtered_birth(child, &origin, window, &filter, cut, staging.as_ref(), terms).await;
-                finish(db, status, reply, result);
-            }
-            Self::SharedBirth { child, origin, window, staging, terms, reply } => {
-                let result = db.forks().shared_birth(child, &origin, window, staging.as_ref(), terms).await;
+            Self::SharedBirth { child, origin, window, terms, reply } => {
+                let result = db.forks().shared_birth(child, &origin, window, terms).await;
                 finish(db, status, reply, result);
             }
             Self::ForkLost { log, durable, child, birth_time, custody_edep, terms, reply } => {
@@ -751,20 +742,12 @@ impl AfterCutControl {
         child: Uuid,
         from: ForkFrom,
         window: Option<Duration>,
-        selection: Option<(ForkScopeFilter, Cut)>,
-        staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
         let mut forks = db.forks();
         let origin = forks.fork_root(child, from).await?;
         let window = match window { Some(window) => window, None => origin.point.window };
-        match ports_step::fork_birth_kind(selection.is_some()) {
-            ports_step::ForkBirthKind::Filtered => match selection {
-                Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut, staging.as_ref(), terms).await,
-                None => forks.shared_birth(child, &origin, window, staging.as_ref(), terms).await,
-            },
-            ports_step::ForkBirthKind::Shared => forks.shared_birth(child, &origin, window, staging.as_ref(), terms).await,
-        }
+        forks.shared_birth(child, &origin, window, terms).await
     }
 
     async fn exec_lifecycle(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
@@ -778,8 +761,8 @@ impl AfterCutControl {
                 let r = db.seat_lifecycle().park_cold_with(certify.as_deref()).await;
                 finish(db, status, reply, r);
             }
-            Self::ForkImage { child, from, window, selection, staging, terms, reply } => {
-                let result = Self::exec_fork_image(db, child, from, window, selection, staging, terms).await;
+            Self::ForkImage { child, from, window, terms, reply } => {
+                let result = Self::exec_fork_image(db, child, from, window, terms).await;
                 finish(db, status, reply, result);
             }
             other => return Some(other),
@@ -1225,11 +1208,10 @@ impl WriterHandle {
     #[allow(clippy::too_many_arguments)]
     pub async fn fork_image(
         &self, child: Uuid, from: ForkFrom, window: Option<Duration>,
-        selection: Option<(ForkScopeFilter, Cut)>, staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
         self.call_after_cut(|reply| AfterCutControl::ForkImage {
-            child, from, window, selection, staging, terms, reply,
+            child, from, window, terms, reply,
         }).await
     }
 
@@ -1461,20 +1443,13 @@ impl WriterHandle {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn filtered_birth(
-        &self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkScopeFilter, cut: Cut,
-        staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms,
-    ) -> Result<ColdImage> {
-        let (origin, filter) = (Box::new(origin.clone()), filter.clone());
-        self.call_control(|reply| WriterControl::FilteredBirth { child, origin, window, filter, cut, staging, terms, reply }).await
-    }
 
     pub async fn shared_birth(
         &self, child: Uuid, origin: &ChildBasis, window: Duration,
-        staging: Option<WritingForkStaging>, terms: rtdb_history::lineage::BirthTerms,
+        terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
         let origin = Box::new(origin.clone());
-        self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, staging, terms, reply }).await
+        self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, terms, reply }).await
     }
 
     /// The declared-loss successor born on the newest authenticated checkpoint.

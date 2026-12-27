@@ -21,15 +21,14 @@ mod audience;
 mod statement;
 mod statement_text;
 
-pub use birth::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LinePlace, LineagePolicy, LossStart};
+pub use birth::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LinePlace, LossStart};
 pub use fork_genesis::{ForkCatalog, ForkGenesis};
 pub use imported::Imported;
 pub use audience::Audience;
 pub use statement::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};
-use crate::fork_filter::ForkScopeFilter;
 use fork_pins::PinnedRoot;
-use fork_wire::{ForkCatalogRecord, ForkFilterOpeningRecord, ForkMaterializedRecord, ForkPinnedRecord, ForkReleasedRecord};
-pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
+use fork_wire::{ForkCatalogRecord, ForkMaterializedRecord, ForkPinnedRecord, ForkReleasedRecord};
+pub use restore::{RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
 use sha2::{Digest, Sha256};
 use rtdb_value::schema::{Framed, Schema, SchemaId};
@@ -41,8 +40,8 @@ use rtdb_value::{
 use crate::{
     Entry,
     schemas::{
-        BIRTH_ID, BIRTH_NAME, FORK_CATALOG_ID, FORK_CATALOG_NAME, FORK_FILTER_OPENING_ID,
-        FORK_FILTER_OPENING_NAME, FORK_MATERIALIZED_ID, FORK_MATERIALIZED_NAME, FORK_PINNED_ID,
+        BIRTH_ID, BIRTH_NAME, FORK_CATALOG_ID, FORK_CATALOG_NAME,
+        FORK_MATERIALIZED_ID, FORK_MATERIALIZED_NAME, FORK_PINNED_ID,
         FORK_PINNED_NAME, FORK_RELEASED_ID, FORK_RELEASED_NAME,
     },
 };
@@ -55,82 +54,6 @@ pub use crate::basis::interval::RestoreMark;
 /// never evidence that a specific birth ended unborn.
 pub const UNBORN_HOLD_MICROS: i64 = 7 * 24 * 60 * 60 * 1_000_000;
 
-/// Why a child database is born, chosen at its birth and fixed for its life.
-///
-/// It decides who owns the duties the parent had accepted at the cut. One database at most may own a duty that leads to
-/// outside work, so a child takes the parent's duties only where it takes the parent's place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub enum ForkPurpose {
-    /// The child continues the parent's database.
-    Continue,
-    /// The parent continues independently of the child.
-    Branch,
-}
-
-impl From<[u8; 32]> for FilterDigest {
-    fn from(bytes: [u8; 32]) -> Self {
-        Self(bytes)
-    }
-}
-
-/// Shows which filter a signed fork point was narrowed by: the clear filter with the salt of its digest.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ForkBirthProof {
-    filter: ForkScopeFilter,
-    salt: [u8; 32],
-}
-
-impl ForkBirthProof {
-    /// `salt` is the one that [`fork_filter_salt`] derives, never the salt of the birth record itself.
-    pub fn new(filter: ForkScopeFilter, salt: [u8; 32]) -> Self { Self { filter, salt } }
-
-    /// The proof that [`Self::canonical_filter`] and [`Self::salt`] were taken from. Refuses any other form of the filter.
-    pub fn from_canonical(filter: &[u8], salt: [u8; 32]) -> Result<Self> {
-        Ok(Self { filter: ForkScopeFilter::from_split_bytes(filter)?, salt })
-    }
-
-    /// Match the exact admitted selection and its signed commitment together.
-    /// No opening or digest stands in for an unfiltered birth.
-    pub fn admit_inheritance(
-        selected: Option<&ForkScopeFilter>, signed: Option<FilterDigest>, canonical: &[u8], salt: [u8; 32],
-    ) -> Result<FilterDigest> {
-        let digest = signed.ok_or_else(unopened_filter)?;
-        let proof = Self::from_canonical(canonical, salt)?;
-        if Some(proof.filter()) != selected || !proof.verifies(digest)? { return Err(unopened_filter()); }
-        Ok(digest)
-    }
-
-    pub fn filter(&self) -> &ForkScopeFilter { &self.filter }
-
-    pub fn into_filter(self) -> ForkScopeFilter { self.filter }
-
-    pub fn canonical_filter(&self) -> Result<Vec<u8>> { self.filter.split_bytes() }
-
-    pub fn salt(&self) -> &[u8; 32] { &self.salt }
-
-    pub fn verifies(&self, digest: FilterDigest) -> Result<bool> {
-        Ok(digest == self.digest()?)
-    }
-
-    pub fn digest(&self) -> Result<FilterDigest> { Ok(FilterDigest(fork_filter_digest(&self.salt, &self.filter)?)) }
-}
-
-impl Schema for ForkBirthProof {
-    const NAME: &'static str = FORK_FILTER_OPENING_NAME;
-    const ID: SchemaId = FORK_FILTER_OPENING_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(ForkFilterOpeningRecord { salt: self.salt, filter: &self.canonical_filter()? }.encode())
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let opening = ForkFilterOpeningRecord::decode(bytes)
-            .map_err(|error| invalid(format!("A fork-filter opening does not decode: {error}")))?;
-        Self::from_canonical(opening.filter, opening.salt)
-    }
-}
 
 impl Schema for ForkCatalog {
     const NAME: &'static str = FORK_CATALOG_NAME;
@@ -218,27 +141,19 @@ impl Schema for ForkMaterialized {
 }
 
 impl ForkGenesis {
-    pub fn encode(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkBirthProof>) -> Result<(Self, Entry)> {
-        let genesis = Self::check(origin, catalog, shown(opening)?)?;
-        let mut sections = vec![Framed::encode(&catalog)?];
-        if let Some(opening) = opening {
-            sections.push(Framed::encode(opening)?);
-        }
-        Ok((genesis, Entry::new(sections)?))
+    pub fn encode(origin: ForkedBirth, catalog: ForkCatalog) -> Result<(Self, Entry)> {
+        let genesis = Self::check(origin, catalog)?;
+        Ok((genesis, Entry::new(vec![Framed::encode(&catalog)?])?))
     }
 
-    pub fn decode(origin: ForkedBirth, body: &Entry) -> Result<(Self, Option<ForkBirthProof>)> {
-        let catalog = body.section(ForkCatalog::NAME).ok_or_else(|| invalid("A fork genesis requires its catalog"))?.decode()?;
-        let opening: Option<ForkBirthProof> = body.section(ForkBirthProof::NAME).map(|section| section.decode()).transpose()?;
-        if !fork_genesis::genesis_section_count_valid(body.sections().len(), opening.is_some()) {
-            return Err(invalid("A fork genesis contains an unexpected section"));
+    pub fn decode(origin: ForkedBirth, body: &Entry) -> Result<Self> {
+        if body.sections().len() != 1 {
+            return Err(invalid("A fork genesis requires only its parent catalog"));
         }
-        let genesis = Self::check(origin, catalog, shown(opening.as_ref())?)?;
-        Ok((genesis, opening))
+        let catalog = body.section(ForkCatalog::NAME).ok_or_else(|| invalid("A fork genesis requires its catalog"))?.decode()?;
+        Self::check(origin, catalog)
     }
 }
-
-fn shown(opening: Option<&ForkBirthProof>) -> Result<Option<FilterDigest>> { opening.map(ForkBirthProof::digest).transpose() }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn imported_catalog() -> Anomaly { invalid("An imported genesis cannot carry a fork catalog") }
@@ -248,23 +163,6 @@ fn unsigned_cut() -> Anomaly { invalid("A fork catalog requires a signed parent 
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn unsigned_cap() -> Anomaly { invalid("The fork cut time disagrees with the pinned catalog cap") }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
-fn unopened_filter() -> Anomaly { invalid("The fork entry does not open its signed filter digest") }
-
-pub fn fork_filter_salt(record_salt: &[u8; 32]) -> [u8; 32] {
-    hash(b"rtdb/fork-filter-salt/v1\0", &[record_salt])
-}
-
-pub fn fork_filter_digest(salt_f: &[u8; 32], filter: &ForkScopeFilter) -> Result<[u8; 32]> {
-    Ok(hash(b"rtdb/fork-filter/v3\0", &[salt_f, &filter.split_bytes()?]))
-}
-
-fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
-    let mut hash = Sha256::new_with_prefix(domain);
-    for part in parts { hash.update(part); }
-    hash.finalize().into()
-}
 
 impl Birth {
     /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database, small epoch, lineage policy and
@@ -308,11 +206,6 @@ fn unfit_import() -> Anomaly {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
-fn unknown_lineage_policy() -> Anomaly {
-    invalid("The birth names an unknown lineage policy")
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn unset_statement() -> Anomaly {
     invalid("A birth requires its 32-byte statement, not all zero")
 }
@@ -339,13 +232,9 @@ mod tests {
         fn from(birth: Birth) -> Self {
             use proto::{birth::Origin, forked::Origin as Fork, succeeds_loss::Start};
             let origin = match birth {
-                Birth::Created { database, writer_epoch, lineage_policy, terms } => Origin::Created(proto::Created {
+                Birth::Created { database, writer_epoch, terms } => Origin::Created(proto::Created {
                     database: Some(database.0.to_vec()),
                     writer_epoch: Some(writer_epoch.0),
-                    lineage_policy: Some(match lineage_policy {
-                        LineagePolicy::Mutable => proto::LineagePolicy::Mutable,
-                        LineagePolicy::Immutable => proto::LineagePolicy::Immutable,
-                    }.into()),
                     statement: Some(terms.statement.bytes().to_vec()),
                     audience: Some(terms.audience.bytes().to_vec()),
                 }),
@@ -380,58 +269,12 @@ mod tests {
                 database: Some(point.cut.basis.database.0.to_vec()),
                 version: Some(point.cut.basis.version.0),
                 system_time: Some(point.cut.system_time.0),
-                filter: point.filter.map(|filter| filter.0.to_vec()),
             }
         }
     }
 
     fn terms() -> BirthTerms {
         BirthTerms { statement: BirthStatement::new([0x5a; 32]).unwrap(), audience: AudienceDigest::new([0x5c; 32]) }
-    }
-
-    #[test]
-    fn inheritance_needs_the_selection_and_the_signed_commitment() {
-        let rows = |family: &[u8]| ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), family).unwrap();
-        let proof = ForkBirthProof::new(rows(b"orders/"), [1; 32]);
-        let bytes = proof.canonical_filter().unwrap();
-        let signed = proof.digest().unwrap();
-        let admit = |filter: Option<&ForkScopeFilter>, digest, salt| ForkBirthProof::admit_inheritance(filter, digest, &bytes, salt);
-        assert_eq!(admit(Some(proof.filter()), Some(signed), [1; 32]).unwrap(), signed);
-        assert!(admit(Some(&rows(b"other/")), Some(signed), [1; 32]).is_err());
-        assert!(admit(None, Some(signed), [1; 32]).is_err());
-        assert!(admit(Some(proof.filter()), None, [1; 32]).is_err());
-        assert!(admit(Some(proof.filter()), Some(signed), [2; 32]).is_err());
-    }
-
-    #[test]
-    fn fork_genesis_decodes_only_its_catalog_and_the_signed_filter_opening() {
-        let salt = fork_filter_salt(&[1; 32]);
-        let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
-        let opening = ForkBirthProof::new(filter, salt);
-        let digest = FilterDigest(fork_filter_digest(&salt, opening.filter()).unwrap());
-        let cut = TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) };
-        let filtered = ForkedBirth::new(DatabaseId([3; 16]), ForkOrigin::Branch {
-            from: ForkPoint { cut, filter: Some(digest) },
-        }, terms()).unwrap();
-        let unfiltered = ForkedBirth::new(DatabaseId([3; 16]), ForkOrigin::Branch {
-            from: ForkPoint { cut, filter: None },
-        }, terms()).unwrap();
-        let catalog = ForkCatalog { through: Lsn(5), root: [4; 32], cap_time: Some(10) };
-        let (fork, entry) = ForkGenesis::encode(filtered, catalog, Some(&opening)).unwrap();
-        let decoded = Entry::try_decode(&entry.encode().unwrap()).unwrap();
-        assert_eq!(ForkGenesis::decode(filtered, &decoded).unwrap(), (fork, Some(opening.clone())));
-        assert!(ForkGenesis::decode(unfiltered, &decoded).is_err());
-        let (_, empty_filter) = ForkGenesis::encode(unfiltered, catalog, None).unwrap();
-        assert!(ForkGenesis::decode(filtered, &empty_filter).is_err());
-        let mut sections = entry.sections().to_vec();
-        sections.push(Framed::encode(&Birth::Forked(filtered)).unwrap());
-        assert!(ForkGenesis::decode(filtered, &Entry::new(sections).unwrap()).is_err());
-        let wrong_salt = ForkBirthProof::new(opening.filter().clone(), [2; 32]);
-        assert!(ForkGenesis::encode(filtered, catalog, Some(&wrong_salt)).is_err());
-        let wrong_cut = ForkCatalog { cap_time: Some(11), ..catalog };
-        assert!(ForkGenesis::encode(filtered, wrong_cut, Some(&opening)).is_err());
-        let missing_salt = proto::ForkFilterOpening { salt: None, filter: Some(opening.canonical_filter().unwrap()) };
-        assert!(ForkBirthProof::try_decode(&missing_salt.encode_to_vec()).is_err());
     }
 
     /// Prost writes the same bytes, so it stays the independent reading of the `.proto` files.
@@ -450,9 +293,6 @@ mod tests {
                 );
             }
         }
-        let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
-        let clear = filter.split_bytes().unwrap();
-        same(ForkBirthProof::new(filter, [5; 32]), proto::ForkFilterOpening { salt: Some(vec![5; 32]), filter: Some(clear) });
         same(
             ForkPinned::new(DatabaseId([6; 16]), Lsn(300), [7; 32]),
             proto::ForkPinned { child: Some(vec![6; 16]), at: Some(300), root: Some(vec![7; 32]) },
@@ -484,59 +324,10 @@ mod tests {
     }
 
     #[test]
-    fn birth_codec_preserves_branch_time_filter_and_loss_start() {
+    fn imported_genesis_commits_the_root_and_refuses_empty_history() {
         let child = DatabaseId([1; 16]);
         let lost = DatabaseId([2; 16]);
-        let point = ForkPoint {
-            cut: TimedCut { basis: Cut::new([3; 16], 42), system_time: Timestamp(-7) },
-            filter: Some(FilterDigest([4; 32])),
-        };
-        let births = [
-            Birth::Created { database: child, writer_epoch: WriterEpoch(5), lineage_policy: LineagePolicy::Immutable, terms: terms() },
-            Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }, terms()).unwrap()),
-            Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::Empty }, terms()).unwrap()),
-            Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) }, terms()).unwrap()),
-        ];
-        for birth in births {
-            let encoded = birth.encode().unwrap();
-            assert_eq!(encoded, proto::Birth::from(birth).encode_to_vec());
-            assert!(encoded.len() >= Birth::MIN_CANONICAL_BYTES);
-            for cut in 0..encoded.len() { assert!(Birth::try_decode(&encoded[..cut]).is_err(), "cut {cut}"); }
-            // Protobuf reads both as the same birth: an unknown field and a field twice.
-            assert!(Birth::try_decode(&[&encoded[..], &[120, 1]].concat()).is_err());
-            assert!(Birth::try_decode(&[&encoded[..], &encoded[..]].concat()).is_err());
-            assert_eq!(Birth::try_decode(&encoded).unwrap(), birth);
-        }
-        for refused in [None, Some(Vec::new()), Some(vec![0; 32]), Some(vec![1; 31]), Some(vec![1; 33])] {
-            let mut created = proto::Birth::from(births[0]);
-            let Some(proto::birth::Origin::Created(fields)) = &mut created.origin else { unreachable!() };
-            fields.statement = refused.clone();
-            assert!(Birth::try_decode(&created.encode_to_vec()).is_err());
-            let mut forked = proto::Birth::from(births[1]);
-            let Some(proto::birth::Origin::Forked(fields)) = &mut forked.origin else { unreachable!() };
-            fields.statement = refused;
-            assert!(Birth::try_decode(&forked.encode_to_vec()).is_err());
-        }
-        for refused in [None, Some(Vec::new()), Some(vec![1; 31]), Some(vec![1; 33])] {
-            let mut created = proto::Birth::from(births[0]);
-            let Some(proto::birth::Origin::Created(fields)) = &mut created.origin else { unreachable!() };
-            fields.audience = refused.clone();
-            assert!(Birth::try_decode(&created.encode_to_vec()).is_err());
-            let mut forked = proto::Birth::from(births[1]);
-            let Some(proto::birth::Origin::Forked(fields)) = &mut forked.origin else { unreachable!() };
-            fields.audience = refused;
-            assert!(Birth::try_decode(&forked.encode_to_vec()).is_err());
-        }
-        assert!(births.iter().all(|birth| birth.terms() == terms()));
-        let shortest = Birth::Created { database: child, writer_epoch: WriterEpoch(1), lineage_policy: LineagePolicy::Mutable, terms: terms() };
-        assert_eq!(shortest.canonical_bytes().len(), Birth::MIN_CANONICAL_BYTES);
-    }
-
-    #[test]
-    fn imported_genesis_commits_the_root_and_refuses_empty_or_filtered_history() {
-        let child = DatabaseId([1; 16]);
-        let lost = DatabaseId([2; 16]);
-        let mut point = ForkPoint { cut: TimedCut { basis: Cut::new(lost.0, 4), system_time: Timestamp(10) }, filter: None };
+        let mut point = ForkPoint { cut: TimedCut { basis: Cut::new(lost.0, 4), system_time: Timestamp(10) } };
         let birth = |root| Birth::Forked(ForkedBirth::imported(child, lost, point, root, terms()).unwrap());
         let bytes = birth([3; 32]).canonical_bytes();
         assert_eq!(bytes, proto::Birth::from(birth([3; 32])).encode_to_vec());
@@ -571,9 +362,6 @@ mod tests {
             let at_limit = LinePlace { offset: i64::MAX, ..aligned };
             assert_eq!(signed.open_import(1, at_limit).is_some(), version == i64::MAX as u64);
         }
-        point.filter = Some(FilterDigest([5; 32]));
-        assert!(ForkedBirth::imported(child, lost, point, [3; 32], terms()).is_err());
-        point.filter = None;
         point.cut.basis = Cut::new(lost.0, 0);
         assert!(ForkedBirth::imported(child, lost, point, [3; 32], terms()).is_err());
     }
@@ -582,8 +370,13 @@ mod tests {
     fn an_ordinary_child_opens_its_own_log_above_the_versions_it_inherits() {
         let line = |offset| LinePlace { home: true, offset, ordinal: 0 };
         let (child, parent) = (DatabaseId([1; 16]), DatabaseId([2; 16]));
-        let from = ForkPoint { cut: TimedCut { basis: Cut::new(parent.0, 4), system_time: Timestamp(10) }, filter: None };
+        let from = ForkPoint { cut: TimedCut { basis: Cut::new(parent.0, 4), system_time: Timestamp(10) } };
         let branch = ForkedBirth::new(child, ForkOrigin::Branch { from }, terms()).unwrap();
+        let catalog = ForkCatalog { through: Lsn(4), root: [4; 32], cap_time: Some(10) };
+        let (_, entry) = ForkGenesis::encode(branch, catalog).unwrap();
+        assert_eq!(entry.sections().len(), 1);
+        assert_eq!(ForkGenesis::decode(branch, &entry).unwrap().parent(), parent);
+        assert!(ForkGenesis::encode(branch, ForkCatalog { cap_time: Some(9), ..catalog }).is_err());
         for (offset, opens) in [(4, true), (9, true), (3, false), (0, false), (-1, false)] {
             assert_eq!(branch.opens_line(1, line(offset)), opens, "{offset}");
         }

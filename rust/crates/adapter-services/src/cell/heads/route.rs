@@ -13,7 +13,7 @@ use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::
 use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence, status::RefusalVerbExt as _};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
-use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkFilterReader, ForkOpening, HeadAccess, SealedChangesReader, Served};
+use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell_registers::records::Pool;
 use rtdb_history::continuation::Continuation;
 use crate::protocol::decode::cell::{DecodedFeedPosition, DecodedHeadsRequest, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
@@ -31,10 +31,10 @@ use rtdb_trust::{authorization::DirectoryRead, trust_roots::DatabaseSession};
 
 use reach_step::{CellHeld, CellRead, cell_reach, in_pool, stands_without_epoch};
 use route_step::{
-    CapableBindingStep, SeenOutcome, ServedKind, SubscribeGate, WireLineagePolicy,
+    CapableBindingStep, SeenOutcome, ServedKind, SubscribeGate,
     birth_generation_unchanged, capability_name_matches, capable_binding_step, classify_confirmed,
     confirmed_or_end_checks_capability, fork_birth_is_imported,
-    map_lineage_policy, opened_scope_audience_salt_present, renewed_wall_micros,
+    opened_scope_audience_salt_present, renewed_wall_micros,
     served_outcome_kind, subscribe_feed_gate, trust_root_lookup_admitted,
 };
 use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, configured_birth, names, pool_told}, proof_bytes};
@@ -73,7 +73,6 @@ pub struct NodeHeads {
     pool_watch: Option<pool_watch::PoolWatch>,
     /// What the domain's objects keep of each log. A role that opens its storage after its heads binds it then.
     seal_history: std::sync::OnceLock<rtdb_cell::seal_history::StoredSealHistory>,
-    fork_filter_reader: Option<ForkFilterReader>,
     sealed_changes_reader: Option<SealedChangesReader>,
     footprint_inventory: Option<rtdb_cell::head_access::FootprintInventory>,
     incidents: Option<Arc<dyn rtdb_observe::IncidentSink>>,
@@ -104,7 +103,6 @@ impl NodeHeads {
             access,
             pool_watch: collaborators.pool_watch,
             seal_history: collaborators.seal_history.map(std::sync::OnceLock::from).unwrap_or_default(),
-            fork_filter_reader: collaborators.fork_filter_reader,
             sealed_changes_reader: collaborators.sealed_changes_reader,
             footprint_inventory: collaborators.footprint_inventory,
             incidents: collaborators.incidents,
@@ -346,7 +344,6 @@ pub fn refused(reason: Reason) -> Kind {
 #[derive(Debug, PartialEq)]
 pub(crate) struct OpenedScope {
     pub(crate) scope: proto::ServingScope,
-    pub(crate) lineage_policy: proto::LineagePolicy,
     /// Absent until the birth is published.
     pub(crate) birth: Option<proto::BirthEvidence>,
     pub(crate) audience_salt: Option<Bytes>,
@@ -385,16 +382,6 @@ impl BoundHeads {
         configured_whole_release(self.renewed().await?, current.name.as_deref())
     }
 
-    async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<(ForkOpening, String)> {
-        if self.principal.is_capability() {
-            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            let child = watch.confirm_fork_opening(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
-            Ok((child, watch.serving_pool().to_owned()))
-        } else {
-            self.heads.resolve_database(&self.principal, id).await.map_err(|error| refusal(&error))?
-                .map(|binding| (binding.database.into(), binding.pool))
-        }
-    }
 }
 
 /// The directory reads, each authorized for the bound principal and answered on its own.
@@ -438,32 +425,6 @@ impl BoundHeads {
         self.told(self.sealed_snapshot_read(request).await)
     }
 
-    pub async fn fork_filter_opening(&self, database_id: DatabaseId) -> Reply<proto::ForkFilterOpening> {
-        self.told(self.read_fork_filter_opening(database_id).await)
-    }
-
-    async fn read_fork_filter_opening(&self, database_id: DatabaseId) -> Reply<proto::ForkFilterOpening> {
-        let id = uuid::Uuid::from_bytes(database_id.0);
-        let (child, pool) = self.fork_filter_pool(id).await?;
-        let reader = self.heads.fork_filter_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let opening = self.heads.access.open_fork_filter(reader, &pool, child, self.writer_epoch).await;
-        if !in_pool(&self.fork_filter_pool(id).await?.1, &pool) {
-            return Err(Reason::Unavailable(Empty {}));
-        }
-        let opening = opening.map_err(|error| refusal(&error))?;
-        let opening = opening.ok_or(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None, inherited_through: None }))?;
-        if self.principal.is_capability() {
-            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            watch.release_fork_page(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?
-        } else {
-            self.directory_release(id, &pool).await?
-        };
-        Ok(proto::ForkFilterOpening {
-            canonical_filter: opening.canonical_filter().map_err(|error| refusal(&error))?.into(),
-            salt: Bytes::copy_from_slice(opening.salt()),
-        })
-    }
-
     pub async fn feed_position(&self, request: DecodedFeedPosition) -> Reply<proto::PoolWatchPosition> {
         let watch = self.feed_watch()?;
         watch.position(&self.heads, &self.principal, request).await
@@ -491,48 +452,11 @@ impl BoundHeads {
         watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
     }
 
-    /// Reservation discovery has the parent's audience and read authority.
-    /// The pool ceiling is applied to the answer, independently of the
-    /// parent's serving pool. No lifecycle order runs under this grant.
     pub(crate) async fn route(
         &self, asked: crate::protocol::decode::cell::DecodedRoute,
     ) -> Reply<proto::route_reply::Outcome> {
         use proto::route_reply::Outcome;
-        use rtdb_cell_registers::records::{Db, ForkSource};
         let database = asked.database;
-        if let Some((child, cut, query)) = asked.reservation {
-            let source = ForkSource { parent: Db(database.uuid()), cut };
-            let member = self.principal.tenant_member();
-            let found = if let Some(capability) = self.principal.capability() {
-                let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-                self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
-                let now = watch.wall.now();
-                capability.check(now).map_err(|error| refusal(&error))?;
-                let reservation = self.heads.access.fork_reservation_route(source, child, &query.feed_key, member,
-                    |_, key| reads(capability, database.uuid(), key, now)).await.map_err(|error| refusal(&error))?;
-                if let Some((pool, birth_key, _)) = reservation {
-                    if let PoolTold::OutsideCeiling = pool_told(Some(in_ceiling(capability, pool.as_str()))) {
-                        return Err(outside_ceiling());
-                    }
-                    let pool = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
-                        .map_err(|_| Reason::Unauthorized(Default::default()))?;
-                    watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
-                        pool: &pool, id: database.0, birth_key: &birth_key,
-                    })?;
-                    Some(pool.as_str().to_owned())
-                } else { None }
-            } else {
-                let reservation = self.heads.access.fork_reservation_route(source, child, &query.feed_key, member,
-                    |name, _| authorize_whole_name(&self.principal, name, Right::Read)).await.map_err(|error| refusal(&error))?;
-                if let Some((pool, _, name)) = reservation {
-                    configured_whole_release(self.renewed().await?, name.as_deref())?;
-                    Some(pool.to_string())
-                } else { None }
-            };
-            if let Some(pool) = found {
-                return Ok(Outcome::ForkReservation(proto::ForkReservationRoute { query: Some(query), pool }));
-            }
-        }
         self.database_route(database).await.map(Outcome::Route)
     }
 
@@ -592,13 +516,6 @@ impl BoundHeads {
         self.heads.access.confirm_region(&scope.pool).await.map_err(|error| refusal(&error))
     }
 
-    /// The serving scope with the lineage policy recorded at the database's birth.
-    pub(crate) async fn scope_with_policy(&self, database: DatabaseId) -> Reply<(proto::ServingScope, proto::LineagePolicy)> {
-        let (admitted, scope) = self.admitted_scope(database).await?;
-        let lineage_policy = self.heads.access.lineage_policy(admitted).await.map_err(|error| refusal(&error))?;
-        Ok((scope, lineage_policy_wire(lineage_policy)))
-    }
-
     /// The scope, the recorded lineage policy and the signed birth that binds it and the audience's digest.
     /// A birth signing another lineage policy or audience than the record refuses, and one not yet published is absent.
     pub(crate) async fn opened_scope(&self, database: DatabaseId) -> Reply<OpenedScope> {
@@ -608,7 +525,7 @@ impl BoundHeads {
         let audience_salt = opened_scope_audience_salt_present(birth.is_some(), binding.birth.audience_seed.is_some())
             .then(|| binding.birth.audience_seed.map(|seed| Bytes::copy_from_slice(&seed.salt().bytes())))
             .flatten();
-        Ok(OpenedScope { scope, lineage_policy: lineage_policy_wire(binding.birth.lineage_policy), birth, audience_salt })
+        Ok(OpenedScope { scope, birth, audience_salt })
     }
 
     pub(crate) async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
@@ -741,14 +658,6 @@ fn seen<T>(confirmed: &Result<T>) -> Confirmed {
         SeenOutcome::Admitted => Confirmed::Admitted,
         SeenOutcome::Refused => Confirmed::Refused,
         SeenOutcome::Unread => Confirmed::Unread,
-    }
-}
-
-fn lineage_policy_wire(lineage_policy: rtdb_history::lineage::LineagePolicy) -> proto::LineagePolicy {
-    use rtdb_history::lineage::LineagePolicy;
-    match map_lineage_policy(matches!(lineage_policy, LineagePolicy::Immutable)) {
-        WireLineagePolicy::Mutable => proto::LineagePolicy::Mutable,
-        WireLineagePolicy::Immutable => proto::LineagePolicy::Immutable,
     }
 }
 

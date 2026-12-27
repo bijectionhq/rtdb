@@ -148,7 +148,7 @@ fn admitted_effect(kind: error_wire::ErrorKind, error: error_wire::Error) -> Dec
     let unresolved = matches!(kind, Kind::Unspecified | Kind::UnavailableOutcomeUnknown |
         Kind::InterruptedEquivocated | Kind::InterruptedCompletionUnknown);
     match step::metadata_effect(
-        effect == Effect::NotApplied, kind == Kind::ConflictForkDiscardSelected, error_reports_fork_state(&error), unresolved,
+        effect == Effect::NotApplied, false, error_reports_fork_state(&error), unresolved,
     ) {
         step::Effect::Ended => Decision::ForkEnded,
         step::Effect::Unknown => Decision::UnsettledMetadata(error),

@@ -1928,7 +1928,7 @@ async fn row_expiry_sweep_seeds_a_fork_at_its_capped_prefix() {
     let later = submission(&cell, &parent, 2, vec![], vec![expiring_put(b"another", b"after-cut", 2_000)]);
     submit(&mut parent, epoch, later).await;
     let origin = parent.forks().fork_root(CHILD, ForkFrom::Position(cap)).await.unwrap();
-    let birth = parent.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let birth = parent.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).create(birth.root).await.unwrap();
 
@@ -2074,16 +2074,6 @@ fn family(bytes: &[u8]) -> rtdb_value::place::Selector { rtdb_value::place::Sele
 
 fn places(places: &[&[u8]]) -> rtdb_value::place::Selector {
     rtdb_value::place::Selector::Places(places.iter().map(|place| place.to_vec()).collect())
-}
-
-/// The fork filter of the adapter rows that each selector admits, with ids in the range beside it when given.
-fn adapter_filter<const N: usize>(
-    selected: [(rtdb_value::place::Selector, Option<(&[u8], Option<&[u8]>)>); N],
-) -> rtdb_history::fork_scope::ForkScopeFilter {
-    selected.into_iter().fold(rtdb_history::fork_scope::ForkScopeFilter::builder(), |filter, (selector, ids)| match ids {
-        Some((start, end)) => filter.select_ids(adapter_table().table_ref(), selector, start.to_vec(), end.map(<[u8]>::to_vec)),
-        None => filter.select(adapter_table().table_ref(), selector),
-    }.unwrap()).build().unwrap()
 }
 
 /// What the census of `database` holds of the adapter table.
@@ -2398,123 +2388,6 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(50_000));
 }
 
-fn assert_filtered_genesis(
-    log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
-    fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: rtdb_history::fork_scope::ForkScopeFilter,
-) {
-    use rtdb_value::schema::Schema;
-    use rtdb_history::{Entry, lineage::{ForkBirthProof, ForkCatalog}};
-    use rtdb_tx::log_entry::RecordLog;
-
-    let entry = log.decode(at, opened).unwrap();
-    assert_eq!(entry.record, rtdb_format::log_record::ContinuingRecord::Beacon);
-    let genesis = entry.fork.unwrap();
-    assert_eq!(genesis.parent(), rtdb_value::coord::DatabaseId::from(DATABASE));
-    assert_eq!(genesis.catalog(), ForkCatalog {
-        through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.as_of().map(|cap| cap.0),
-    });
-    let framed = rtdb_log::segment_log::unframe(opened).unwrap();
-    let body = Entry::try_decode(&framed.record).unwrap();
-    let opening: ForkBirthProof = body.section(ForkBirthProof::NAME).unwrap().decode().unwrap();
-    assert_eq!(*opening.filter(), filter);
-    assert!(opening.verifies(genesis.filter().unwrap()).unwrap());
-}
-
-#[tokio::test]
-async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
-    use rtdb_value::coord::TimedCut as Cut;
-    use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_fold_persisted::durable_roots::{ColdRoot, put_birth_root};
-    use rtdb_tx::log_entry::RecordLog;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut parent, epoch) = writer_with_history(&cell).await;
-    let initial = submission(&cell, &parent, 1, vec![], vec![
-        put_in_family(b"left/a", b"at cut", &[]), put_in_family(b"left/free", b"free", &[]),
-        put_in_family(b"right/a", b"sibling", &[]),
-    ]);
-    let receipt = submit(&mut parent, epoch, initial).await;
-    let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-    let later = submission(&cell, &parent, 2, vec![], vec![put_in_family(b"left/a", b"later", &[]), put_in_family(b"left/b", b"after cut", &[])]);
-    submit(&mut parent, epoch, later).await;
-    let parked = parent.seat_lifecycle().park_cold().await.unwrap();
-    let head = parent.seat_lifecycle().seal_parked(parked).await.unwrap();
-
-    let mut parked = cell.storage.recorded_reader_state_at_head(cell.logs.observer(DATABASE), head).await.unwrap();
-    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let range = adapter_filter([(family(b"left"), None)]);
-    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
-    assert_eq!(fork.catalog_owner(), CHILD);
-    let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(CHILD).await.unwrap();
-    assert!(!claims.is_empty());
-    assert!(claims.values().flatten().all(|claim| matches!(
-        claim.claimant, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(0), projected: rtdb_value::coord::Version(0), .. }
-    )));
-    assert_eq!(fork.depth, 0);
-    assert_eq!(birth.depth().unwrap(), 0);
-    let parent_files = table_files(parked.head().catalog(), &adapter_table().table_ref()).await;
-    assert!(!parent_files.is_empty());
-    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
-
-    let expected = vec![
-        (b"left/a".to_vec(), b"at cut".to_vec()),
-        (b"left/free".to_vec(), b"free".to_vec()),
-    ];
-    let cold_child = cell.reader(CHILD).await;
-    assert_eq!(adapter_rows(&cold_child).await, expected);
-    let rows = stored_rows(&cold_child).await;
-    let cold_head = cold_child.head();
-    assert_eq!(cold_head.meta.fork_depth(), 0);
-    assert_eq!(cold_head.meta.fork_edge(), None);
-    let census = cold_head.meta.filtered_birth_census().unwrap();
-    let recorded = rtdb_fold_persisted::persisted::surviving_data_time(&cold_head, &cold_child.buffers, cut.basis.version()).await.unwrap();
-    // No filtered birth ever lost a batch time: its parent's root has them all in files, and nothing is live beside it.
-    assert_eq!(recorded, Some(cut.system_time), "the filter selects rows, and every batch time through the cut is kept");
-    assert_eq!(cold_head.meta.census_fold().moment_time(), origin.birth_time);
-    assert_eq!((census.position, census.time), (cut.basis.position(), cut.system_time));
-    assert_eq!(counted_rows(&cold_child), recount(rows.iter()));
-    let registry = stored_table_rows_at(&cold_child, rtdb_tx::typed::cells::definitions(), cold_head.cut()).await;
-    let [(_, definition)] = registry.as_slice() else { panic!("the selected table has one definition") };
-    assert_eq!(rtdb_tx::typed::cells::decode_definition(definition).unwrap().def.table, adapter_table());
-    assert_eq!(census.aggregate.total().unwrap(), recount(
-        rows.iter().chain(registry.iter()).chain(&all_index_entries(&cold_child).await),
-    ), "the filtered image counts its rows, their index entries and the selected definition");
-    assert_eq!(cold_head.meta.census_aggregate(), &census.aggregate);
-    let child_files = table_files(cold_child.head().catalog(), &adapter_table().table_ref()).await;
-    assert!(!child_files.is_empty());
-    assert!(child_files.iter().all(|file| !parent_files.contains(file)));
-    assert!(present(&cell, &parent_files).await);
-
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
-    collect_all(&cell).await;
-    for file in parent_files {
-        assert!(matches!(cell.raw(&file).await, Err(rtdb_blob::error::Error::MissingObject(_))));
-    }
-    assert!(present(&cell, &child_files).await);
-    let writer = cell.writer(CHILD, 1).await;
-    assert_eq!(adapter_rows(&writer).await, expected);
-    assert_eq!(writer.head().meta.fork_depth(), 0);
-    let seat = writer.db_log.seat().unwrap();
-    let segment = seat.segment();
-    let at = segment.genesis.base;
-    assert_eq!(at.0, fork.at + 1);
-    let exact = writer.write_view().exact_seal(at.0).await.unwrap();
-    let seal = seals_exactly(exact, at.0);
-    assert_eq!(seal.previous_last.0 + 1, at.0);
-    assert_eq!(seal.last, at);
-    let page = seat.log.segments().read(&segment, at, 1).await.unwrap();
-    assert_eq!((page.from, page.records.len()), (at, 1));
-    let opened = writer.db_log.open_frame(&page, at, &segment).await.unwrap().unwrap();
-    assert_filtered_genesis(&writer.db_log, at, &opened, &fork, range);
-    assert_eq!(adapter_rows(&cell.reader(CHILD).await).await, expected);
-}
-
-/// The entries that `database`'s head reads in the index tables of the adapter table.
 async fn index_entries(database: &WriterCore, index: rtdb_typed_model::seek::Index) -> Vec<(Vec<u8>, StructFields<Value>)> {
     stored_table_rows_at(database, index.of(&adapter_table()), database.head().cut()).await
 }
@@ -2526,176 +2399,6 @@ async fn all_index_entries(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<
 }
 
 /// Opens a writer over [`CHILD`], born of the parked parent with what `filter` selects at `cut`.
-async fn filtered_child(cell: &Cell, cut: rtdb_value::coord::TimedCut, filter: &rtdb_history::fork_scope::ForkScopeFilter) -> WriterCore {
-    split_child(cell, CHILD, cut, filter).await
-}
-
-/// Opens a writer over `child`, born of the parked parent with what `filter` selects at `cut`.
-async fn split_child(
-    cell: &Cell, child: Uuid, cut: rtdb_value::coord::TimedCut, filter: &rtdb_history::fork_scope::ForkScopeFilter,
-) -> WriterCore {
-    use rtdb_fold_persisted::{durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
-    use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
-
-    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
-    parked.forks().load_newest_root().await.unwrap();
-    let origin = parked.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
-    let birth = parked.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, terms).await.unwrap();
-    put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
-    cell.logs.observer(child).create(birth.root).await.unwrap();
-    cell.writer(child, 1).await
-}
-
-/// Unrun. The parent holds rows of both halves in one place, in one file, and one unit has a row in each half. Each child
-/// scans, counts, exports and erases its own rows alone, though no reader of it filters.
-#[tokio::test]
-async fn each_child_of_a_split_scans_counts_exports_and_erases_only_its_own_rows() {
-    use rtdb_value::coord::TimedCut;
-
-    const UPPER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut parent, epoch) = writer_with_history(&cell).await;
-    let written = submission(&cell, &parent, 1, vec![], vec![
-        put_value(b"a/kept", b"low"), adapter_put(b"b/subject", b"low", &[UNIT]),
-        put_value(b"x/kept", b"high"), adapter_put(b"y/subject", b"high", &[UNIT]),
-    ]);
-    let written = submit(&mut parent, epoch, written).await;
-    parent.flush_writer().park().await.unwrap();
-    let table = adapter_table().table_ref();
-    let parents = table_files(parent.head().catalog(), &table).await;
-    assert!(!parents.is_empty());
-
-    let cut = TimedCut { basis: written.basis, system_time: written.system_time };
-    let half = |start: &[u8], end: Option<&[u8]>| {
-        adapter_filter([(places(&[ADAPTER_PLACE]), Some((start, end)))])
-    };
-    let mut lower = split_child(&cell, CHILD, cut, &half(b"a", Some(b"m"))).await;
-    let mut upper = split_child(&cell, UPPER, cut, &half(b"m", None)).await;
-    let row = |id: &[u8], value: &[u8]| (id.to_vec(), value.to_vec());
-    let held = [
-        [row(b"a/kept", b"low"), row(b"b/subject", b"low")], [row(b"x/kept", b"high"), row(b"y/subject", b"high")],
-    ];
-
-    let mut files = Vec::new();
-    for (child, held) in [&mut lower, &mut upper].into_iter().zip(&held) {
-        assert_eq!(adapter_rows(child).await, held, "the scan");
-        let head = child.head();
-        let rows = stored_rows(child).await;
-        let registry = stored_table_rows_at(child, rtdb_tx::typed::cells::definitions(), head.cut()).await;
-        assert_eq!(
-            head.meta.census_aggregate().total().unwrap(),
-            recount(rows.iter().chain(&registry).chain(&all_index_entries(child).await)), "the count",
-        );
-        child.flush_writer().park().await.unwrap();
-        files.push(table_files(child.head().catalog(), &table).await);
-    }
-    for (at, id) in [CHILD, UPPER].into_iter().enumerate() {
-        let log = cell.logs.observer(id);
-        let head = log.head().await.unwrap();
-        let through = crate::image_export_tests::exporter(&cell.storage).committed_cut(cell.logs.observer(id), head.clone()).await.unwrap();
-        let exported = crate::image_export_tests::exporter(&cell.storage).export_image(log, head, through).await.unwrap();
-        let named = |file: &rtdb_blob::key::ObjectKey| exported.base.units.iter().any(|unit| unit.name == file.as_str());
-        assert!(!files[at].is_empty() && files[at].iter().all(named), "the export has each file of the child");
-        assert!(!parents.iter().chain(&files[1 - at]).any(named), "the export has no file of the parent or of the other child");
-    }
-
-    let epoch = lower.writes().adapter_writer().await.unwrap().epoch;
-    let erase = submission(&cell, &lower, 2, vec![], vec![erase_unit(UNIT)]);
-    assert!(matches!(submit(&mut lower, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(adapter_rows(&lower).await, held[0][..1], "the erase takes the row of its own half");
-    assert_eq!(adapter_rows(&upper).await, held[1], "the other child keeps its row of the unit");
-    let epoch = upper.writes().adapter_writer().await.unwrap().epoch;
-    let erase = submission(&cell, &upper, 2, vec![], vec![erase_unit(UNIT)]);
-    assert!(matches!(submit(&mut upper, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(adapter_rows(&upper).await, held[1][..1], "and loses it by an erase of its own");
-}
-
-/// Unrun. A filter names the data table alone. The child finds its inherited rows by family, by expiry and by unit all the
-/// same, and no entry names a row that it lacks.
-#[tokio::test]
-async fn a_filtered_child_sweeps_erases_and_finds_by_family_the_rows_it_inherits() {
-    use rtdb_typed_model::seek::{Index, ROW_CELL};
-    use rtdb_value::coord::TimedCut;
-
-    let expiring = |name: &[u8], units: &[&[u8]], expires| {
-        let adapter::Mutation::Put { table, mut row } = put_in_family(name, b"row", units) else { unreachable!() };
-        row.expires = Some(adapter::Instant::At(expires));
-        adapter::Mutation::Put { table, row }
-    };
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
-    cell.at(1_000);
-    let mut definition = adapter_definition();
-    definition.expires = true;
-    let written = submission(&cell, &parent, 1, vec![], vec![
-        adapter::Mutation::Define(definition), expiring(b"left/soon", &[], 5_000), expiring(b"left/held", &[UNIT], 90_000),
-        expiring(b"right/soon", &[UNIT], 4_000),
-    ]);
-    let written = submit(&mut parent, epoch, written).await;
-    parent.flush_writer().park().await.unwrap();
-    let filter = adapter_filter([(family(b"left"), None)]);
-    let mut child = filtered_child(&cell, TimedCut { basis: written.basis, system_time: written.system_time }, &filter).await;
-
-    assert!(child.head().meta.index_rows_whole());
-    let left = |key: &[u8]| rtdb_value::place::split_key(key).unwrap().1.starts_with(b"left/");
-    for (index, held) in [(Index::Places, 2), (Index::Units, 1), (Index::Expires, 2), (Index::Changes, 2)] {
-        let entries = index_entries(&child, index).await;
-        assert_eq!(entries.len(), held, "{index:?}");
-        assert!(entries.iter().all(|(_, cells)| matches!(cells.get(ROW_CELL), Some(Value::Binary(row)) if left(row))), "{index:?}");
-    }
-
-    let epoch = child.writes().adapter_writer().await.unwrap().epoch;
-    let absent = |name: &[u8]| Guard::Absent { predicate: rtdb_typed_model::filter::Predicate {
-        table: adapter_table(), places: Default::default(), families: [name.to_vec()].into(),
-        valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
-    } };
-    let guarded = submission(&cell, &child, 1, vec![absent(b"left")], vec![put_in_family(b"other/a", b"row", &[])]);
-    assert!(matches!(submit(&mut child, epoch, guarded).await.adapter, Some(Evidence::Refused(_))), "the family has inherited rows");
-    let guarded = submission(&cell, &child, 2, vec![absent(b"right")], vec![put_in_family(b"other/a", b"row", &[])]);
-    assert!(matches!(submit(&mut child, epoch, guarded).await.adapter, Some(Evidence::Applied { .. })), "the filter left this family out");
-
-    assert_eq!(child.row_expiry_due(), Some(5_000));
-    cell.at(5_000);
-    assert!(child.sweep_row_expiry_page().await.unwrap());
-    let ids = |rows: Vec<(Vec<u8>, Vec<u8>)>| rows.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
-    assert_eq!(ids(adapter_rows(&child).await), [b"left/held".to_vec(), b"other/a".to_vec()]);
-
-    let erase = submission(&cell, &child, 3, vec![], vec![erase_unit(UNIT)]);
-    assert!(matches!(submit(&mut child, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(ids(adapter_rows(&child).await), [b"other/a".to_vec()]);
-}
-
-/// Unrun. One place holds a selected and an excluded row, and its entry names the one written last. The child finds the
-/// place, under the name of the row it has.
-#[tokio::test]
-async fn a_filtered_child_of_part_of_a_place_names_no_row_it_lacks() {
-    use rtdb_typed_model::seek::{Index, ROW_CELL};
-    use rtdb_value::coord::TimedCut;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut parent, epoch) = writer_with_history(&cell).await;
-    let first = submission(&cell, &parent, 1, vec![], vec![put_value(b"a/1", b"selected"), put_value(b"z/1", b"excluded")]);
-    submit(&mut parent, epoch, first).await;
-    let last = submission(&cell, &parent, 2, vec![], vec![put_value(b"z/2", b"excluded")]);
-    let last = submit(&mut parent, epoch, last).await;
-    parent.flush_writer().park().await.unwrap();
-    let filter = adapter_filter([(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"b"))))]);
-    let child = filtered_child(&cell, TimedCut { basis: last.basis, system_time: last.system_time }, &filter).await;
-
-    assert_eq!(adapter_rows(&child).await, [(b"a/1".to_vec(), b"selected".to_vec())]);
-    for index in [Index::Places, Index::Changes] {
-        let entries = index_entries(&child, index).await;
-        let named: Vec<_> = entries.iter().map(|(_, cells)| cells.get(ROW_CELL).cloned()).collect();
-        assert_eq!(named, [Some(Value::Binary(adapter_key(b"a/1")))], "{index:?}");
-    }
-}
-
-/// `labels` as the batches of `database` name them.
 fn named_labels<const N: usize>(database: &WriterCore, labels: [Vec<u8>; N]) -> BTreeSet<Vec<u8>> {
     let head = database.head();
     labels.iter().map(|label| rtdb_fold_persisted::persisted::batch_label(head.snapshot().lineage_keys(), label)).collect()
@@ -2778,275 +2481,6 @@ async fn an_erase_by_id_answers_for_the_labels_of_the_dropped_table_of_its_name(
 
 /// A batch time names the label of every row its batch wrote, and here the label is the row's place. A filtered child keeps
 /// when each batch was and names no place its filter excludes, neither in the batch's row nor in a basis counted from it.
-#[tokio::test]
-async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
-    use rtdb_fold_persisted::{
-        durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW,
-        persisted::{history::ForkFrom, projected_basis},
-    };
-    use {rtdb_value::coord::TimedCut, rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}};
-    use std::collections::BTreeSet;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
-    cell.at(1_000);
-    let both = submission(&cell, &parent, 1, vec![], vec![
-        adapter::Mutation::DefineGoverned {
-            def: adapter_definition(), visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() },
-        },
-        put_in_family(b"left/a", b"kept", &[]), put_in_family(b"right/a", b"excluded", &[]),
-    ]);
-    let both = submit(&mut parent, epoch, both).await;
-    cell.at(2_000);
-    let excluded = submission(&cell, &parent, 2, vec![], vec![put_in_family(b"right/b", b"excluded", &[])]);
-    let excluded = submit(&mut parent, epoch, excluded).await;
-    cell.at(3_000);
-    let last = submission(&cell, &parent, 3, vec![], vec![put_in_family(b"left/a", b"kept again", &[])]);
-    let last = submit(&mut parent, epoch, last).await;
-    cell.at(4_000);
-    let table = adapter_table();
-    let remove = adapter::Mutation::Delete { table, place: family_place(b"left/a"), id: b"left/a".to_vec(), units: Default::default() };
-    let ended = submission(&cell, &parent, 4, vec![], vec![remove, put_in_family(b"right/a", b"excluded again", &[])]);
-    let ended = submit(&mut parent, epoch, ended).await;
-    let at = |receipt: &Receipt| receipt.basis.position();
-    let cut = TimedCut { basis: ended.basis, system_time: ended.system_time };
-    let (kept, dropped) = (family_place(b"left/a"), family_place(b"right/a"));
-    let held = batch_labels(&parent).await;
-    assert_eq!(held[&at(&both)], named_labels(&parent, [kept.clone(), dropped.clone()]));
-    assert_eq!(held[&at(&excluded)], named_labels(&parent, [family_place(b"right/b")]));
-    assert_eq!(held[&at(&ended)], named_labels(&parent, [kept.clone(), dropped.clone()]), "a delete names the label it ends");
-    parent.flush_writer().park().await.unwrap();
-
-    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
-    parked.forks().load_newest_root().await.unwrap();
-    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let filter = adapter_filter([(family(b"left"), None)]);
-    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
-
-    let child = cell.reader(CHILD).await;
-    let named = batch_labels(&child).await;
-    assert_eq!(named.keys().collect::<Vec<_>>(), held.keys().collect::<Vec<_>>(), "every batch time is kept");
-    assert_eq!(named[&at(&both)], named_labels(&child, [kept.clone()]), "the child names a label as its parent does");
-    assert!(named[&at(&excluded)].is_empty());
-    assert_eq!(named[&at(&last)], named_labels(&child, [kept.clone()]));
-    assert_eq!(named[&at(&ended)], named_labels(&child, [kept.clone()]), "the selected row's delete names its label, and only that");
-    let head = child.head();
-    let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-    for (label, visible) in [(kept, 3), (dropped, 0)] {
-        let scope = ScopeGrant { read: BTreeSet::from([label]), write: BTreeSet::new() };
-        assert_eq!(projected_basis(&head, &child.buffers, &memory, head.cut(), &scope).await.unwrap(), visible);
-    }
-}
-
-#[tokio::test]
-async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_intervals() {
-    use rtdb_catalog::{Limits, UnpublishedBudget};
-    use rtdb_fold_persisted::{
-        durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::{ReadKey, history::ForkFrom, prefetch},
-    };
-    use rtdb_fork_staging::staging::ForkStaging;
-    use rtdb_store::register::{Db, RegisterStore};
-    use rtdb_tx::log_entry::RecordLog;
-    use rtdb_value::{coord::TimedCut, time::Interval};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
-    cell.at(1_000);
-    let mut definition = adapter_definition();
-    definition.valid_mode = (true).into();
-    let slice = |id: &[u8], from| {
-        let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
-        row.valid_from = Some(adapter::Instant::At(from));
-        row.valid_to = Some(adapter::Instant::At(500));
-        adapter::Mutation::Put { table, row }
-    };
-    let initial = submission(&cell, &parent, 1, vec![], vec![
-        adapter::Mutation::Define(definition), slice(b"a", 100), slice(b"b", 201), slice(b"z", 10),
-    ]);
-    let receipt = submit(&mut parent, epoch, initial).await;
-    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
-    let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
-    parent.flush_writer().park().await.unwrap();
-    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
-    parked.forks().load_newest_root().await.unwrap();
-    let from = ForkFrom::Bitemporal {
-        position: Some(cut.basis.position()), system_time: None, valid_time: Timestamp(200),
-    };
-    let origin = parked.forks().cold_fork_point(CHILD, from).await.unwrap();
-    let filter = adapter_filter([(places(&[ADAPTER_PLACE]), Some((b"a", Some(b"c"))))]);
-    let shifted = TimedCut { system_time: Timestamp(cut.system_time.0 + 1), ..cut };
-    let error = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, shifted, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap_err();
-    assert_eq!(error.code, rtdb_fold_persisted::errors::FORK_POSITION);
-    let store = cell.store.as_ref();
-    assert!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap().is_empty());
-    let registers = RegisterStore::in_memory();
-    for db in [DATABASE, CHILD] {
-        let stages = ForkStaging::new(&registers, "test", Db(db)).unwrap();
-        let attempt = stages.start(stages.prepare(Uuid::from_u128(17), 50).await.unwrap()).await.unwrap();
-        if db == CHILD { attempt.clone().abort().await.unwrap(); }
-        let refused = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, Some(&attempt), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_fork_staging::errors::FORK_STAGING_PENDING);
-        assert!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap().is_empty());
-    }
-    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    assert_eq!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap(), [CHILD]);
-    assert!(!rtdb_lineage::lineage::has_child(store, DATABASE, CHILD).await.unwrap());
-    assert!(rtdb_fold_persisted::durable_roots::birth_object(store, CHILD).await.unwrap().is_none());
-    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
-
-    let child = cell.reader(CHILD).await;
-    let head = child.head();
-    let table = adapter_table().table_ref();
-    let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
-    let mut budget = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
-    let rows = prefetch(&head, &child.buffers, &[range].into(), head.cut(), &mut budget).await.unwrap();
-    let intervals = rows.range(&table, &[], &[]).unwrap().iter().map(|(key, versions)| {
-        (key.clone(), versions[0].valid_time)
-    }).collect::<Vec<_>>();
-    assert_eq!(intervals, [(adapter_key(b"a"), Interval::from_micros(100, 201).unwrap())]);
-
-    let late = Uuid::from_u128(0x7011);
-    let selected = parked.forks().cold_fork_point(late, from).await.unwrap();
-    rtdb_lineage::lineage::fence_forks(store, DATABASE, cut.basis.position() + 1).await.unwrap();
-    let refused = parked.forks().filtered_birth(late, &selected, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap_err();
-    assert_eq!(refused.code.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired));
-    assert_eq!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap(), [CHILD]);
-}
-
-#[tokio::test]
-async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
-    use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_fold_persisted::durable_roots::{ColdRoot, put_birth_root};
-    use rtdb_value::coord::TimedCut as Cut;
-    use rtdb_tx::log_entry::RecordLog;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut parent, epoch) = writer_with_history(&cell).await;
-    let initial = submission(&cell, &parent, 1, vec![], vec![
-        put_value(b"a/0", b"below"),
-        put_value(b"a/1", b"in-first-start"),
-        put_value(b"a/9", b"in-first"),
-        put_value(b"b/", b"at-first-end"),
-        put_value(b"c/1", b"in-gap"),
-        put_value(b"d/0", b"in-second-prefix"),
-        put_value(b"d0", b"at-second-end"),
-        put_value(b"m/1", b"in-second-gap"),
-        put_value(b"z/0", b"in-tail-start"),
-        put_value(b"z/9", b"in-tail"),
-        put_in_family(b"fam/0", b"in-family", &[]),
-        put_in_family(b"famous/0", b"beside-family", &[]),
-    ]);
-    let receipt = submit(&mut parent, epoch, initial).await;
-    let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-    let later = submission(&cell, &parent, 2, vec![], vec![
-        put_value(b"a/1", b"post-cut"),
-        put_value(b"d/after", b"post-cut"),
-    ]);
-    submit(&mut parent, epoch, later).await;
-    parent.flush_writer().park().await.unwrap();
-
-    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
-    parked.forks().load_newest_root().await.unwrap();
-    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    // Entries of one place select disjoint id ranges; the family entry selects its members beside them.
-    let home = || places(&[ADAPTER_PLACE]);
-    let filter = adapter_filter([
-        (home(), Some((b"a/1", Some(b"b/")))),
-        (home(), Some((b"d/", Some(b"d0")))),
-        (home(), Some((b"z/", None))),
-        (family(b"fam"), None),
-    ]);
-    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
-    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
-
-    let expected = vec![
-        (b"a/1".to_vec(), b"in-first-start".to_vec()),
-        (b"a/9".to_vec(), b"in-first".to_vec()),
-        (b"d/0".to_vec(), b"in-second-prefix".to_vec()),
-        (b"z/0".to_vec(), b"in-tail-start".to_vec()),
-        (b"z/9".to_vec(), b"in-tail".to_vec()),
-        (b"fam/0".to_vec(), b"in-family".to_vec()),
-    ];
-    let child = cell.reader(CHILD).await;
-    assert_eq!(adapter_rows(&child).await, expected);
-    let rows = stored_rows(&child).await;
-    let child_head = child.head();
-    let aggregate = &child_head.meta.filtered_birth_census().unwrap().aggregate;
-    let registry = stored_table_rows_at(&child, rtdb_tx::typed::cells::definitions(), child_head.cut()).await;
-    assert_eq!(aggregate.total().unwrap(), recount(rows.iter().chain(&registry).chain(&all_index_entries(&child).await)));
-
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
-    collect_all(&cell).await;
-    let writer = cell.writer(CHILD, 1).await;
-    assert_eq!(adapter_rows(&writer).await, expected);
-
-    let seat = writer.db_log.seat().unwrap();
-    let segment = seat.segment();
-    let at = segment.genesis.base;
-    let page = seat.log.segments().read(&segment, at, 1).await.unwrap();
-    assert_eq!(page.records.len(), 1);
-    let opened = writer.db_log.open_frame(&page, at, &segment).await.unwrap().unwrap();
-    assert_filtered_genesis(&writer.db_log, at, &opened, &fork, filter);
-    assert_eq!(adapter_rows(&cell.reader(CHILD).await).await, expected);
-}
-
-/// Unrun. The birth root of a filtered fork keeps its staged filter for the life of the fork, under the key of the birth
-/// record. No keeper is left to read that record from, so the drop of its segment finds the key through the birth root.
-#[tokio::test]
-async fn the_drop_of_a_lost_birth_segment_takes_the_staged_filter_of_its_fork() {
-    use rtdb_fold_persisted::{durable_roots::{ColdRoot, put_birth_root}, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
-    use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
-    use rtdb_value::coord::TimedCut as Cut;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut parent, epoch) = writer_with_history(&cell).await;
-    let first = submission(&cell, &parent, 1, vec![], vec![put_value(b"a/1", b"selected"), put_value(b"b/1", b"left out")]);
-    let receipt = submit(&mut parent, epoch, first).await;
-    let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-    parent.flush_writer().park().await.unwrap();
-
-    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
-    parked.forks().load_newest_root().await.unwrap();
-    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let filter = adapter_filter([(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"a0"))))]);
-    let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
-    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, terms).await.unwrap();
-    let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
-    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    let log = cell.logs.observer(CHILD);
-    log.create(birth.root).await.unwrap();
-
-    let mut child = cell.writer(CHILD, 1).await;
-    let rows = adapter_rows(&child).await;
-    assert_eq!(rows, [(b"a/1".to_vec(), b"selected".to_vec())]);
-    let born = child.db_log.seat().unwrap().segment();
-    let cold = child.seat_lifecycle().park_cold().await.unwrap();
-    let cold = child.seat_lifecycle().seal_parked(cold).await.unwrap();
-    let keys = cell.storage.record_keys();
-    assert_eq!(keys.open_staged_fork_filter(CHILD, &fork).await.unwrap().unwrap().filter, filter);
-
-    cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1);
-    child.options.destroyed_stores = std::sync::Arc::new(super::seated::EveryStoreDestroyed);
-    child.write_view().drop_parked_history(&log, &born, cold.value.checkpoint().unwrap()).await.unwrap();
-
-    assert!(log.segment_key_state(&log.db, born.id).await.is_tombstoned());
-    assert!(keys.open_staged_fork_filter(CHILD, &fork).await.unwrap().is_none(), "no copy of the selection opens");
-    assert_eq!(adapter_rows(&child).await, rows, "the root holds every row");
-}
-
 #[tokio::test]
 async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_receipt() {
     let cell = Cell::new();
@@ -3397,15 +2831,15 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
 #[tokio::test]
 async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed_model::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn};
+    use rtdb_typed_model::reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Turn};
     use rtdb_tx::transact::GuardedWrite;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(Limits {
         attempt_lease_micros: NonZeroU64::new(10_000_000).unwrap(),
-        stock: StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(10_000_000).unwrap() },
+
     }));
     let earlier_predecessor = writer.head().cut().basis.position();
     writer.apply_transaction(&put(9, 9, "different predecessor")).await.unwrap();
@@ -3429,16 +2863,6 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_REDEEMED, "another caller of the identity is refused, as at home");
     let new_attempt = writer.redeem_local_conflict(epoch, conflict_at(5), deadline).await.unwrap_err();
     assert_eq!(new_attempt.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the same caller with a different attempt is refused, as at home");
-    let before = writer.head().cut();
-    let earlier = AfterConflict::admitted(DecidingConflict {
-        database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
-        incarnation, position: earlier_predecessor, attempt: [6; 32], guard: 0,
-    }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let full = writer.redeem_local_conflict(epoch, earlier, deadline).await.unwrap_err();
-    assert_eq!(full.kind, Kind::Conflict(ConflictKind::ReservationStockExhausted(rtdb_value::error::ReservationStockExhaustion {
-        stock: rtdb_value::error::ReservationStock::Count,
-    })));
-    assert_eq!(writer.head().cut(), before);
     let competing = GuardedWrite::adapter(
         [7; 32], submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"second")]),
     ).with_turn(Turn { attempt: None });
@@ -3496,18 +2920,12 @@ fn short_turns() -> crate::ReservationPolicy { turns_of(10_000_000) }
 
 fn long_turns() -> crate::ReservationPolicy { turns_of(3_600_000_000) }
 
-fn turns_of(lease_micros: u64) -> crate::ReservationPolicy { stock_of(4, lease_micros) }
-
-/// At most `turns` turns at once, each for `lease_micros` at most.
-fn stock_of(turns: u32, lease_micros: u64) -> crate::ReservationPolicy {
+fn turns_of(lease_micros: u64) -> crate::ReservationPolicy {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed_model::reservation::{ChargingLimits, StockLimit};
+    use rtdb_typed_model::reservation::{Limits};
 
-    crate::ReservationPolicy::Fixed(Some(ChargingLimits {
+    crate::ReservationPolicy::Fixed(Some(Limits {
         attempt_lease_micros: NonZeroU64::new(lease_micros).unwrap(),
-        stock: StockLimit {
-            count: NonZeroU32::new(turns).unwrap(), lease_micros: NonZeroU64::new(u64::from(turns) * lease_micros).unwrap(),
-        },
     }))
 }
 
@@ -3518,7 +2936,7 @@ async fn after_unrecorded_lapses(cell: &Cell, turns: u32, burst: usize) -> (Writ
 
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(cell).await;
-    writer.options.reservation_policy = stock_of(turns, 10_000_000);
+    writer.options.reservation_policy = turns_of(10_000_000);
     let mut last = 0;
     for turn in 0..turns {
         let conflict = conflict_over(&writer, &turn.to_be_bytes());
@@ -3528,7 +2946,7 @@ async fn after_unrecorded_lapses(cell: &Cell, turns: u32, burst: usize) -> (Writ
     }
     drop(writer);
     let mut writer = cell.logs.writer_in_groups_of(DATABASE, 2, std::num::NonZeroUsize::new(burst).unwrap()).await.unwrap();
-    writer.options.reservation_policy = stock_of(turns, 10_000_000);
+    writer.options.reservation_policy = turns_of(10_000_000);
     assert_eq!(writer.head().meta.reservation_register().reservations().count(), turns as usize);
     // Only the clock of this writer: the keepers have witnessed none of that time.
     let before = cell.time.swap(last, Ordering::SeqCst);
@@ -3555,7 +2973,7 @@ async fn a_successor_with_an_earlier_clock_counts_no_turn_that_a_grant_replaced(
         let register = head.meta.reservation_register();
         let held: Vec<_> = register.reservations().map(|(sequence, _)| sequence).collect();
         assert_eq!(held, [grant.ticket.sequence()], "{turns} ended turns before a grant, {burst} records in a group");
-        assert_eq!(register.reservation_charges(Timestamp(before)).count(), 1);
+        assert_eq!(register.reservations().count(), 1);
     }
 }
 
@@ -3994,14 +3412,14 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
 #[tokio::test]
 async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed_model::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn};
+    use rtdb_typed_model::reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Turn};
     use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(10_000_000).unwrap() };
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
+    let lease = NonZeroU64::new(10_000_000).unwrap();
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(Limits { attempt_lease_micros: lease }));
     let head = writer.head().cut();
     let conflict = AfterConflict::admitted(DecidingConflict {
         database: head.basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
@@ -4122,7 +3540,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     use rtdb_writer_index::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed_model::{
-        reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn},
+        reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Turn},
         submit::SubmitGrant,
     };
     use rtdb_value::error::OutcomeEffect;
@@ -4130,8 +3548,8 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let stock = StockLimit { count: std::num::NonZeroU32::MIN, lease_micros: NonZeroU64::new(10_000_000).unwrap() };
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
+    let lease = NonZeroU64::new(10_000_000).unwrap();
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(Limits { attempt_lease_micros: lease }));
     let head = writer.head();
     let cut = head.cut();
     let expiry = Timestamp(cut.system_time.0 + 10_000_000);
@@ -4205,11 +3623,8 @@ async fn a_fork_refuses_the_ticket_and_the_conflict_of_its_parent_by_name() {
     cell.create(DATABASE).await;
     let (mut root, _) = writer_with_history(&cell).await;
     let (mut writer, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let stock = rtdb_typed_model::reservation::StockLimit {
-        count: std::num::NonZeroU32::MIN, lease_micros: std::num::NonZeroU64::MIN,
-    };
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(rtdb_typed_model::reservation::ChargingLimits {
-        attempt_lease_micros: stock.lease_micros, stock,
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(rtdb_typed_model::reservation::Limits {
+        attempt_lease_micros: std::num::NonZeroU64::MIN,
     }));
     let (parent, before) = (*DATABASE.as_bytes(), writer.head().cut());
     let cut = writer.head().meta.shared_ancestor_through(parent).expect("the fork names its parent");
@@ -4238,13 +3653,13 @@ async fn a_fork_refuses_the_ticket_and_the_conflict_of_its_parent_by_name() {
 async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
     use std::{num::{NonZeroU32, NonZeroU64}, sync::Mutex};
     use rtdb_store::register::{Cell as CellName, Db};
-    use rtdb_typed_model::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit};
+    use rtdb_typed_model::reservation::{AfterConflict, Limits, DecidingConflict, Footprint};
 
-    struct Policy(Mutex<Option<ChargingLimits>>);
+    struct Policy(Mutex<Option<Limits>>);
 
     #[async_trait::async_trait]
     impl crate::ReservationLimitsReader for Policy {
-        async fn read(&self, _: &CellName, db: Db) -> rtdb_value::error::Result<Option<ChargingLimits>> {
+        async fn read(&self, _: &CellName, db: Db) -> rtdb_value::error::Result<Option<Limits>> {
             assert_eq!(db, Db(DATABASE));
             Ok(*self.0.lock().unwrap())
         }
@@ -4252,9 +3667,9 @@ async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let enabled = ChargingLimits {
+    let enabled = Limits {
         attempt_lease_micros: NonZeroU64::new(10_000).unwrap(),
-        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() },
+
     };
     let policy = Arc::new(Policy(Mutex::new(Some(enabled))));
     let logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.reservation_policy = crate::ReservationPolicy::Controlled(policy.clone())));
@@ -5809,7 +5224,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
 
     let observed = log.observe_head().await.unwrap();
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
         predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -5846,85 +5261,6 @@ impl rtdb_fold_persisted::obligations::DueReporter for SilentTimers {
 
 
 
-
-#[tokio::test]
-async fn a_fork_of_each_kind_dates_the_census_by_its_own_time() {
-    use rtdb_fold_persisted::{
-        meta::DEFAULT_HISTORY_WINDOW,
-        persisted::history::ForkFrom,
-        durable_roots::put_birth_root,
-    };
-    use rtdb_value::coord::TimedCut as Cut;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    cell.logs.set_time(5_000);
-    let epoch = define_rows(&cell, &mut parent).await;
-
-    let first = submission(&cell, &parent, 1, vec![], vec![
-        put_in_family(b"left/a", b"at cut", &[]),
-        put_in_family(b"other", b"beside", &[]),
-    ]);
-    cell.logs.set_time(10_000);
-    let r1 = submit(&mut parent, epoch, first).await;
-    let cut1 = Cut { basis: r1.basis, system_time: r1.system_time };
-
-    let second = submission(&cell, &parent, 2, vec![], vec![put_in_family(b"left/b", b"later", &[])]);
-    cell.logs.set_time(20_000);
-    submit(&mut parent, epoch, second).await;
-
-    // (1) Unfiltered head fork of an awake parent takes the keeper-witnessed birth time independent of the cut.
-    let head_child = Uuid::from_u128(0x5001);
-    cell.logs.set_time(500_000);
-    let head_origin = parent.forks().fork_root(head_child, ForkFrom::Head).await.unwrap();
-    assert_eq!(head_origin.birth_time, Timestamp(500_000));
-    let head_birth = parent.forks().shared_birth(head_child, &head_origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    put_birth_root(cell.store.as_ref(), head_child, &head_birth, None).await.unwrap();
-    cell.logs.observer(head_child).create(head_birth.root).await.unwrap();
-    let head_reader = cell.reader(head_child).await;
-    assert_eq!(head_reader.head().meta.census_fold().moment_time(), Timestamp(500_000));
-    assert_ne!(head_reader.head().meta.census_fold().time(), Timestamp(500_000));
-
-    parent.flush_writer().park().await.unwrap();
-    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
-    parked.forks().load_newest_root().await.unwrap();
-
-    // (2) Capped shared fork of a parked parent dates its census by its own birth time and keeps cut1's data time.
-    let shared_child = Uuid::from_u128(0x5002);
-    let shared_origin = parked.forks().cold_fork_point(shared_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
-        .with_birth_time(Timestamp(600_000));
-    let shared_birth = parked.forks().shared_birth(shared_child, &shared_origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    put_birth_root(cell.store.as_ref(), shared_child, &shared_birth, None).await.unwrap();
-    cell.logs.observer(shared_child).create(shared_birth.root).await.unwrap();
-    let shared_reader = cell.reader(shared_child).await;
-    assert_eq!(shared_reader.head().meta.census_fold().time(), cut1.system_time);
-    assert_eq!(shared_reader.head().meta.census_fold().moment_time(), Timestamp(600_000));
-
-    // (3) Filtered fork dates its census by its own birth time, and a later child write by its commit.
-    let filtered_child = Uuid::from_u128(0x5003);
-    let filtered_origin = parked.forks().cold_fork_point(filtered_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
-        .with_birth_time(Timestamp(700_000));
-    let filter = adapter_filter([(family(b"left"), None)]);
-    let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth, None).await.unwrap();
-    cell.logs.observer(filtered_child).create(filtered_birth.root).await.unwrap();
-    let filtered_reader = cell.reader(filtered_child).await;
-    assert_eq!(filtered_reader.head().meta.filtered_birth_census().unwrap().time, cut1.system_time);
-    assert_eq!(filtered_reader.head().meta.census_fold().moment_time(), Timestamp(700_000));
-
-    let mut child_writer = cell.writer(filtered_child, 1).await;
-    let child_epoch = child_writer.writes().adapter_writer().await.unwrap().epoch;
-    // The filter holds the table's rows but not its definition, so the child defines the table again; a first
-    // definition keeps the rows its table already holds.
-    let child_write = submission(&cell, &child_writer, 10, vec![], vec![
-        define(),
-        put_in_family(b"left/c", b"after birth", &[]),
-    ]);
-    cell.logs.set_time(850_000);
-    submit(&mut child_writer, child_epoch, child_write).await;
-    assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(850_000));
-}
 
 /// A seek at the head holds each key's versions visible there, and answers as the same seek over its retained history:
 /// for a counter added to across flushed files and the live index, a deleted row, a row erased by unit and then put
@@ -6179,7 +5515,7 @@ async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: 
 async fn fork_database(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::put_birth_root};
     let origin = parent.forks().fork_root(child, from).await.unwrap();
-    let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
     cell.logs.observer(child).create(birth.root).await.unwrap();
 }
@@ -6766,7 +6102,7 @@ async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_i
         let second = submit(&mut root, root_epoch, second).await;
         let origin = root.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
         let statement = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
-        let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None, statement).await.unwrap();
+        let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, statement).await.unwrap();
         let cell_ref = &cell;
         let birth_ref = &birth;
         let be_born = || async {

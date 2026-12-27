@@ -60,15 +60,6 @@ A drop from before this release never tells when it was admitted.
 The end of a database that was disposed of before this release is told to no capability any more, because nothing says whose the database was.
 An earlier node still tells it to every capability that names the id and the birth key, which is the id itself where the creator named none.
 
-A `DiscardFork` of a fork whose reservation expired first, or that ended in another way, was refused as if it named a foreign fork.
-Now it says that the fork was never born (`BirthEndedUnborn`), how it ended (`Gone`), or, once its records are disposed of, that its id is spent (`ForkIdSpent`).
-
-An `Attach` of a fork that expired or was discarded answers `ForkDiscardSelected` with NOT_APPLIED, also on a repeat.
-`ForkIdSpent` and `ForkReservationMissing` can carry MAY_HAVE_APPLIED.
-A missing preparation on Attach leaves expiry undecided.
-Only `RESOLVE_FORK_EXPIRY` can return the explicit `NeverAdmitted` and `NeverAttached` replies.
-Take `ForkDiscardSelected` and `ForkIdSpent` as final whatever the effect is.
-
 A `Restore` under a suspension that is refused for good answers `RestoreGivenUp` with NOT_APPLIED on every repeat.
 The first refusal keeps its own reason.
 A new restore needs a new key.
@@ -190,7 +181,6 @@ The birth record of a database names the policy under a new field, so a cell of 
 
 === The Cell service names an audience by its capability keys alone
 
-`TenantDisposition`, `RestrictedTenant`, `ExplicitCeiling` and `IdentitySelector` are gone. `CreateRequest.audience`, `AttachRequest.audience` and `AttachRequest.fresh_audience` are lists of database members: a list of keys, each with the Erase and Export that the birth adds to it.
 A key named twice is refused. An open audience, which was always refused, can no longer be written down.
 `ResolveFenceActorRequest.key` is a `CapabilityKey`.
 A local or OIDC account can no longer be admitted through these calls. The genesis databases of a configuration and the operator's `admin create` still take one, for a host that logs its own users in.
@@ -363,7 +353,6 @@ Name the units of an erase in `EraseUnits` at the root: RTDB follows each of the
 A caller keeps the units that it proposed, attached or adopted. RTDB lists none of them by subject.
 Every `ReadPage` names its cut.
 The embedded database lost the same scan.
-`DescendantBindingProbe` left `rtdb.data.v1` for `rtdb.peer.family.v1.Family`. Only the nodes of one pool call it, and a cell ingress refuses it to a client with `PermissionDenied`.
 `domainStorage.eraseRetirement` asks for one producer, `typed.unit-binding-adoption`.
 
 === A unique condition names no holder
@@ -680,7 +669,7 @@ The answers of the newest cut stay for as long as no commit replaces it.
 
 A configured account that asked by id for a database outside its grants was refused `Unauthorized`.
 An id without a database answered `Gone`, so the account could tell which ids exist.
-Both now answer `Gone` without a cause. That holds for `Heads`, `Route`, `ServingScope`, `WriterContinuation`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening` and the sealed reads.
+Both now answer `Gone` without a cause. That holds for `Heads`, `Route`, `ServingScope`, `WriterContinuation`, `SealsAfter`, `RestoreChain` and the sealed reads.
 
 * The footprint, census and floor reads answer `Unauthorized` with `outside_footprint_audience` for both.
 * An owner-scoped `Changes` answers `Forbidden` for both, also to a capability.
@@ -1920,7 +1909,7 @@ A repeat that comes while the keepers still wait is told that the database is bu
 === An erase does not hide a suspension
 
 An erase in a suspended database writes with a writer epoch of its own.
-`ReadSuspension` and `ListForks` answered `Gone` for that epoch, as if the suspension had ended, and they sent every caller with an older retired epoch to it.
+`ReadSuspension` answered `Gone` for that epoch, as if the suspension had ended, and they sent every caller with an older retired epoch to it.
 Such a caller could not find the suspension that stood.
 The epoch of the erase is refused `Suspended` now, with the suspended epoch and its fence.
 A caller with an older retired epoch still gets `Gone`. While a suspension stands, `current_scope` names the suspended epoch, for which the receipt is answered. After the resume it names the serving epoch again.

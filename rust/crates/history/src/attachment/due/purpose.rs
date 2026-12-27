@@ -176,7 +176,6 @@ pub enum DuePurpose {
     /// Pool-level lifecycle hygiene: end an unbound head.
     Unbound { at_micros: i64 },
     /// Pool-level lifecycle hygiene: end an abandoned fork.
-    Fork { at_micros: i64 },
     /// Pool-level lifecycle hygiene: close an abandoned fork edge attempt on `parent` once keeper time passes `at_micros`.
     ForkEdge { parent: Uuid, attempt: Uuid, at_micros: i64 },
     /// Pool-level lifecycle hygiene: take back what a birth attempt wrote for a database that was disposed meanwhile, once
@@ -184,7 +183,6 @@ pub enum DuePurpose {
     /// region, of which no attempt can bear the database after `at_micros`.
     LateBirth { attempt: Uuid, at_micros: i64, import: bool },
     /// Pool-level lifecycle hygiene: collect an abandoned fork staging attempt (T9a).
-    ForkStaging { attempt: String, at_micros: i64 },
     /// Pool-level disposal of a dropped database. A failing one keeps the time of its first failure.
     Dispose { at_micros: i64 },
     /// Pool-level silent-writer awake check.
@@ -205,8 +203,8 @@ impl DuePurpose {
             Self::FinishErase | Self::AfterErase(_) => None,
             Self::App(app) => Some(app.at_micros),
             Self::PinExpiry { at_micros } | Self::RowExpiry { at_micros } | Self::ReceiptReclamation { at_micros }
-            | Self::Unbound { at_micros } | Self::Fork { at_micros } | Self::ForkEdge { at_micros, .. }
-            | Self::LateBirth { at_micros, .. } | Self::ForkStaging { at_micros, .. } | Self::Dispose { at_micros }
+            | Self::Unbound { at_micros } | Self::ForkEdge { at_micros, .. }
+            | Self::LateBirth { at_micros, .. } | Self::Dispose { at_micros }
             | Self::Awake { at_micros } | Self::ScopeJob { at_micros, .. } => Some(at_micros),
         }
     }
@@ -219,8 +217,8 @@ impl DuePurpose {
     /// True for pool-level purposes that run without waking the database.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out <==> match *self {
-            Self::Erase { .. } | Self::Collect { .. } | Self::Unbound { .. } | Self::Fork { .. }
-            | Self::ForkEdge { .. } | Self::LateBirth { .. } | Self::ForkStaging { .. }
+            Self::Erase { .. } | Self::Collect { .. } | Self::Unbound { .. }
+            | Self::ForkEdge { .. } | Self::LateBirth { .. }
             | Self::Dispose { .. } | Self::Awake { .. } => true,
             Self::AfterErase(after) => after.purpose is ReviewArchive,
             _ => false,
@@ -232,10 +230,10 @@ impl DuePurpose {
             Self::Erase { .. }
                 | Self::Collect { .. }
                 | Self::Unbound { .. }
-                | Self::Fork { .. }
+               
                 | Self::ForkEdge { .. }
                 | Self::LateBirth { .. }
-                | Self::ForkStaging { .. }
+               
                 | Self::Dispose { .. }
                 | Self::Awake { .. }
         );
@@ -254,11 +252,8 @@ impl DuePurpose {
             Self::FinishErase => out is FinishErase,
             Self::App(_) => out is App,
             Self::Unbound { .. } => out is Unbound,
-            Self::Fork { .. } => out is Fork,
             Self::ForkEdge { parent, attempt, .. } => out == (DueKey::ForkEdge { parent, attempt }),
             Self::LateBirth { attempt, .. } => out == (DueKey::LateBirth { attempt }),
-            Self::ForkStaging { attempt, .. } =>
-                out matches DueKey::ForkStaging { attempt: kept } && kept@ == attempt@,
             Self::Dispose { .. } => out is Dispose,
             Self::Awake { .. } => out is Awake,
             Self::AfterErase(after) => out matches DueKey::AfterErase(key)
@@ -283,10 +278,8 @@ impl DuePurpose {
             Self::FinishErase => DueKey::FinishErase,
             Self::App(_) => DueKey::App,
             Self::Unbound { .. } => DueKey::Unbound,
-            Self::Fork { .. } => DueKey::Fork,
             Self::ForkEdge { parent, attempt, .. } => DueKey::ForkEdge { parent: *parent, attempt: *attempt },
             Self::LateBirth { attempt, .. } => DueKey::LateBirth { attempt: *attempt },
-            Self::ForkStaging { attempt, .. } => DueKey::ForkStaging { attempt: attempt.clone() },
             Self::Dispose { .. } => DueKey::Dispose,
             Self::Awake { .. } => DueKey::Awake,
             Self::AfterErase(after) => DueKey::AfterErase(match &after.purpose {
@@ -310,8 +303,8 @@ impl DuePurpose {
         due_step::firing_time(match self {
             Self::Erase { due_at_micros } | Self::Collect { due_at_micros } => Deadline::Reclaim(*due_at_micros),
             Self::PinExpiry { at_micros } | Self::RowExpiry { at_micros } | Self::ReceiptReclamation { at_micros }
-            | Self::Unbound { at_micros } | Self::Fork { at_micros } | Self::ForkEdge { at_micros, .. }
-            | Self::LateBirth { at_micros, .. } | Self::ForkStaging { at_micros, .. } | Self::Dispose { at_micros }
+            | Self::Unbound { at_micros } | Self::ForkEdge { at_micros, .. }
+            | Self::LateBirth { at_micros, .. } | Self::Dispose { at_micros }
             | Self::Awake { at_micros } | Self::ScopeJob { at_micros, .. } => Deadline::Scheduled(*at_micros),
             Self::App(app) => Deadline::Scheduled(app.at_micros),
             Self::AfterErase(_) | Self::FinishErase => Deadline::Immediate,
@@ -338,10 +331,8 @@ pub enum DueKey {
     PinExpiry,
     App,
     Unbound,
-    Fork,
     ForkEdge { parent: Uuid, attempt: Uuid },
     LateBirth { attempt: Uuid },
-    ForkStaging { attempt: String },
     Dispose,
     Awake,
     RowExpiry,

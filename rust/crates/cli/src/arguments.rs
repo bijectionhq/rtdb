@@ -50,9 +50,9 @@ A node places segments on the keepers that advertise themselves under hint/<cell
 the keepers' writer silence q, and keepers.zones the cell's keeper zones, where a node reads their hints.\n\
 OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\
 (a PKCS#8 DER key; the certificate is not renewed).\n\
-An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, statement,\n\
+An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs), drop (writer_epoch, statement,\n\
 holds_read_after_quarantine, owed_counters_abandoned), fork\n\
-(tier, window_secs), restore (statement, keep_undone), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, retry_key),\n\
+(tier, window_secs), restore (statement), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, retry_key),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool), settle_member (pool, node, instance, because),\n\
 read_pool_kek (pool) or rotate_pool_kek (pool, replaces); see `admin::Request`.\n\

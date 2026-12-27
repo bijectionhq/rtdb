@@ -14,9 +14,8 @@ use rtdb_fold_persisted::{
     history::{DbHead, evidence::live_frame},
     persisted::history::ForkFrom,
 };
-use {rtdb_history::fork_scope::ForkScopeFilter, rtdb_frame_evidence::frame_header::FrameCoordinates};
+use {rtdb_frame_evidence::frame_header::FrameCoordinates};
 use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SignedHomeBoundary};
-use rtdb_fork_staging::staging::WritingForkStaging;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_tx::floor::FloorRaise;
 use rtdb_reclaim_ledger::seal_archive::Archive;
@@ -161,8 +160,6 @@ pub enum ForkImageRequest {
         from: ForkFrom,
         /// The window the child was asked to keep. `None` keeps its parent's.
         window: Option<Duration>,
-        selection: Option<(ForkScopeFilter, rtdb_value::coord::TimedCut)>,
-        staging: WritingForkStaging,
         birth_time: Timestamp,
         witnessed_floor: Option<Timestamp>,
         terms: rtdb_history::lineage::BirthTerms,
@@ -171,8 +168,6 @@ pub enum ForkImageRequest {
         child: Uuid,
         from: ForkFrom,
         window: Option<Duration>,
-        selection: Option<(ForkScopeFilter, rtdb_value::coord::TimedCut)>,
-        staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
     },
 }
@@ -236,21 +231,17 @@ impl LifecyclePipeline for BasePipeline {
 
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage> {
         match request {
-            ForkImageRequest::Cold { child, from, window, selection, staging, birth_time, witnessed_floor, terms } => {
-                use runtime_step::{Birth, Witness};
+            ForkImageRequest::Cold { child, from, window, birth_time, witnessed_floor, terms } => {
+                use runtime_step::Witness;
                 let point = self.0.cold_fork_point(child, from).await?.with_birth_time(birth_time);
                 let origin = match runtime_step::witnessed_origin(point, witnessed_floor) {
                     Witness::Bound(origin, floor) => origin.with_witnessed_floor(floor),
                     Witness::Inherited(origin) => origin,
                 };
-                let (window, staging) = runtime_step::cold_plan(window, origin.point.window, staging);
-                match runtime_step::birth_route(selection) {
-                    Birth::Filtered(filter, cut) => self.0.filtered_birth(child, &origin, window, &filter, cut, staging, terms).await,
-                    Birth::Shared => self.0.shared_birth(child, &origin, window, staging, terms).await,
-                }
+                self.0.shared_birth(child, &origin, window.unwrap_or(origin.point.window), terms).await
             }
-            ForkImageRequest::Ordinary { child, from, window, selection, staging, terms } => {
-                self.0.fork_image(child, from, window, selection, staging, terms).await
+            ForkImageRequest::Ordinary { child, from, window, terms } => {
+                self.0.fork_image(child, from, window, terms).await
             }
         }
     }

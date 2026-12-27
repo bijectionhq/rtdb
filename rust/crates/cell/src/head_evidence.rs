@@ -205,7 +205,7 @@ pub(crate) async fn database_end(records: &ControlRecords, cell: &Cell, db: Db, 
     let Some(end) = feed_end(head)? else { return Ok(None) };
     Ok(match end {
         HeadEnd::Dropped => Some(DatabaseEnd::Dropped),
-        HeadEnd::Decided(_) | HeadEnd::Split { .. } => Some(DatabaseEnd::Ended),
+        HeadEnd::Decided(_) => Some(DatabaseEnd::Ended),
         HeadEnd::Lost { .. } => head_loss(records, cell, db, &end).await?.map(DatabaseEnd::Lost),
     })
 }
@@ -430,7 +430,7 @@ mod tests {
 
     use bytes::Bytes;
     use logkeeper_contract::{EndCause, FenceCertificate, HeadVersion, LossCertificate, LossEvidence, SegmentId};
-    use rtdb_log::{EvidenceDigest, head_annex::{Control, HeadAnnex}, succession::{SplitChild, Succession, Successor}, terminal_memo::TerminalMemo};
+    use rtdb_log::{EvidenceDigest, head_annex::{Control, HeadAnnex}, succession::{Succession, Successor}, terminal_memo::TerminalMemo};
 
     fn heir(n: u128) -> Successor {
         Successor { pool: rtdb_log::memory::named("c1", "a").pool, db: uuid::Uuid::from_u128(n) }
@@ -459,19 +459,6 @@ mod tests {
     }
 
     fn named() -> Bytes { TerminalMemo { successor: uuid::Uuid::from_u128(9), capture_digest: [7; 32] }.encode().into_bytes() }
-
-    /// A subscriber takes a drop for the proof that the data goes, and other databases carry on what a terminal seal ended.
-    #[test]
-    fn the_pool_feed_tells_a_drop_only_for_a_drop() {
-        assert_eq!(feed_end(&closed(Bytes::new(), None)).unwrap(), Some(HeadEnd::Dropped));
-        assert!(matches!(feed_end(&closed(named(), None)).unwrap(), Some(HeadEnd::Decided(_))));
-        assert!(feed_end(&closed(Bytes::from_static(b"unknown layout"), None)).is_err());
-        let children = [8, 9].map(|child| SplitChild { successor: heir(child), filter: [1; 32] }).to_vec();
-        let split = closed(Bytes::from_static(b"rtdb/split-end/v1\0"), Some(Succession::Split { children: children.clone() }));
-        assert_eq!(feed_end(&split).unwrap(), Some(HeadEnd::Split { children }));
-        let unread = Versioned { annex: Bytes::from_static(b"damaged"), ..split };
-        assert!(feed_end(&unread).is_err(), "a split whose succession cannot be read is no drop");
-    }
 
     #[test]
     fn gone_tells_a_drop_a_loss_and_a_rebind_apart() {

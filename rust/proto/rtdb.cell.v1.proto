@@ -22,11 +22,9 @@ service Cell {
   rpc Heads(HeadsRequest) returns (HeadsReply);
   rpc SealsAfter(SealsAfterRequest) returns (SealsAfterReply);
   rpc RestoreChain(RestoreChainRequest) returns (RestoreChainReply);
-  rpc ForkFilterOpening(ForkFilterOpeningRequest) returns (ForkFilterOpeningReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
   rpc WriterContinuation(WriterContinuationRequest) returns (WriterContinuationReply);
   rpc DatabaseEnd(DatabaseEndRequest) returns (DatabaseEndReply);
   rpc ConfirmScopes(ConfirmScopesRequest) returns (ConfirmScopesReply);
   rpc ReadSuspension(ReadSuspensionRequest) returns (ReadSuspensionReply);
-  rpc ListForks(ListForksRequest) returns (ListForksReply);
 }

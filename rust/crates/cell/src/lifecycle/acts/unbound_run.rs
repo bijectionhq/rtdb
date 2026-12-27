@@ -17,13 +17,11 @@ pub const JUDGES_AGAIN: u8 = 1;
 
 /// One act of the timer. `R` is the birth record, `D` the discard that took the fork, `N` the caller that waits for the id with
 /// the name it asked for, and `V` a head as it was read.
-pub enum Act<R, D, N, V> {
+pub enum Act<R, N, V> {
     /// Read the birth record, whether its name leads to the database, and the disposition of a reserved fork.
     Record,
     /// Publish the birth whose name leads to the database already.
     Publish(R),
-    /// Finish the discard that took the fork.
-    Discard(D),
     /// Arm the disposal of the fenced id.
     Arm,
     /// Read whether the loss of another database gives way to this one.
@@ -46,16 +44,11 @@ pub enum Act<R, D, N, V> {
 }
 
 /// Who has the id, by its birth record.
-pub enum Owner<R, D> {
+pub enum Owner<R> {
     /// The name leads to the database.
     Named(R),
-    /// An attach has the fork, or the timer of its reservation still judges it.
-    Fork,
     /// Another pool reserved the fork.
     Elsewhere,
-    /// A discard finished. `unborn` says that it fenced the id.
-    Discarded { unborn: bool },
-    Discarding(D),
     /// Nobody, or a reservation that expired. The record is absent where none stands.
     Nobody(Option<R>),
 }
@@ -87,10 +80,9 @@ pub enum Found<V, F> {
 }
 
 /// What came of an act.
-pub enum Told<R, D, N, V, F> {
-    Recorded(Owner<R, D>),
+pub enum Told<R, N, V, F> {
+    Recorded(Owner<R>),
     Published,
-    Discarded,
     Armed,
     Loss(Option<R>, Loss),
     Caller(Caller<N>),
@@ -135,7 +127,6 @@ pub enum Unfinished<F> {
 pub enum Stage<N, F> {
     Recording,
     Publishing,
-    Discarding,
     Arming { ended: bool },
     Losing,
     Calling { pending: bool },
@@ -155,7 +146,7 @@ pub struct UnboundRun<N, F> {
     pub stage: Stage<N, F>,
 }
 
-pub type Turn<R, D, N, V, F> = Next<Act<R, D, N, V>, UnboundRun<N, F>, Result<End<N>, Unfinished<F>>>;
+pub type Turn<R, N, V, F> = Next<Act<R, N, V>, UnboundRun<N, F>, Result<End<N>, Unfinished<F>>>;
 
 #[cfg(all(verus_keep_ghost, cell_model))]
 verus! {
@@ -196,7 +187,7 @@ pub open spec fn wait_over() -> bool {
     ||| exists|until: i64, lo: i64| #[trigger] kept_until(until) && #[trigger] verified(lo) && until <= lo
 }
 
-pub open spec fn answered<R, D, N, V, F>(act: Act<R, D, N, V>, told: Told<R, D, N, V, F>) -> bool {
+pub open spec fn answered<R, N, V, F>(act: Act<R, N, V>, told: Told<R, N, V, F>) -> bool {
     match (act, told) {
         (_, Told::Failed(_)) => true,
         (Act::Record, Told::Recorded(owner)) => match owner {
@@ -205,7 +196,6 @@ pub open spec fn answered<R, D, N, V, F>(act: Act<R, D, N, V>, told: Told<R, D, 
             _ => true,
         },
         (Act::Publish(_), Told::Published) => true,
-        (Act::Discard(_), Told::Discarded) => ended(),
         (Act::Arm, Told::Armed) => true,
         (Act::Loss(record), Told::Loss(back, loss)) => back == record && (loss is Free ==> loss_free()),
         (Act::Caller(_), Told::Caller(caller)) => match caller {
@@ -232,31 +222,25 @@ pub open spec fn answered<R, D, N, V, F>(act: Act<R, D, N, V>, told: Told<R, D, 
     }
 }
 
-pub open spec fn next<R, D, N, V, F>(act: Act<R, D, N, V>, again: u8, stage: Stage<N, F>) -> Turn<R, D, N, V, F> {
+pub open spec fn next<R, N, V, F>(act: Act<R, N, V>, again: u8, stage: Stage<N, F>) -> Turn<R, N, V, F> {
     Next::Ask(act, UnboundRun { again, stage })
 }
 
-pub open spec fn ends<R, D, N, V, F>(end: Result<End<N>, Unfinished<F>>) -> Turn<R, D, N, V, F> { Next::Done(end) }
+pub open spec fn ends<R, N, V, F>(end: Result<End<N>, Unfinished<F>>) -> Turn<R, N, V, F> { Next::Done(end) }
 
 /// What follows the record.
-pub open spec fn owned<R, D, N, V, F>(again: u8, owner: Owner<R, D>) -> Turn<R, D, N, V, F> {
+pub open spec fn owned<R, N, V, F>(again: u8, owner: Owner<R>) -> Turn<R, N, V, F> {
     match owner {
         Owner::Named(record) => next(Act::Publish(record), again, Stage::Publishing),
-        Owner::Fork | Owner::Elsewhere => ends(Ok(End::Settled)),
-        Owner::Discarded { unborn } => if unborn {
-            next(Act::Arm, again, Stage::Arming { ended: false })
-        } else {
-            ends(Ok(End::Settled))
-        },
-        Owner::Discarding(discard) => next(Act::Discard(discard), again, Stage::Discarding),
+        Owner::Elsewhere => ends(Ok(End::Settled)),
         Owner::Nobody(record) => next(Act::Loss(record), again, Stage::Losing),
     }
 }
 
 /// What follows the head.
-pub open spec fn headed<R, D, N, V, F>(
+pub open spec fn headed<R, N, V, F>(
     again: u8, pending: bool, recorded: bool, waits: Option<(N, i64)>, found: Found<V, F>,
-) -> Turn<R, D, N, V, F> {
+) -> Turn<R, N, V, F> {
     match found {
         Found::Unborn => match waits {
             Some((name, until)) => next(Act::Time, again, Stage::Timing { pending, name, until }),
@@ -283,7 +267,7 @@ pub open spec fn headed<R, D, N, V, F>(
 }
 
 /// The caller keeps the id until a verified time, while its pool takes births.
-pub open spec fn timed<R, D, N, V, F>(again: u8, pending: bool, name: N, until: i64, lo: Option<i64>) -> Turn<R, D, N, V, F> {
+pub open spec fn timed<R, N, V, F>(again: u8, pending: bool, name: N, until: i64, lo: Option<i64>) -> Turn<R, N, V, F> {
     if lo matches Some(lo) && lo < until {
         ends(Ok(End::Kept(name)))
     } else if pending {
@@ -293,12 +277,11 @@ pub open spec fn timed<R, D, N, V, F>(again: u8, pending: bool, name: N, until: 
     }
 }
 
-pub open spec fn follows<R, D, N, V, F>(again: u8, stage: Stage<N, F>, told: Told<R, D, N, V, F>) -> Turn<R, D, N, V, F> {
+pub open spec fn follows<R, N, V, F>(again: u8, stage: Stage<N, F>, told: Told<R, N, V, F>) -> Turn<R, N, V, F> {
     match (stage, told) {
         (_, Told::Failed(why)) => ends(Err(Unfinished::Failed(why))),
         (Stage::Recording, Told::Recorded(owner)) => owned(again, owner),
         (Stage::Publishing, Told::Published) => ends(Ok(End::Settled)),
-        (Stage::Discarding, Told::Discarded) => ends(Ok(End::Ended)),
         (Stage::Arming { ended }, Told::Armed) => ends(Ok(if ended { End::Ended } else { End::Settled })),
         (Stage::Losing, Told::Loss(record, loss)) => match loss {
             Loss::Accepted => ends(Ok(End::Settled)),
@@ -336,11 +319,10 @@ pub open spec fn follows<R, D, N, V, F>(again: u8, stage: Stage<N, F>, told: Tol
 
 impl<N, F> UnboundRun<N, F> {
     /// The run waits for the answer to `act`, and what `act` stands on is known.
-    pub open spec fn asks<R, D, V>(self, act: Act<R, D, N, V>) -> bool {
+    pub open spec fn asks<R, V>(self, act: Act<R, N, V>) -> bool {
         match (self.stage, act) {
             (Stage::Recording, Act::Record) => true,
             (Stage::Publishing, Act::Publish(_)) => true,
-            (Stage::Discarding, Act::Discard(_)) => true,
             (Stage::Arming { ended: by_it }, Act::Arm) => by_it ==> ended(),
             (Stage::Losing, Act::Loss(record)) =>
                 unclaimed() && if record is Some { written() } else { reserved_here() && nobody_waits() },
@@ -383,14 +365,14 @@ impl<N, F> UnboundRun<N, F> {
     }
 }
 
-impl<R, D, N, V, F> Law<Act<R, D, N, V>, Told<R, D, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {
+impl<R, N, V, F> Law<Act<R, N, V>, Told<R, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {
     type Goal = ();
 
     open spec fn goal(&self) -> () { () }
 
-    open spec fn awaits(&self, request: Act<R, D, N, V>) -> bool { self.asks(request) }
+    open spec fn awaits(&self, request: Act<R, N, V>) -> bool { self.asks(request) }
 
-    open spec fn answers(request: Act<R, D, N, V>, answer: Told<R, D, N, V, F>) -> bool { answered(request, answer) }
+    open spec fn answers(request: Act<R, N, V>, answer: Told<R, N, V, F>) -> bool { answered(request, answer) }
 
     open spec fn meets(goal: (), end: Result<End<N>, Unfinished<F>>) -> bool { end matches Ok(End::Ended) ==> ended() }
 
@@ -402,10 +384,10 @@ impl<R, D, N, V, F> Law<Act<R, D, N, V>, Told<R, D, N, V, F>, Result<End<N>, Unf
 /// Judges the id whose timer has come, and ends what is left under it.
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
     ensures
-        leads::<Act<R, D, N, V>, Told<R, D, N, V, F>, Result<End<N>, Unfinished<F>>, UnboundRun<N, F>>(out, ()),
-        out == next::<R, D, N, V, F>(Act::Record, JUDGES_AGAIN, Stage::Recording),
+        leads::<Act<R, N, V>, Told<R, N, V, F>, Result<End<N>, Unfinished<F>>, UnboundRun<N, F>>(out, ()),
+        out == next::<R, N, V, F>(Act::Record, JUDGES_AGAIN, Stage::Recording),
 ))]
-pub fn begin<R, D, N, V, F>() -> Turn<R, D, N, V, F> {
+pub fn begin<R, N, V, F>() -> Turn<R, N, V, F> {
     Next::Ask(Act::Record, UnboundRun { again: JUDGES_AGAIN, stage: Stage::Recording })
 }
 
@@ -414,29 +396,21 @@ impl<N, F> UnboundRun<N, F> {
     /// The next act after `told`, or the end.
     #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
         ensures
-            forall|act: Act<R, D, N, V>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
-                ==> leads::<Act<R, D, N, V>, Told<R, D, N, V, F>, Result<End<N>, Unfinished<F>>, UnboundRun<N, F>>(out, ()),
+            forall|act: Act<R, N, V>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
+                ==> leads::<Act<R, N, V>, Told<R, N, V, F>, Result<End<N>, Unfinished<F>>, UnboundRun<N, F>>(out, ()),
             out matches Next::Ask(_, run) ==> fewer(run.rest(), self.rest()),
             out == follows(self.again, self.stage, told),
     ))]
-    pub fn on<R, D, V>(self, told: Told<R, D, N, V, F>) -> Turn<R, D, N, V, F> {
+    pub fn on<R, V>(self, told: Told<R, N, V, F>) -> Turn<R, N, V, F> {
         let UnboundRun { again, stage } = self;
         match (stage, told) {
             (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),
             (Stage::Recording, Told::Recorded(owner)) => match owner {
                 Owner::Named(record) => Next::Ask(Act::Publish(record), UnboundRun { again, stage: Stage::Publishing }),
-                Owner::Fork | Owner::Elsewhere => Next::Done(Ok(End::Settled)),
-                Owner::Discarded { unborn } => if unborn {
-                    Next::Ask(Act::Arm, UnboundRun { again, stage: Stage::Arming { ended: false } })
-                } else {
-                    Next::Done(Ok(End::Settled))
-                },
-                // A drop of its own would strand the retry of the discard.
-                Owner::Discarding(discard) => Next::Ask(Act::Discard(discard), UnboundRun { again, stage: Stage::Discarding }),
+                Owner::Elsewhere => Next::Done(Ok(End::Settled)),
                 Owner::Nobody(record) => Next::Ask(Act::Loss(record), UnboundRun { again, stage: Stage::Losing }),
             },
             (Stage::Publishing, Told::Published) => Next::Done(Ok(End::Settled)),
-            (Stage::Discarding, Told::Discarded) => Next::Done(Ok(End::Ended)),
             (Stage::Arming { ended }, Told::Armed) => Next::Done(Ok(if ended { End::Ended } else { End::Settled })),
             (Stage::Losing, Told::Loss(record, loss)) => {
                 let pending = match loss {
@@ -517,8 +491,8 @@ impl<N, F> UnboundRun<N, F> {
 }
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
-impl<R, D, N, V, F> Plan<Act<R, D, N, V>, Told<R, D, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {
-    fn step(self, answer: Told<R, D, N, V, F>) -> Turn<R, D, N, V, F> {
+impl<R, N, V, F> Plan<Act<R, N, V>, Told<R, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {
+    fn step(self, answer: Told<R, N, V, F>) -> Turn<R, N, V, F> {
         self.on(answer)
     }
 }

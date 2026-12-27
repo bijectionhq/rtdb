@@ -375,7 +375,7 @@ pub open spec fn listed_holds_of(origin: HoldOrigin) -> LaterHolds {
 /// the living readers of the family are known. What an outage could hide from them or from the incident must be accounted for.
 /// The incident is recorded before anything is excused.
 pub open spec fn unread_of<H, S>(facts: DisposalFacts<H, S>) -> UnreadStep {
-    if !(facts.ending is Dropped) || !facts.unread.no_hold || facts.has_fork_staging_writers
+    if !(facts.ending is Dropped) || !facts.unread.no_hold
         || !facts.unread.hold_current || facts.unread.readers is Unknown || !facts.unread.accounted
     {
         UnreadStep::Keep
@@ -442,9 +442,7 @@ pub open spec fn retire_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
 pub open spec fn disposal_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     match facts.held {
         Some(deadline) => Disposal::AwaitHeld(deadline),
-        None => if (facts.tombstone_present || facts.has_final_retirement) && facts.has_fork_staging_writers {
-            Disposal::AwaitForkStaging
-        } else if facts.issued_instance {
+        None => if facts.issued_instance {
             Disposal::AwaitHoldInstance
         } else if !facts.tombstone_present && !facts.has_final_retirement {
             retire_of(facts)
@@ -1412,9 +1410,6 @@ pub fn unread_step<H, S>(facts: &DisposalFacts<H, S>) -> UnreadStep {
     if !facts.unread.hold_current {
         return UnreadStep::Keep;
     }
-    if facts.has_fork_staging_writers {
-        return UnreadStep::Keep;
-    }
     if matches!(facts.unread.readers, FamilyReaders::Unknown) {
         return UnreadStep::Keep;
     }
@@ -1492,7 +1487,6 @@ pub struct DisposalFacts<H, S> {
     pub has_root_register: bool,
     pub has_final_retirement: bool,
     pub tombstone_present: bool,
-    pub has_fork_staging_writers: bool,
     pub lineage_holds: bool,
     pub inventory_empty: bool,
     /// The family's fence slot still holds a legal-hold or publication instance this database issued.
@@ -1508,7 +1502,6 @@ pub enum Disposal<H, S> {
     AwaitHeld(H),
     AwaitSuccessor(S),
     AwaitCoverage,
-    AwaitForkStaging,
     AwaitLineage,
     AwaitHoldInstance,
     /// Record the incident and flag the living readers. Nothing may be destroyed before that is durable.
@@ -1532,9 +1525,6 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
         return Disposal::AwaitHeld(until);
     }
     let skips_coverage = skips_coverage_step(&facts.ending);
-    if (facts.tombstone_present || facts.has_final_retirement) && facts.has_fork_staging_writers {
-        return Disposal::AwaitForkStaging;
-    }
     if facts.issued_instance {
         return Disposal::AwaitHoldInstance;
     }
@@ -1589,7 +1579,6 @@ mod tests {
             has_root_register: true,
             has_final_retirement: false,
             tombstone_present: false,
-            has_fork_staging_writers: false,
             lineage_holds: false,
             inventory_empty: false,
             issued_instance: false,
@@ -1706,7 +1695,6 @@ mod tests {
         assert!(matches!(step(alone), Disposal::Retire { .. }));
         assert_eq!(step(UnreadFacts { accounted: false, ..alone }), Disposal::AwaitCoverage, "its last segment may only be out of reach");
         assert_eq!(step(UnreadFacts { recorded: false, ..alone }), Disposal::RecordUnread);
-        assert_eq!(disposal_step(DisposalFacts { has_fork_staging_writers: true, ..uncovered }), Disposal::AwaitCoverage);
         assert_eq!(disposal_step(DisposalFacts { ending: EndingStep::Lost(3), ..uncovered }), Disposal::AwaitCoverage);
     }
 
@@ -1847,7 +1835,6 @@ mod tests {
         };
         assert_eq!(disposal_step(clear), Disposal::Gone);
         assert_eq!(disposal_step(DisposalFacts { coverage_known: false, ..clear }), Disposal::Sweep);
-        assert_eq!(disposal_step(DisposalFacts { has_fork_staging_writers: true, ..clear }), Disposal::AwaitForkStaging);
         assert_eq!(
             disposal_step(DisposalFacts { tombstone_present: false, lineage_holds: true, ..clear }),
             Disposal::AwaitLineage,

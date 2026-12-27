@@ -16,7 +16,7 @@ use turns_step::{
     ended_by_restore, stores_turn, submitted_turn, ticket_check, ticket_status,
 };
 
-/// The deployment's live reservation policy for one database (SHARD-v2 R40): the holder and tier stocks and the attempt lease,
+/// The deployment's live reservation policy for one database (SHARD-v2 R40): the attempt lease,
 /// fixed by the opener or read from the cell's Control record before each fresh grant. An already issued grant keeps its
 /// original charge, so a policy change never reprices a live turn.
 #[derive(Clone)]
@@ -29,12 +29,12 @@ pub struct ReservationLimitsSource {
 
 impl ReservationLimitsSource {
     /// A policy fixed for the life of the authority (`None`: reservations are disabled).
-    pub fn fixed(limits: Option<rtdb_typed_model::reservation::ChargingLimits>) -> Self {
+    pub fn fixed(limits: Option<rtdb_typed_model::reservation::Limits>) -> Self {
         Self { policy: crate::ReservationPolicy::Fixed(limits), cell: None, db: rtdb_store::register::Db(uuid::Uuid::nil()) }
     }
 
     /// The database's mounted ordering policy.
-    pub async fn read(&self) -> Result<Option<rtdb_typed_model::reservation::ChargingLimits>> {
+    pub async fn read(&self) -> Result<Option<rtdb_typed_model::reservation::Limits>> {
         match &self.policy {
             crate::ReservationPolicy::Fixed(limits) => Ok(*limits),
             crate::ReservationPolicy::Controlled(reader) => {
@@ -65,7 +65,7 @@ impl super::WriterCore {
         &mut self, epoch: u64, conflict: AfterConflict, deadline: Timestamp,
     ) -> Result<Grant> {
         use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
-        use rtdb_typed_model::reservation::{Footprint, LiveCharge};
+        use rtdb_typed_model::reservation::Footprint;
         use rtdb_fold_persisted::history::RedemptionState;
         use rtdb_value::error::Anomaly;
 
@@ -105,10 +105,7 @@ impl super::WriterCore {
         let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx_contract::reservation::reservation_refused)?)
             .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
         let principal = conflict.principal();
-        let grant = book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits.turn_limits())
-            .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
-        let live: Vec<_> = reservations.reservation_charges(now).collect();
-        limits.require_stock(LiveCharge { lease_micros: grant.lease_micros }, &live)
+        let grant = book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits)
             .map_err(rtdb_tx_contract::reservation::reservation_refused)?;
 
         let redeemed = ReservationRecord {
@@ -221,7 +218,7 @@ impl super::WriterCore {
         Ok(())
     }
 
-    async fn reservation_limits(&self) -> Result<Option<rtdb_typed_model::reservation::ChargingLimits>> {
+    async fn reservation_limits(&self) -> Result<Option<rtdb_typed_model::reservation::Limits>> {
         self.reservation_limits_source().read().await
     }
 

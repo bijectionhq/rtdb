@@ -18,14 +18,13 @@ use std::{num::NonZeroU64, sync::Arc};
 use async_trait::async_trait;
 use logkeeper_contract::{Lsn, SegmentRef};
 use rtdb_cell_registers::records::ControlRecords;
-use rtdb_history::lineage::LineagePolicy;
 use rtdb_crypto::Signer;
 use rtdb_history::attachment::access::AttachmentAccess;
 use rtdb_domain::names::CellName;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::{
     FamilyAddress, FamilyHead,
-    recovery::{cell::KeeperClock, family_state::FamilyHeads, image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageLineage}, Tenure, witness::{RecoveryWitness, authority::WriterTenures, tenure::{KeeperTenures, WriterTenureSigner}}},
+    recovery::{cell::KeeperClock, family_state::FamilyHeads, image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture}, Tenure, witness::{RecoveryWitness, authority::WriterTenures, tenure::{KeeperTenures, WriterTenureSigner}}},
 };
 use rtdb_recovery_proof::{HeadIdentity, Bucket, cell::{BarrierDatabase, LiveBucket}};
 use rtdb_lineage::birth_records::{region_destruction, replaced_regions};
@@ -86,12 +85,8 @@ impl WriterImageSource {
             step::BirthFault::ForeignRealm => fault("A birth record names another Cell's realm"),
             step::BirthFault::MissingStatement => fault("A barrier database's birth record names no birth statement"),
         })?;
-        let lineage_policy = match binding.birth.lineage_policy {
-            LineagePolicy::Mutable => ImageLineage::Mutable,
-            LineagePolicy::Immutable => ImageLineage::Immutable,
-        };
         let audience_seed = binding.birth.seed(Db(database))?;
-        Ok(ImageBirth { realm, lineage_policy, custody: binding.birth.custody, access, statement, audience_seed })
+        Ok(ImageBirth { realm, custody: binding.birth.custody, access, statement, audience_seed })
     }
 
     /// The family founder's stale-work bound under this Cell's verified founder entry, by the witness-certified founder.

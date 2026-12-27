@@ -71,15 +71,13 @@ pub enum Room {
 }
 
 /// Whether Control may put the database of an order into a pool. `covered`: the pool ceiling of the caller's chain admits it.
-/// `holds_range`: the database is a range of its parent that was forked in this very pool, the only one that the chain covers.
-/// Its data is there already, so the attach adds none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (covered && (room is Free || (room is Full && holds_range))),
+    ensures out == (covered && room is Free),
 ))]
-pub fn may_bear(covered: bool, room: Room, holds_range: bool) -> bool {
+pub fn may_bear(covered: bool, room: Room) -> bool {
     covered && match room {
         Room::Free => true,
-        Room::Full => holds_range,
+        Room::Full => false,
         Room::NoNode => false,
     }
 }

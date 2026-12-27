@@ -491,9 +491,6 @@ mod tests {
         ));
     }
 
-    /// Fork transfers keep unknown replies unresolved (so fork-staging drain settles them only after
-    /// fencing) and refuse `Occupied` when cancellation is `Unconfirmed`, while settling `Occupied`
-    /// when cancellation is `Fenced`.
     #[tokio::test]
     async fn fork_transfer_requires_fenced_cancel_and_preserves_unknown_replies() {
         let key = ObjectKey::new("fork/unit").unwrap();

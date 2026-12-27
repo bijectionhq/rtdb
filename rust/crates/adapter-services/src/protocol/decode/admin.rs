@@ -38,7 +38,6 @@ pub struct DecodedDatabaseRestore {
     pub target: TerminalCut,
     /// The head that the caller judged. Without one every later commit is undone.
     pub expected_head: Option<TerminalCut>,
-    pub keep_name: Option<DatabaseName>,
     pub retry_key: Bytes,
 }
 
@@ -87,7 +86,6 @@ impl TryFrom<admin::RestoreDatabaseRequest> for DecodedDatabaseRestore {
             scope,
             target: cut("to", request.to.as_ref(), scope.database_id)?,
             expected_head: request.expected_head.as_ref().map(|head| cut("expected_head", Some(head), scope.database_id)).transpose()?,
-            keep_name: request.keep_undone_as.as_deref().map(name).transpose()?,
             retry_key: request.retry_key.into(),
         })
     }
@@ -152,7 +150,6 @@ mod tests {
             retry_key: vec![2; 16],
             scope: Some(admin::ScopeRef { database_id: DATABASE.to_vec(), writer_epoch: 3 }),
             to: Some(at(DATABASE, Some(4))),
-            keep_undone_as: None,
             expected_head: Some(at(DATABASE, Some(12))),
         }
     }
@@ -173,7 +170,6 @@ mod tests {
             admin::RestoreDatabaseRequest { to: None, ..restore() },
             admin::RestoreDatabaseRequest { expected_head: Some(at([8; 16], Some(12))), ..restore() },
             admin::RestoreDatabaseRequest { retry_key: vec![2; 15], ..restore() },
-            admin::RestoreDatabaseRequest { keep_undone_as: Some(String::new()), ..restore() },
         ] {
             assert!(DecodedDatabaseRestore::try_from(incomplete).is_err());
         }

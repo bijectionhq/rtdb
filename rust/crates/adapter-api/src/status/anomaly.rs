@@ -15,7 +15,7 @@ use proto::{
     refusal::{
         Busy, CapacityExceeded, Conflict, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         Overloaded, Reason, Suspended, Undone, UnknownTable, Unsupported,
-        Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, ReservationStockExhausted, conflict::Standing,
+        Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, conflict::Standing,
     },
 };
 
@@ -119,9 +119,6 @@ fn writer_conflict(error: &Anomaly, leaf: refusal_step::WriterConflict) -> Optio
 fn birth_conflict(leaf: refusal_step::BirthConflict) -> Reason {
     use refusal_step::BirthConflict as Leaf;
     match leaf {
-        Leaf::ForkReservationMissing => Reason::ForkReservationMissing(Empty {}),
-        Leaf::ForkAttachSelected => Reason::ForkAttachSelected(Empty {}),
-        Leaf::ForkDiscardSelected => Reason::ForkDiscardSelected(Empty {}),
         Leaf::ForkIdSpent => Reason::ForkIdSpent(Empty {}),
         Leaf::RestoreGivenUp => Reason::RestoreGivenUp(Empty {}),
         Leaf::BirthEndedUnborn => Reason::BirthEndedUnborn(Empty {}),
@@ -151,9 +148,6 @@ fn query_conflict(leaf: refusal_step::QueryConflict) -> Reason {
         Leaf::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         Leaf::Duplicate => Reason::Duplicate(Duplicate::default()),
         Leaf::CapacityExceeded => Reason::CapacityExceeded(CapacityExceeded::default()),
-        Leaf::ReservationStockExhausted(stock) => Reason::ReservationStockExhausted(ReservationStockExhausted {
-            stock: table::stock_number(stock),
-        }),
     }
 }
 
@@ -235,7 +229,6 @@ fn authority_refusal(error: &Anomaly) -> Option<Reason> {
         // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the
         // lifecycle service judges.
         _ if matches!(error.code.detail, Some(public::OUT_OF_SCOPE | public::ID_TAKEN)) => Reason::Forbidden(Empty {}),
-        _ if error.has_detail(public::IMMUTABLE_LINEAGE) => Reason::ImmutableLineage(Empty {}),
         _ => return None,
     })
 }
@@ -471,8 +464,8 @@ fn request_fallback(error: &Anomaly, request: refusal_step::RequestFallback) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proto::refusal::{OverloadDimension, reservation_stock_exhausted::Stock as WireReservationStock};
-    use rtdb_value::error::{Code, HeldSuspension, MovedHead, Overload, ReservationStock, UnsupportedKind};
+    use proto::refusal::{OverloadDimension};
+    use rtdb_value::error::{Code, HeldSuspension, MovedHead, Overload, UnsupportedKind};
 
     #[test]
     fn terminal_publication_conflicts_keep_the_deciding_position() {
@@ -842,19 +835,6 @@ mod tests {
     }
 
     #[test]
-    fn reservation_stock_refusal_is_distinct_from_an_ordered_bound() {
-        use rtdb_value::error::ReservationStockExhaustion;
-
-        let kind = Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion {
-            stock: ReservationStock::LeaseTime,
-        }));
-        let error = Anomaly::from_code(kind.code(), "Reservation stock exhausted");
-        assert_eq!(anomaly_refusal(&error), Some(Reason::ReservationStockExhausted(ReservationStockExhausted {
-            stock: WireReservationStock::LeaseTime.into(),
-        })));
-    }
-
-    #[test]
     fn limit_anomalies_produce_typed_limit_exceeded_instead_of_unsupported_strings() {
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowCount)).code(), "limit").with_context("limit", 42u64.into())),
@@ -899,9 +879,6 @@ mod tests {
         let cases = [
             (Kind::Conflict(ConflictKind::Fenced).code(), Reason::Fenced(Fenced { epoch: Some(3) })),
             (public::NAME_TAKEN.code(), Reason::NameTaken(NameTaken { name: "orders".into() })),
-            (public::FORK_RESERVATION_MISSING.code(), Reason::ForkReservationMissing(Empty {})),
-            (public::FORK_ATTACH_SELECTED.code(), Reason::ForkAttachSelected(Empty {})),
-            (public::FORK_DISCARD_SELECTED.code(), Reason::ForkDiscardSelected(Empty {})),
             (public::FORK_ID_SPENT.code(), Reason::ForkIdSpent(Empty {})),
             (public::BIRTH_ENDED_UNBORN.code(), Reason::BirthEndedUnborn(Empty {})),
             (Kind::Conflict(ConflictKind::BirthPoolUncovered).code(), Reason::BirthPoolUncovered(Empty {})),
@@ -924,7 +901,6 @@ mod tests {
             (public::INVALID_READ_WITNESS.code(), Reason::InvalidReadWitness(Default::default())),
             (Kind::Incorrect(IncorrectKind::RowPageUnbounded).code(), Reason::RowPageUnbounded(Empty {})),
             (public::ERASED_AGGREGATE_FIELD.code(), Reason::ErasedAggregateField(Empty {})),
-            (public::IMMUTABLE_LINEAGE.code(), Reason::ImmutableLineage(Empty {})),
             (public::PROTECTED_ROW_UNREADABLE.code(), Reason::ProtectedRowUnreadable(Empty {})),
             (public::CONSTRAINT_ABOVE_WRITER.code(), Reason::ConstraintAboveWriter(Empty {})),
         ];

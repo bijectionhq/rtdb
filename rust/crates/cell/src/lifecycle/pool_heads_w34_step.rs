@@ -1,4 +1,4 @@
-//! Which heads take no mark of a Drop, and which selected moves an attach ends instead of a refusal.
+//! Which heads take no mark of a Drop.
 //!
 //! `verification/verus/w34_c09_steps` mounts this file and `rust/crates/cell` verifies it in place.
 
@@ -15,12 +15,4 @@ use vstd::prelude::*;
 ))]
 pub(super) fn takes_no_mark(quarantined: bool, only_ends: bool) -> bool {
     quarantined || only_ends
-}
-
-/// Whether a head keeps its move because it is that of a `prepared` fork. Where no fence selects a move there is none to keep.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !selected ==> !out, selected ==> out == prepared,
-))]
-pub(super) fn fork_keeps_move(selected: bool, prepared: bool) -> bool {
-    selected && prepared
 }

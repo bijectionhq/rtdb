@@ -3850,7 +3850,7 @@ mod tests {
     #[tokio::test]
     async fn a_changes_floor_inside_an_undone_interval_reports_the_restore_marker() {
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_fold_persisted::{PartitionState, history::RestoreRecord, live::TransactionBuffer};
+        use rtdb_fold_persisted::{PartitionState, history::Restore, live::TransactionBuffer};
         use rtdb_value::{coord::TimedCut, position::{TransactionKey, TxId}};
 
         let database = [1; 16];
@@ -3863,9 +3863,9 @@ mod tests {
             rows.apply(&batch.stage().unwrap()).unwrap();
         }
         let cut = |position, time| TimedCut { basis: Basis::new(database, position), system_time: Timestamp(time) };
-        let meta = base.state().meta.advance(cut(3, 30)).unwrap().restored(RestoreRecord {
+        let meta = base.state().meta.advance(cut(3, 30)).unwrap().restored(Restore {
             position: 2, cap: Timestamp(20), marker_commit: Some(Timestamp(40)), at: 4, through: 3,
-            root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+            root: [0; 32], scope_change: None, previous_marker: None,
         }).unwrap().advance(cut(5, 50)).unwrap();
         let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
             .with_catalog(Arc::new(base.state().catalog().with_floor_raised(Timestamp(30))))

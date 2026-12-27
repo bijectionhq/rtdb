@@ -41,7 +41,6 @@ pub fn read_head_end(end: &HeadEnd) -> EndRead {
     read_end(match end {
         HeadEnd::Dropped => EndKind::Terminal { named: false },
         HeadEnd::Decided(_) => EndKind::Terminal { named: true },
-        HeadEnd::Split { .. } => EndKind::Split,
         HeadEnd::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
     })
 }
@@ -327,7 +326,7 @@ fn report(found: std::result::Result<Found, String>, named: NamedPlace) -> Looke
 mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{DurablePoint, EndCause, FeedKey, HeadVersion, Lsn, SealedCut};
-    use rtdb_log::{EvidenceDigest, head_annex::Control, succession::{SplitChild, Succession, Successor}};
+    use rtdb_log::{EvidenceDigest, head_annex::Control, succession::{Succession, Successor}};
 
     use super::*;
 
@@ -366,17 +365,6 @@ mod tests {
             "head_version": 4, "position": 9, "as_named": true,
         }));
         assert!(matches!(lost(None), HeadReport::Ended { kind: ReportedKind::NotStated, successor: None, .. }));
-    }
-
-    #[test]
-    fn a_split_is_never_reported_as_a_drop() {
-        let children = [8, 9].map(|child| SplitChild { successor: successor(child), filter: [1; 32] }).to_vec();
-        let split = closed(Bytes::from_static(b"rtdb/split-end/v1\0"), Some(Succession::Split { children }));
-        assert_eq!(end_of(&split).unwrap(), EndRead::Ended);
-        let unread = Versioned { annex: Bytes::from_static(b"damaged"), ..split };
-        assert!(end_of(&unread).is_err());
-        let looked = report(Ok(Found::Settled(unread)), NamedPlace::default());
-        assert!(matches!(looked, Looked { report: HeadReport::Unreadable { .. }, exit_code: 13 }), "{looked:?}");
     }
 
     #[test]

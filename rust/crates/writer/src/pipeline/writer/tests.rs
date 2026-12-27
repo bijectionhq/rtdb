@@ -137,7 +137,7 @@ async fn a_wall_years_ahead_ends_no_live_turn() {
     use std::{num::{NonZeroU32, NonZeroU64}, sync::atomic::{AtomicI64, Ordering}};
     use crate::test_support::{Cell, DATABASE};
     use rtdb_typed_model::{
-        model::TableName, reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit},
+        model::TableName, reservation::{AfterConflict, Limits, DecidingConflict, Footprint},
     };
     const START: i64 = 1_000_000_000;
     const MINUTE: i64 = 60_000_000;
@@ -150,8 +150,8 @@ async fn a_wall_years_ahead_ends_no_live_turn() {
     let mut writer = cell.logs.measured_writer(DATABASE, 1, &gap).await.unwrap();
     writer.options.wall = rtdb_effects::manual::SharedWall::over(Arc::clone(&wall));
     let lease = NonZeroU64::new(5 * MINUTE as u64).unwrap();
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
-        attempt_lease_micros: lease, stock: StockLimit { count: NonZeroU32::MIN, lease_micros: lease },
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(Limits {
+        attempt_lease_micros: lease, 
     }));
     writer.keeper_time().await.unwrap();
 
@@ -607,7 +607,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed_model::{
         filter::{Predicate, ValidSelect}, model::TableName,
-        reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Ticket, Turn},
+        reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Ticket, Turn},
         submit::Evidence,
     };
     use rtdb_value::coord::{DatabaseId, LogId};
@@ -617,9 +617,9 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
     let lease = NonZeroU64::new(10_000_000).unwrap();
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(Limits {
         attempt_lease_micros: lease,
-        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: lease },
+        
     }));
     let head = writer.head();
     let basis = head.cut().basis;
@@ -1259,7 +1259,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
         let mut root = cell.writer(DATABASE, 1).await;
         root.apply_transaction(&put(1, 1, "history")).await.unwrap();
         let origin = root.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-        let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+        let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
         cell.logs.observer(CHILD).create(birth.root).await.unwrap();
         let mut member = cell.writer(CHILD, 1).await;
@@ -1783,7 +1783,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     use super::super::tests::{adapter_definition, adapter_put, adapter_table};
     use rtdb_typed_model::{
         filter::{Predicate, ValidSelect},
-        reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit},
+        reservation::{AfterConflict, Limits, DecidingConflict, Footprint},
         submit::{Evidence, Mutation, Submit},
     };
 
@@ -1798,8 +1798,8 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     });
     writer.apply_transaction(&submission(1, vec![Mutation::Define(adapter_definition())])).await.unwrap();
     let lease = NonZeroU64::new(10_000_000).unwrap();
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
-        attempt_lease_micros: lease, stock: StockLimit { count: NonZeroU32::MIN, lease_micros: lease },
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(Limits {
+        attempt_lease_micros: lease, 
     }));
     let head = writer.head();
     let conflict = AfterConflict::admitted(DecidingConflict {

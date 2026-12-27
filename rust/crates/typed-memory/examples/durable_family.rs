@@ -16,7 +16,7 @@ fn main() -> io::Result<()> {
     let mut store = LocalFamily::create(Directory::new(&path), scope, &secret, || Timestamp(100))?;
     let cut = store.transaction(|| Timestamp(100), |state| {
         state.create_root(root, [5; 32])?;
-        state.fork(root, 0, KeptCopy { id: branch, token_key: [6; 32] }, ForkShare::Branch(None))?;
+        state.fork(root, 0, KeptCopy { id: branch, token_key: [6; 32] }, ForkShare::Branch)?;
         let cut = state.member(branch).unwrap().cut();
         state.metadata = b"branch created".to_vec();
         Ok(cut)

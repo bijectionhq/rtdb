@@ -83,8 +83,6 @@ message RestoreDatabaseRequest {
   reserved "suspension";
   // A committed version of the same database that survives.
   Cut to = 3;
-  // Keeps the undone head as a fork under this name. Absent discards it.
-  optional string keep_undone_as = 4;
   // A decision about legal holds, which RTDB no longer asks for.
   reserved 5;
   reserved "holds";
@@ -107,8 +105,6 @@ message RestoredDatabase {
     optional sint64 through_time_micros = 3;
   }
   Rewind rewind = 2;
-  // The fork that keeps the undone head, when the request asked for one.
-  optional bytes kept_database_id = 3;
 }
 message DeleteDatabaseRequest {
   string name = 1;
@@ -120,16 +116,6 @@ message DeleteDatabaseRequest {
   // Gives up the owner counters that the database still owes. Without it the call is refused while one is owed. The
   // Dropped in the proof tells how many were lost.
   bool owed_counters_abandoned = 4;
-  // Also ends every database that was forked from this one, their forks included. One write decides about the whole tree, with
-  // the drop of `name`. The answer comes once every member ended, and a call that was cut short is repeated as it was. RTDB
-  // finishes the tree also if nobody repeats it.
-  //
-  // The statement above is about every member, and no member is suspended first. Each one gives up the owner
-  // counters that it owes. Suspend `name` first: from then on no fork of it is born.
-  //
-  // Refused `rtdb.cell/family-elsewhere` before anything ends while this pool cannot tell the state of a member, for example
-  // because another pool serves it. A repeat over a database that was dropped without its forks is refused.
-  bool cascade_forks = 5;
 }
 message ErasureProof {
   // The name that the deleted database had.

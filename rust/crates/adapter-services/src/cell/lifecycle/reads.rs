@@ -1,4 +1,4 @@
-//! The lifecycle calls that order nothing: ReadSuspension and ListForks.
+//! Read the current suspension without ordering a lifecycle change.
 //!
 //! A call here holds [`DeskReads`] and never the desk, so it cannot give an order. The node that answers may still end a
 //! restore that another caller left pending.
@@ -6,32 +6,29 @@
 use std::sync::Arc;
 
 use logkeeper_effects::WallClock;
-use rtdb_cell::lifecycle::desk::{CallerScope, DeskReads, ForkEntry, ForksView};
+use rtdb_cell::lifecycle::desk::{CallerScope, DeskReads};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_registers::records::{DatabaseBinding, DatabaseEnd, Db, NamedRecord, Pool, ScopeRef};
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};
-use rtdb_domain::tenant::TenantSelector;
+use rtdb_domain::tenant::PrincipalIdentity;
 use rtdb_log::physical::Replication;
 use rtdb_trust::trust_roots::DatabaseSession;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::hosted::{render_fork, render_growth, render_standing_read, told_end, wire};
+use super::hosted::{render_standing_read, told_end, wire};
 use super::reach_step::{Born, Wants, reaches};
 use super::{Verb, admit};
-use crate::protocol::decode::cell::{DecodedListForks, DecodedReadSuspension};
+use crate::protocol::decode::cell::{DecodedReadSuspension};
 use crate::protocol::proto::refusal::{GoneCause, Reason};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, gone, lifecycle::{refusal, unavailable}};
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod fork_page_step;
 
 /// The reads of a caller bound to its admitted grant and the serving pool.
 pub struct BoundLifecycleReads {
     pub(super) reads: Arc<LifecycleReads>,
     pub(super) caller: CallerScope,
     pub(super) capability: Option<DatabaseSession>,
-    pub(super) creator: TenantSelector,
+    pub(super) creator: PrincipalIdentity,
     pub(super) wall: Arc<dyn WallClock>,
     pub(super) frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
 }
@@ -44,10 +41,6 @@ impl BoundLifecycleReads {
         self.reads.read_suspension(&self.caller, self.capability.as_ref(), Some(&self.creator), request.0).await
     }
 
-    pub async fn list_forks(&self, request: DecodedListForks) -> Reply<proto::ForksPage> {
-        admit(Verb::ListForks, self.capability.as_ref(), self.wall.as_ref())?;
-        self.reads.list_forks(&self.caller, self.capability.as_ref(), Some(&self.creator), request.scope, request.after).await
-    }
 }
 
 /// Whether the fork was given to somebody: only Attach records an audience for it.
@@ -56,7 +49,7 @@ fn attached(binding: &DatabaseBinding) -> bool { !matches!(binding.access, rtdb_
 /// Whether the caller reaches `database` for what it `wants`, by the `binding` of its birth. Its `actor` is compared with the
 /// audience, and its grant with the id and the birth key, never with a name.
 pub(super) fn reaches_born(
-    capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, database: Db,
+    capability: Option<&DatabaseSession>, actor: Option<&PrincipalIdentity>, database: Db,
     binding: Option<&DatabaseBinding>, wants: Wants,
 ) -> bool {
     let member = capability.and_then(|capability| actor.and_then(|actor| actor.member_in(capability.cell())));
@@ -66,15 +59,6 @@ pub(super) fn reaches_born(
         attached: attached(binding),
     });
     reaches(capability.is_some(), born, wants)
-}
-
-/// The forks that a page counts and does not name.
-#[derive(Default)]
-struct Passed {
-    /// Those before the last fork named.
-    named_over: u64,
-    /// Those behind it. The next page counts them, because its cursor is an id that the caller was told.
-    trailing: u64,
 }
 
 /// What the lifecycle calls learn of a database of this pool before they answer or order anything.
@@ -104,7 +88,7 @@ impl LifecycleReads {
     /// refusal is the same for another tenant's database, one outside the grant, an unattached one, an unknown one and one
     /// whose disposal deleted its birth record. The configured operator presents no capability and belongs to no audience.
     pub(super) async fn require_reach(
-        &self, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, database: Db,
+        &self, capability: Option<&DatabaseSession>, actor: Option<&PrincipalIdentity>, database: Db,
     ) -> Reply<()> {
         if capability.is_none() { return Ok(()); }
         let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
@@ -120,67 +104,13 @@ impl LifecycleReads {
                 Ok(loss) => loss,
                 Err(error) => return refusal(&error),
             },
-            TerminalDecision::Dropped { .. } | TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. } => None,
+            TerminalDecision::Dropped { .. } | TerminalDecision::Sealed { .. } => None,
         };
         told_end(db, &DatabaseEnd::decided(decision, loss))
     }
 
-    /// One page of the forks of the database in `scope`. A fork that nobody was given yet is named, because it holds data of
-    /// this database. One in an audience that the caller is not in is only counted, also where its birth record is gone.
-    pub(super) async fn list_forks(
-        &self, caller: &CallerScope, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>,
-        scope: ScopeRef, mut after: Option<Db>,
-    ) -> Reply<proto::ForksPage> {
-        self.require_reach(capability, actor, scope.database_id).await?;
-        let fault = |error: Anomaly| refusal(&error);
-        let mut page = proto::ForksPage::default();
-        let mut passed = Passed::default();
-        loop {
-            let Some(view) = self.desk.forks(caller, &self.pool, scope.database_id, after).await.map_err(fault)? else {
-                return Err(self.unserved(scope.database_id, HeadSeen::Absent, |_| true).await);
-            };
-            self.tell_parent(scope, &view, &mut page)?;
-            passed = self.name_forks(capability, actor, &view.forks, &mut page, passed).await?;
-            let Some((withheld, cursor)) = fork_page_step::finish_page(
-                view.next.is_some(), page.forks.last(), passed.named_over, passed.trailing,
-            ) else {
-                after = view.next;
-                continue;
-            };
-            page.withheld = Some(withheld);
-            if let Some(last) = cursor { page.next = last.database_id.clone(); }
-            return Ok(page);
-        }
-    }
-
-    /// Puts into `page` what `view` says of the parent itself.
-    fn tell_parent(&self, scope: ScopeRef, view: &ForksView, page: &mut proto::ForksPage) -> Reply<()> {
-        let more = render_growth(scope, view, &self.pool, self.desk.cell(), self.replication).map_err(|error| refusal(&error))??;
-        if fork_page_step::takes_more(page.more.is_some(), matches!(more, proto::forks_page::More::Open(_))) { page.more = Some(more); }
-        if let Standing::Ended(TerminalDecision::Lost { successor, .. }) = &view.head.view().standing {
-            page.successor = wire(Db(*successor));
-        }
-        Ok(())
-    }
-
-    /// Names in `page` those of `forks` that the caller may see named, and counts the others.
-    async fn name_forks(
-        &self, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, forks: &[ForkEntry],
-        page: &mut proto::ForksPage, Passed { mut named_over, mut trailing }: Passed,
-    ) -> Reply<Passed> {
-        for fork in forks {
-            let binding = self.desk.records().binding(self.desk.cell(), fork.child).await.map_err(|error| refusal(&error))?;
-            let named = reaches_born(capability, actor, fork.child, binding.as_ref(), Wants::ForkName);
-            (named_over, trailing) = fork_page_step::count_fork(named_over, trailing, named);
-            if named {
-                page.forks.push(render_fork(fork, binding.as_ref().is_some_and(attached)));
-            }
-        }
-        Ok(Passed { named_over, trailing })
-    }
-
     async fn read_suspension(
-        &self, caller: &CallerScope, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, scope: ScopeRef,
+        &self, caller: &CallerScope, capability: Option<&DatabaseSession>, actor: Option<&PrincipalIdentity>, scope: ScopeRef,
     ) -> Reply<SuspensionRead> {
         self.require_reach(capability, actor, scope.database_id).await?;
         let head = self.desk.suspension(caller, &self.pool, scope.database_id).await.map_err(|error| refusal(&error))?;
@@ -195,25 +125,3 @@ impl LifecycleReads {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::fork_page_step::{count_fork, finish_page};
-
-    #[test]
-    fn a_later_visible_child_charges_the_hidden_suffix_once() {
-        let (prefix, suffix) = count_fork(2, 1, false);
-        assert_eq!(finish_page(true, Some(7), prefix, suffix), Some((2, Some(7))));
-        let (prefix, suffix) = count_fork(prefix, suffix, true);
-        assert_eq!(finish_page(true, Some(9), prefix, suffix), Some((4, Some(9))));
-        assert_eq!(count_fork(0, u64::MAX, false), (0, u64::MAX));
-    }
-
-    #[test]
-    fn a_fork_cursor_counts_only_the_hidden_prefix_before_its_last_visible_name() {
-        assert_eq!(finish_page(true, None::<u8>, 0, 3), None);
-        assert_eq!(finish_page(true, Some(7), 2, 3), Some((2, Some(7))));
-        assert_eq!(finish_page(false, Some(7), 2, 3), Some((5, None)));
-        assert_eq!(finish_page(false, None::<u8>, 0, 3), Some((3, None)));
-        assert_eq!(finish_page(false, None::<u8>, u64::MAX, 1), Some((u64::MAX, None)));
-    }
-}

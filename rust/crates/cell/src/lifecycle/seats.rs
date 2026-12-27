@@ -30,14 +30,12 @@ use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_writer::recovery::{ResealRefused, Way, Won};
-use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::scoped_head::{HeadObservation, Named};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, EvidenceDigest, PoolLog, RootBasis, log_address, log_error, no_head, write_error};
 use rtdb_value::coord::{SuspensionFence, TerminalCut, Version, WriterEpoch};
-use rtdb_fork_staging::staging::WritingForkStaging;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::DatabaseId;
@@ -77,11 +75,9 @@ mod seats_step;
 mod seats_w41_step;
 #[cfg(test)]
 mod look_tests;
-#[cfg(test)]
-mod staging_tests;
 mod wake;
 pub use wake::KeptLook;
-use super::acts::{Handed, KeptCopy, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
+use super::acts::{Handed, RestoreFrontier, SealOutcome, WriterSeat};
 use super::{move_fence::MoveFence, own_write};
 use super::succession::{Landing, MoveStep};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
@@ -96,7 +92,7 @@ use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
 use crate::maintenance::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
 use rtdb_cell_registers::records::{
-    AdmittedRestore, ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope, later_commit,
+    AdmittedRestore, ControlRecords, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope, later_commit,
 };
 use crate::maintenance::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};
@@ -120,8 +116,6 @@ impl Drop for GivenUp<'_> {
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
 const SEAL_ATTEMPTS: u32 = 3;
 
-/// How long a fork's staging attempt may take before its due item collects what it left.
-const STAGING_BOUND: Duration = Duration::from_secs(300);
 
 /// How long after a birth attempt begins its fork edge and its unbound timer take back what it left.
 ///

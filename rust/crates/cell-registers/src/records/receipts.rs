@@ -36,11 +36,6 @@ pub enum LifecycleOutcome {
         pool: Pool,
         birth_bytes: Vec<u8>,
     },
-    ForkDiscarded {
-        child: Db,
-        pool: Pool,
-        fence: ForkDiscardFence,
-    },
     Dropped {
         database: Db,
         end_position: u64,
@@ -49,7 +44,6 @@ pub enum LifecycleOutcome {
     Restored {
         database: Db,
         writer_epoch: u64,
-        kept: Option<Db>,
         marker_position: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         receipt: Option<Box<RestoreReceipt>>,
@@ -68,12 +62,6 @@ pub enum LifecycleOutcome {
     TerminalSealed {
         database: Db,
         successor: Uuid,
-        end_position: u64,
-        end_version: u64,
-    },
-    TerminalSplit {
-        database: Db,
-        children: Vec<(Db, [u8; 32])>,
         end_position: u64,
         end_version: u64,
     },
@@ -124,60 +112,6 @@ pub enum LifecycleOutcome {
     Extension(crate::extension::ExtensionPayload),
 }
 
-impl LifecycleOutcome {
-    /// True iff this receipt admits attaching `child` (replaces wire-byte `ReceiptFormat::admits_fork`).
-    pub fn admits_fork(&self, child: Db) -> bool {
-        let recorded = if let Self::Forked { child, .. } = self { Some(child.0.as_u128()) } else { None };
-        receipt_write_step::reserved_child(recorded, child.0.as_u128())
-    }
-}
-
-/// The one wire identity shared by fork preparation, attach, and discard.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ForkRetryKey {
-    issued_at_millis: rtdb_store::register::Millis,
-    nonce: [u8; 24],
-}
-
-impl ForkRetryKey {
-    pub fn from_wire(bytes: &[u8]) -> Result<Self> {
-        let parts = rtdb_domain::retry_identity::lifecycle_parts(bytes);
-        let Some((word, nonce)) = parts else {
-            return Err(Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key is 32 bytes"));
-        };
-        let Some(issued_at_millis) = receipt_write_step::fork_stamp(word) else {
-            return Err(Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key uses a nonnegative Unix millisecond timestamp"));
-        };
-        Ok(Self { issued_at_millis, nonce })
-    }
-
-    pub fn wire_bytes(self) -> [u8; 32] {
-        rtdb_domain::retry_identity::lifecycle_key(self.issued_at_millis as u64, self.nonce)
-    }
-
-    pub fn receipt_key(self, principal: &str) -> ReceiptKey {
-        ReceiptKey {
-            issued_at_millis: self.issued_at_millis,
-            principal: principal.to_owned(),
-            key: hex_bytes(&self.wire_bytes()),
-        }
-    }
-
-    /// The receipt key of the fork's discard. A caller sends the discard under the fork's own key, whose receipt keeps the
-    /// fork, so the discard keeps its answer under a key of its own.
-    pub fn discard_receipt_key(self, principal: &str) -> ReceiptKey {
-        let fork = self.receipt_key(principal);
-        ReceiptKey { key: format!("discard-{}", fork.key), ..fork }
-    }
-
-    /// The fork retry key `reservation` was derived from, when it is exactly one fork reservation's receipt key.
-    pub fn of_reservation(reservation: &ReceiptKey) -> Option<Self> {
-        let wire = parse_hex_bytes::<32>(&reservation.key)?;
-        let key = Self::from_wire(&wire).ok()?;
-        receipt_write_step::same_fork_stamp(key.issued_at_millis, reservation.issued_at_millis).then_some(key)
-    }
-}
-
 /// The original name, database and witnessed terms of a pending Drop.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -217,8 +151,6 @@ pub struct ReceiptRecord {
     pub request_fingerprint: [u8; 32],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned: Option<Db>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fork_expires_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drop_plan: Option<DropPlan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

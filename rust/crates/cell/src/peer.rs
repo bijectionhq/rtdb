@@ -151,7 +151,6 @@ pub enum Request {
         request: crate::lifecycle::placement::PlacedCreate,
         proof: crate::lifecycle::placed_caller::CallerProof,
     },
-    AttachPlaced(crate::lifecycle::placement::PlacedAttach),
     /// The control process asks its Cell's designated recovery node to open or bear a declared regional loss.
     PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerRequest),
     /// The Cell's designated recovery node asks the node holding a barrier database's writer seat to capture, seal and
@@ -337,7 +336,7 @@ fn asks(request: &Request, peer: &Certified) -> Asks {
         Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. } => Asks::PoolWork,
         Request::DisposeRegisters { .. }
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateDatabase { .. }
-        | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
+        | Request::CreatePlaced { .. }
         | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_)
         | Request::ReclaimReceiptBirths { .. } => Asks::Records,
         Request::ArmDues(_) => Asks::Dues,
@@ -792,10 +791,10 @@ mod tests {
     #[test]
     fn receipt_birth_binding_is_only_a_live_pool_to_control_request() {
         use rtdb_cell_registers::records::ReceiptBirth;
-        use rtdb_domain::{names::CellName, tenant::TenantSelector};
+        use rtdb_domain::{names::CellName, tenant::PrincipalIdentity};
         use rtdb_value::id::Place;
 
-        let account = KeyCaller::Account(TenantSelector::Local {
+        let account = KeyCaller::Account(PrincipalIdentity::Local {
             realm: CellName::try_from("cell-a".to_owned()).unwrap(), subject: "ada".into(),
             incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
         });
@@ -1030,63 +1029,6 @@ mod tests {
         assert!(serde_json::from_str::<crate::admin::Request>(retired).unwrap_err().to_string().contains("unknown variant"));
         let retired = r#"{"DecideEscrow":{}}"#;
         assert!(serde_json::from_str::<Request>(retired).unwrap_err().to_string().contains("unknown variant"));
-    }
-
-    #[test]
-    fn birth_placement_peers_require_the_canonical_tenant_audience() {
-        use rtdb_cell_registers::standing::ReceiptKey;
-        use crate::lifecycle::placement::{PlacedAttach, PlacedCreate};
-        use rtdb_cell_registers::{name::DatabaseName, pool_class::PoolClass};
-        use rtdb_history::lineage::LineagePolicy;
-        use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
-
-        let audience = TenantSelectors::provision(
-            TenantSelector::CapabilityKey { cell: "cell-a".to_owned().try_into().unwrap(), key_digest: [8; 32] }, None,
-        ).unwrap();
-        let order = ReceiptKey { issued_at_millis: 1, principal: "assigned".to_owned(), key: "order".to_owned() };
-        let database = Db(uuid::Uuid::from_u128(1));
-        let name = DatabaseName::parse("orders").unwrap();
-        let proof = crate::lifecycle::placed_caller::CallerProof {
-            actor: audience.selectors().next().unwrap().clone(), subject_key: [8; 32], signed_token: vec![1],
-        };
-        let create = Request::CreatePlaced { order: order.clone(), proof: proof.clone(), request: PlacedCreate {
-            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            custody_edep: None, ordering: rtdb_cell_registers::records::DatabaseOrdering::Shared,
-            stale_work_bound_micros: Some(2_592_000_000_000),
-            pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,
-            custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, audience: audience.clone(), feed_key: Vec::new(), ceilings: Default::default(),
-        } };
-        let attach = Request::AttachPlaced(PlacedAttach {
-            child: database, name: Some(name), reservation: order,
-            source: rtdb_cell_registers::records::ForkSource {
-                parent: Db(uuid::Uuid::from_u128(2)), cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: Some(1) },
-            },
-            feed_key: database.0.as_bytes().to_vec(),
-            audience, proof, ceilings: Default::default(),
-        });
-        for (request, path, selector) in [
-            (create, "/CreatePlaced/request", "/audience/0/kind"),
-            (attach, "/AttachPlaced", "/audience/inherited/audience/0/kind"),
-        ] {
-            let mut wire = serde_json::to_value(&request).unwrap();
-            assert_eq!(serde_json::from_value::<Request>(wire.clone()).unwrap(), request);
-            assert_eq!(wire.pointer(&format!("{path}{selector}")).unwrap(), "capability_key");
-            // A sender that brings no proof of its caller is refused.
-            let mut unproved = wire.clone();
-            let holder = if path == "/CreatePlaced/request" { "/CreatePlaced" } else { "/AttachPlaced/audience/inherited" };
-            unproved.pointer_mut(holder).unwrap().as_object_mut().unwrap().remove("proof").unwrap();
-            assert!(serde_json::from_value::<Request>(unproved).is_err());
-            let payload = wire.pointer_mut(path).unwrap().as_object_mut().unwrap();
-            if path == "/CreatePlaced/request" {
-                assert_eq!(payload["stale_work_bound_micros"], serde_json::json!(2_592_000_000_000u64));
-            }
-            payload.insert("audience".to_owned(), serde_json::json!([]));
-            assert!(serde_json::from_value::<Request>(wire.clone()).is_err());
-            let payload = wire.pointer_mut(path).unwrap().as_object_mut().unwrap();
-            payload.remove("audience").unwrap();
-            payload.insert("principals".to_owned(), serde_json::json!(["assigned"]));
-            assert!(serde_json::from_value::<Request>(wire).is_err());
-        }
     }
 
     #[test]

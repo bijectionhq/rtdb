@@ -27,7 +27,6 @@ pub enum Ask {
     /// Say whether no keeper stores the segment any more.
     Nowhere,
     /// Destroy the key of the staged filter that the birth root holds outside the segment.
-    Filter,
 }
 
 pub enum Told<E> {
@@ -67,7 +66,6 @@ enum Stage<E> {
     // The page holds the records through `end`.
     Puncture { at: u64, end: u64 },
     Nowhere { unread: E },
-    Filter,
 }
 
 /// The way over one segment, waiting for one answer.
@@ -119,7 +117,6 @@ pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
         (Ask::Page { .. }, Told::Unread(_)) => true,
         (Ask::Puncture { at }, Told::Done) => key_gone(at),
         (Ask::Nowhere, Told::Yes(yes)) => yes ==> nowhere(),
-        (Ask::Filter, Told::Done) => filter_gone(),
         _ => false,
     }
 }
@@ -140,7 +137,6 @@ impl<E> PunctureRun<E> {
             (Stage::Puncture { at, end }, Ask::Puncture { at: asked }) =>
                 asked == at && may_go() && base <= at <= end && end <= through && gone_below(self.span, at as int),
             (Stage::Nowhere { .. }, Ask::Nowhere) => base <= through && may_go(),
-            (Stage::Filter, Ask::Filter) => base <= through && may_go() && nowhere(),
             _ => false,
         }
     }
@@ -155,7 +151,6 @@ impl<E> PunctureRun<E> {
             Stage::Page { from } => (remaining(from, through), 2),
             Stage::Puncture { at, .. } => (remaining(at, through), 1),
             Stage::Nowhere { .. } => (0, 1),
-            Stage::Filter => (0, 0),
         }
     }
 
@@ -239,9 +234,8 @@ impl<E> Plan<Ask, Told<E>, End<E>> for PunctureRun<E> {
             } else {
                 Next::Ask(Ask::Puncture { at: at + 1 }, PunctureRun { span, stage: Stage::Puncture { at: at + 1, end } })
             },
-            (Stage::Nowhere { .. }, Told::Yes(true)) => Next::Ask(Ask::Filter, PunctureRun { span, stage: Stage::Filter }),
+            (Stage::Nowhere { .. }, Told::Yes(true)) => Next::Done(Ok(())),
             (Stage::Nowhere { unread }, Told::Yes(false)) => Next::Done(Err(Refusal::Failed(unread))),
-            (Stage::Filter, Told::Done) => Next::Done(Ok(())),
             _ => Next::Done(Err(Refusal::Stray)),
         }
     }

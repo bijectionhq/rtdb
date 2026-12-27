@@ -3,12 +3,10 @@
 //! ([`rtdb_grpc::admission`]). Its client is [`rtdb_adapter_api::AdminClient`].
 //!
 //! Named administration requires the host's grant.
-//! ApplyAssignment checks the tenant's assignment capability before it reaches the same lifecycle owner.
 
 use rtdb_adapter_server::unary_route;
 use crate::verbs;
 use prost::Message;
-use rtdb_adapter_api::cell::v1 as cell;
 
 pub mod root_admin;
 mod operator;
@@ -24,7 +22,7 @@ pub mod database;
 
 use std::sync::Arc;
 
-use rtdb_domain::tenant::TenantSelector;
+use rtdb_domain::tenant::PrincipalIdentity;
 use crate::admin::database::{DatabaseAdminAction, DatabaseAdminAuthority, database_id};
 use crate::cell::lifecycle::DatabaseLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
@@ -50,8 +48,6 @@ const MAX_MESSAGE_BYTES: usize = admin_step::message_limit();
 pub struct AdminRoutes {
     /// The writer route for a retention order under its own database grant.
     pub retention: Option<crate::data::service::DataService>,
-    /// Tenant-controlled births and publication under the original assignment grant.
-    pub assignments: Option<Arc<crate::cell::lifecycle::PoolLifecycle>>,
     /// The cell lifecycle route that carries out the orders.
     pub lifecycle: Option<Arc<dyn DatabaseLifecycle>>,
     /// The host's database administration grant.
@@ -69,7 +65,7 @@ impl AdminService {
     }
 
     /// The lifecycle route, once the host's grant admits `action` for the call's principal.
-    fn admit(&self, admitted: &Admitted, action: DatabaseAdminAction<'_>) -> Result<(Arc<dyn DatabaseLifecycle>, TenantSelector), Status> {
+    fn admit(&self, admitted: &Admitted, action: DatabaseAdminAction<'_>) -> Result<(Arc<dyn DatabaseLifecycle>, PrincipalIdentity), Status> {
         let (authority, lifecycle) = service_step::both_parts(self.0.authority.as_ref(), self.0.lifecycle.clone()).map_err(unserved)?;
         let principal = admitted.principal();
         let deny = || crate::protocol::status::forbidden_status("Database administration requires proved configured authority");
@@ -90,34 +86,6 @@ impl AdminService {
             Verb::AdvanceRetentionFloor, unsupported_status("admin.retention", "No writer route on this listener"),
         ))?;
         writer.advance_retention_floor(request).await
-    }
-
-    async fn apply_assignment(&self, request: Request<cell::AssignmentRequest>) -> Result<Response<cell::AssignmentReply>, WriteStatus> {
-        use cell::{assignment_request::Order, assignment_reply::Result as Answer};
-        use crate::protocol::status::unauthorized_status;
-
-        let before = |status| WriteStatus::before(Verb::ApplyAssignment, status);
-        let admitted = Admitted::of(&request).map_err(before)?;
-        let body = request.into_inner();
-        let _charged = crate::protocol::charge(admitted.memory(), body.encoded_len(), 32).map_err(before)?;
-        let lifecycle = self.0.assignments.as_ref().ok_or_else(|| before(unsupported_status(
-            "admin.assignments", "Assignment orders are not served on this listener",
-        )))?;
-        let principal = admitted.principal();
-        let backend = principal.capability().and_then(|_| lifecycle.bind(principal))
-            .ok_or_else(|| before(unauthorized_status("An assignment order requires a capability")))?;
-        let order = body.order.ok_or_else(|| before(rtdb_adapter_api::status::invalid_request_status("Missing assignment order")))?;
-        let answer = admitted.cancellation().run_until_cancelled(async {
-            match order {
-                Order::Create(order) => verbs::create(&backend, order).await.map(Answer::Created),
-                Order::Fork(order) => verbs::fork(&backend, order).await.map(Answer::Forked),
-                Order::DiscardFork(order) => verbs::discard_fork(&backend, order).await.map(Answer::Discarded),
-                Order::Attach(order) => verbs::attach(&backend, order).await.map(Answer::Attached),
-                Order::SealTerminal(order) => verbs::seal_terminal(&backend, order).await.map(Answer::Sealed),
-            }
-        }).await.ok_or_else(|| WriteStatus::lost(Verb::ApplyAssignment))?
-            .map_err(|status| WriteStatus::of_handler(Verb::ApplyAssignment, status))?;
-        Ok(Response::new(cell::AssignmentReply { result: Some(answer) }))
     }
 
     async fn create_database(&self, request: Request<proto::CreateDatabaseRequest>) -> Result<Response<proto::NamedDatabase>, WriteStatus> {
@@ -222,7 +190,6 @@ impl AdmittedRoutes for AdminService {
 fn call_at(path: &str) -> Option<admin_step::Call> {
     admin_step::call_named(admin_step::Paths {
         floor: path == admin_paths::ADVANCE_RETENTION_FLOOR,
-        assignment: path == admin_paths::APPLY_ASSIGNMENT,
         create: path == admin_paths::CREATE_DATABASE,
         delete: path == admin_paths::DELETE_DATABASE,
         fork: path == admin_paths::FORK_DATABASE,
@@ -252,8 +219,6 @@ impl AdminService {
         match call_at(request.uri().path()) {
             Some(admin_step::Call::AdvanceRetentionFloor) =>
                 unary_route!(service, request, advance_retention_floor, crate::protocol::proto::AdvanceRetentionFloorRequest, crate::protocol::proto::AdvanceRetentionFloorReply, checked_codec()),
-            Some(admin_step::Call::Assignment) =>
-                unary_route!(service, request, apply_assignment, cell::AssignmentRequest, cell::AssignmentReply, crate::protocol::decode::data::checked_codec()),
             Some(admin_step::Call::Create) =>
                 unary_route!(service, request, create_database, proto::CreateDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             Some(admin_step::Call::Delete) =>
@@ -278,9 +243,8 @@ impl AdminService {
 mod tests {
     use super::*;
 
-    const PATHS: [&str; 8] = [
+    const PATHS: [&str; 7] = [
         admin_paths::ADVANCE_RETENTION_FLOOR,
-        admin_paths::APPLY_ASSIGNMENT,
         admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
         admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
     ];

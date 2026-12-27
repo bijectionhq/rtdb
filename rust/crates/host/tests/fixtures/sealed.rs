@@ -72,8 +72,6 @@ pub async fn seal_with_hold(
         cut_time_micros: cut.time_micros,
         capture_digest,
         sealed_batch: Some(rtdb_cell_registers::standing::KeptSeal::of(&frame).unwrap()),
-        split_children: Vec::new(),
-        split_source: None,
         retain_for,
         retain_until_micros: retain_until.map(|time| time.0),
     };

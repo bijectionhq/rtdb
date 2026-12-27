@@ -20,7 +20,6 @@ struct Ordered {
     target: TerminalCut,
     admitted: AdmittedRestore,
     retry_digest: [u8; 32],
-    kept: Option<KeptCopy>,
     custody_edep: Option<u64>,
 }
 
@@ -116,7 +115,7 @@ impl SettlePort<'_> {
             let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
             return Ok(reader.settle_standing_restore(&self.log, Some(standing)).await?.is_some());
         };
-        let Ordered { version, target, retry_digest, kept, custody_edep, .. } = *order;
+        let Ordered { version, target, retry_digest, custody_edep, .. } = *order;
         let predecessor = self.observed()?.writer_epoch;
         let successor_epoch = next_u64(version,
             || Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
@@ -129,7 +128,6 @@ impl SettlePort<'_> {
             cell: seats.cell.to_string(),
             cut_time_micros: None,
             proof: None,
-            kept_database: kept.map(|copy| copy.database.0.into_bytes()),
         };
         let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
         // The writer marks every refusal behind a record, and every refusal where one can stand. A lost answer is open by its kind.
@@ -216,13 +214,6 @@ fn unsettled(db: Db, port: &SettlePort<'_>, end: Unsettled<Anomaly>) -> Result<A
         }
         Unsettled::OtherStanding => head_moved(db, "the standing that admitted the restore changed"),
         Unsettled::LaterCommit => later_commit(db, port.last_commit),
-        Unsettled::ShortCopy { through } => {
-            let copy = port.order()?.kept.ok_or_else(astray)?.database;
-            Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_BOUND, format!(
-                "{copy} keeps {db} through version {through}, and the last commit is {}. The copy stays as it is, and nothing was \
-                 undone. Restore under a new key, with another id for the copy", port.last_commit,
-            ))
-        }
         Unsettled::Stray => astray(),
     })
 }
@@ -286,12 +277,11 @@ impl Seats {
         target: TerminalCut,
         admitted: AdmittedRestore,
         retry_digest: [u8; 32],
-        kept: Option<KeptCopy>,
         custody_edep: Option<u64>,
     ) -> Result<SealOutcome> {
         // The writer compares a named time with the recorded one before it writes the restore record.
-        let job = Job::New { expected: version, ends: admitted.ends_suspension(), timed: target.time_micros.is_some(), kept: kept.map(|copy| copy.through.0) };
-        let order = Ordered { version, target, admitted, retry_digest, kept, custody_edep };
+        let job = Job::New { expected: version, ends: admitted.ends_suspension(), timed: target.time_micros.is_some() };
+        let order = Ordered { version, target, admitted, retry_digest, custody_edep };
         let (head, writer_epoch) = self.settle(db, job, Some(order)).await?.ok_or_else(astray)?;
         Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: writer_epoch.0 })
     }
@@ -361,7 +351,7 @@ impl Seats {
 
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`, if
     /// storage already recorded that restore for `db`.
-    pub async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
+    pub async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<RestoreReceipt>> {
         let port = AnswerPort { seats: self, db, retry_digest, stamp: None, rewind: None };
         let Ok((end, port)) = drive(lent(answer_run::begin(), port), |(ask, mut port)| async move {
             let told = port.answer(ask).await.unwrap_or_else(answer_run::Told::Failed);
@@ -518,8 +508,8 @@ impl Seats {
     }
 }
 
-/// The kept fork and the receipt of a recorded restore that rewound its database.
-fn rewound_receipt(recorded: rtdb_writer::RecordedRestore) -> Result<(Option<Db>, RestoreReceipt)> {
+/// The receipt of a recorded restore that rewound its database.
+fn rewound_receipt(recorded: rtdb_writer::RecordedRestore) -> Result<RestoreReceipt> {
     let restore = recorded.restore;
     let scope = restore
         .scope_change
@@ -551,8 +541,7 @@ fn rewound_receipt(recorded: rtdb_writer::RecordedRestore) -> Result<(Option<Db>
         // A cold restore is one log's (SHARD-v2 R60 S7: the fields of a restore of shards stay absent).
         marker_home_lsn: None,
     };
-    let kept = scope.kept_database.map(|bytes| Db(uuid::Uuid::from_bytes(bytes)));
-    Ok((kept, receipt))
+    Ok(receipt)
 }
 
 /// The standing of the parked `base` of `writer_epoch`, and the one of a restored head that replaces it. Every caller that

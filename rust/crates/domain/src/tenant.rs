@@ -60,7 +60,7 @@ impl AccountIncarnation {
 /// name and its incarnation: a selector without one does not decode, and no reader falls back to the name.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum TenantSelector {
+pub enum PrincipalIdentity {
     Local { realm: CellName, subject: String, incarnation: AccountIncarnation },
     Oidc { issuer: String, subject: String },
     CapabilityKey { cell: CellName, #[serde(with = "key_hex")] key_digest: [u8; 32] },
@@ -80,7 +80,7 @@ const ACCOUNT_KEY: &[u8] = b"rtdb.authz/account-key/v1\0";
 /// Who acted, as a record or a relay tells it: a Cell and one digest. The holder of an assigned key is that key. An account is
 /// the digest of its whole identity, its realm or issuer and its incarnation included, so a record tells no account system,
 /// name or issuer, and a name given to another person is another actor. Whoever holds the identity finds its records by
-/// deriving the same key ([`TenantSelector::actor_key`]). Nobody reads the identity back out of it.
+/// deriving the same key ([`PrincipalIdentity::actor_key`]). Nobody reads the identity back out of it.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ActorKey {
     pub cell: CellName,
@@ -90,11 +90,11 @@ pub struct ActorKey {
 impl ActorKey {
     pub fn identity(&self) -> Identity<'_> { Identity::Key { cell: self.cell.as_str().as_bytes(), digest: &self.digest } }
 
-    /// The member that this key names. [`TenantSelectors::admits`] finds an account by it too.
+    /// The member that this key names. [`DatabaseAudience::admits`] finds an account by it too.
     pub fn member(&self) -> TenantMember<'_> { TenantMember::CapabilityKey { cell: &self.cell, key_digest: self.digest } }
 }
 
-impl TenantSelector {
+impl PrincipalIdentity {
     /// The opaque key of this actor in `realm`. None for a selector that names nobody there.
     pub fn actor_key(&self, realm: &CellName) -> Option<ActorKey> {
         let digest = match self.member_in(realm)? {
@@ -209,13 +209,13 @@ fn names_issuer(issuer: &str) -> bool {
 
 /// A nonempty, validated, canonical restricted audience.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "BTreeSet<TenantSelector>", into = "BTreeSet<TenantSelector>")]
-pub struct TenantSelectors(BTreeSet<TenantSelector>);
+#[serde(try_from = "BTreeSet<PrincipalIdentity>", into = "BTreeSet<PrincipalIdentity>")]
+pub struct DatabaseAudience(BTreeSet<PrincipalIdentity>);
 
-impl TryFrom<BTreeSet<TenantSelector>> for TenantSelectors {
+impl TryFrom<BTreeSet<PrincipalIdentity>> for DatabaseAudience {
     type Error = Anomaly;
 
-    fn try_from(selectors: BTreeSet<TenantSelector>) -> Result<Self> {
+    fn try_from(selectors: BTreeSet<PrincipalIdentity>) -> Result<Self> {
         let valid = selectors.iter().filter(|selector| selector.valid()).count();
         if !step::audience_stands(selectors.len(), valid) {
             return Err(Anomaly::from_code(INVALID_TENANT_SELECTOR, "A restricted tenant audience requires valid identity selectors"));
@@ -224,21 +224,21 @@ impl TryFrom<BTreeSet<TenantSelector>> for TenantSelectors {
     }
 }
 
-impl From<TenantSelectors> for BTreeSet<TenantSelector> {
-    fn from(selectors: TenantSelectors) -> Self {
+impl From<DatabaseAudience> for BTreeSet<PrincipalIdentity> {
+    fn from(selectors: DatabaseAudience) -> Self {
         selectors.0
     }
 }
 
-impl TenantSelectors {
-    pub fn provision(creator: TenantSelector, additional: Option<Self>) -> Result<Self> {
+impl DatabaseAudience {
+    pub fn provision(creator: PrincipalIdentity, additional: Option<Self>) -> Result<Self> {
         let mut selectors = additional.map_or_else(BTreeSet::new, |audience| audience.0);
         selectors.insert(creator);
         Self::try_from(selectors)
     }
 
     pub fn for_local(realm: CellName, subject: &str, incarnation: AccountIncarnation, additional: Option<Self>) -> Result<Self> {
-        Self::provision(TenantSelector::Local { realm, subject: subject.to_owned(), incarnation }, additional)
+        Self::provision(PrincipalIdentity::Local { realm, subject: subject.to_owned(), incarnation }, additional)
     }
 
     /// Decode an optional field whose omission is meaningful and whose present value must be an audience.
@@ -249,11 +249,11 @@ impl TenantSelectors {
     /// Whether the audience names `member`. A key also stands for the account that it is the opaque key of: a pool member
     /// that reads for an account is told no more of it. No holder proves a key that is an account's digest.
     pub fn admits(&self, realm: &CellName, member: TenantMember<'_>) -> bool {
-        let Some(selector) = TenantSelector::from_member(realm, member) else { return false };
+        let Some(selector) = PrincipalIdentity::from_member(realm, member) else { return false };
         self.0.contains(&selector) || match selector {
-            TenantSelector::CapabilityKey { key_digest, .. } =>
+            PrincipalIdentity::CapabilityKey { key_digest, .. } =>
                 self.0.iter().filter_map(|named| named.actor_key(realm)).any(|key| key.digest == key_digest),
-            TenantSelector::Local { .. } | TenantSelector::Oidc { .. } => false,
+            PrincipalIdentity::Local { .. } | PrincipalIdentity::Oidc { .. } => false,
         }
     }
 
@@ -268,7 +268,7 @@ impl TenantSelectors {
         (!moved.is_empty()).then_some(Self(moved))
     }
 
-    pub fn selectors(&self) -> impl ExactSizeIterator<Item = &TenantSelector> {
+    pub fn selectors(&self) -> impl ExactSizeIterator<Item = &PrincipalIdentity> {
         self.0.iter()
     }
 }
@@ -322,8 +322,8 @@ impl ExtendedRights {
 /// One exact stable assigned key of a restricted audience and the rights the birth extends to it.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ExplicitCeiling {
-    pub identity: TenantSelector,
+pub struct KeyGrant {
+    pub identity: PrincipalIdentity,
     pub rights: ExtendedRights,
 }
 
@@ -331,17 +331,17 @@ pub struct ExplicitCeiling {
 /// Each entry names a distinct capability key that is also in the audience and at least one right; local and OIDC
 /// accounts take Erase and Export from their configured grants instead.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<ExplicitCeiling>", into = "Vec<ExplicitCeiling>")]
-pub struct ExplicitCeilings(Vec<ExplicitCeiling>);
+#[serde(try_from = "Vec<KeyGrant>", into = "Vec<KeyGrant>")]
+pub struct KeyGrants(Vec<KeyGrant>);
 
-impl TryFrom<Vec<ExplicitCeiling>> for ExplicitCeilings {
+impl TryFrom<Vec<KeyGrant>> for KeyGrants {
     type Error = Anomaly;
 
-    fn try_from(mut entries: Vec<ExplicitCeiling>) -> Result<Self> {
+    fn try_from(mut entries: Vec<KeyGrant>) -> Result<Self> {
         entries.sort();
         let distinct = entries.iter().zip(entries.iter().skip(1)).all(|(entry, next)| entry.identity != next.identity);
         let stand = entries.iter().all(|entry| step::ceiling_stands(
-            matches!(entry.identity, TenantSelector::CapabilityKey { .. }), entry.rights.pair(),
+            matches!(entry.identity, PrincipalIdentity::CapabilityKey { .. }), entry.rights.pair(),
         ));
         if !distinct || !stand {
             return Err(invalid_ceilings());
@@ -350,22 +350,22 @@ impl TryFrom<Vec<ExplicitCeiling>> for ExplicitCeilings {
     }
 }
 
-impl From<ExplicitCeilings> for Vec<ExplicitCeiling> {
-    fn from(ceilings: ExplicitCeilings) -> Self { ceilings.0 }
+impl From<KeyGrants> for Vec<KeyGrant> {
+    fn from(ceilings: KeyGrants) -> Self { ceilings.0 }
 }
 
-impl ExplicitCeilings {
+impl KeyGrants {
     pub const NONE: Self = Self(Vec::new());
 
     /// The extensions a birth with restricted `audience` declares, each naming an audience member.
-    pub fn declared(entries: Vec<ExplicitCeiling>, audience: &TenantSelectors) -> Result<Self> {
+    pub fn declared(entries: Vec<KeyGrant>, audience: &DatabaseAudience) -> Result<Self> {
         let ceilings = Self::try_from(entries)?;
         ceilings.require_within(audience)?;
         Ok(ceilings)
     }
 
     /// Refuses an extension naming an identity outside the restricted `audience`.
-    pub fn require_within(&self, audience: &TenantSelectors) -> Result<()> {
+    pub fn require_within(&self, audience: &DatabaseAudience) -> Result<()> {
         if self.0.iter().any(|entry| !audience.0.contains(&entry.identity)) {
             return Err(invalid_ceilings());
         }
@@ -379,25 +379,25 @@ impl ExplicitCeilings {
     }
 
     /// The extensions kept by a narrower or equal audience: inherited history keeps only its members' entries.
-    pub fn within(&self, audience: &TenantSelectors) -> Self {
+    pub fn within(&self, audience: &DatabaseAudience) -> Self {
         Self(self.0.iter().filter(|entry| audience.0.contains(&entry.identity)).cloned().collect())
     }
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    pub fn entries(&self) -> &[ExplicitCeiling] { &self.0 }
+    pub fn entries(&self) -> &[KeyGrant] { &self.0 }
 
     /// The same extensions as the Cell `to` that rebuilt Cell `from`'s history names them: each stable assigned key
     /// keeps exactly its rights, and an extension of a selector the audience drops goes with it.
     pub fn rebased(&self, from: &CellName, to: &CellName) -> Result<Self> {
-        Self::try_from(self.0.iter().filter_map(|entry| Some(ExplicitCeiling {
+        Self::try_from(self.0.iter().filter_map(|entry| Some(KeyGrant {
             identity: entry.identity.rebased(from, to)?, rights: entry.rights,
         })).collect::<Vec<_>>())
     }
 
     /// The rights this birth extends to the stable assigned key `key_digest` of `realm`.
     pub fn rights_of(&self, realm: &CellName, key_digest: [u8; 32]) -> ExtendedRights {
-        let identity = TenantSelector::CapabilityKey { cell: realm.clone(), key_digest };
+        let identity = PrincipalIdentity::CapabilityKey { cell: realm.clone(), key_digest };
         let entry = self.0.iter().find(|entry| entry.identity == identity);
         ExtendedRights::of(step::extended(entry.map(|entry| entry.rights.pair())))
     }
@@ -444,12 +444,12 @@ mod tests {
     #[test]
     fn a_rebuilt_cell_keeps_every_stable_key_ceiling_and_its_erase_grant() {
         let (source, replacement) = (cell("source"), cell("replacement"));
-        let conductor = TenantSelector::CapabilityKey { cell: source.clone(), key_digest: [7; 32] };
+        let conductor = PrincipalIdentity::CapabilityKey { cell: source.clone(), key_digest: [7; 32] };
         let incarnation = AccountIncarnation::from_bytes([1; 16]);
-        let local = TenantSelector::Local { realm: source.clone(), subject: "operator".to_owned(), incarnation };
-        let audience = TenantSelectors::try_from(BTreeSet::from([conductor.clone(), local.clone()])).unwrap();
-        let ceilings = ExplicitCeilings::declared(
-            vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &audience,
+        let local = PrincipalIdentity::Local { realm: source.clone(), subject: "operator".to_owned(), incarnation };
+        let audience = DatabaseAudience::try_from(BTreeSet::from([conductor.clone(), local.clone()])).unwrap();
+        let ceilings = KeyGrants::declared(
+            vec![KeyGrant { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &audience,
         ).unwrap();
 
         let moved_audience = audience.rebased(&source, &replacement).unwrap();
@@ -469,15 +469,15 @@ mod tests {
     #[test]
     fn a_rebuilt_cell_admits_no_selector_that_the_lost_cell_refused() {
         let (source, replacement) = (cell("source"), cell("replacement"));
-        let key = |cell: &CellName, byte| TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [byte; 32] };
+        let key = |cell: &CellName, byte| PrincipalIdentity::CapabilityKey { cell: cell.clone(), key_digest: [byte; 32] };
         let stranger = TenantMember::CapabilityKey { cell: &replacement, key_digest: [8; 32] };
         let incarnation = AccountIncarnation::from_bytes([1; 16]);
-        let account = TenantSelector::Local { realm: replacement.clone(), subject: "operator".to_owned(), incarnation };
-        let audience = TenantSelectors::try_from(BTreeSet::from([
+        let account = PrincipalIdentity::Local { realm: replacement.clone(), subject: "operator".to_owned(), incarnation };
+        let audience = DatabaseAudience::try_from(BTreeSet::from([
             key(&source, 7), key(&replacement, 7), key(&replacement, 8), account.clone(),
         ])).unwrap();
-        let ceilings = ExplicitCeilings::declared(
-            vec![ExplicitCeiling { identity: key(&replacement, 7), rights: ExtendedRights { erase: true, export: true } }], &audience,
+        let ceilings = KeyGrants::declared(
+            vec![KeyGrant { identity: key(&replacement, 7), rights: ExtendedRights { erase: true, export: true } }], &audience,
         ).unwrap();
         assert!(!audience.admits(&source, stranger));
         assert_eq!(ceilings.rights_of(&source, [7; 32]), ExtendedRights::NONE);
@@ -489,7 +489,7 @@ mod tests {
         assert!(!moved.admits(&replacement, stranger));
         assert!(!moved.admits(&replacement, TenantMember::Local { subject: "operator", incarnation }));
         assert!(rights.is_empty(), "the moved key takes no right the lost Cell did not give it");
-        let refused = TenantSelectors::try_from(BTreeSet::from([account])).unwrap();
+        let refused = DatabaseAudience::try_from(BTreeSet::from([account])).unwrap();
         assert!(refused.rebased(&source, &replacement).is_none(), "an audience that admitted no one stays closed");
         assert_eq!(audience.rebased(&source, &source), Some(audience));
     }
@@ -499,21 +499,21 @@ mod tests {
     fn a_reassigned_local_name_leaves_its_predecessors_audience() {
         let realm = cell("home");
         let [first, second] = [1, 2].map(|byte| AccountIncarnation::from_bytes([byte; 16]));
-        let audience = TenantSelectors::for_local(realm.clone(), "alice", first, None).unwrap();
+        let audience = DatabaseAudience::for_local(realm.clone(), "alice", first, None).unwrap();
         assert!(audience.admits(&realm, TenantMember::Local { subject: "alice", incarnation: first }));
         assert!(!audience.admits(&realm, TenantMember::Local { subject: "alice", incarnation: second }));
         assert!(!audience.admits(&realm, TenantMember::Local { subject: "alice", incarnation: AccountIncarnation::ROOT }));
-        assert!(!audience.contains_audience(&TenantSelectors::for_local(realm, "alice", second, None).unwrap()));
+        assert!(!audience.contains_audience(&DatabaseAudience::for_local(realm, "alice", second, None).unwrap()));
     }
 
     #[test]
     fn an_opaque_key_stands_for_one_exact_account_in_its_own_cell() {
         let (home, other) = (cell("home"), cell("other"));
-        let local = |realm: &CellName, subject: &str, byte| TenantSelector::Local {
+        let local = |realm: &CellName, subject: &str, byte| PrincipalIdentity::Local {
             realm: realm.clone(), subject: subject.into(), incarnation: AccountIncarnation::from_bytes([byte; 16]),
         };
-        let oidc = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "alice".into() };
-        let holder = TenantSelector::CapabilityKey { cell: home.clone(), key_digest: [7; 32] };
+        let oidc = |issuer: &str| PrincipalIdentity::Oidc { issuer: issuer.into(), subject: "alice".into() };
+        let holder = PrincipalIdentity::CapabilityKey { cell: home.clone(), key_digest: [7; 32] };
         let alice = local(&home, "alice", 1);
         let others = [
             local(&home, "alice", 2), local(&home, "bob", 1), oidc("https://issuer.example"), oidc("https://issuer.example/"), holder.clone(),
@@ -526,7 +526,7 @@ mod tests {
         let distinct: BTreeSet<_> = others.iter().chain([&alice]).map(|actor| actor.actor_key(&home).unwrap()).collect();
         assert_eq!(distinct.len(), others.len() + 1);
 
-        let audience = TenantSelectors::provision(alice, None).unwrap();
+        let audience = DatabaseAudience::provision(alice, None).unwrap();
         assert!(audience.admits(&home, key.member()));
         let elsewhere = ActorKey { cell: other.clone(), digest: key.digest };
         assert!(!audience.admits(&home, elsewhere.member()) && !audience.admits(&other, elsewhere.member()));
@@ -538,12 +538,12 @@ mod tests {
     #[test]
     fn a_local_selector_round_trips_its_incarnation_and_one_without_it_is_refused() {
         let wire = r#"{"kind":"local","realm":"home","subject":"alice","incarnation":"01010101-0101-0101-0101-010101010101"}"#;
-        let selector: TenantSelector = serde_json::from_str(wire).unwrap();
-        assert_eq!(selector, TenantSelector::Local {
+        let selector: PrincipalIdentity = serde_json::from_str(wire).unwrap();
+        assert_eq!(selector, PrincipalIdentity::Local {
             realm: cell("home"), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]),
         });
         assert_eq!(serde_json::to_string(&selector).unwrap(), wire);
-        assert!(serde_json::from_str::<TenantSelector>(r#"{"kind":"local","realm":"home","subject":"alice"}"#).is_err());
+        assert!(serde_json::from_str::<PrincipalIdentity>(r#"{"kind":"local","realm":"home","subject":"alice"}"#).is_err());
         assert!(AccountIncarnation::new([0; 16]).is_err(), "a configuration never assigns the root incarnation");
     }
 }

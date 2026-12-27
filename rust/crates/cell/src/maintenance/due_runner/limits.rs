@@ -28,7 +28,7 @@
 //! - An append to a log is fenced by the segment and the epoch of its writer.
 //!
 //! By kind: an erasure writes creates, replaces over a read version, closed names and destroyed keys. A disposal and a
-//! collection add the deletes above. The kinds of a fork (`Fork`, `ForkEdge`, `ForkStaging`, `LateBirth`, `Unbound`) write
+//! collection add the deletes above. The kinds of a fork (`Fork`, `ForkEdge`, `LateBirth`, `Unbound`) write
 //! registers with a write identity, lineage records of a spent or unlinked child, and one seal of a head by its version. The
 //! kinds that go to a writer only ask it. So every kind has the hard limit.
 //!
@@ -161,10 +161,10 @@ mod tests {
         assert!(clock.now().saturating_duration_since(began) <= ASKED_AFTER + step);
 
         let began = clock.now();
-        let hung = within_limits(clock.as_ref(), DueKind::Fork, "fork", std::future::pending::<Result<()>>()).await;
+        let hung = within_limits(clock.as_ref(), DueKind::Unbound, "fork", std::future::pending::<Result<()>>()).await;
         assert_eq!(hung.result.unwrap_err().code, DUE_STOPPED);
         assert!(clock.now().saturating_duration_since(began) < claimed_at_most(Duration::from_secs(60)));
-        assert!(longest_steps().any(|(kind, longest)| kind == DueKind::Fork.as_str() && longest >= 55 * 60 * 1_000));
+        assert!(longest_steps().any(|(kind, longest)| kind == DueKind::Unbound.as_str() && longest >= 55 * 60 * 1_000));
 
         let short = within_limits(clock.as_ref(), DueKind::Collect, "collect", async { Ok(7) }).await;
         assert_eq!((short.result.unwrap(), short.stopped_short), (7, false));

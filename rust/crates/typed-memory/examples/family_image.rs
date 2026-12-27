@@ -10,11 +10,9 @@ fn main() -> Result<(), Anomaly> {
     let mut directory = Families::default();
     let root = MemoryDatabase::create(parent, keys[&parent]);
     directory.register_root(&root, None)?;
-    let copy = directory.fork(&root, 0, KeptCopy { id: branch, token_key: keys[&branch] }, ForkShare::Branch(None))?;
+    let copy = directory.fork(&root, 0, KeptCopy { id: branch, token_key: keys[&branch] }, ForkShare::Branch)?;
     let image = directory.export_full_snapshot_bytes([&root, &copy])?;
     let (restored, members) = Families::from_full_snapshot_bytes(&keys, &image)?;
-    assert_eq!(restored.next_reservation(), directory.next_reservation());
-    assert!(restored.next_reservation().is_some());
     assert_eq!(restored.root(branch), Some(parent));
     assert_eq!(members[&branch].cut(), copy.cut());
     Ok(())

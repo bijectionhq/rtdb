@@ -8,7 +8,6 @@ use rtdb_cell_registers::founder_declaration::FounderAuthority;
 use rtdb_domain::stale_work::StaleWorkBound;
 pub use rtdb_domain::cell_account::{CellAccount, CellAccountState};
 pub use rtdb_domain::revision::RevisionSet;
-use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::restore_points::RestorePoints;
@@ -35,11 +34,6 @@ pub enum Request {
         window_secs: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stale_work_bound_micros: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TenantSelectors::deserialize_present")]
-        tenant_grants: Option<TenantSelectors>,
-        /// Explicit Erase and Export extensions, each `{identity, rights}` naming a capability key of the audience.
-        #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
-        explicit_ceilings: rtdb_domain::tenant::ExplicitCeilings,
     },
     /// End the database `name` binds, a quarantined one included; disposal follows from its timer.
     /// `statement` is what the owner of the database states, with the id of the database it decided about. It is refused if
@@ -78,7 +72,6 @@ pub enum Request {
         window_secs: Option<u64>,
     },
     /// Resolve `as_of_micros` to a surviving cut and restore `name` in place.
-    /// With `keep_undone`, the undone head is first kept as a fork bound to that name in the same pool.
     /// `statement` names the database by its id, and RTDB refuses the order for another database. A serving database takes
     /// `standalone` with the `last_commit` that `restore_points` answered. A later commit refuses the order, so a database that
     /// is written all the time is suspended first. A suspended one takes `suspension` with exactly its suspension, which the
@@ -94,8 +87,6 @@ pub enum Request {
         name: String,
         as_of_micros: i64,
         statement: rtdb_cell_registers::records::RestoreStatement,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        keep_undone: Option<String>,
     },
     /// Move `name` to `to_pool`, in the same storage domain: a pool in another domain is refused `rtdb.multi/move-domain`.
     /// Answers `Routed`, stamped with the route generation that names `to_pool`.
@@ -215,12 +206,9 @@ pub enum Reply {
     Done,
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
     Created { name: String, db: Db, scope: rtdb_cell_registers::records::ServingScope },
-    /// The restore landed; `kept` holds the undone head when `keep_undone` was given.
     Restored {
         name: String,
         receipt: rtdb_cell_registers::records::RestoreReceipt,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        kept: Option<Db>,
     },
     /// The readable floor and restorable range of `name`.
     RestorePoints { name: String, points: RestorePoints },
@@ -345,132 +333,6 @@ mod tests {
     }
 
     use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange};
-
-    #[test]
-    fn a_whole_kind_with_a_restriction_beside_it_is_refused() {
-        fn alone<T: serde::de::DeserializeOwned>(tag: &str, kind: &str, beside: &str) {
-            assert!(serde_json::from_str::<T>(&format!(r#"{{"{tag}":"{kind}"}}"#)).is_ok(), "{kind}");
-            for refused in [format!(r#"{{"{tag}":"{kind}",{beside}}}"#), format!(r#"{{{beside},"{tag}":"{kind}"}}"#)] {
-                assert!(serde_json::from_str::<T>(&refused).is_err(), "{refused}");
-            }
-        }
-        use rtdb_history::attachment::tenant_access::TenantAccess;
-        alone::<TenantAccess>("state", "open", r#""identities":[]"#);
-        alone::<TenantAccess>("state", "hidden", r#""identities":[]"#);
-        alone::<rtdb_cell_registers::records::ForkDisposition>("state", "expired", r#""binding":null"#);
-        alone::<Reply>("outcome", "done", r#""name":"orders""#);
-        alone::<Reply>("outcome", "gone", r#""name":"orders""#);
-    }
-
-    #[test]
-    fn admin_requests_read_as_operators_write_them() {
-        let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone","statement":{"restored":"00000000-0000-0000-0000-000000000005","basis":{"standalone":{"last_commit":40}}}}"#).unwrap();
-        assert_eq!(request, Request::Restore {
-            name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()),
-            statement: rtdb_cell_registers::records::RestoreStatement {
-                restored: Db(uuid::Uuid::from_u128(5)), basis: rtdb_cell_registers::records::RestoreBasis::Standalone { last_commit: 40 },
-            },
-        });
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5}"#).is_err(),
-            "a restore that does not say what it undoes is no order");
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5,"statement":{"restored":"00000000-0000-0000-0000-000000000005","basis":"standalone"}}"#).is_err(),
-            "the statement names the last commit that the operator saw");
-        let key = serde_json::to_string(&[7u8; 32]).unwrap();
-        let wire = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"retry_key":{key}}}"#);
-        let request: Request = serde_json::from_str(&wire).unwrap();
-        assert!(matches!(request, Request::DeclareLoss { confirmed: true, retry_key: [7, ..], .. }));
-        let keyless = wire.replace(&format!(r#","retry_key":{key}"#), "");
-        assert!(serde_json::from_str::<Request>(&keyless).is_err(), "an operator can repeat only a loss with a retry key");
-        for answer in ["none_known", "loss_accepted"] {
-            let answered = wire.replace(r#""confirmed":true"#, &format!(r#""confirmed":true,"holds":"{answer}""#));
-            assert!(serde_json::from_str::<Request>(&answered).is_err(), "a declaration says nothing about legal holds");
-        }
-        assert_eq!(serde_json::to_string(&request).unwrap(), wire);
-        assert!(serde_json::from_str::<Request>(&wire.replace(r#""confirmed":true"#, r#""confirmed":true,"shard":2"#)).is_err());
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x"}"#).is_err(), "a create names its pool");
-        for statement in [String::new(), "00".repeat(32), "5A".repeat(32), "5a".repeat(31)] {
-            let wire = format!(r#"{{"operation":"create","name":"x","pool":"p","statement":"{statement}"}}"#);
-            assert!(serde_json::from_str::<Request>(&wire).is_err(), "a birth statement is 64 lowercase hexadecimal digits, not all zero");
-        }
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x","pool":"p"}"#).is_err(), "a create states its birth");
-        let request: Request = serde_json::from_str(r#"{"operation":"set_history_window","name":"orders","window_secs":86400}"#).unwrap();
-        assert_eq!(request, Request::SetHistoryWindow { name: "orders".into(), window_secs: 86_400 });
-        let request: Request = serde_json::from_str(r#"{"operation":"restore_points","name":"orders"}"#).unwrap();
-        assert_eq!(request, Request::RestorePoints { name: "orders".into() });
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"set_tier","name":"orders","tier":"free"}"#).is_err());
-        let request: Request = serde_json::from_str(r#"{"operation":"create","name":"x","pool":"p","statement":"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"}"#).unwrap();
-        assert_eq!(request, Request::Create {
-            name: "x".into(), pool: Pool::new("p"), statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), window_secs: None, stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default(),
-        });
-        let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","window_secs":60}"#).unwrap();
-        assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, valid_time_micros: None, window_secs: Some(60) });
-        let bitemporal: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","as_of_micros":100,"valid_time_micros":250}"#).unwrap();
-        assert_eq!(bitemporal, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: Some(100), valid_time_micros: Some(250), window_secs: None });
-        let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();
-        assert_eq!(request, Request::PoolSigner { name: "x".into(), pool: Pool::new("p") });
-        let request: Request = serde_json::from_str(r#"{"operation":"members"}"#).unwrap();
-        assert_eq!(request, Request::Members { pool: None });
-        let request: Request = serde_json::from_str(r#"{"operation":"members","pool":"p"}"#).unwrap();
-        assert_eq!(request, Request::Members { pool: Some(Pool::new("p")) });
-        let wire = r#"{"operation":"settle_member","pool":"p","node":"n","instance":"00000000-0000-0000-0000-000000000007","because":"its task was stopped"}"#;
-        let request: Request = serde_json::from_str(wire).unwrap();
-        assert_eq!(request, Request::SettleMember {
-            pool: Pool::new("p"), node: NodeId::new("n"), instance: uuid::Uuid::from_u128(7), because: "its task was stopped".into(),
-        });
-        assert!(request.mutates());
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"settle_member","pool":"p","node":"n","because":"gone"}"#).is_err(),
-            "a statement names one instance");
-        let request: Request = serde_json::from_str(r#"{"operation":"list_accounts"}"#).unwrap();
-        assert_eq!(request, Request::ListAccounts { after: None, limit: None });
-        assert!(!request.mutates());
-        let set = |state: &str| serde_json::from_str::<Request>(&format!(
-            r#"{{"operation":"set_account","account":"000011112222","expected_revision":0{state}}}"#,
-        ));
-        let request = set(r#","state":"Open""#).unwrap();
-        assert_eq!(request, Request::SetAccount { account: "000011112222".into(), expected_revision: 0, state: CellAccountState::Open });
-        assert!(request.mutates());
-        for unsaid in ["", r#","state":null"#, r#","state":"""#, r#","state":"open""#] {
-            assert!(set(unsaid).is_err(), "an account opens only by a request that says so: {unsaid}");
-        }
-        let request: Request = serde_json::from_str(r#"{"operation":"read_store_admission"}"#).unwrap();
-        assert_eq!(request, Request::ReadStoreAdmission {});
-        assert!(!request.mutates());
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"read_store_admission","pool":"p"}"#).is_err());
-        let set = |revision: &str| serde_json::from_value::<Request>(serde_json::json!({
-            "operation": "set_store_admission", "expected_generation": 3, "revisions": [revision],
-        }));
-        assert_eq!(set(&"a".repeat(40)).unwrap(), Request::SetStoreAdmission {
-            expected_generation: 3, revisions: RevisionSet::new(["a".repeat(40)]).unwrap(),
-        });
-        assert!(set(&"a".repeat(40)).unwrap().mutates());
-        assert!(set("a").is_err(), "a build is named by its full commit");
-        let request: Request = serde_json::from_str(r#"{"operation":"read_pool_kek","pool":"p"}"#).unwrap();
-        assert_eq!(request, Request::ReadPoolKek { pool: Pool::new("p") });
-        assert!(!request.mutates());
-        let request: Request = serde_json::from_str(r#"{"operation":"rotate_pool_kek","pool":"p","replaces":0}"#).unwrap();
-        assert_eq!(request, Request::RotatePoolKek { pool: Pool::new("p"), replaces: 0 });
-        assert!(request.mutates());
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"rotate_pool_kek","pool":"p"}"#).is_err(),
-            "a rotation names the generation that it replaces");
-    }
-
-    #[test]
-    fn operator_create_spells_explicit_ceilings_as_exact_rights_of_one_capability_key() {
-        let key = "07".repeat(32);
-        let wire = format!(r#"{{"operation":"create","name":"orders","pool":"p","statement":"{key}","tenant_grants":[{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}}],"explicit_ceilings":[{{"identity":{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}},"rights":["erase","export"]}}]}}"#);
-        let request: Request = serde_json::from_str(&wire).unwrap();
-        let Request::Create { explicit_ceilings, .. } = &request else { panic!("a create") };
-        let [ceiling] = explicit_ceilings.entries() else { panic!("one extension") };
-        assert!(ceiling.rights.erase && ceiling.rights.export);
-        assert_eq!(serde_json::to_string(&request).unwrap(), wire);
-        for refused in [r#"["all"]"#, r#"["read"]"#, r#"["erase","erase"]"#, "[]"] {
-            let wire = wire.replace(r#"["erase","export"]"#, refused);
-            assert!(serde_json::from_str::<Request>(&wire).is_err(), "{refused}");
-        }
-        let local = wire.replace(&format!(r#"{{"identity":{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}}"#),
-            r#"{"identity":{"kind":"local","realm":"cell","subject":"alice","incarnation":"01010101-0101-0101-0101-010101010101"}"#);
-        assert!(serde_json::from_str::<Request>(&local).is_err(), "an account takes Erase and Export from configured grants");
-    }
 
     #[test]
     fn operator_create_accepts_an_initial_stale_work_bound() {

@@ -29,18 +29,18 @@ pub(super) enum Cause {
  ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
     CounterType, CursorExpired, CutRetired, CutUnsealable, DatabaseIdTaken, Duplicate, EraseRetired, EraseStagingHeld,
     Erased, ErasedAggregateField, ErasureBehind, ErasureFenced, ErasureIssuedByAncestor, Expired, FeedPinLapsed,
-    FenceEnrolledCellMove, Fenced, Forbidden, ForkAttachSelected, ForkDiscardSelected, ForkIdSpent,
-    ForkReservationMissing, FounderAuthorityIntegrity, FounderUndeclared, FusionImageConflict, GenerationBelowFloor,
-    GenerationEnded, Gone, GrantRootRotationNotAuthorized, HeadMoved, HistoryTruncated, ImmutableLineage,
+    FenceEnrolledCellMove, Fenced, Forbidden, ForkIdSpent,
+    FounderAuthorityIntegrity, FounderUndeclared, FusionImageConflict, GenerationBelowFloor,
+    GenerationEnded, Gone, GrantRootRotationNotAuthorized, HeadMoved, HistoryTruncated,
     IncarnationChanged, IncompatibleDefinition, IncompleteHistory, IndexBuilding, Internal, InvalidMutation,
     InvalidPredicate, InvalidReadWitness, KeyConflict, KeyExpired, KeyMissing, LeadsTooFar,
     LifecycleCapabilityRequired, LimitExceeded, LogRegressed, MemberIpv4, Moved, NameTaken, NoBirthPool, NoDecision,
     NoStableActor, NotAFounder, NotAfterPredecessor, NotErasable, NotForkedAt, NotResident, NotSeat, NotWriter,
     NothingLost, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PoolClosed, PoolNotEmpty,
     ProtectedRowUnreadable, PublicationWrongDatabase, RankedContinuationStale, ReadOvertaken, Redirect,
-    ReplicationDiffers, ReservationDisabled, ReservationStockExhausted, RestoreGivenUp, RetryAnotherPlace,
+    ReplicationDiffers, ReservationDisabled, RestoreGivenUp, RetryAnotherPlace,
     RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowPageUnbounded, SealUnavailable, SpanBusy,
-    SplitChildRejected, StagingExhausted, Suspended, Terminal, Unauthorized, Unavailable, Undone, Unindexed,
+    StagingExhausted, Suspended, Terminal, Unauthorized, Unavailable, Undone, Unindexed,
     UnitErasedSinceDecision, UnitIdTooShort, UnknownTable, UnrecordableDecision, Unsupported, VectorUncalibrated,
     VectorWork, VersionMismatch, Withdrawn, Withheld, WriterEpochStale, WriterQuarantined, ZeroVector,
 }
@@ -65,28 +65,28 @@ pub(super) open spec fn outcome(reason: Cause) -> Outcome {
         | Cause::CutRetired | Cause::Undone | Cause::EraseRetired => Outcome::Refused(Class::HistoryTrimmed),
         Cause::BasisAfterPredecessor | Cause::LogRegressed => Outcome::Refused(Class::BasisAhead),
         Cause::Overloaded | Cause::LimitExceeded | Cause::AppendEnvelopeExceeded | Cause::StagingExhausted
-        | Cause::CapacityExceeded | Cause::VectorWork | Cause::ReservationStockExhausted | Cause::RowPageUnbounded =>
+        | Cause::CapacityExceeded | Cause::VectorWork | Cause::RowPageUnbounded =>
             Outcome::Refused(Class::QuotaExceeded),
-        Cause::Unauthorized | Cause::Forbidden | Cause::Withheld | Cause::ImmutableLineage
+        Cause::Unauthorized | Cause::Forbidden | Cause::Withheld
         | Cause::GrantRootRotationNotAuthorized | Cause::ProtectedRowUnreadable | Cause::ConstraintAboveWriter
         | Cause::FenceEnrolledCellMove | Cause::NoStableActor | Cause::LifecycleCapabilityRequired
         | Cause::BirthPoolUncovered => Outcome::Refused(Class::ScopeDenied),
-        Cause::Gone | Cause::UnknownTable | Cause::NoDecision | Cause::CutUnsealable | Cause::ForkReservationMissing
+        Cause::Gone | Cause::UnknownTable | Cause::NoDecision | Cause::CutUnsealable
         | Cause::FounderUndeclared | Cause::FeedPinLapsed | Cause::ErasureIssuedByAncestor =>
             Outcome::Refused(Class::NotFound),
         Cause::Terminal | Cause::Suspended | Cause::WriterQuarantined | Cause::PoolClosed | Cause::GenerationEnded
-        | Cause::ForkDiscardSelected | Cause::ForkIdSpent | Cause::BirthEndedUnborn => Outcome::Refused(Class::Closed),
+        | Cause::ForkIdSpent | Cause::BirthEndedUnborn => Outcome::Refused(Class::Closed),
         Cause::Cancelled | Cause::Withdrawn => Outcome::Refused(Class::Cancelled),
         Cause::Unindexed | Cause::CounterType | Cause::OutOfWindow | Cause::NotErasable | Cause::InvalidPredicate
         | Cause::Unsupported | Cause::InvalidMutation | Cause::IncompatibleDefinition | Cause::InvalidReadWitness
         | Cause::ErasedAggregateField | Cause::UnitIdTooShort | Cause::CertificateRequired
         | Cause::ReservationDisabled | Cause::MemberIpv4 | Cause::PublicationWrongDatabase
  | Cause::FounderAuthorityIntegrity
-        | Cause::NotAFounder | Cause::SplitChildRejected | Cause::ZeroVector =>
+        | Cause::NotAFounder | Cause::ZeroVector =>
             Outcome::Refused(Class::InvalidRequest),
         Cause::Conflict | Cause::Fenced | Cause::NotAfterPredecessor | Cause::LeadsTooFar | Cause::AssertFailed
         | Cause::CounterBound | Cause::PinConflict | Cause::NameTaken | Cause::HeadMoved | Cause::NotForkedAt
-        | Cause::WriterEpochStale | Cause::ForkAttachSelected | Cause::OutsideWindow | Cause::Erased
+        | Cause::WriterEpochStale | Cause::OutsideWindow | Cause::Erased
         | Cause::Expired | Cause::PoolNotEmpty | Cause::Duplicate
         | Cause::UnitErasedSinceDecision | Cause::GenerationBelowFloor | Cause::IncarnationChanged
         | Cause::RankedContinuationStale | Cause::FusionImageConflict | Cause::VersionMismatch
@@ -115,28 +115,28 @@ pub(super) fn classify(reason: Cause) -> Outcome {
         | Cause::CutRetired | Cause::Undone | Cause::EraseRetired => Outcome::Refused(Class::HistoryTrimmed),
         Cause::BasisAfterPredecessor | Cause::LogRegressed => Outcome::Refused(Class::BasisAhead),
         Cause::Overloaded | Cause::LimitExceeded | Cause::AppendEnvelopeExceeded | Cause::StagingExhausted
-        | Cause::CapacityExceeded | Cause::VectorWork | Cause::ReservationStockExhausted | Cause::RowPageUnbounded =>
+        | Cause::CapacityExceeded | Cause::VectorWork | Cause::RowPageUnbounded =>
             Outcome::Refused(Class::QuotaExceeded),
-        Cause::Unauthorized | Cause::Forbidden | Cause::Withheld | Cause::ImmutableLineage
+        Cause::Unauthorized | Cause::Forbidden | Cause::Withheld
         | Cause::GrantRootRotationNotAuthorized | Cause::ProtectedRowUnreadable | Cause::ConstraintAboveWriter
         | Cause::FenceEnrolledCellMove | Cause::NoStableActor | Cause::LifecycleCapabilityRequired
         | Cause::BirthPoolUncovered => Outcome::Refused(Class::ScopeDenied),
-        Cause::Gone | Cause::UnknownTable | Cause::NoDecision | Cause::CutUnsealable | Cause::ForkReservationMissing
+        Cause::Gone | Cause::UnknownTable | Cause::NoDecision | Cause::CutUnsealable
         | Cause::FounderUndeclared | Cause::FeedPinLapsed | Cause::ErasureIssuedByAncestor =>
             Outcome::Refused(Class::NotFound),
         Cause::Terminal | Cause::Suspended | Cause::WriterQuarantined | Cause::PoolClosed | Cause::GenerationEnded
-        | Cause::ForkDiscardSelected | Cause::ForkIdSpent | Cause::BirthEndedUnborn => Outcome::Refused(Class::Closed),
+        | Cause::ForkIdSpent | Cause::BirthEndedUnborn => Outcome::Refused(Class::Closed),
         Cause::Cancelled | Cause::Withdrawn => Outcome::Refused(Class::Cancelled),
         Cause::Unindexed | Cause::CounterType | Cause::OutOfWindow | Cause::NotErasable | Cause::InvalidPredicate
         | Cause::Unsupported | Cause::InvalidMutation | Cause::IncompatibleDefinition | Cause::InvalidReadWitness
         | Cause::ErasedAggregateField | Cause::UnitIdTooShort | Cause::CertificateRequired
         | Cause::ReservationDisabled | Cause::MemberIpv4 | Cause::PublicationWrongDatabase
  | Cause::FounderAuthorityIntegrity
-        | Cause::NotAFounder | Cause::SplitChildRejected | Cause::ZeroVector =>
+        | Cause::NotAFounder | Cause::ZeroVector =>
             Outcome::Refused(Class::InvalidRequest),
         Cause::Conflict | Cause::Fenced | Cause::NotAfterPredecessor | Cause::LeadsTooFar | Cause::AssertFailed
         | Cause::CounterBound | Cause::PinConflict | Cause::NameTaken | Cause::HeadMoved | Cause::NotForkedAt
-        | Cause::WriterEpochStale | Cause::ForkAttachSelected | Cause::OutsideWindow | Cause::Erased
+        | Cause::WriterEpochStale | Cause::OutsideWindow | Cause::Erased
         | Cause::Expired | Cause::PoolNotEmpty | Cause::Duplicate
         | Cause::UnitErasedSinceDecision | Cause::GenerationBelowFloor | Cause::IncarnationChanged
         | Cause::RankedContinuationStale | Cause::FusionImageConflict | Cause::VersionMismatch

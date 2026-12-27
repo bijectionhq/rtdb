@@ -12,7 +12,6 @@ use crate::node_dues::{LedgerSays, ledger_says};
 use crate::maintenance::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
 use crate::maintenance::asked_step::{Asker, closes_hold, may_ask};
 use crate::maintenance::database_dues::DatabaseDue;
-use rtdb_cell_registers::records::ForkDisposition;
 use rtdb_value::error::{BusyKind, Kind};
 use rtdb_erasure::progress::EraseProgressRecords;
 use rtdb_lineage::{lineage::fork_fence::ForkFence, birth_records};
@@ -82,8 +81,7 @@ impl Seats {
 
     async fn departed(&self, from: &Pool, database: Db) -> Result<bool> {
         let moved = self.records.has_move_from(&self.cell, from, database).await?;
-        let attached = !moved && self.attached_from(from, database).await?;
-        Ok(asked_dues_step::departure(moved, attached))
+        Ok(moved)
     }
 
     async fn ended_here(&self, database: Db) -> Result<bool> {
@@ -120,16 +118,6 @@ impl Seats {
         } else {
             asked_dues_step::Review::WithoutBirth(self.observe(member).await?.map(|observed| matches!(observed.head.value, Head::Ended { .. })))
         })
-    }
-
-    /// Whether `from` prepared the fork `database` and gave it to another pool. The route of such a fork begins in the pool
-    /// that attached it, so no move of the route says where it came from.
-    async fn attached_from(&self, from: &Pool, database: Db) -> Result<bool> {
-        Ok(self.records.fork_disposition(from, database).await?.is_some_and(|row| {
-            asked_dues_step::attachment(
-                matches!(&row.value, ForkDisposition::Attaching { .. }), matches!(&row.value, ForkDisposition::Attached { .. }),
-            )
-        }))
     }
 
     /// The due that this pool owes for `work`, at the time that its own records give, or `None` when nothing is owed.

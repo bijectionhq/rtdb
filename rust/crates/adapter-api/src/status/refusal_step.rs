@@ -1,7 +1,7 @@
 //! Typed Data refusal choices before protobuf encoding.
 
 use rtdb_value::error::public;
-use rtdb_value::error::{BusyKind, ConflictKind, ReservationStock, Kind, LimitKind, NotFoundKind, Overload, RouteRefusal};
+use rtdb_value::error::{BusyKind, ConflictKind, Kind, LimitKind, NotFoundKind, Overload, RouteRefusal};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -88,9 +88,6 @@ pub(super) enum WriterConflict {
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum BirthConflict {
-    ForkReservationMissing,
-    ForkAttachSelected,
-    ForkDiscardSelected,
     ForkIdSpent,
     BirthEndedUnborn,
     BirthPoolUncovered,
@@ -116,7 +113,6 @@ pub(super) enum QueryConflict {
     IncarnationChanged,
     Duplicate,
     CapacityExceeded,
-    ReservationStockExhausted(ReservationStock),
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -157,9 +153,6 @@ pub(super) enum ConflictLeaf<'a> {
         (ConflictKind::Fenced, _) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),
         (ConflictKind::Conflict, Some(public::WRITER_EPOCH_STALE)) => Some(ConflictLeaf::Writer(WriterConflict::WriterEpochStale)),
         (ConflictKind::Conflict, Some(public::QUARANTINED)) => Some(ConflictLeaf::Writer(WriterConflict::Quarantined)),
-        (ConflictKind::Conflict, Some(public::FORK_RESERVATION_MISSING)) => Some(ConflictLeaf::Birth(BirthConflict::ForkReservationMissing)),
-        (ConflictKind::Conflict, Some(public::FORK_ATTACH_SELECTED)) => Some(ConflictLeaf::Birth(BirthConflict::ForkAttachSelected)),
-        (ConflictKind::Conflict, Some(public::FORK_DISCARD_SELECTED)) => Some(ConflictLeaf::Birth(BirthConflict::ForkDiscardSelected)),
         (ConflictKind::Conflict, Some(public::FORK_ID_SPENT)) => Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),
         (ConflictKind::Conflict, Some(public::BIRTH_ENDED_UNBORN)) => Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)),
         (ConflictKind::BirthPoolUncovered, _) => Some(ConflictLeaf::Birth(BirthConflict::BirthPoolUncovered)),
@@ -176,7 +169,6 @@ pub(super) enum ConflictLeaf<'a> {
         (ConflictKind::IncarnationChanged, _) => Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
         (ConflictKind::Conflict, Some(public::DUPLICATE)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),
         (ConflictKind::Conflict, Some(public::CAPACITY_EXCEEDED)) => Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),
-        (ConflictKind::ReservationStockExhausted(exhaustion), _) => Some(ConflictLeaf::Query(QueryConflict::ReservationStockExhausted(exhaustion.stock))),
         (ConflictKind::PublicationMoved { .. }, _) | (ConflictKind::Conflict, Some(public::FENCE_LINEAGE_SUPERSEDED)) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
         (ConflictKind::PublicationAbandoned { position, .. }, _) | (ConflictKind::StagedErased { position, .. }, _) | (ConflictKind::StagedRestored { position, .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
         (ConflictKind::RetryUnverifiable { position }, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),
@@ -199,9 +191,6 @@ pub(super) fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>)
         (ConflictKind::Fenced, _) => Some(ConflictLeaf::Writer(WriterConflict::Fenced)),
         (ConflictKind::Conflict, Some(public::WRITER_EPOCH_STALE)) => Some(ConflictLeaf::Writer(WriterConflict::WriterEpochStale)),
         (ConflictKind::Conflict, Some(public::QUARANTINED)) => Some(ConflictLeaf::Writer(WriterConflict::Quarantined)),
-        (ConflictKind::Conflict, Some(public::FORK_RESERVATION_MISSING)) => Some(ConflictLeaf::Birth(BirthConflict::ForkReservationMissing)),
-        (ConflictKind::Conflict, Some(public::FORK_ATTACH_SELECTED)) => Some(ConflictLeaf::Birth(BirthConflict::ForkAttachSelected)),
-        (ConflictKind::Conflict, Some(public::FORK_DISCARD_SELECTED)) => Some(ConflictLeaf::Birth(BirthConflict::ForkDiscardSelected)),
         (ConflictKind::Conflict, Some(public::FORK_ID_SPENT)) => Some(ConflictLeaf::Birth(BirthConflict::ForkIdSpent)),
         (ConflictKind::Conflict, Some(public::BIRTH_ENDED_UNBORN)) => Some(ConflictLeaf::Birth(BirthConflict::BirthEndedUnborn)),
         (ConflictKind::BirthPoolUncovered, _) => Some(ConflictLeaf::Birth(BirthConflict::BirthPoolUncovered)),
@@ -218,7 +207,6 @@ pub(super) fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>)
         (ConflictKind::IncarnationChanged, _) => Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
         (ConflictKind::Conflict, Some(public::DUPLICATE)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),
         (ConflictKind::Conflict, Some(public::CAPACITY_EXCEEDED)) => Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),
-        (ConflictKind::ReservationStockExhausted(exhaustion), _) => Some(ConflictLeaf::Query(QueryConflict::ReservationStockExhausted(exhaustion.stock))),
         (ConflictKind::PublicationMoved { .. }, _) | (ConflictKind::Conflict, Some(public::FENCE_LINEAGE_SUPERSEDED)) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
         (ConflictKind::PublicationAbandoned { position, .. }, _) | (ConflictKind::StagedErased { position, .. }, _) | (ConflictKind::StagedRestored { position, .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
         (ConflictKind::RetryUnverifiable { position }, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),

@@ -1,4 +1,4 @@
-//! Verification on [`Seats`] of the successor or the split children that an end names, before the parent is sealed.
+//! Verification on [`Seats`] of the successor that an end names, before the parent is sealed.
 //!
 //! They come first, so an act that stops between the two leaves a parent that is still parked, and children that stand on roots
 //! of their own. The next call of the same order finds them, checks them again and seals the end.
@@ -22,8 +22,8 @@ use rtdb_erase_ledger::failed_read::FailedRead;
 use rtdb_value::error::{Anomaly, MovedHead, Result};
 
 use super::{Seats, head_moved};
-use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
-use rtdb_cell_registers::records::{SplitChildRefusal, TerminalSealEvidenceRecord};
+use crate::decide::{self, terminal_step::{expected_time_holds, forks_at}};
+use rtdb_cell_registers::records::{TerminalSealEvidenceRecord};
 
 fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected: Version) -> Option<RecordedCut> {
     let translated = line.version(observed.head.value.recorded()).ok().map(|version| version.0);
@@ -127,14 +127,7 @@ impl Seats {
         Ok(terminal_w34_step::routed(route.map(|route| (route.value.database == child, route.value.pool))))
     }
 
-    /// Verifies that the successor or ordered filtered split children named in `evidence` were
-    /// directly forked from `db` (or `evidence.split_source`) at the exact cut and filter digests.
-    ///
-    /// The cut is a version. A successor continues the parked head, so its cut is the version of that head. Split children fork
-    /// a version that the parent answered at, and RTDB sweeps expired rows and publishes the park after it. The parked parent
-    /// of a split ends only when its own records decided nothing later ([`ends_past_cut`]).
-    ///
-    /// A parent is refused while it still owes owner counters, whether one successor follows it or the children of a split.
+    /// Checks the live successor against the signed parent snapshot at the closing cut.
     pub async fn verify_terminal_children(
         &self,
         db: Db,
@@ -146,34 +139,23 @@ impl Seats {
         if observed.head.version.0 != expected_version {
             return Err(head_moved(db, "the terminal seal's expected head moved"));
         }
-        let split = evidence.is_split();
-        if split && !matches!(&observed.head.value, Head::Sealed { .. }) {
-            return Err(head_moved(db, "the split parent is not parked"));
-        }
         let log = self.log(db);
         let line = self.line_at(&log, &observed).await?.ok_or_else(no_head)?;
         let head = line.version(observed.head.value.recorded())?;
         let moved = |time_micros| Anomaly::head_moved(&MovedHead {
             database: *db.0.as_bytes(), position: head.0, time_micros, version: expected_version, held: None,
         });
-        let recorded_cut = if split { None } else {
-            Some(terminal_cut_at(&observed, line, evidence.cut_version).ok_or_else(|| moved(observed.cut.time_micros))?)
-        };
+        let recorded_cut = terminal_cut_at(&observed, line, evidence.cut_version).ok_or_else(|| moved(observed.cut.time_micros))?;
         let scoped = log.scoped_heads().is_some();
         let cold = self.checked_restore_root(db, &observed.head).await?;
-        let (recorded_at, head_time) = (observed.head.value.recorded(), observed.cut.time_micros);
+        let recorded_at = observed.head.value.recorded();
         let reader = self.databases.opener().recorded_reader_at_head(log, observed.into_head()).await?;
         let folded = reader.applied_frontier().await?;
         // Whoever follows is a fork, and a fork takes over no counter: its parent delivers them while it lives.
         if folded.owed_owner_counters != 0 {
             return Err(counters_pending(db));
         }
-        let version = if split {
-            if !ends_past_cut(folded.decided_through.map(|version| version.0), evidence.cut_version.0, folded.version.0) {
-                return Err(moved(head_time));
-            }
-            evidence.cut_version
-        } else if let Some(ColdRoot::Root(root)) = cold {
+        let version = if let Some(ColdRoot::Root(root)) = cold {
             // A published root can follow the last data batch. Direct forks
             // record the root's authenticated frontier in their lineage.
             root.root_publish.frontier
@@ -182,58 +164,32 @@ impl Seats {
                 .filter(|_| folded.forked && recorded_at.0 == 0)
                 .unwrap_or_else(|| folded.cut.basis.version())
         };
-        let recorded = match recorded_cut {
-            Some(recorded_cut) if scoped => recorded_cut.time_micros,
-            _ => reader.restore_cap_time(version).await?.map(|time| time.0),
+        let recorded = if scoped {
+            recorded_cut.time_micros
+        } else {
+            reader.restore_cap_time(version).await?.map(|time| time.0)
         };
         if !expected_time_holds(evidence.cut_time_micros, recorded) {
             return Err(moved(recorded));
         }
-        if !evidence.is_split() {
-            let successor = Db(evidence.successor);
-            let buffers = self.databases.opener().buffers();
-            let birth = rtdb_lineage::lineage::child_birth(
-                buffers.object_store().as_ref(),
-                db.0,
-                successor.0,
-            )
-            .await?;
-            let wrong = || Anomaly::from_code(rtdb_cell_registers::errors::NOT_FORKED_AT,
-                format!("{successor} is not a live published whole fork of {db} at version {}", evidence.cut_version.0));
-            match birth {
-                ChildBirth::Forked { at, as_of } if forks_at(at, as_of, version.0, evidence.cut_time_micros) => {}
-                ChildBirth::Forked { .. } | ChildBirth::NotForked => return Err(wrong()),
-                ChildBirth::Unrecorded => return Err(decide::successor_unrecorded(successor)),
-            }
-            let point = self.published_branch(db, successor, pools).await?.ok_or_else(wrong)?;
-            if point.filter.is_some() || point.cut.basis.version != evidence.cut_version || point.time_micros() != evidence.cut_time_micros {
-                return Err(wrong());
-            }
-            return Ok(());
-        }
-
-        evidence.validate_split()?;
-        let (source_db, source_version, source_time) = evidence.split_source.map_or(
-            (db, version, evidence.cut_time_micros),
-            |source| (source.database, Version(source.cut.position), source.cut.time_micros),
-        );
+        let successor = Db(evidence.successor);
         let buffers = self.databases.opener().buffers();
-
-        for (child, filter_digest) in &evidence.split_children {
-            let not_reserved = || SplitChildRefusal::NotReserved(*child).refusal();
-            if !matches!(
-                rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), source_db.0, child.0).await?,
-                ChildBirth::Forked { .. }
-            ) {
-                return Err(not_reserved());
-            }
-            let point = self.published_branch(source_db, *child, pools).await?.ok_or_else(not_reserved)?;
-            if point.cut.basis.version != source_version || point.time_micros() != source_time {
-                return Err(SplitChildRefusal::WrongCut(*child).refusal());
-            }
-            if point.filter.map(|digest| digest.0) != Some(*filter_digest) {
-                return Err(SplitChildRefusal::WrongFilter(*child).refusal());
-            }
+        let birth = rtdb_lineage::lineage::child_birth(
+            buffers.object_store().as_ref(),
+            db.0,
+            successor.0,
+        )
+        .await?;
+        let wrong = || Anomaly::from_code(rtdb_cell_registers::errors::NOT_FORKED_AT,
+            format!("{successor} is not a live published whole fork of {db} at version {}", evidence.cut_version.0));
+        match birth {
+            ChildBirth::Forked { at, as_of } if forks_at(at, as_of, version.0, evidence.cut_time_micros) => {}
+            ChildBirth::Forked { .. } | ChildBirth::NotForked => return Err(wrong()),
+            ChildBirth::Unrecorded => return Err(decide::successor_unrecorded(successor)),
+        }
+        let point = self.published_branch(db, successor, pools).await?.ok_or_else(wrong)?;
+        if point.cut.basis.version != evidence.cut_version || point.time_micros() != evidence.cut_time_micros {
+            return Err(wrong());
         }
         Ok(())
     }

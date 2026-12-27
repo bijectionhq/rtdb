@@ -12,7 +12,7 @@ impl DbHead {
     /// This head as the root of a rebuilt catalog records it, naming no archived run.
     pub fn rebuilt(&self) -> Self {
         // Every register is named, so a new one that can open an object takes a side here.
-        let Head { index, rest: HostRegisters(CensusHostRegister { filtered_birth: _, persisted: _ }, _) } = self;
+        let Head { index, rest: HostRegisters(CensusHostRegister { persisted: _ }, _) } = self;
         let IndexHead {
             cold_index, // dropped: the rebuilt files hold what it held
             staging: _, // kept: this database's own pages, and a birth starts with none

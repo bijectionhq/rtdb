@@ -77,7 +77,7 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
         at: 9,
         through: 8,
         root: [7; 32],
-        kept: None,
+
         scope_change: None,
         previous_marker: None,
     };
@@ -87,7 +87,7 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
         marker_commit_micros: 900,
         at: Lsn(8),
         root: [7; 32],
-        kept: None,
+
         scope_change: None,
         previous_marker: None,
     })?;

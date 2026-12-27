@@ -477,7 +477,7 @@ impl Runner for Adapter {
     }
 
     async fn fork(&mut self, at: u64) -> Result<()> {
-        let (cut, seal) = self
+        let (cut, _) = self
             .receipts
             .get(&at)
             .cloned()
@@ -487,39 +487,14 @@ impl Runner for Adapter {
         let mut key = (now().0 / 1000 - 1_000).to_be_bytes().to_vec();
         key.extend_from_slice(id.as_bytes());
         key.extend_from_slice(&[0; 8]);
-        let key = Bytes::from(key);
-        use cell::{assignment_request::Order, assignment_reply::Result as Answer};
-        let fork = cell::ForkRequest {
-            purpose: cell::ForkPurpose::Branch.into(),
-            custody_edep: None,
-            statement: None,
-            bound_to: Some(cell::fork_request::BoundTo::ParentsAudience(wire::Empty {})),
-            retry_key: key.clone(),
-            mode: cell::ForkMode::Order as i32,
-            parent_cut: Some(cut.clone()),
-            parent_seal: Some(seal),
-            child_database_id: Bytes::copy_from_slice(id.as_bytes()),
-            feed_key: Bytes::new(),
-            inherits: Some(cell::fork_request::Inherits::EveryRow(wire::Empty {})),
-        };
-        let request = self.request(cell::AssignmentRequest { order: Some(Order::Fork(fork)) });
-        let reply = self.admin.apply_assignment(request).await?.into_inner();
-        if !matches!(&reply.result, Some(Answer::Forked(reply)) if matches!(&reply.outcome, Some(cell::fork_reply::Outcome::Forked(_)))) {
-            return Err(format!("fork was refused: {reply:?}").into());
-        }
-        let attach = cell::AttachRequest {
-            child_database_id: Bytes::copy_from_slice(id.as_bytes()),
-            parent_cut: Some(cut),
-            feed_key: Bytes::new(),
-            fork_retry_key: key,
-            name: Some(name.clone()),
-            roles: None,
-        };
-        let request = self.request(cell::AssignmentRequest { order: Some(Order::Attach(attach)) });
-        let reply = self.admin.apply_assignment(request).await?.into_inner();
-        if !matches!(&reply.result, Some(Answer::Attached(reply)) if matches!(&reply.outcome, Some(cell::attach_reply::Outcome::Attached(_)))) {
-            return Err(format!("fork attach was refused: {reply:?}").into());
-        }
+        let request = self.request(rtdb_wire::admin::v1::ForkDatabaseRequest {
+            retry_key: key,
+            parent_database_id: cut.database_id.to_vec(),
+            at: Some(at),
+            name: name.clone(),
+            database_id: id.as_bytes().to_vec(),
+        });
+        self.admin.fork_database(request).await?;
         self.child = Some(Target {
             name,
             id: *id.as_bytes(),

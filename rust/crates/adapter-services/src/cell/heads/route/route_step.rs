@@ -48,15 +48,6 @@ pub enum SubscribeGate {
     Ready,
 }
 
-/// Wire lineage policy mapped from the recorded `LineagePolicy`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum WireLineagePolicy {
-    Mutable,
-    Immutable,
-}
-
 /// Whether the rechecked birth generation still equals the initial birth generation.
 #[cfg_attr(verus_keep_ghost, verus_spec(same =>
     ensures
@@ -111,20 +102,6 @@ pub fn classify_confirmed(is_ok: bool, is_forbidden: bool) -> SeenOutcome {
         SeenOutcome::Refused
     } else {
         SeenOutcome::Unread
-    }
-}
-
-/// Maps `LineagePolicy` (`is_immutable`) to its wire lineage policy.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Immutable <==> is_immutable,
-        out is Mutable <==> !is_immutable,
-))]
-pub fn map_lineage_policy(is_immutable: bool) -> WireLineagePolicy {
-    if is_immutable {
-        WireLineagePolicy::Immutable
-    } else {
-        WireLineagePolicy::Mutable
     }
 }
 

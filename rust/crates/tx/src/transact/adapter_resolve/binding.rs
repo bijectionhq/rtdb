@@ -1,7 +1,7 @@
 //! Predecessor binding state and the binding create premise.
 
 use super::*;
-use rtdb_typed_model::erase::binding::{BindingRef, BindingState, DescendantBindingProbe};
+use rtdb_typed_model::erase::binding::{BindingRef, BindingState, BindingObservation};
 
 pub(super) fn unit_binding_state(view: &View<'_>, rows: &[typed::Row], time: Timestamp, point: Option<rtdb_typed_model::erase::binding::BindingPoint>)
     -> Result<BindingState>
@@ -18,7 +18,7 @@ pub async fn probe_single_log_descendant_bindings(
     head: &HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
     admission: &mut rtdb_catalog::Admission, visibility: &DecisionScope,
     bindings: &[BindingRef], birth: Version, basis: &ProbeBasis,
-) -> Result<Vec<DescendantBindingProbe>> {
+) -> Result<Vec<BindingObservation>> {
     use rtdb_typed_model::erase::binding;
     use rtdb_domain::cell::Cell;
 
@@ -37,7 +37,7 @@ pub async fn probe_single_log_descendant_bindings(
     let (results, _) = super::super::read_until(head, buffers, admission, BTreeSet::new(), |reads| {
         super::super::receipts::lookup_view(reads, head, |view| {
             if let Some(count) = predecessor_step::missing_probes(view.meta().table(&table).is_some(), bindings.len()) {
-                return Ok(vec![DescendantBindingProbe::NotLive; count]);
+                return Ok(vec![BindingObservation::NotLive; count]);
             }
             all_read(bindings.iter().map(|binding| {
                 let key = binding.key();
@@ -52,7 +52,7 @@ pub async fn probe_single_log_descendant_bindings(
 fn read_binding_probe(
     view: &View<'_>, def: &Defined, binding: &BindingRef, key: &[u8], cell: u64,
     birth: Version, basis: &ProbeBasis,
-) -> Result<DescendantBindingProbe> {
+) -> Result<BindingObservation> {
     let time = view.cut.system_time;
     let rows = entity_rows(view, def, key)?;
     let state = unit_binding_state(view, &rows, time, Some(binding.point(cell)))?;
@@ -61,10 +61,10 @@ fn read_binding_probe(
 
 fn probe_at_cut(
     rows: &[typed::Row], state: BindingState, binding: &BindingRef, cut: Cut, birth: Version, basis: &ProbeBasis,
-) -> Result<DescendantBindingProbe> {
+) -> Result<BindingObservation> {
     let answer = rtdb_typed_model::erase::binding::descendant_probe(rows, state, binding, cut.system_time, birth, basis)
         .map_err(|_| invalid_record())?;
-    if let DescendantBindingProbe::Live { issued, basis, .. } = &answer {
+    if let BindingObservation::Live { issued, basis, .. } = &answer {
         let local = basis.get(&cut.basis.database).map(|mark| mark.0);
         if !predecessor_step::live_probe(birth.0, issued.0, cut.basis.position(), local) {
             return Err(invalid_record());
@@ -105,10 +105,10 @@ mod tests {
         };
         let foreign = DatabaseId([5; 16]);
         let mut basis = ProbeBasis::from([(foreign, Version(100))]);
-        assert_eq!(probe(7, &basis).unwrap(), DescendantBindingProbe::NotLive);
-        assert_eq!(probe(8, &basis).unwrap(), DescendantBindingProbe::Live { unit, issued: Version(8), basis: basis.clone() });
+        assert_eq!(probe(7, &basis).unwrap(), BindingObservation::NotLive);
+        assert_eq!(probe(8, &basis).unwrap(), BindingObservation::Live { unit, issued: Version(8), basis: basis.clone() });
         basis.insert(cut.basis.database, Version(9));
-        assert_eq!(probe(9, &basis).unwrap(), DescendantBindingProbe::Live { unit, issued: Version(9), basis: basis.clone() });
+        assert_eq!(probe(9, &basis).unwrap(), BindingObservation::Live { unit, issued: Version(9), basis: basis.clone() });
         let batch = all_read([8, 10, 9].into_iter().map(|issued| probe(issued, &basis)));
         assert_eq!(batch.unwrap_err().code, crate::errors::INVALID_RESOLVED_TRANSACTION);
         basis.insert(cut.basis.database, Version(10));

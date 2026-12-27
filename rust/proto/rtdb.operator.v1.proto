@@ -11,7 +11,6 @@ service Operator {
   rpc Move(MoveRequest) returns (Completed);
   rpc Drain(DrainRequest) returns (Completed);
   rpc FinishBlock(FinishBlockRequest) returns (FinishBlockReply);
-  rpc SetReservationLimits(SetReservationLimitsRequest) returns (SetReservationLimitsReply);
 }
 
 // The operator JSON command and its typed outcome use the cell administration schema.
@@ -35,23 +34,6 @@ message FinishBlockRequest {
   string database = 2;
 }
 message FinishBlockReply { bool flushed = 1; }
-
-message ReservationLimits {
-  uint64 attempt_lease_micros = 1;
-  uint32 count = 2;
-  uint64 lease_micros = 3;
-}
-message SetReservationLimitsRequest {
-  bytes database_id = 1;
-  uint64 expected_revision = 2;
-  // Absence disables new grants.
-  ReservationLimits limits = 3;
-}
-message SetReservationLimitsReply {
-  uint64 revision = 1;
-  ReservationLimits limits = 2;
-  bool recorded = 3;
-}
 
 // Retirement requires an operator certificate and a permit for this pool.
 message RetirePoolRequest {

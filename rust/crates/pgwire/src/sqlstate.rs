@@ -53,7 +53,6 @@ const fn kind_state(kind: &Kind) -> SqlState {
         Kind::Conflict(ConflictKind::SerializationFailure | ConflictKind::OptimisticConflict | ConflictKind::ReadExpired
             | ConflictKind::RankedContinuationStale | ConflictKind::EraseRetired | ConflictKind::PublicationMoved { .. }
             | ConflictKind::PublicationAbandoned { .. } | ConflictKind::StagedErased { .. } | ConflictKind::StagedRestored { .. }) => "40001",
-        Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => "53400",
         Kind::Conflict(ConflictKind::IncarnationChanged | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => "55000",
         Kind::Conflict(ConflictKind::Conflict | ConflictKind::CutUndone | ConflictKind::Fenced | ConflictKind::BirthPoolUncovered
             | ConflictKind::Erased { .. } | ConflictKind::RetryUnverifiable { .. }) => "XX000",
@@ -116,9 +115,6 @@ mod tests {
         assert_eq!(sqlstate(&public::GLOBAL_CHANGED.code()), SqlState("55000"));
         assert_eq!(sqlstate(&public::ASSERT_FAILED.code()), SqlState("P0004"));
         assert_eq!(sqlstate(&public::CAPACITY_EXCEEDED.code()), SqlState("23514"));
-        use rtdb_value::error::{ReservationStock, ReservationStockExhaustion};
-        let exhaustion = ReservationStockExhaustion { stock: ReservationStock::Count };
-        assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)).code()), SqlState("53400"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)).code()), SqlState("53400"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)).code()), SqlState("54000"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::RowPageUnbounded).code()), SqlState("54000"));
@@ -142,12 +138,10 @@ mod tests {
             assert_eq!(sqlstate(&leaf), sqlstate(&Kind::NotFound(NotFoundKind::NotFound).code()));
             assert!(is_uncaught(&leaf));
         }
-        for leaf in [public::OUT_OF_SCOPE.code(), public::ID_TAKEN.code(), public::IMMUTABLE_LINEAGE.code(), public::NOT_OWNER.code()] {
             assert_eq!(sqlstate(&leaf), SqlState("42501"));
         }
         for leaf in [
             Kind::Conflict(ConflictKind::Fenced).code(), public::WRITER_EPOCH_STALE.code(), public::QUARANTINED.code(), public::NAME_TAKEN.code(),
-            public::FORK_RESERVATION_MISSING.code(), public::FORK_ATTACH_SELECTED.code(), public::FORK_DISCARD_SELECTED.code(),
             public::FORK_ID_SPENT.code(),
             public::BIRTH_ENDED_UNBORN.code(),
             Kind::Conflict(ConflictKind::BirthPoolUncovered).code(),

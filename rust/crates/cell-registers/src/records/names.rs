@@ -40,7 +40,7 @@ const MAX_FOLLOWED_LOSSES: usize = 64;
 /// Whether binding a name also claims its cell route for the binding pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RouteClaim {
-    /// A create, fork or attach: the name routes to this pool, claimed for the bound database.
+    /// A create or fork: the name routes to this pool, claimed for the bound database.
     Claim,
     /// A pool move's adopt: the route still names the pool the database left until the move moves it.
     Keep,
@@ -231,35 +231,12 @@ impl ControlRecords {
         })).await
     }
 
-    /// [`Self::reserve_birth_pool`] in the pool `pool` that `db` was prepared in, also while that pool drains. The caller read
-    /// the open attach of `db`, and no pool retires over one, so the reservation finds the pool until the attach ends.
-    pub async fn reserve_prepared_pool(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<Pool> {
-        self.transit_route(cell, db, None, |current| Ok(match current {
-            RouteState::Vacant => RouteStep::KeepBirth { pool: pool.clone() },
-            RouteState::BirthReserved(reference) => RouteStep::Done(reference.pool().clone()),
-            RouteState::Routed(placed) => RouteStep::Done(placed.route.pool.clone()),
-            _ => return Err(move_conflict(db)),
-        })).await
-    }
-
     pub async fn birth_pool(&self, cell: &Cell, db: Db) -> Result<Option<Pool>> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?;
         Ok(slot.and_then(|slot| match slot.value.state() {
             RouteState::BirthReserved(reference) => Some(reference.pool().clone()),
             state => state.routed().map(|route| route.pool.clone()),
         }))
-    }
-
-    /// Gives up the placement and the name an attach held for `child`, whose prepared fork ended before any route named it.
-    pub async fn release_fork_placement(&self, cell: &Cell, child: Db, name: Option<&str>) -> Result<()> {
-        self.transit_route(cell, child, None, |current| Ok(match current {
-            RouteState::BirthReserved(_) => RouteStep::Vacate,
-            _ => RouteStep::Done(()),
-        })).await?;
-        match name {
-            Some(name) => self.forget_route_name(cell, name, child).await,
-            None => Ok(()),
-        }
     }
 
     /// The route exists independently of a name.
@@ -458,7 +435,7 @@ impl ControlRecords {
             && names_step::drop_target_unserved_admitted(
                 born.name.as_deref() == Some(name),
                 born.succeeds.is_some(),
-                born.fork_reservation_pool.is_some(),
+                false,
             )
         {
             return Ok(Some((pool, db)));
@@ -705,7 +682,6 @@ impl ControlRecords {
     }
 
     async fn retire_lost_route(&self, cell: &Cell, previous: Db, pool: &Pool, successor: Db) -> Result<()> {
-        self.end_lost_attach(cell, previous).await?;
         self.transit_route(cell, previous, Some(pool), |current| Ok(match current {
             RouteState::Vacant => RouteStep::Done(()),
             RouteState::Replacing { database, .. } if *database == successor => RouteStep::Done(()),

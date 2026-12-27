@@ -134,7 +134,7 @@ impl ControlRecords {
     }
 
     /// Claims the current terminal observation for this exact, already authenticated application actor.
-    pub async fn require_current_actor(&self, cell: &Cell, actor: &rtdb_domain::tenant::TenantSelector) -> Result<()> {
+    pub async fn require_current_actor(&self, cell: &Cell, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<()> {
         let realm = rtdb_domain::names::CellName::try_from(cell.as_str().to_owned())?;
         let denied = || Anomaly::from_code(crate::errors::ACCESS_DENIED, "The installation authority is unavailable");
         let principal = actor.actor_key(&realm).map(|key| rtdb_trust::actor::terminal_revocation(&key));

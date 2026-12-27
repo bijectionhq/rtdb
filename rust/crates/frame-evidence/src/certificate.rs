@@ -1641,7 +1641,7 @@ mod tests {
         let writer = WriterSegment::decode(database, segment.0.to_be_bytes(), &genesis.bytes()).unwrap();
         let birth = FrameHeader::Genesis {
             segment,
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(1), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(1), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
             coordinates: FrameCoordinates::default(),
             digest: [0x88; 32],
         };

@@ -26,7 +26,7 @@ pub open spec fn excluded_fields(message: Seq<char>) -> Seq<u32> {
     else if message == ".rtdb.data.v1.CutCertificate"@ { seq![17u32] }
     else if message == ".rtdb.data.v1.ReadPage"@ || message == ".rtdb.cell.v1.PoolWatchHead"@ { seq![12u32, 13] }
     else if message == ".rtdb.data.v1.OwnerFrame.Sealed"@ { seq![3u32, 4, 5] }
-    else if message == ".rtdb.data.v1.Applied"@ || message == ".rtdb.cell.v1.ForkRequest"@ { seq![14u32] }
+    else if message == ".rtdb.data.v1.Applied"@ { seq![14u32] }
     else if message == ".rtdb.cell.v1.HeadEvidence"@ { seq![14u32, 15] }
     else if message == ".rtdb.cell.v1.ForkBirthEvidence"@ { seq![3u32] }
     else { Seq::empty() }
@@ -41,7 +41,7 @@ pub fn adapter_extensions(message: &str) -> &'static [u32] {
     else if message == ".rtdb.data.v1.CutCertificate" { &[17] }
     else if message == ".rtdb.data.v1.ReadPage" || message == ".rtdb.cell.v1.PoolWatchHead" { &[12, 13] }
     else if message == ".rtdb.data.v1.OwnerFrame.Sealed" { &[3, 4, 5] }
-    else if message == ".rtdb.data.v1.Applied" || message == ".rtdb.cell.v1.ForkRequest" { &[14] }
+    else if message == ".rtdb.data.v1.Applied" { &[14] }
     else if message == ".rtdb.cell.v1.HeadEvidence" { &[14, 15] }
     else if message == ".rtdb.cell.v1.ForkBirthEvidence" { &[3] }
     else { &[] }
@@ -99,7 +99,6 @@ mod tests {
             (".rtdb.cell.v1.PoolWatchHead", &[12, 13]),
             (".rtdb.cell.v1.HeadEvidence", &[14, 15]),
             (".rtdb.cell.v1.ForkBirthEvidence", &[3]),
-            (".rtdb.cell.v1.ForkRequest", &[14]),
             (".rtdb.cell.v1.RestoreDone", &[7, 8, 9, 10, 11]),
         ];
         for &(name, tags) in cases {

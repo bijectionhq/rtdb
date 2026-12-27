@@ -16,7 +16,7 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod layout;
 
-use rtdb_domain::tenant::{ExplicitCeilings, TenantSelector, TenantSelectors};
+use rtdb_domain::tenant::{KeyGrants, PrincipalIdentity, DatabaseAudience};
 use rtdb_value::coord::DatabaseId;
 
 use layout::{Admits, Ceiling};
@@ -32,7 +32,7 @@ const FORK_SEED: &[u8] = b"rtdb-birth-audience-fork-seed-v1\0";
 pub enum Audience<'a> {
     Closed,
     Open,
-    Restricted { identities: &'a TenantSelectors, ceilings: &'a ExplicitCeilings },
+    Restricted { identities: &'a DatabaseAudience, ceilings: &'a KeyGrants },
 }
 
 impl Audience<'_> {
@@ -41,7 +41,7 @@ impl Audience<'_> {
             Self::Closed => Admits::None,
             Self::Open => Admits::Every,
             Self::Restricted { identities, ceilings } => Admits::Only {
-                identities: identities.selectors().map(TenantSelector::identity).collect(),
+                identities: identities.selectors().map(PrincipalIdentity::identity).collect(),
                 ceilings: ceilings.entries().iter().map(|ceiling| Ceiling {
                     identity: ceiling.identity.identity(), erase: ceiling.rights.erase, export: ceiling.rights.export,
                 }).collect(),
@@ -102,29 +102,29 @@ impl BirthStatement {
 #[cfg(test)]
 mod tests {
     use rtdb_domain::names::CellName;
-    use rtdb_domain::tenant::{AccountIncarnation, ExplicitCeiling, ExtendedRights};
+    use rtdb_domain::tenant::{AccountIncarnation, KeyGrant, ExtendedRights};
     use sha2::{Digest as _, Sha256};
 
     use super::*;
 
     fn cell() -> CellName { CellName::try_from("c1".to_owned()).unwrap() }
 
-    fn key(digest: u8) -> TenantSelector { TenantSelector::CapabilityKey { cell: cell(), key_digest: [digest; 32] } }
+    fn key(digest: u8) -> PrincipalIdentity { PrincipalIdentity::CapabilityKey { cell: cell(), key_digest: [digest; 32] } }
 
-    fn members(selectors: impl IntoIterator<Item = TenantSelector>) -> TenantSelectors {
-        TenantSelectors::try_from(selectors.into_iter().collect::<std::collections::BTreeSet<_>>()).unwrap()
+    fn members(selectors: impl IntoIterator<Item = PrincipalIdentity>) -> DatabaseAudience {
+        DatabaseAudience::try_from(selectors.into_iter().collect::<std::collections::BTreeSet<_>>()).unwrap()
     }
 
-    fn ceiling(digest: u8, erase: bool, export: bool) -> ExplicitCeiling {
-        ExplicitCeiling { identity: key(digest), rights: ExtendedRights { erase, export } }
+    fn ceiling(digest: u8, erase: bool, export: bool) -> KeyGrant {
+        KeyGrant { identity: key(digest), rights: ExtendedRights { erase, export } }
     }
 
     #[test]
     fn the_digest_covers_the_documented_bytes() {
-        let account = TenantSelector::Local { realm: cell(), subject: "ann".into(), incarnation: AccountIncarnation::from_bytes([7; 16]) };
-        let subject = TenantSelector::Oidc { issuer: "https://i.example".into(), subject: "bob".into() };
+        let account = PrincipalIdentity::Local { realm: cell(), subject: "ann".into(), incarnation: AccountIncarnation::from_bytes([7; 16]) };
+        let subject = PrincipalIdentity::Oidc { issuer: "https://i.example".into(), subject: "bob".into() };
         let identities = members([key(3), subject, account]);
-        let ceilings = ExplicitCeilings::try_from(vec![ceiling(3, true, true)]).unwrap();
+        let ceilings = KeyGrants::try_from(vec![ceiling(3, true, true)]).unwrap();
         let count = |n: u64| n.to_be_bytes();
         let bytes = [
             &b"rtdb-birth-audience-v1\0"[..], &[2], &count(3),
@@ -165,10 +165,10 @@ mod tests {
 
     #[test]
     fn every_change_of_an_audience_changes_its_digest() {
-        let none = ExplicitCeilings::NONE;
+        let none = KeyGrants::NONE;
         let (one, two, both) = (members([key(1)]), members([key(2)]), members([key(1), key(2)]));
-        let erase = ExplicitCeilings::try_from(vec![ceiling(1, true, false)]).unwrap();
-        let export = ExplicitCeilings::try_from(vec![ceiling(1, false, true)]).unwrap();
+        let erase = KeyGrants::try_from(vec![ceiling(1, true, false)]).unwrap();
+        let export = KeyGrants::try_from(vec![ceiling(1, false, true)]).unwrap();
         let digests = [
             Audience::Closed, Audience::Open,
             Audience::Restricted { identities: &one, ceilings: &none },

@@ -18,7 +18,7 @@
 
 use std::{convert::Infallible, ops::ControlFlow};
 
-use rtdb_domain::{names::CellName, tenant::TenantSelector};
+use rtdb_domain::{names::CellName, tenant::PrincipalIdentity};
 use rtdb_effects::plan::drive;
 use rtdb_store::{removable_family, register::{
     Attempts, Exchanged, Identified, PreparedDelete, RemovableRegister, Ruling, SendOutcome,
@@ -111,12 +111,12 @@ impl ReceiptBirth {
 /// The actor whose key it is, and the key. Control knows the actor from its chain, or by the word of the node that asks.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReceiptBirthOwner {
-    actor: TenantSelector,
+    actor: PrincipalIdentity,
     issued_key: BoundedIdentity,
 }
 
 impl ReceiptBirthOwner {
-    pub fn new(actor: TenantSelector, issued_key: BoundedIdentity) -> Self {
+    pub fn new(actor: PrincipalIdentity, issued_key: BoundedIdentity) -> Self {
         Self { actor, issued_key }
     }
 
@@ -888,7 +888,7 @@ mod tests {
     fn owner(subject: &str, key: u8) -> ReceiptBirthOwner { incarnate(subject, 1, key) }
 
     fn incarnate(subject: &str, incarnation: u8, key: u8) -> ReceiptBirthOwner {
-        ReceiptBirthOwner::new(TenantSelector::Local {
+        ReceiptBirthOwner::new(PrincipalIdentity::Local {
             realm: CellName::try_from("c1".to_owned()).unwrap(), subject: subject.to_owned(),
             incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([incarnation; 16]),
         }, BoundedIdentity::new(LIVE, [key.max(1); 32]).unwrap())

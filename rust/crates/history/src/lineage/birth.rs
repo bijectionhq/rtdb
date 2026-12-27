@@ -40,25 +40,11 @@ impl LinePlace {
 
 } // verus!
 
-/// The lineage policy a database is created with, signed in its birth and fixed for its life.
-///
-/// A database of immutable lineage is never forked, restored, rewound or succeeded from surviving history.
-/// Erasure, reads, writes and capability admission treat it as any other database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub enum LineagePolicy {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
-    Mutable,
-    Immutable,
-}
-
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum Birth {
-    Created { database: DatabaseId, writer_epoch: WriterEpoch, lineage_policy: LineagePolicy, terms: BirthTerms },
+    Created { database: DatabaseId, writer_epoch: WriterEpoch, terms: BirthTerms },
     Forked(ForkedBirth),
 }
 
@@ -101,13 +87,7 @@ pub enum LossStart {
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub struct ForkPoint {
     pub cut: TimedCut,
-    pub filter: Option<FilterDigest>,
 }
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, PartialEq))]
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-pub struct FilterDigest(pub [u8; 32]);
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -132,7 +112,7 @@ impl ForkOrigin {
     pub open spec fn imports(self, lost: Seq<u8>, version: u64, time: i64) -> bool {
         self matches Self::SucceedsLoss { lost: source, start: LossStart::At(point) }
             && source.0@ == lost && point.cut.basis.database == source && point.cut.basis.version.0 == version
-            && point.cut.system_time.0 == time && point.filter is None
+            && point.cut.system_time.0 == time
     }
 }
 
@@ -232,7 +212,7 @@ impl ForkedBirth {
 
     /// The birth of a child from the surviving history of a lost database.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        (out is Ok) == (root@ != [0u8; 32usize]@ && point.filter is None && point.cut.basis.version.0 > 0
+        (out is Ok) == (root@ != [0u8; 32usize]@ && point.cut.basis.version.0 > 0
             && point.cut.basis.database.0@ == lost.0@ && child.0@ != lost.0@),
         out matches Ok(fork) ==> {
             &&& fork.bears(child) && fork.signs() == terms
@@ -246,7 +226,7 @@ impl ForkedBirth {
     ) -> Result<Self> {
         let checked = imported::checked(
             root, child.0, lost.0, point.cut.basis.database_id(), point.cut.basis.version.0,
-            point.cut.system_time.0, point.filter.is_some(),
+            point.cut.system_time.0, false,
         );
         match checked {
             Ok(cut) => {
@@ -329,7 +309,7 @@ impl ForkedBirth {
                 let (_, _, lost, version, time) = cut.fields();
                 let cut = TimedCut { basis: Cut::new(lost, version), system_time: Timestamp(time) };
                 ForkOrigin::SucceedsLoss {
-                    lost: DatabaseId(lost), start: LossStart::At(ForkPoint { cut, filter: None }),
+                    lost: DatabaseId(lost), start: LossStart::At(ForkPoint { cut }),
                 }
             }
         }
@@ -391,18 +371,6 @@ impl Birth {
         }
     }
 
-    /// The lineage policy this birth signs. No immutable lineage is forked or succeeded, so a fork is always mutable.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Immutable ==> (self matches Self::Created { lineage_policy, .. } && lineage_policy is Immutable),
-        self matches Self::Created { lineage_policy, .. } ==> out == lineage_policy,
-    ))]
-    pub fn lineage_policy(self) -> LineagePolicy {
-        match self {
-            Self::Created { lineage_policy, .. } => lineage_policy,
-            Self::Forked(_) => LineagePolicy::Mutable,
-        }
-    }
-
     /// The statement and the audience digest this birth signs. No later operation changes either.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.signs()))]
     pub fn terms(self) -> BirthTerms {
@@ -431,21 +399,6 @@ impl Birth {
         }
     }
 
-    /// The filter that the birth signs, which only a fork at a cut can have.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        self is Created ==> out is None,
-        self matches Birth::Forked(fork) ==> forall|origin: ForkOrigin| #[trigger] fork.comes_from(origin)
-            ==> out == (match origin.cut_at() { Some(point) => point.filter, None => None }),
-    ))]
-    pub fn filter_digest(self) -> Option<FilterDigest> {
-        match self {
-            Self::Created { .. } => None,
-            Self::Forked(fork) => match fork.point() {
-                Some(point) => point.filter,
-                None => None,
-            },
-        }
-    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

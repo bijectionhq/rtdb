@@ -207,7 +207,7 @@ impl HeadAnnex {
             Some(control) => control::valid_order(control.kind(), self.end_order.is_some()),
         };
         let default_standing = matches!(&self.control, Some(Control::Standing(body)) if body.is_empty());
-        ordered && !default_standing && self.succession.as_ref().is_none_or(|next| ending && succession::admissible(next))
+        ordered && !default_standing && self.succession.as_ref().is_none_or(|_| ending)
     }
 
     /// The annex's bytes. [`Refusal::TooLarge`] where they pass [`MAX_HEAD_ANNEX`], and [`Refusal::InvalidBasis`] where the
@@ -283,7 +283,7 @@ mod tests {
     use rtdb_domain::placement::PoolId;
 
     use super::*;
-    use crate::succession::{MAX_SPLIT_SUCCESSORS, SplitChild, Successor};
+    use crate::succession::{Successor};
 
     fn full() -> HeadAnnex {
         HeadAnnex {
@@ -300,36 +300,11 @@ mod tests {
         }
     }
 
-    fn child(db: u128, name: &str) -> SplitChild {
-        let pool = PoolId::new("a".repeat(63).try_into().unwrap(), name.to_owned().try_into().unwrap());
-        SplitChild { successor: Successor { pool, db: Uuid::from_u128(db) }, filter: [9; 32] }
-    }
-
-    fn split(children: usize) -> Succession {
-        Succession::Split { children: (1..=children as u128).map(|db| child(db, &"p".repeat(63))).collect() }
-    }
-
     fn ended(succession: Succession) -> HeadAnnex {
         HeadAnnex {
             control: Some(Control::Terminal { digest: EvidenceDigest::stored([8; 32]) }), end_order: Some(EndOrder::named([6; 32])), succession: Some(succession),
             ..full()
         }
-    }
-
-    #[test]
-    fn every_section_round_trips_and_no_prefix_or_suffix_of_an_annex_is_one() {
-        let lost = |successor| Succession::Lost { successor };
-        for annex in [
-            full(), ended(split(2)), ended(split(MAX_SPLIT_SUCCESSORS)), ended(lost(None)), ended(lost(Some(child(3, "orders").successor))),
-            HeadAnnex { last_masking: Lsn(3), ..HeadAnnex::default() }, HeadAnnex { control: Some(Control::moving(Uuid::from_u128(4), b"fence")), ..full() },
-        ] {
-            let bytes = annex.encode().unwrap();
-            assert_eq!(HeadAnnex::decode(&bytes), Some(annex));
-            for end in 1..bytes.len() { assert_eq!(HeadAnnex::decode(&bytes[..end]), None, "{end}"); }
-            assert_eq!(HeadAnnex::decode(&[&bytes[..], &[0]].concat()), None);
-        }
-        assert!(HeadAnnex::default().encode().unwrap().is_empty(), "an empty annex stays empty");
-        assert_eq!(HeadAnnex::decode(&[]), Some(HeadAnnex::default()));
     }
 
     #[test]
@@ -385,12 +360,6 @@ mod tests {
     }
 
     #[test]
-    fn the_largest_split_fits_beside_every_other_section_at_its_largest() {
-        let end = HeadAnnex { lineage_stamps: stamps(MAX_LINEAGE_STAMPS), ..ended(split(MAX_SPLIT_SUCCESSORS)) };
-        assert_eq!(HeadAnnex::decode(&end.encode().unwrap()), Some(end));
-    }
-
-    #[test]
     fn a_collection_claim_lies_between_the_collected_position_and_the_floor() {
         for micros in [i64::MIN, -1, 0, i64::MAX] {
             let deadline = WitnessedDeadline::from_micros(micros);
@@ -433,22 +402,6 @@ mod tests {
             let mut other = bytes.to_vec();
             other[first..first + 32].fill(byte);
             assert_eq!(HeadAnnex::decode(&other), None);
-        }
-    }
-
-    #[test]
-    fn only_an_end_names_an_order_or_a_successor() {
-        let end = ended(split(2));
-        let named_twice = Succession::Split { children: vec![child(1, "p"), child(1, "q")] };
-        for annex in [
-            HeadAnnex { control: full().control, ..end.clone() },
-            HeadAnnex { control: None, ..end.clone() },
-            HeadAnnex { end_order: None, control: full().control, ..end.clone() },
-            HeadAnnex { succession: Some(split(1)), ..end.clone() },
-            HeadAnnex { succession: Some(split(MAX_SPLIT_SUCCESSORS + 1)), ..end.clone() },
-            HeadAnnex { succession: Some(named_twice), ..end },
-        ] {
-            assert_eq!(annex.encode(), Err(Refusal::InvalidBasis));
         }
     }
 

@@ -718,7 +718,6 @@ entity TypedRead {
     -- Unresolved progress has no answer witness.
     -- Live row histories check the header allowance before collecting candidates for a key.
     -- Typed row seeks project retained puts directly from admitted event pages while deletes and hidden assertions retain their valid-time coverage and an erase ends the history.
-    -- Retained typed history projects held-copy sources and filtered-fork sections from the same Arrow pages that carry their original versions.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
     -- An ordered row contributes at its selected version's own key, in both temporal and atemporal sections.
     -- When resolving nominated row histories, a data page can be omitted if its authenticated system-time upper bound is strictly older than every candidate key's settling version that the page could contain.
@@ -1464,7 +1463,6 @@ entity SealedSnapshotRead {
 -- Where one slice of valid time of a row has expired and another slice lives, a follower gets no event for the expired slice, and he drops it by the expiry of its own image.
 -- The embedded engine sweeps when its host asks for it, so there the host decides how late the delete comes.
 -- Until the reader passes that version it can still hold the erased row. The marker is after the erased image, but it can be before the put or the delete that ended the image.
--- An erase and a drop of the table do take events away, a restore takes those of the versions that it undoes, and a filtered fork those of the rows that its filter leaves out.
 -- Every put of a typed feed says what became of the images that it replaced, for an ordinary, a positioned, a keyed and a sealed page, hosted or embedded.
 -- It says one of: nothing was replaced; every replaced image is shown; an erase hides one; a selected one had expired; the interest does not select one; an erase of another version put the row again, and the row and its content did not change.
 -- The statement is about the commit of the put and about no cut: a put that replaced nothing can be of a row that stood at the cursor of the page and that a later commit ended.
@@ -2768,7 +2766,6 @@ surface ReadSurface {
 -- The Exact opening tag and bytes are unchanged.
 -- The strict scan proves its completed window under the pool's signed bindings to the exact cut and original query.
 -- A resumed strict scan keeps its authenticated window and cursor on the Home line.
--- A descendant binding probe evaluates the caller's signed delegation and the member audience, catalog and labels before it reads at the member's head.
 -- The member's audience and the caller's coverage are judged before its disposal, route and head are read, so a caller who may not read the member hears the same refusal wherever the member stands.
 -- Base owner evidence joins the retained register at its certified cut with the current admitted family mask.
 -- The reader observes the examined dependency before releasing either a page or a refusal.

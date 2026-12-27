@@ -207,7 +207,6 @@ impl Reclamation<'_> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let owed = records.segments_owed_a_drop(log, &head.value).await?;
         if !history_floor_step::can_review_history(retirements_pending, meta.fork_edge().is_some())
-            || self.fork_uploads_in_flight(db).await?
             || !archive.retired(archive.evidence_bound(archive_bound, self.witnessed_lower(db).await, &owed).await?.before).await?.is_empty()
             || !root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
         {

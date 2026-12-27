@@ -171,29 +171,6 @@ fn place_selector(selector: &rtdb_value::place::Selector) -> crate::cell::v1::Se
     Selector { kind: Some(kind) }
 }
 
-/// The fork request carries exactly the filter admitted for the child's birth.
-pub fn fork_inheritance_to_wire(
-    filter: Option<&rtdb_history::fork_scope::ForkScopeFilter>,
-) -> rtdb_value::error::Result<crate::cell::v1::fork_request::Inherits> {
-    use crate::cell::v1::{ForkFilter, ForkFilterEntry, IdRange, fork_filter_entry::Ids, fork_request::Inherits, id_range::End};
-    let Some(filter) = filter else { return Ok(Inherits::EveryRow(proto::Empty {})) };
-    let entries = filter.encode_entries(|table, selector, ids| ForkFilterEntry {
-        table: Some(table_reference(table)),
-        selector: Some(place_selector(selector)),
-        ids: Some(match ids {
-            None => Ids::EveryId(proto::Empty {}),
-            Some((start, end)) => Ids::Range(IdRange {
-                start: Some(Bytes::copy_from_slice(start)),
-                end: Some(match end {
-                    Some(end) => End::Before(Bytes::copy_from_slice(end)),
-                    None => End::Unbounded(proto::Empty {}),
-                }),
-            }),
-        }),
-    })?;
-    Ok(Inherits::Filter(ForkFilter { entries }))
-}
-
 pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
     let DecodedDefinition { def, visibility, uncovered_fields } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
     match step::prepare_index_admitted(visibility.is_some(), uncovered_fields.is_empty(), wire.owner.len(), StageLease::MAX_OWNER_BYTES) {

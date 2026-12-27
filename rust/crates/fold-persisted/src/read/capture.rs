@@ -569,7 +569,7 @@ mod tests {
         let advanced = root.meta.advance(at(9))?;
         let restored = advanced.restored(crate::history::restore::Restore {
             position: 3, cap: Timestamp(100), marker_commit: Some(Timestamp(1100)), at: 10, through: 9,
-            root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            root: [9; 32], scope_change: None, previous_marker: None,
         })?;
         let write = Arc::new(stage(root.snapshot().clone(), 9)?);
         let repeated = [Arc::clone(&write), Arc::clone(&write)];
@@ -659,7 +659,7 @@ mod tests {
         let head = head.with_snapshot(snapshot);
         let undone = meta.restored(crate::history::restore::Restore {
             position: 2, cap: Timestamp(10), marker_commit: Some(Timestamp(30)), at: 4, through: 3,
-            root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            root: [9; 32], scope_change: None, previous_marker: None,
         })?;
         let before = head.clone().with_meta(Arc::new(meta.clone())).with_applied_version(Version(3));
         let restored = head.clone().with_meta(Arc::new(undone)).with_applied_version(Version(4));

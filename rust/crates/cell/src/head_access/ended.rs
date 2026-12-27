@@ -104,7 +104,7 @@ fn heir_of(end: &DatabaseEnd) -> Option<u128> {
 /// the same successor.
 fn continued_end(end: &HeadEnd, loss: Option<&LossRecord>) -> Option<DatabaseEnd> {
     match end {
-        HeadEnd::Decided(_) | HeadEnd::Split { .. } => Some(DatabaseEnd::Ended),
+        HeadEnd::Decided(_) => Some(DatabaseEnd::Ended),
         HeadEnd::Lost { successor: Some(successor) } => {
             let heir = successor.db;
             let shared = loss.filter(|loss| ended_step::names_heir(Some(heir.as_u128()), loss.successor.0.as_u128()))
@@ -255,7 +255,7 @@ impl HeadAccess {
     /// `None` where no record names a pool of the storage domain of `db`.
     pub(super) async fn read_through(&self, records: &ControlRecords, db: Db, birth: &NamedRecord) -> Result<Option<ReadThrough>> {
         if let Some(route) = records.read_route(&self.cell, db).await? { return Ok(Some(ReadThrough::Route(route.value.pool))); }
-        let reserved = birth.fork_reservation_pool.clone().or_else(|| birth.provisioned.as_ref().map(|reserved| reserved.pool.clone()));
+        let reserved = birth.provisioned.as_ref().map(|reserved| reserved.pool.clone());
         if let Some(pool) = reserved { return Ok(Some(ReadThrough::Domain(pool))); }
         let Some(loss) = records.loss_record(&self.cell, db).await? else { return Ok(None) };
         // A successor starts in the pool of the database that it continues, and a move stays in the storage domain.
@@ -363,7 +363,6 @@ async fn selected_drop(settled: &SettledHead) -> Result<Option<SelectedDrop>> {
     let envelope = log.terminal_evidence(head).await.map_err(keeper_refusal)?;
     let record = match crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, head, &envelope)?.0 {
         DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => record,
-        DropEvidence::ForkDiscard { .. } => return Ok(None),
     };
     let shown = rtdb_log::end_order::shown_order(&head.annex, &envelope).map_err(keeper_refusal)?;
     drop_of(EndedAt::of(head.version.0, head.value.recorded().0, Some(&record), 0), shown)

@@ -162,7 +162,6 @@ pub(super) struct RestoreFields {
     pub(super) at: Option<u64>,
     pub(super) through: Option<u64>,
     pub(super) root: Option<Vec<u8>>,
-    pub(super) kept: Option<Vec<u8>>,
     pub(super) scope_change: Option<Vec<u8>>,
     pub(super) previous_marker: Option<u64>,
     pub(super) marker_commit_micros: Option<i64>,
@@ -170,15 +169,15 @@ pub(super) struct RestoreFields {
 
 #[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.position == wire.position, out.cap == wire.cap, out.at == wire.at, out.through == wire.through,
-    out.root == wire.root, out.kept == wire.kept, out.scope_change == wire.scope_change,
+    out.root == wire.root, out.scope_change == wire.scope_change,
     out.previous_marker == wire.previous_marker, out.marker_commit_micros == wire.marker_commit_micros,
 ))]
 pub(super) fn restore(wire: RestoreEntry) -> RestoreFields {
     let RestoreEntry {
-        position, cap, at, through, root, kept, scope_change, previous_marker, marker_commit_micros,
+        position, cap, at, through, root, scope_change, previous_marker, marker_commit_micros,
     } = wire;
     RestoreFields {
-        position, cap, at, through, root, kept, scope_change, previous_marker, marker_commit_micros,
+        position, cap, at, through, root, scope_change, previous_marker, marker_commit_micros,
     }
 }
 

@@ -4054,62 +4054,6 @@ pub(super) mod publication_tests {
         assert_eq!(writer.flush_writer().accept_job(&request, reply).await.unwrap(), Some(Decision::Applied));
     }
 
-    /// The parent archived the first version of two rows, and the child selects one. Its root names no archived run, and its
-    /// own files hold the selected row's first version, which only the archive held.
-    #[tokio::test]
-    async fn a_filtered_fork_holds_the_archived_versions_it_selects_and_no_other() {
-        use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::{filtered_fork_rows, history::ForkFrom, whole_rows_at_cut}};
-        use rtdb_history::fork_scope::ForkScopeFilter;
-        use crate::test_support::{CHILD, typed_docs::{apply, define, put, table}};
-
-        const DAY: i64 = 86_400_000_000;
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut parent = cell.writer(DATABASE, 1).await;
-        parent.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
-        cell.at(10 * DAY);
-        apply(&mut parent, DATABASE, 6, define()).await;
-        apply(&mut parent, DATABASE, 1, put(b"left", 1, "first", None)).await;
-        apply(&mut parent, DATABASE, 2, put(b"right", 1, "first", None)).await;
-        cell.at(11 * DAY);
-        apply(&mut parent, DATABASE, 3, put(b"left", 1, "second", None)).await;
-        apply(&mut parent, DATABASE, 4, put(b"right", 1, "second", None)).await;
-        parent.flush_writer().flush().await.unwrap().unwrap();
-        cell.at(40 * DAY);
-        apply(&mut parent, DATABASE, 5, put(b"right", 1, "fresh", None)).await;
-        cell.at(40 * DAY + 120_000_000);
-        parent.flush_writer().flush().await.unwrap().unwrap();
-        archive_aged_runs_of(&cell, &mut parent, &table()).await;
-        let cut = parent.head().cut();
-        parent.flush_writer().park().await.unwrap();
-
-        let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
-        parked.forks().load_newest_root().await.unwrap();
-        assert!(parked.head().cold_archive(&table()).is_some());
-        let filter = ForkScopeFilter::family(table(), b"left").unwrap();
-        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-        let (position, time) = (cut.basis.position(), cut.system_time);
-        let places = rtdb_fold_persisted::persisted::SelectedPlaces::default();
-        let selected = filtered_fork_rows(&parked.head(), &parked.buffers(), &memory, &table(), &filter, &places, position, time).await.unwrap();
-        assert!(selected.account.closes(u64::from(selected.rows.row_count())), "each file's other rows were left out for the filter");
-        let selected = selected.rows;
-        let bare = parked.head().clone().with_meta(Arc::new(parked.head().meta.rebuilt()));
-        let without = filtered_fork_rows(&bare, &parked.buffers(), &memory, &table(), &filter, &places, position, time).await.unwrap().rows;
-        assert!(without.row_count() < selected.row_count(), "the archive alone holds the first version");
-
-        let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(position)).await.unwrap();
-        let birth = parked.forks()
-            .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-        put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-        cell.logs.observer(CHILD).create(birth.root.clone()).await.unwrap();
-
-        let child = cell.reader(CHILD).await;
-        let head = child.head();
-        assert!(head.meta.cold_index().is_empty(), "an archived run holds the other row too");
-        let held = whole_rows_at_cut(&head, &child.buffers(), &memory, &table(), head.cut().basis.position(), head.cut().system_time).await.unwrap().rows;
-        assert_eq!(held.row_count(), selected.row_count(), "every selected version once, and no other row's");
-    }
-
     /// The rows of a table leave the live index with the record of its file, so no head that a log gives holds a row in a file
     /// and live. This one is put together by hand. A rebuild still takes such a row once, because a file that held it twice
     /// could never be merged. A batch time is in a file and live until its whole group landed.
@@ -4145,45 +4089,6 @@ pub(super) mod publication_tests {
             assert!(alone >= 2, "{table}");
             assert_eq!(count(&both).await, alone, "{table}");
         }
-    }
-
-    /// The same state read for a filtered fork. Its birth file holds each version of the selected row once.
-    #[tokio::test]
-    async fn a_filtered_rebuild_takes_a_row_once_while_its_flush_is_not_absorbed() {
-        use rtdb_fold_persisted::{head::HeadState, persisted::{SelectedPlaces, filtered_fork_rows}};
-        use rtdb_history::fork_scope::ForkScopeFilter;
-        use crate::test_support::typed_docs::{apply, define, put, table};
-
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        cell.at(1_000_000);
-        apply(&mut writer, DATABASE, 6, define()).await;
-        apply(&mut writer, DATABASE, 1, put(b"left", 1, "first", None)).await;
-        apply(&mut writer, DATABASE, 2, put(b"right", 1, "first", None)).await;
-        apply(&mut writer, DATABASE, 3, put(b"left", 1, "second", None)).await;
-        let live = writer.head().live().clone();
-        writer.flush_writer().flush().await.unwrap().unwrap();
-        let flushed = writer.head();
-        assert_eq!(flushed.live().row_count(), 0);
-        let both = HeadState::from_parts(
-            flushed.catalog().as_ref().clone(), Arc::clone(&flushed.meta), live, flushed.snapshot().lineage_keys().clone(),
-        ).unwrap();
-
-        let filter = ForkScopeFilter::family(table(), b"left").unwrap();
-        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-        let cut = flushed.cut();
-        let count = async |head: &HeadState| {
-            let read = filtered_fork_rows(
-                head, &writer.buffers, &memory, &table(), &filter, &SelectedPlaces::default(), cut.basis.position(), cut.system_time,
-            ).await.unwrap();
-            let rows = read.rows.row_count();
-            assert!(read.account.closes(u64::from(rows)), "every row of the file and of the live index is accounted for");
-            rows
-        };
-        let alone = count(&flushed).await;
-        assert!(alone >= 2, "both puts of the selected row");
-        assert_eq!(count(&both).await, alone);
     }
 
     /// Unrun. An erase that names no row of an aged file makes the file older than the table's latest erase. The file leaves for the

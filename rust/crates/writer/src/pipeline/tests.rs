@@ -68,7 +68,6 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
             window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
             terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
             lost: None,
-            lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable,
             custody_edep: None,
         }.opened_birth().unwrap(),
     ).await.unwrap();
@@ -5180,7 +5179,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
     let retry = [7; 32];
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: retry, kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest: retry, 
         predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(),
         cut_time_micros: None, proof: None,
@@ -6726,7 +6725,7 @@ async fn witnessed_write_grant_advances_only_after_position_validation() {
 #[tokio::test]
 async fn a_page_between_two_restores_takes_its_time_from_its_own_incarnation() {
     use std::collections::BTreeMap;
-    use rtdb_fold_persisted::history::{DbHead, RestoreRecord};
+    use rtdb_fold_persisted::history::{DbHead, Restore};
     use rtdb_frame_evidence::certificate::{ClientState, ReadKind, Selection, SingleLogTimeWitness, verify_single_log_owner_cut};
     use rtdb_value::coord::{Cut, TimedCut};
     use rtdb_domain::{cell::CellRange};
@@ -6751,13 +6750,13 @@ async fn a_page_between_two_restores_takes_its_time_from_its_own_incarnation() {
 
     let cut = |position, system_time| TimedCut { basis: Cut::new(DATABASE.into_bytes(), position), system_time };
     let meta = DbHead::genesis(DATABASE.into_bytes()).advance(cut(19, commits[&10])).unwrap()
-        .restored(RestoreRecord {
+        .restored(Restore {
             position: 10, cap: commits[&10], marker_commit: Some(Timestamp(commits[&10].0 + 1)), at: 20, through: 19, root: [19; 32],
-            kept: None, scope_change: None, previous_marker: None,
+            scope_change: None, previous_marker: None,
         }).unwrap().advance(cut(39, commits[&30])).unwrap()
-        .restored(RestoreRecord {
+        .restored(Restore {
             position: 30, cap: commits[&30], marker_commit: Some(Timestamp(commits[&30].0 + 1)), at: 40, through: 39, root: [39; 32],
-            kept: None, scope_change: None, previous_marker: Some(20),
+            scope_change: None, previous_marker: Some(20),
         }).unwrap().advance(cut(40, commits[&31])).unwrap();
     assert!(meta.undone_restore(11).is_some());
     assert!(meta.check_not_undone(21).is_ok());

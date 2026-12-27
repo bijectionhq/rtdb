@@ -2,7 +2,7 @@
 //! whoever reaches the database it was forked from.
 
 use rtdb_history::attachment::access::AttachmentAccess;
-use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{TenantMember, TenantSelector}};
+use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{TenantMember, PrincipalIdentity}};
 
 use super::*;
 use crate::standing::TerminalDecision;
@@ -31,7 +31,7 @@ impl DatabaseEnd {
     pub fn decided(decision: &TerminalDecision, loss: Option<LossRecord>) -> Self {
         match decision {
             TerminalDecision::Dropped { .. } => Self::Dropped,
-            TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. } => Self::Ended,
+            TerminalDecision::Sealed { .. } => Self::Ended,
             TerminalDecision::Lost { successor, .. } => Self::Lost(loss.unwrap_or_else(|| LossRecord::decided(Db(*successor), None))),
         }
     }
@@ -66,7 +66,7 @@ impl EndedAt {
     pub fn of(head_version: u64, position: u64, drop: Option<&DropRecord>, recorded_at_millis: i64) -> Self {
         let kept = ended_step::kept_drop(drop.map(|drop| DropFacts {
             unreadable_by: drop.unreadable_by_micros, admitted_at: drop.admitted_at_micros,
-            ordered: match drop.basis { DropBasis::Ordered(_) => true, DropBasis::Family { .. } | DropBasis::Unbound => false },
+            ordered: match drop.basis { DropBasis::Ordered(_) => true, DropBasis::Unbound => false },
         }));
         Self {
             head_version, position, recorded_at_millis,
@@ -131,7 +131,7 @@ impl EndedAccess {
             EndedAudience::Open => admits(Admission::Everyone, None),
             EndedAudience::Closed => admits(Admission::NoOne, None),
             EndedAudience::Members(members) => admits(Admission::Listed, member.map(|member|
-                TenantSelector::from_member(realm, member).is_some_and(|member| members.contains(&member_digest(db, &member))))),
+                PrincipalIdentity::from_member(realm, member).is_some_and(|member| members.contains(&member_digest(db, &member))))),
         }
     }
 }
@@ -180,12 +180,12 @@ fn birth_key_digest(db: Db, birth_key: &[u8]) -> [u8; 32] {
 }
 
 /// Every part has its length before it, so no two members run together.
-fn member_digest(db: Db, member: &TenantSelector) -> [u8; 32] {
+fn member_digest(db: Db, member: &PrincipalIdentity) -> [u8; 32] {
     let (form, parts): (MemberForm, [&[u8]; 3]) = match member {
-        TenantSelector::Local { realm, subject, incarnation } =>
+        PrincipalIdentity::Local { realm, subject, incarnation } =>
             (MemberForm::Local, [realm.as_str().as_bytes(), subject.as_bytes(), incarnation.as_bytes().as_slice()]),
-        TenantSelector::Oidc { issuer, subject } => (MemberForm::Oidc, [issuer.as_bytes(), subject.as_bytes(), b"".as_slice()]),
-        TenantSelector::CapabilityKey { cell, key_digest } =>
+        PrincipalIdentity::Oidc { issuer, subject } => (MemberForm::Oidc, [issuer.as_bytes(), subject.as_bytes(), b"".as_slice()]),
+        PrincipalIdentity::CapabilityKey { cell, key_digest } =>
             (MemberForm::CapabilityKey, [cell.as_str().as_bytes(), key_digest.as_slice(), b"".as_slice()]),
     };
     let mut digest = Sha256::new();
@@ -307,8 +307,8 @@ mod tests {
             ..NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap())
         };
         let at = EndedAt { head_version: 4, position: 9, unreadable_by_micros: Some(70), recorded_at_millis: 80, ..EndedAt::default() };
-        let selector = |subject: &str| TenantSelector::Oidc { issuer: "https://login.example".into(), subject: subject.into() };
-        let audience = rtdb_domain::tenant::TenantSelectors::provision(selector("ada"), None).unwrap();
+        let selector = |subject: &str| PrincipalIdentity::Oidc { issuer: "https://login.example".into(), subject: subject.into() };
+        let audience = rtdb_domain::tenant::DatabaseAudience::provision(selector("ada"), None).unwrap();
         let realm = CellName::try_from("c1".to_owned()).unwrap();
         let admitted = AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(audience, Default::default()));
         let access = EndedAccess::of(db, &Pool::new("p1"), &admitted);

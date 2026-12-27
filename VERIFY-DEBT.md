@@ -12003,3 +12003,11 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(cell): isolate keeper feed subscriptions and replay (unverified)
   Run `cargo test --locked -p rtdb-pool-feed`, `cargo test --locked -p rtdb-cell-custody owner_feed`, and `cargo test --locked -p rtdb-adapter-services pool_watch`.
   Verify the Following TLA export, cursor and page proofs, and the pool-feed shell.
+- `refactor(lifecycle): retire filtered fork publication and reservation stock (unverified)`
+  Run `dev/check-static.sh` and `python3 verification/verify_queue.py --since 7dd34d6ddf6981c89152b4f671392b3444a0f25a`.
+  Run `cargo test --locked -p rtdb-adapter-api --features grpc admin_declares_only_whole_database_operations`, `cargo test --locked -p rtdb-history an_ordinary_child_opens_its_own_log_above_the_versions_it_inherits`, `cargo test --locked -p rtdb-cell fork`, `cargo test --locked -p rtdb-writer fork`, `cargo test --locked -p rtdb-typed-memory family`, `cargo test --locked -p rtdb-lineage child` and `cargo test --locked -p rtdb-erasure disposal`.
+  Regenerate the protobuf bindings and verification inventories, remove retired proof targets, and qualify the hand-edited lockfile, status codecs, storage formats, Verus and Lean obligations against the final tree.
+  Exercise authenticated creation, fork retry after a lost reply, divergent writes, suspension, restore and resume, restart and regional recovery.
+  Delete the parent while a child still reads its pinned snapshot, then delete the child and verify final collection and key retirement.
+  Verify census snapshot round trips, parent index coverage and pool admission for all database births.
+  All execution was deferred by the implementation-only instruction.

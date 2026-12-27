@@ -16,13 +16,11 @@ pub(super) enum CellCall {
     Heads,
     SealsAfter,
     RestoreChain,
-    ForkFilterOpening,
     ServingScope,
     WriterContinuation,
     DatabaseEnd,
     ConfirmScopes,
     ReadSuspension,
-    ListForks,
 }
 
 /// Who a call is for.
@@ -61,10 +59,10 @@ verus! {
 
 pub(super) open spec fn audience(call: CellCall) -> OpenTo {
     match call {
-        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
+        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain
  | CellCall::ServingScope
         | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,
-        CellCall::ReadSuspension | CellCall::ListForks => OpenTo::Lifecycle,
+        CellCall::ReadSuspension => OpenTo::Lifecycle,
     }
 }
 
@@ -73,10 +71,10 @@ pub(super) open spec fn audience(call: CellCall) -> OpenTo {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == audience(call)))]
 pub(super) fn open_to(call: CellCall) -> OpenTo {
     match call {
-        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
+        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain
  | CellCall::ServingScope
         | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,
-        CellCall::ReadSuspension | CellCall::ListForks => OpenTo::Lifecycle,
+        CellCall::ReadSuspension => OpenTo::Lifecycle,
     }
 }
 
@@ -88,9 +86,9 @@ pub(super) fn open_to(call: CellCall) -> OpenTo {
 pub(super) fn carriage(call: CellCall) -> Carriage {
     match call {
         CellCall::WatchSession => Carriage::Watch,
-        CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
+        CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain
  | CellCall::ServingScope | CellCall::WriterContinuation
-        | CellCall::DatabaseEnd | CellCall::ConfirmScopes | CellCall::ReadSuspension | CellCall::ListForks => Carriage::Ordinary,
+        | CellCall::DatabaseEnd | CellCall::ConfirmScopes | CellCall::ReadSuspension => Carriage::Ordinary,
     }
 }
 

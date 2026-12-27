@@ -67,7 +67,7 @@ impl Fixture {
 
     pub(in crate::lifecycle) fn realm(&self) -> CellName { CellName::try_from("c1".to_owned()).unwrap() }
 
-    pub(in crate::lifecycle) fn actor(&self, key_digest: [u8; 32]) -> TenantSelector { TenantSelector::CapabilityKey { cell: self.realm(), key_digest } }
+    pub(in crate::lifecycle) fn actor(&self, key_digest: [u8; 32]) -> PrincipalIdentity { PrincipalIdentity::CapabilityKey { cell: self.realm(), key_digest } }
 
     pub(in crate::lifecycle) fn proof(&self, holder: [u8; 32], coverage: Coverage, access: Access, lives_micros: i64) -> CallerProof {
         let leaf = DatabaseClaims {
@@ -87,7 +87,7 @@ impl Fixture {
         }
     }
 
-    async fn judge(&self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &TenantSelectors, proof: &CallerProof) -> Result<PoolCeiling> {
+    async fn judge(&self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &DatabaseAudience, proof: &CallerProof) -> Result<PoolCeiling> {
         self.desk.require_placed_caller(order, key, audience, proof, self.judge_of(&self.pool)).await
     }
 
@@ -98,7 +98,7 @@ impl Fixture {
         }
     }
 
-    pub(in crate::lifecycle) fn audience(&self) -> TenantSelectors { TenantSelectors::provision(self.actor(HOLDER), None).unwrap() }
+    pub(in crate::lifecycle) fn audience(&self) -> DatabaseAudience { DatabaseAudience::provision(self.actor(HOLDER), None).unwrap() }
 }
 
 pub(in crate::lifecycle) fn over(database: Db, birth_key: &[u8]) -> Coverage {
@@ -119,7 +119,7 @@ async fn a_node_orders_a_birth_only_as_the_holder_of_a_live_chain_that_admits_it
     assert!(fixture.judge(create, &fixture.order(other), &audience, &live).await.is_err());
     let renamed = CallerProof { actor: fixture.actor(other), ..live.clone() };
     assert!(fixture.judge(create, &fixture.order(other), &audience, &renamed).await.is_err());
-    let foreign = TenantSelectors::provision(fixture.actor(other), None).unwrap();
+    let foreign = DatabaseAudience::provision(fixture.actor(other), None).unwrap();
     assert!(fixture.judge(create, &order, &foreign, &live).await.is_err());
 
     let refused = [
@@ -149,46 +149,6 @@ async fn a_revoked_caller_orders_nothing() {
 }
 
 #[tokio::test]
-async fn a_chain_attaches_only_the_callers_own_fork_of_a_database_it_covers_and_hears_of_no_other_child() {
-    let fixture = Fixture::new().await;
-    let (audience, order) = (fixture.audience(), fixture.order(HOLDER));
-    let (parent, child) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
-    let birth = |fork_source| NamedRecord {
-        feed_key: vec![7], fork_source, fork_reservation_pool: Some(fixture.pool.clone()),
-        ..NamedRecord::new(Uuid::from_u128(77).to_string(), BirthStatement::new([0x5a; 32]).unwrap())
-    };
-    let records = fixture.desk.records();
-    let attach = PlacedOrder::Attach { child, name: None };
-    let own = fixture.proof(HOLDER, over(parent, &[7]), Access::RECOVER, 60_000_000);
-    let foreign = fixture.proof(HOLDER, over(Db(Uuid::from_u128(3)), &[7]), Access::RECOVER, 60_000_000);
-    let wide = fixture.proof(HOLDER, Coverage::Cell, Access::RECOVER, 60_000_000);
-    let elsewhere = fixture.proof(HOLDER, Coverage::KeyRanges {
-        ranges: vec![KeyRange::bounded(vec![1], vec![2]).unwrap()],
-    }, Access::RECOVER, 60_000_000);
-    let hears_of_no_child = async || {
-        for proof in [&own, &foreign, &wide, &elsewhere] {
-            let refused = fixture.judge(attach, &order, &audience, proof).await.unwrap_err();
-            assert_eq!(refused.code, rtdb_cell_registers::errors::FORK_RESERVATION_MISSING);
-        }
-    };
-    hears_of_no_child().await;
-    let source = ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } };
-    records.create_named(fixture.desk.cell(), child, &birth(Some(source))).await.unwrap();
-    // The child is there, and another reservation forked it.
-    hears_of_no_child().await;
-    records.begin_receipt(&fixture.pool, &order, &ReceiptRecord {
-        request_fingerprint: [1; 32], planned: Some(child), fork_expires_at: None, drop_plan: None, loss_plan: None,
-        brought_by: None, ordered_again: false, outcome: None, issued_at_millis: order.issued_at_millis,
-    }).await.unwrap().unwrap();
-    for proof in [&own, &wide] {
-        fixture.judge(attach, &order, &audience, proof).await.unwrap();
-    }
-    // The caller's own child, under a grant that does not cover the parent.
-    let uncovered = fixture.judge(attach, &order, &audience, &foreign).await.unwrap_err();
-    assert_eq!(uncovered.code, not_admitted().code);
-}
-
-#[tokio::test]
 async fn the_receipt_of_a_placed_order_names_the_node_that_first_brought_it() {
     let fixture = Fixture::new().await;
     let order = fixture.order(HOLDER);
@@ -196,7 +156,7 @@ async fn the_receipt_of_a_placed_order_names_the_node_that_first_brought_it() {
     let placed = |node: &str| fixture.desk.admit_placed(&caller, &order, order.issued_at_millis, LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: true },
         name: DatabaseName::parse("orders").unwrap(), pool: fixture.pool.clone(), history_window: None, planned: DATABASE,
-        lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, statement: BirthStatement::new([0x5a; 32]).unwrap(),
+        statement: BirthStatement::new([0x5a; 32]).unwrap(),
         custody_edep: None, audience: fixture.audience(),
         ceilings: Default::default(),
     }, NodeId::new(node));

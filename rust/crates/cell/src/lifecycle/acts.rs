@@ -16,8 +16,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
-use rtdb_history::fork_scope::ForkScopeFilter;
-use rtdb_history::{lineage::{BirthTerms, ForkPurpose}, succession::Succession};
+use rtdb_history::{lineage::{BirthTerms}, succession::Succession};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{AfterApply, Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
@@ -26,7 +25,7 @@ use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::records::{
-    ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
+    ControlRecords, DropRecord, LifecycleOutcome,
     AdmittedRestore, MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, RestoreStatement,
     SuspensionOrder, TerminalSealEvidenceRecord,
 };
@@ -151,7 +150,6 @@ pub enum SealOp {
         target_time: Option<i64>,
         admitted: AdmittedRestore,
         retry_digest: [u8; 32],
-        kept: Option<KeptCopy>,
         custody_edep: Option<u64>,
         source: Rebuildable,
     },
@@ -173,7 +171,6 @@ pub enum SealOp {
 pub enum DropEvidence {
     Named { name: DatabaseName, record: DropRecord, scope: crate::lifecycle::desk::DropScope },
     Unbound { record: DropRecord },
-    ForkDiscard { order: ForkDiscard, target: Box<ForkDiscardTarget> },
 }
 
 /// The writer an act on the writer runs on: the one serving `db` here, or one seated only for the act and parked
@@ -184,42 +181,6 @@ pub enum WriterSeat {
     Transient,
 }
 
-/// A two-phase fork preparation: signed parent cut evidence, optional key-range filter, birth feed key,
-/// child history window and reservation expiry (Pass C §3.2).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PreparedFork {
-    /// Identifies the authenticated order that owns this child, even after its receipt expires.
-    pub retry_digest: [u8; 32],
-    /// What a discard must name, independent of the issuing principal.
-    pub reservation: [u8; 32],
-    pub custody_edep: Option<u64>,
-    pub parent: Db,
-    pub cut: TerminalCut,
-    pub evidence: Vec<u8>,
-    pub filter: Option<ForkScopeFilter>,
-    pub feed_key: Vec<u8>,
-    /// What the child is born with. Attach later binds only an audience with this digest.
-    pub admitted: rtdb_history::lineage::AdmittedTerms,
-    /// The seed of the salt under which the child's birth signs that digest.
-    pub seed: rtdb_history::lineage::AudienceSeed,
-    /// The window the child was asked to keep. `None` keeps its parent's.
-    pub window: Option<Duration>,
-    pub expires_at: rtdb_store::register::Millis,
-    pub purpose: ForkPurpose,
-}
-
-impl PreparedFork {
-    /// What the child's birth signs.
-    pub fn terms(&self) -> rtdb_history::lineage::BirthTerms { self.admitted.signed(self.seed.salt()) }
-}
-
-/// The fork that keeps the state that a restore undoes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeptCopy {
-    pub database: Db,
-    /// The version of the parent that it was forked at.
-    pub through: Version,
-}
 
 /// The recorded head that a restore is judged over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,10 +198,6 @@ pub struct RestoreOrder {
     pub target: TerminalCut,
     pub statement: RestoreStatement,
     pub sender: SuspensionParty,
-    /// The name and the id of the fork that keeps the undone head.
-    pub keep_as: Option<(DatabaseName, Db)>,
-    /// The window that fork was asked to keep. `None` keeps the one of the restored database.
-    pub window: Option<Duration>,
     /// Names the order, not only what it asks: two orders for the same cut are two restores.
     pub retry_digest: [u8; 32],
     pub custody_edep: Option<u64>,
@@ -250,13 +207,11 @@ pub struct RestoreOrder {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its lineage policy.
-    Created { founder: rtdb_cell_registers::records::OpenedFounder, window: Duration, lineage_policy: rtdb_history::lineage::LineagePolicy, custody_edep: Option<u64> },
-    /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
+    Created { founder: rtdb_cell_registers::records::OpenedFounder, window: Duration, custody_edep: Option<u64> },
+    /// A child of `parent` at its `cut_position`.
     /// It keeps `window`, or its parent's where none was asked.
-    /// `kept_by` is the restore whose undone head the child keeps. It alone may copy the suspended database it restores.
     Forked {
-        parent: Rebuildable, cut_position: u64, filter: Option<ForkScopeFilter>, window: Option<Duration>, custody_edep: Option<u64>,
-        kept_by: Option<AdmittedRestore>,
+        parent: Rebuildable, cut_position: u64, window: Option<Duration>, custody_edep: Option<u64>,
     },
     /// The successor of a database declared lost under `evidence`, inheriting its newest durable root.
     LossSuccessor { lost: Rebuildable, evidence: LossEvidence, window: Duration, custody_edep: Option<u64> },
@@ -309,13 +264,6 @@ pub struct LossOrder {
     pub born: Born,
 }
 
-/// Birth evidence for an occupied fork that is being discarded.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum VerifiedDiscardBirth {
-    Sealed(Vec<u8>),
-    Unsealed { root_lsn: Lsn },
-}
-
 /// Record writes executed after the seal confirms and before the exact report lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PostSealRecord {
@@ -345,7 +293,6 @@ fn drop_projections(db: Db, evidence: DropEvidence) -> Vec<PostSealRecord> {
             PostSealRecord::Name(NameWrite::Drop { name, db }),
         ],
         DropEvidence::Unbound { record } => vec![PostSealRecord::DropEvidence(record)],
-        DropEvidence::ForkDiscard { .. } => Vec::new(),
     }
 }
 
@@ -461,13 +408,6 @@ pub trait HeadAuthority: Send + Sync {
     /// Births `db` (`Heads::birth` → `Sealed`) under a birth that signs `terms`; create-only, so a retry answers the birth
     /// that stands.
     async fn birth(&self, db: Db, plan: BirthPlan, terms: BirthTerms, admission: BirthAdmission) -> Result<Born>;
-    /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
-    /// evidence and time, arms fork expiry and stages the child's `Sealed{ForkRoot}` without binding a name. `record` writes the
-    /// child's birth record. It is awaited once the timer stands and the parent admits the fork, and before anything of the
-    /// child is in storage.
-    async fn prepare_fork(
-        &self, child: Db, parent: Rebuildable, fork: PreparedFork, record: futures::future::BoxFuture<'_, Result<()>>,
-    ) -> Result<Born>;
     /// Whether no fork exists under `child` and none ever will: its lineage register spent the id, or its create-only head
     /// slot holds an unborn fence or a drop. Each of them lasts. It writes nothing.
     async fn fork_id_spent(&self, child: Db) -> Result<bool>;
@@ -501,17 +441,11 @@ pub trait HeadAuthority: Send + Sync {
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
     /// The erases of dropped relatives that `db` never got, as their disposals flagged them on it. Wakes nothing.
     async fn lost_erases(&self, db: Db) -> Result<LostErases>;
-    /// The databases born of `db`, and the attempts to bear one, as its lineage register tells them. Wakes nothing.
-    async fn recorded_forks(&self, _db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
-        Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "These heads have no lineage register"))
-    }
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
     /// The head an act on `db` starts from. While a restore is pending that is its parked base, and the act ends the
     /// restore before it writes ([`Self::settle_standing_restore`]). Without one it is [`Self::head_view`].
     async fn basis_view(&self, db: Db) -> Result<Option<HeadView>>;
-    /// Reopens an already admitted prepared-fork attachment during its own adoption.
-    async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>>;
     /// The signed birth `child`'s head carries, once it has one.
     /// Checks the original Exact batch at the physical position obtained from the parent's version map.
     async fn verify_fork_log_cut(&self, parent: Db, cut: TerminalCut, seal: &[u8]) -> Result<()>;
@@ -539,21 +473,12 @@ pub trait HeadAuthority: Send + Sync {
         expected_version: u64,
     ) -> Result<u64>;
     /// Verifies terminal evidence and returns the exact Sealed head version it is prepared against,
-    /// parking a held writer first if necessary. A split is verified over the parked head alone, whose recorded position
-    /// can be past the cut of its children.
     async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64>;
     /// The exact seal of the batch holding the final cut of `evidence`, which the receipt of the End carries to its caller.
-    /// A split whose seal is not found is refused, because no later call can add it.
     async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<KeptSeal>>;
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`,
     /// if storage already recorded that restore for `db`.
-    async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>>;
-    /// Checks the occupied child's birth against the discard request and returns its signed birth
-    /// or the authenticated physical position where the unsealed child inherited its root.
-    async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth>;
-    /// Retires an unborn reserved child, answering either the keepers' fence receipt bytes or `Occupied`
-    /// when a head already exists for `child`.
-    async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome>;
+    async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<RestoreReceipt>>;
     /// Durably fences an abandoned unborn birth via `retire_unborn`, or reports `Occupied` if a head already exists.
     async fn retire_abandoned_unborn(&self, db: Db) -> Result<AbandonedUnborn>;
     /// Arms a durable `DueKind::Unbound` timer before a birth begins, paced by keeper time.
@@ -639,9 +564,7 @@ mod bind_run;
 mod birth;
 mod clear_run;
 mod create_run;
-mod discard_run;
 mod drop_run;
-mod expire_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod loss_run;
 mod movement;

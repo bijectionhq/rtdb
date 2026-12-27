@@ -1,16 +1,13 @@
-//! The census register a database head composes in its host registers (Pass B §3.4, TB-37; DEVIATIONS 1 and 2): a
-//! filtered fork's birth census and the persisted census pages that hold the rows. The totals are the entry's index fold's:
-//! the [`crate::history::IndexHead`] owns the live rows ([`super::LiveRows`]).
+//! The host census register owns persisted census pages. The index head owns the live rows.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use prost::Message;
 use rtdb_history::{Register, Section, SectionFamily};
 use rtdb_value::schema::{Framed, Schema, SchemaId};
-use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
-use super::{Aggregate, FilteredBirthCensus, Totals, census_step};
+use super::{Aggregate, Totals, census_step};
 use crate::{
     history::IndexHead,
     proto,
@@ -26,29 +23,12 @@ use register_step::{EntryStart, StoredTotals};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CensusHostRegister {
-    pub(crate) filtered_birth: Option<Arc<FilteredBirthCensus>>,
     pub(crate) persisted: Vec<PersistedCensus>,
 }
 
 impl CensusHostRegister {
-    pub fn filtered_birth(&self) -> Option<&FilteredBirthCensus> { self.filtered_birth.as_deref() }
-
     /// The persisted census pages that hold the rows, one per shard.
     pub fn persisted(&self) -> &[PersistedCensus] { &self.persisted }
-
-    /// This register with a filtered fork's birth census.
-    pub fn with_filtered_birth(mut self, census: FilteredBirthCensus) -> Self {
-        self.filtered_birth = Some(Arc::new(census));
-        self
-    }
-
-    /// Drops the totals of a filtered birth below `floor`, which no read at or above it needs.
-    /// The birth's position stays: the version line of the fork starts after it.
-    pub(crate) fn forget_below(&mut self, floor: Timestamp) {
-        if let Some(birth) = self.filtered_birth.as_mut().filter(|birth| birth.time < floor) {
-            Arc::make_mut(birth).aggregate = Aggregate::default();
-        }
-    }
 }
 
 impl Register<IndexHead> for CensusHostRegister {
@@ -58,7 +38,7 @@ impl Register<IndexHead> for CensusHostRegister {
     fn fold(&self, section: &Section, _: &IndexHead) -> Result<Self> {
         match SectionFamily::of(section.family()) {
             Some(SectionFamily::CensusSnapshot) => {
-                Ok(Self { filtered_birth: self.filtered_birth.clone(), persisted: section.decode::<CensusSnapshot>()?.entries })
+                Ok(Self { persisted: section.decode::<CensusSnapshot>()?.entries })
             }
             _ => Err(Anomaly::from_code(
                 crate::errors::INVALID_FOLD, format!("The census register does not claim {}", section.family()),
@@ -77,11 +57,6 @@ impl Schema for CensusHostRegister {
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::CensusFoldSnapshot {
-            filtered_birth: self.filtered_birth.as_deref().map(|birth| proto::FilteredBirthCensusEntry {
-                position: Some(birth.position),
-                time: Some(birth.time.0),
-                aggregate: Some(aggregate_to_proto(&birth.aggregate)),
-            }),
             persisted: persisted_to_proto(&self.persisted)?,
         }.encode_to_vec())
     }
@@ -90,20 +65,9 @@ impl Schema for CensusHostRegister {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::CensusFoldSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?;
         Ok(Self {
-            filtered_birth: snapshot.filtered_birth.map(birth_from_proto).transpose()?.map(Arc::new),
             persisted: persisted_from_proto(snapshot.persisted)?,
         })
     }
-}
-
-fn birth_from_proto(birth: proto::FilteredBirthCensusEntry) -> Result<FilteredBirthCensus> {
-    let (position, time) = match register_step::entry_start(birth.position, birth.time) {
-        EntryStart::At { position, time } => (position, Timestamp(time)),
-        EntryStart::NoPosition => return Err(invalid("A birth census requires its position")),
-        EntryStart::NoTime => return Err(invalid("A birth census requires its time")),
-    };
-    let aggregate = aggregate_from_proto(birth.aggregate.ok_or_else(|| invalid("A birth census requires its aggregate"))?)?;
-    Ok(FilteredBirthCensus { position, time, aggregate })
 }
 
 pub(super) fn aggregate_to_proto(aggregate: &Aggregate) -> proto::CensusAggregate {
@@ -155,13 +119,9 @@ mod tests {
         Aggregate { tables: BTreeMap::from([(Iid([1; 16]), totals)]) }
     }
 
-    fn born() -> CensusHostRegister {
-        CensusHostRegister::default().with_filtered_birth(FilteredBirthCensus { position: 3, time: Timestamp(50), aggregate: one_row() })
-    }
-
     #[test]
-    fn a_census_register_round_trips_its_protobuf_snapshot_with_birth_and_pages() {
-        let register = CensusHostRegister { persisted: vec![PersistedCensus { shard: HOME_OWNER, digest: [9; 32] }], ..born() };
+    fn a_census_register_round_trips_its_persisted_pages() {
+        let register = CensusHostRegister { persisted: vec![PersistedCensus { shard: HOME_OWNER, digest: [9; 32] }] };
         assert_eq!(CensusHostRegister::try_decode(&register.encode().unwrap()).unwrap(), register);
     }
 
@@ -186,15 +146,5 @@ mod tests {
         ] {
             assert!(aggregate_from_proto(refused).is_err());
         }
-    }
-
-    #[test]
-    fn a_birth_census_below_the_floor_keeps_its_position_and_loses_its_totals() {
-        let mut register = born();
-        register.forget_below(Timestamp(50));
-        assert_eq!(register, born());
-        register.forget_below(Timestamp(51));
-        let birth = register.filtered_birth().unwrap();
-        assert_eq!((birth.position, &birth.aggregate), (3, &Aggregate::default()));
     }
 }

@@ -51,16 +51,6 @@ pub(super) fn poll_complete(committed: u64, applied: u64, timed_out: bool) -> bo
     committed > applied || timed_out
 }
 
-/// An unfiltered birth cannot acquire a filter during sealing, or vice versa.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stated == derived))]
-pub(super) fn filter_matches(stated: Option<[u8; 32]>, derived: Option<[u8; 32]>) -> bool {
-    match (stated, derived) {
-        (None, None) => true,
-        (Some(left), Some(right)) => left == right,
-        (Some(_), None) | (None, Some(_)) => false,
-    }
-}
-
 /// A punctured predecessor advances exactly to the successor base, without wrapping.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> end < u64::MAX,
@@ -72,7 +62,7 @@ pub(super) fn puncture_floor(end: u64) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{filter_matches, puncture_floor};
+    use super::puncture_floor;
 
     #[test]
     fn puncture_advances_only_to_a_representable_successor() {
@@ -81,13 +71,4 @@ mod tests {
         assert_eq!(puncture_floor(u64::MAX), None);
     }
 
-    #[test]
-    fn sealing_preserves_filter_presence_and_contents() {
-        let digest = Some([5; 32]);
-        assert!(filter_matches(None, None));
-        assert!(filter_matches(digest, digest));
-        assert!(!filter_matches(digest, Some([6; 32])));
-        assert!(!filter_matches(digest, None));
-        assert!(!filter_matches(None, digest));
-    }
 }

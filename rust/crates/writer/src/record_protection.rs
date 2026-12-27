@@ -1,6 +1,5 @@
 use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_fold_persisted::durable_roots::staged_selection::StagedSelection;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -49,64 +48,6 @@ impl DomainRecordKeys {
         }
     }
 
-    /// Stages `filter` for the fork child `database` born on `fork`, under the parent's fork family.
-    pub(crate) async fn stage_fork_filter(
-        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: &rtdb_history::fork_scope::ForkScopeFilter,
-    ) -> Result<([u8; 32], Bytes)> {
-        let founder = birth_records::lineage_of(self.store.as_ref(), fork.parent).await?;
-        self.log_record_keys(database, founder).stage_fork_filter(birth_address(fork)?, filter).await
-    }
-
-    /// The staged filter `fork` records for its filtered child `database`, checked against its digest; `None` when the
-    /// fork filters no child of that id or the staged ciphertext no longer opens.
-    pub async fn open_staged_fork_filter(
-        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
-    ) -> Result<Option<rtdb_history::lineage::ForkBirthProof>> {
-        let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
-        let founder = birth_records::lineage_of(self.store.as_ref(), database).await?;
-        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(birth_address(fork)?, &image.sealed_filter).await?;
-        let Some(opening) = opening else { return Ok(None); };
-        let checked = opening.verifies(image.filter_digest.into());
-        let opening = record_protection_step::checked_opening(opening, checked)?.ok_or_else(rtdb_log::seal_pack::malformed)?;
-        Ok(Some(opening))
-    }
-
-    /// Destroys the key of the birth record of `database` with the staged filter that `fork` keeps, which is sealed under the
-    /// same key. The birth root keeps that ciphertext for the life of the database, so without this it could still be opened
-    /// after the segment of the birth record was dropped without a keeper to read the record from.
-    pub(crate) async fn puncture_staged_filter(
-        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
-    ) -> Result<()> {
-        let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(()); };
-        let founder = birth_records::lineage_of(self.store.as_ref(), database).await?;
-        StagedSelection { keys: self.log_record_keys(database, founder), address: birth_address(fork)?, sealed: image.sealed_filter.clone() }
-            .destroy().await
-    }
-
-    /// The fork filter the birth record of `log`'s database carries, opened from its checked ciphertext; `None` for a
-    /// database born unfiltered.
-    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_history::lineage::ForkBirthProof>> {
-        let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
-        let database = log.database();
-        let founder = birth_records::lineage_of(self.store.as_ref(), database).await?;
-        let protection = LogRecordProtection {
-            keys: self.log_record_keys(database, founder),
-            incidents: Arc::clone(&self.incidents),
-            store: Arc::clone(&self.store),
-        };
-        let at = birth.witness.genesis.base;
-        let frame = &birth.frame.opening;
-        let Some((_, rtdb_tx::log_entry::OpenedBody::Forked { opening, .. }, _)) =
-            protection.open_payload(at, frame, &frame.commitment()?, &ciphertext, OpeningPurpose::Read).await?
-        else { return Ok(None); };
-        Ok(opening)
-    }
-}
-
-/// Where the birth record of a child born on `fork` is sealed: at the version after the root's, also where the log position
-/// is another. Its filter is staged under the same unit, so the puncture of the record erases both.
-fn birth_address(fork: &rtdb_fold_persisted::durable_roots::ForkRoot) -> Result<FrameAddress> {
-    fork.birth_address()
 }
 
 pub struct LogRecordProtection {
@@ -129,7 +70,6 @@ impl LogRecordProtection {
         let (epoch, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), &opening.header, at)?;
         let checked = rtdb_tx::log_entry::agrees_with_header(
             self.keys.database(), at.0, epoch, &body, &opening.header, purpose,
-            || payload.fork_filter_salt(),
             |fields| payload.restore_digest(fields),
         );
         let (payload, body) = record_protection_step::checked_opening((payload, body), checked)?.ok_or_else(invalid_opening)?;
@@ -141,17 +81,9 @@ impl LogRecordProtection {
         Ok(Some((payload, body, restored_opening)))
     }
 
-    /// Seals `plain` at `address`. The record of a filtered birth goes under the key that its staged filter already has.
-    async fn seal_payload(&self, address: FrameAddress, header: &SealHeader<'_>, plain: &[u8]) -> Result<(RecordPayload, Bytes)> {
-        let (payload, sealed) = match &header {
-            SealHeader::Genesis { filter: Some((filter, staged)), .. } =>
-                self.keys.seal_fork_birth(address, filter, staged, plain).await?,
-            SealHeader::Genesis { filter: None, .. } | SealHeader::Continuing(_) | SealHeader::Restored { .. } => {
-                let payload = self.keys.payload(plain)?;
-                let sealed = self.keys.seal(address, &payload).await?;
-                (payload, sealed)
-            }
-        };
+    async fn seal_payload(&self, address: FrameAddress, plain: &[u8]) -> Result<(RecordPayload, Bytes)> {
+        let payload = self.keys.payload(plain)?;
+        let sealed = self.keys.seal(address, &payload).await?;
         Ok((payload, sealed))
     }
 }
@@ -180,13 +112,10 @@ impl RecordProtection for LogRecordProtection {
     async fn seal(
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
-        let (payload, sealed) = self.seal_payload(address, &header, plain).await?;
+        let (payload, sealed) = self.seal_payload(address, plain).await?;
         let digest = payload.digest();
         let (header, restore_opening) = match header {
-            SealHeader::Genesis { filter, encode } => {
-                let derived = filter.map(|(filter, _)| payload.fork_filter_digest(filter)).transpose()?.map(Into::into);
-                (encode(digest, derived)?, None)
-            }
+            SealHeader::Genesis { encode } => (encode(digest)?, None),
             SealHeader::Continuing(encode) => (encode(digest)?, None),
             SealHeader::Restored { fields, encode } => {
                 if !record_protection_step::marker_fits(fields.marker_position.0, fields.marker_version.0, at.0, address.stream, address.version.0) {
@@ -319,7 +248,7 @@ mod tests {
                 position: Version(2),
                 at: PosLsn(4),
                 root: [7; 32],
-                kept: None,
+
                 scope_change: None,
                 previous_marker: None,
             }).unwrap(),

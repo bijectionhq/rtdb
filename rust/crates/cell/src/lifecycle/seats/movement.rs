@@ -487,7 +487,7 @@ impl Seats {
                     &self.registers, &self.cell, &selected,
                 ).await?;
                 let version = next_u64(adopted.head.version.0, || log_error(Refusal::Exhausted))?;
-                let standing = Self::moved_standing(guard, fence, version)?;
+                let standing = Self::moved_standing(fence, version)?;
                 selected.check().await?;
                 Told::Cleared(ReleasedHead { standing: standing.encode()?, adopted, id })
             }
@@ -503,15 +503,9 @@ impl Seats {
         })
     }
 
-    fn moved_standing(guard: &MoveGuard<'_>, fence: MoveFence, version: u64) -> Result<Standing> {
-        let mut standing = fence.standing.step(rtdb_cell_registers::standing::StandingEvent::PoolMove { next_head_version: version })
-            .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
-        // Only an attach moves a prepared fork, and its route stands by now. No other write passes the Move, so this
-        // one publishes the fork.
-        if matches!(guard.authority(), rtdb_cell_registers::records::MoveAuthority::PreparedFork(_)) {
-            standing = standing.bound();
-        }
-        Ok(standing)
+    fn moved_standing(fence: MoveFence, version: u64) -> Result<Standing> {
+        fence.standing.step(rtdb_cell_registers::standing::StandingEvent::PoolMove { next_head_version: version })
+            .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)
     }
 
     async fn retiring_move_gone(guard: &MoveGuard<'_>, destination: &DatabaseLog) -> Result<bool> {

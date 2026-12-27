@@ -6,12 +6,11 @@ use sha2::{Digest as _, Sha256};
 use logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
 use std::collections::BTreeMap;
 use rtdb_history::lineage::Birth;
-use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 /// Aligned header fields supplied by the appender before committing to the payload.
-pub enum HeaderInput<'a> {
-    Genesis { birth: Birth, filter: Option<&'a ForkScopeFilter> },
+pub enum HeaderInput {
+    Genesis { birth: Birth },
     Idle {
         time: Timestamp,
         floor: logkeeper_contract::ClockBounds,
@@ -382,18 +381,13 @@ fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_history::lineage::{FilterDigest, ForkBirthProof, ForkOrigin, ForkPoint, ForkedBirth, LossStart, fork_filter_digest, fork_filter_salt};
+    use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
     use super::layout::{CONTINUING, CONTROL_MARK, CONTROL_XACT, GENESIS, HEADER_VERSION, OFFSET, PLACED_CONTINUING};
     use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version, WriterEpoch};
     use uuid::Uuid;
 
     fn created() -> Birth {
-        Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(2), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) }
-    }
-
-    fn forked(position: u64, time: Timestamp, filter: Option<FilterDigest>) -> Birth {
-        let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], position), system_time: time }, filter };
-        Birth::Forked(ForkedBirth::new(DatabaseId([2; 16]), ForkOrigin::Branch { from: point }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap())
+        Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(2), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) }
     }
 
     const FLAGS: usize = 2 + 16 + 32;
@@ -498,34 +492,17 @@ mod tests {
     }
 
     #[test]
-    fn fork_header_binds_child_filter_digest_and_parent_cut() {
-        let coordinates = FrameCoordinates::default();
-        let birth = forked(19, Timestamp(-7), Some(FilterDigest([5; 32])));
-        let header = genesis(birth, coordinates);
-        let leaf = [4; 32];
-        let commit = header.commitment(&leaf).unwrap();
-        let bytes = header.encode().unwrap();
-        assert_eq!(FrameHeader::decode(&bytes).unwrap().commitment(&leaf).unwrap(), commit);
-        for edited in [
-            forked(20, Timestamp(-7), Some(FilterDigest([5; 32]))),
-            forked(19, Timestamp(-7), Some(FilterDigest([6; 32]))),
-        ] {
-            assert_ne!(genesis(edited, coordinates).commitment(&leaf).unwrap(), commit);
-        }
-    }
-
-    #[test]
     fn created_header_binds_database_and_writer_epoch() {
         let header = genesis(created(), FrameCoordinates::default());
         let leaf = [4; 32];
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
         assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
-        let edited = Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(3), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) };
+        let edited = Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(3), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) };
         assert_ne!(genesis(edited, FrameCoordinates::default()).commitment(&leaf).unwrap(), commit);
         for invalid in [
-            Birth::Created { database: DatabaseId::default(), writer_epoch: WriterEpoch(2), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
-            Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
+            Birth::Created { database: DatabaseId::default(), writer_epoch: WriterEpoch(2), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
+            Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
         ] {
             let bad = genesis(invalid, FrameCoordinates::default());
             assert_eq!(bad.encode().unwrap_err().code.name, "rtdb.adapter/frame-header");
@@ -600,20 +577,6 @@ mod tests {
         let created = genesis(created(), FrameCoordinates::default()).encode().unwrap();
         let mut bytes = continuing(ContinuingTime::Untimed, FrameCoordinates::default()).encode().unwrap();
         bytes.extend_from_slice(&created[FLAGS + 1..]);
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
-    }
-
-    #[test]
-    fn a_version_one_birth_header_with_a_clear_filter_is_refused() {
-        let mut bytes = vec![1];
-        bytes.extend(21_i64.to_be_bytes());
-        bytes.extend([3; 32]);
-        bytes.push(0);
-        bytes.extend(Uuid::from_u128(2).as_bytes());
-        bytes.extend(Uuid::from_u128(1).as_bytes());
-        bytes.extend(19_u64.to_be_bytes());
-        bytes.push(0);
-        bytes.extend(ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap().split_bytes().unwrap());
         assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
     }
 
@@ -698,125 +661,10 @@ mod tests {
     }
 
     #[test]
-    fn restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes() {
-        let record_salt = [0xaa; 32];
-        let salt_r = restore_open_salt(&record_salt);
-        let salt_f = fork_filter_salt(&record_salt);
-        assert_ne!(salt_r, record_salt);
-        assert_ne!(salt_f, record_salt);
-        assert_ne!(salt_r, salt_f);
-
-        let fields = RestoredControlFields {
-            marker_position: Lsn(9),
-            marker_version: rtdb_value::coord::Version(9),
-            cap_position: rtdb_value::coord::Version(4),
-            cap_time_micros: Some(400),
-            previous_marker: Some(rtdb_value::coord::Version(5)),
-            restore_time_micros: Some(900),
-        };
-        let opening = RestoredRecordOpening { fields, salt: salt_r };
-        let digest = opening.digest().unwrap();
-        let continuing = ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed,
-            coordinates: FrameCoordinates::default(),
-            digest: hiding_digest(&record_salt, b"full-record-entry"),
-            commitment: Some(HeaderCommitment::Restore(digest)),
-        };
-        let header = FrameHeader::Continuing(continuing.clone());
-        use crate::frame_facts::{AlignedFacts, FrameFacts};
-        let verified = verified_test_opening(header.clone(), fields.marker_position);
-        let commitment = AlignedFacts.restore_commitment(&verified).unwrap().unwrap();
-        assert!(opening.verifies_commitment(&commitment).unwrap());
-        assert!(!opening.verifies_digest([0; 32]).unwrap());
-        let invalid = RestoredRecordOpening {
-            fields: RestoredControlFields { cap_position: fields.marker_version, ..fields },
-            salt: salt_r,
-        };
-        assert!(!invalid.verifies_digest(digest).unwrap());
-        for time in [None, Some(400), Some(i64::MAX)] {
-            assert!(RestoredControlFields { restore_time_micros: time, ..fields }.encode_canonical().is_err());
-        }
-        assert!(RestoredControlFields { cap_time_micros: Some(i64::MIN), ..fields }.encode_canonical().is_err());
-        let untimed = RestoredControlFields { cap_time_micros: None, ..fields };
-        assert!(RestoredControlFields { restore_time_micros: Some(i64::MIN), ..untimed }.encode_canonical().is_err());
-        for time in [i64::MIN + 1, i64::MAX - 1] {
-            let at = RestoredControlFields { restore_time_micros: Some(time), ..untimed };
-            assert!(at.valid());
-            assert_eq!(at.link().mark().cap_time_micros(), None);
-        }
-        let different_commit = RestoredRecordOpening {
-            fields: RestoredControlFields { restore_time_micros: Some(901), ..fields },
-            salt: salt_r,
-        };
-        assert!(!different_commit.verifies_digest(digest).unwrap());
-
-        let encoded = opening.encode().unwrap();
-        assert_eq!(RestoredRecordOpening::decode(&encoded).unwrap(), opening);
-        let mut old = encoded.clone();
-        old[0] = 3;
-        assert!(RestoredRecordOpening::decode(&old).is_err());
-        assert!(!encoded.windows(32).any(|window| window == record_salt));
-        assert_ne!(opening.salt, record_salt);
-
-        let mut extra_plaintext = opening.plaintext().unwrap();
-        extra_plaintext.push(0);
-        assert!(RestoredControlFields::decode_canonical(&extra_plaintext).is_err());
-        assert!(restore_digest_from_plaintext(&salt_r, &extra_plaintext).is_err());
-        assert!(RestoredRecordOpening::from_plaintext(salt_r, &extra_plaintext).is_err());
-        let mut extra_encoded = encoded.clone();
-        extra_encoded.push(0);
-        assert!(RestoredRecordOpening::decode(&extra_encoded).is_err());
-
-        let raw_salt_opening = RestoredRecordOpening { fields, salt: record_salt };
-        assert!(!raw_salt_opening.verifies_commitment(&commitment).unwrap());
-        let swapped_domain = RestoredRecordOpening { fields, salt: salt_f };
-        assert!(!swapped_domain.verifies_commitment(&commitment).unwrap());
-
-        let mut tampered_prev = opening;
-        tampered_prev.fields.previous_marker = Some(Version(3));
-        assert!(!tampered_prev.verifies_commitment(&commitment).unwrap());
-
-        let mut cleared_prev = opening;
-        cleared_prev.fields.previous_marker = None;
-        assert!(!cleared_prev.verifies_commitment(&commitment).unwrap());
-
-        let mut tampered_cap = opening;
-        tampered_cap.fields.cap_position = Version(3);
-        assert!(!tampered_cap.verifies_commitment(&commitment).unwrap());
-
-        let mut tampered_marker = opening;
-        tampered_marker.fields.marker_position = Lsn(10);
-        assert!(!tampered_marker.verifies_commitment(&commitment).unwrap());
-
-        let bad_kind = FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(Timestamp(950)), ..continuing.clone() });
-        assert!(bad_kind.encode().is_err());
-
-        let ordinary = FrameHeader::Continuing(ContinuingHeader {
-            time: ContinuingTime::Committed(Timestamp(950)), commitment: None, ..continuing
-        });
-        let verified = verified_test_opening(ordinary, fields.marker_position);
-        assert!(AlignedFacts.restore_commitment(&verified).unwrap().is_none());
-
-        let mut restore_as_genesis = header.encode().unwrap();
-        restore_as_genesis[1] = GENESIS;
-        assert!(FrameHeader::decode(&restore_as_genesis).is_err());
-
-        let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
-        let v1_digest = hash(b"rtdb/fork-filter/v1\0", &[&record_salt, &filter.split_bytes().unwrap()]);
-        let v2_digest = fork_filter_digest(&salt_f, &filter).unwrap();
-        assert_ne!(v1_digest, v2_digest);
-        assert!(ForkBirthProof::new(filter.clone(), salt_f).verifies(FilterDigest(v2_digest)).unwrap());
-        assert!(!ForkBirthProof::new(filter.clone(), record_salt).verifies(FilterDigest(v2_digest)).unwrap());
-        assert!(!ForkBirthProof::new(filter.clone(), salt_r).verifies(FilterDigest(v2_digest)).unwrap());
-        assert!(!ForkBirthProof::new(filter.clone(), record_salt).verifies(FilterDigest(v1_digest)).unwrap());
-        assert!(!ForkBirthProof::new(filter, salt_f).verifies(FilterDigest(v1_digest)).unwrap());
-    }
-
-    #[test]
     fn frame_opening_decodes_each_header_variant_at_its_own_minimum_and_refuses_the_other() {
         let genesis_opening = FrameOpening {
             header: genesis(
-                Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(1), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
+                Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(1), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
                 FrameCoordinates::default(),
             ),
             record_leaf: [4; 32],

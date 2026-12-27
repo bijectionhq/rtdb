@@ -22,7 +22,6 @@ verus = [
     "rtdb-file-rewrite/verus",
     "rtdb-fold-core/verus",
     "rtdb-fold-persisted/verus",
-    "rtdb-fork-staging/verus",
     "rtdb-format/verus",
     "rtdb-gc/verus",
     "rtdb-history/verus",
@@ -59,7 +58,6 @@ async-trait.workspace = true
 bytes.workspace = true
 ciborium.workspace = true
 futures.workspace = true
-rtdb-fork-staging.workspace = true
 rtdb-format.workspace = true
 rtdb-gc.workspace = true
 rtdb-ipc.workspace = true

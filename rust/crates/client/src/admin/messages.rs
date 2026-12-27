@@ -47,7 +47,7 @@ pub(super) fn restore(order: &RestoreDatabase) -> proto::RestoreDatabaseRequest 
     proto::RestoreDatabaseRequest {
         retry_key: order.key.as_bytes().to_vec(),
         scope: Some(proto::ScopeRef { database_id: order.database.0.to_vec(), writer_epoch: order.writer_epoch }),
-        to: Some(cut(order.database, order.to)), keep_undone_as: order.keep_undone_as.clone(),
+        to: Some(cut(order.database, order.to)),
         expected_head: order.expected_head.map(|head| cut(order.database, head)),
     }
 }
@@ -55,7 +55,7 @@ pub(super) fn restore(order: &RestoreDatabase) -> proto::RestoreDatabaseRequest 
 pub(super) fn delete(order: &DeleteDatabase) -> proto::DeleteDatabaseRequest {
     proto::DeleteDatabaseRequest {
         name: order.name.clone(), statement: Some(statement(&order.statement)), writer_epoch: order.writer_epoch,
-        owed_counters_abandoned: order.owed_counters_abandoned, cascade_forks: order.cascade_forks,
+        owed_counters_abandoned: order.owed_counters_abandoned,
     }
 }
 
@@ -118,15 +118,11 @@ pub(super) fn resumed(database: DatabaseId, told: proto::ResumedDatabase) -> Res
 }
 
 pub(super) fn restored(order: &RestoreDatabase, told: proto::RestoredDatabase) -> Result<Restored, Anomaly> {
-    let kept = told.kept_database_id.map(|id| id.try_into().map(DatabaseId).map_err(|_| malformed())).transpose()?;
-    // A head that was to be kept is not discarded without a word, and one that was to be discarded is not kept unnoticed.
-    if !step::accounts_for(told.rewind.is_some(), kept.is_some(), order.keep_undone_as.is_some()) { return Err(malformed()); }
     Ok(Restored {
         serving: serving(order.database, told.scope)?,
         rewind: told.rewind.map(|rewind| Rewind {
             through: Standing { version: Version(rewind.through), time: rewind.through_time_micros.map(Timestamp) }, at: Version(rewind.at),
         }),
-        kept,
     })
 }
 
@@ -215,24 +211,6 @@ mod tests {
         assert_eq!(named(DB, "app", named_as("app", DB)).unwrap().writer_epoch, 4);
         assert_eq!(named(DB, "app", named_as("app", other)), Err(malformed()));
         assert_eq!(named(DB, "app", named_as("other", DB)), Err(malformed()));
-    }
-
-    #[test]
-    fn a_restore_says_what_became_of_the_undone_head() {
-        let restore = |keep: Option<&str>| RestoreDatabase {
-            key: key(), database: DB, writer_epoch: 4, to: Standing { version: Version(2), time: None },
-            expected_head: Some(Standing { version: Version(9), time: None }), keep_undone_as: keep.map(str::to_owned),
-        };
-        let sent = super::restore(&restore(None));
-        assert_eq!((sent.scope.unwrap().writer_epoch, sent.expected_head.unwrap().position, sent.to.unwrap().position), (4, Some(9), Some(2)));
-        let rewind = || Some(proto::restored_database::Rewind { through: 2, at: 12, through_time_micros: Some(5) });
-        let told = |rewind, kept: Option<DatabaseId>| proto::RestoredDatabase { scope: scope(DB), rewind, kept_database_id: kept.map(|id| id.0.to_vec()) };
-        let kept = DatabaseId([9; 16]);
-        assert_eq!(restored(&restore(Some("undone")), told(rewind(), Some(kept))).unwrap().kept, Some(kept));
-        assert_eq!(restored(&restore(None), told(rewind(), None)).unwrap().rewind.unwrap().at, Version(12));
-        assert_eq!(restored(&restore(None), told(rewind(), Some(kept))), Err(malformed()));
-        assert_eq!(restored(&restore(Some("undone")), told(rewind(), None)), Err(malformed()));
-        assert_eq!(restored(&restore(Some("undone")), told(None, None)).unwrap().rewind, None);
     }
 
     #[test]

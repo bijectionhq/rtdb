@@ -226,7 +226,7 @@ fn unobserved(refusal: logkeeper_contract::Refusal) -> Anomaly {
 /// Refuses a head that ended, and tells a split from any other end.
 fn require_live(head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<()> {
     let end = crate::head_evidence::feed_end(head)?;
-    match step::stands(end.is_some(), matches!(end, Some(rtdb_log::ended::HeadEnd::Split { .. }))) {
+    match step::stands(end.is_some(), false) {
         Stands::Live => Ok(()),
         Stands::Split => Err(Anomaly::ended()),
         Stands::Gone => Err(Anomaly::gone("The database has ended")),

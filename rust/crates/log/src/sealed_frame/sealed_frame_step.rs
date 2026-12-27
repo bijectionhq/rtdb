@@ -65,13 +65,6 @@ pub(super) fn opening_matches(position: u64, requested: u64, same_db: bool) -> b
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (same_child && filtered),
-))]
-pub(super) fn range_birth(same_child: bool, filtered: bool) -> bool {
-    same_child && filtered
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (genesis && !created),
 ))]
 pub(super) fn fork_genesis(genesis: bool, created: bool) -> bool {

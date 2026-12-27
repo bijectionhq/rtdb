@@ -1968,60 +1968,6 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
     }
 }
 
-#[tokio::test]
-async fn unborn_fork_disposal_keeps_the_tag_and_refuses_a_late_staging_write() {
-    use logkeeper_contract::FeedKey;
-    use rtdb_log::{ended::LogEnded, unborn::RetireUnborn};
-    use rtdb_store::register::Db;
-    use rtdb_unit_store::publication::UploadTag;
-    use rtdb_unit_store::publication::claims::Claimant;
-    use rtdb_reclaim_ledger::collection::CollectionRecords;
-    use rtdb_unit_store::unit_name::UnitName;
-
-    use rtdb_erasure::DisposalProgress;
-
-    let cell = Cell::new();
-    let staged = cell.erasure().fork_staging(Db(CHILD)).unwrap();
-    let attempt = Uuid::from_u128(42);
-    let writer = staged.start(staged.prepare(attempt, 50).await.unwrap()).await.unwrap();
-    let scope = rtdb_log::memory::named("cell", "pool");
-    let retirement = RetireUnborn {
-        child: scope.db(CHILD),
-        feed_key: FeedKey::new(CHILD.as_bytes().to_vec()).unwrap(),
-        reservation: [1; 32],
-        decision: [2; 32],
-    };
-    let store = cell.storage.store().as_ref();
-    let collection = CollectionRecords::new(store);
-    let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/fork-staging-regression", CHILD.simple())).unwrap();
-    collection.claim(CHILD, Claimant::WriterEpoch { epoch: WriterEpoch(0), projected: Version(0), expires: 0 }, None, object.clone()).await.unwrap();
-
-    let erasure = cell.erasure();
-    let collector = Collector::over(&erasure, cell.keeper_time(DATABASE));
-    let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
-    collector.dispose(&cell.key_retirement, &cell.logs.observer(CHILD), LogEnded::retired_unborn(&retirement, &retirement.clone().receipt()).unwrap()).await.unwrap();
-    assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
-    assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
-
-    let units = store.with_fork_staging(writer.clone());
-    let uploads = UploadTag::writer(Arc::new(units.clone()), CHILD, WriterEpoch::GENESIS);
-    let (keys, sealing) = units.confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes())).publication(uploads);
-    let refused = sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_value::page_layout::FIXED,
-        bytes::Bytes::from_static(b"delayed staging object")).await.map(drop).unwrap_err();
-    assert_eq!(rtdb_value::error::Anomaly::from(refused).code, rtdb_unit_store::errors::CLAIMS_CLOSED);
-    drop(keys);
-    assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
-    assert!(!cell.stored(&object).await);
-    assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
-
-    drop(writer);
-    staged.close_expired(attempt, 51).await.unwrap();
-    staged.drain(attempt, store).await.unwrap();
-    assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Gone(_)));
-    assert!(collection.claims(CHILD).await.unwrap().is_empty());
-    assert!(!cell.stored(&object).await);
-}
-
 const TERMINAL_RETENTION_SECONDS: u64 = 35 * 86_400;
 const TERMINAL_RETENTION_UNTIL: Timestamp = Timestamp(35 * 86_400_000_000 + 3_000);
 
@@ -2333,65 +2279,6 @@ async fn one_wake_serves_every_erase_that_a_parked_member_owes() {
         assert!(!collector.awaits_writer(DATABASE, position, CHILD).await.unwrap(), "the wake resolved erase {position}");
     }
     assert!(!collector.writer_due(CHILD).await.unwrap(), "one wake paid both erases");
-}
-
-/// Unrun. The birth root of a filtered fork keeps the fork's selection, which names rows. A fork that never woke wrote no
-/// frame, yet the erase waits for it and asks for a wake. A fork that ended before it woke has no writer to come, so the
-/// review destroys the key. No erase is settled while the selection opens.
-#[tokio::test]
-async fn an_erase_waits_for_the_selection_of_a_sleeping_filtered_fork_and_destroys_that_of_an_ended_one() {
-    use rtdb_erasure::{FrameStanding, FramesHeld};
-    use rtdb_fold_persisted::durable_roots::{put_birth_root, staged_selection::StagedSelection};
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
-    use rtdb_history::{fork_scope::ForkScopeFilter, lineage::{Audience, AudienceSalt, BirthStatement}};
-
-    let cell = Cell::new();
-    cell.at(1_000);
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(put(1, 1, "kept")).await.unwrap();
-    parent.retained_root(None).await.unwrap();
-    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"person-17/").unwrap();
-    for child in [CHILD, SIBLING] {
-        let origin = parent.fork_root(child, ForkFrom::Head).await.unwrap();
-        let cut = parent.confirmed_head().await.unwrap().cut();
-        let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
-        let birth = parent.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, terms).await.unwrap();
-        put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
-        cell.logs.observer(child).create(birth.root).await.unwrap();
-    }
-    cell.at(2_000);
-    erase_unit(&cell, &mut parent, DATABASE, &[0x11; 16]).await;
-    parent.retained_root(None).await.unwrap();
-    let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
-    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
-    let opens = async |child| {
-        let units = cell.units();
-        StagedSelection::of(units.as_ref(), units.keys(), child).await.unwrap().unwrap().opens().await.unwrap()
-    };
-    let review = async |child| collector().review_frames(&cell.logs.observer(child), DATABASE, position).await.unwrap();
-
-    let FrameStanding::Owed { held, .. } = review(CHILD).await else { panic!("the sleeping fork still opens its selection") };
-    assert_eq!(held, FramesHeld::Unpublished);
-    assert!(opens(CHILD).await, "the first writer of the fork needs it");
-    assert!(collector().awaits_writer(DATABASE, position, CHILD).await.unwrap(), "one wake turns it into a record");
-
-    cell.end(SIBLING).await;
-    assert_eq!(review(SIBLING).await, FrameStanding::Settled);
-    assert!(!opens(SIBLING).await, "the ended fork settled with its selection destroyed");
-
-    let mut child = cell.writer(CHILD, 1).await;
-    child.refresh().await.unwrap();
-    let parked = child.park_cold().await.unwrap();
-    child.seal_parked(parked).await.unwrap();
-    drop(child);
-    let mut child = cell.writer(CHILD, 1).await;
-    child.transact(put(2, 2, "after the wake")).await.unwrap();
-    let parked = child.park_cold().await.unwrap();
-    child.seal_parked(parked).await.unwrap();
-    cell.advance_by(100_000_000_000);
-    assert_eq!(review(CHILD).await, FrameStanding::Settled);
-    assert!(!opens(CHILD).await, "the record of the birth and the selection share one key");
 }
 
 /// C10-1: at the deadline margin a held frame raises an incident that names what holds it, and records no destruction.

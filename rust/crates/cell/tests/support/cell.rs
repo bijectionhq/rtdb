@@ -49,7 +49,6 @@ pub(crate) use rtdb_cell::lifecycle::pool_heads::PoolHeads;
 pub(crate) use rtdb_cell::lifecycle::seats::{Seats, SeatsParts};
 use rtdb_cell::seat::SeatKind;
 pub(crate) use rtdb_cell_registers::name::DatabaseName;
-pub(crate) use rtdb_history::lineage::LineagePolicy;
 pub(crate) use rtdb_cell_registers::records::{LifecycleOutcome, MemberRecord, MemberRole};
 pub(crate) use rtdb_cell::maintenance::due_store::DueStore;
 pub(crate) use rtdb_cell::residency::Residency;
@@ -629,7 +628,6 @@ impl<L> Node<L> {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window,
             custody: rtdb_history::disposal::Custody::Standalone,
-            lineage_policy: LineagePolicy::Mutable,
             access: rtdb_history::attachment::tenant_access::TenantAccess::for_local(
                 rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,
             )?,

@@ -132,7 +132,7 @@ impl PolicyGrant {
         Ok(Self { read_tables: tables, ..Self::rights(RightSet::NONE) })
     }
 
-    fn digest(&self, actor: &rtdb_domain::tenant::TenantSelector, database: &str) -> [u8; 32] {
+    fn digest(&self, actor: &rtdb_domain::tenant::PrincipalIdentity, database: &str) -> [u8; 32] {
         use sha2::{Digest, Sha256};
         let grant = crate::actor::configured_grant(actor, database, self.rights, &self.labels, self.controls());
         if self.read_tables.is_empty() { return grant; }
@@ -201,7 +201,7 @@ impl AccessPolicy {
     }
 
     /// The stable identity of every configured entry of this policy for `actor`: its `*` default and each database.
-    pub fn grant_ids(&self, actor: &rtdb_domain::tenant::TenantSelector) -> Vec<[u8; 32]> {
+    pub fn grant_ids(&self, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Vec<[u8; 32]> {
         std::iter::once(("*", &self.default)).chain(self.overrides.iter().map(|(database, grant)| (database.as_str(), grant))).map(|(database, grant)| {
             grant.digest(actor, database)
         }).collect()
@@ -237,7 +237,7 @@ impl AccessPolicy {
     }
 
     /// The stable identity of the configured entry that decides `database` for the proved `actor`.
-    pub fn grant_id_on(&self, actor: &rtdb_domain::tenant::TenantSelector, database: &str) -> [u8; 32] {
+    pub fn grant_id_on(&self, actor: &rtdb_domain::tenant::PrincipalIdentity, database: &str) -> [u8; 32] {
         let (key, grant) = self.deciding(database);
         grant.digest(actor, key)
     }
@@ -574,7 +574,7 @@ impl Principal {
 
     /// The proved actor a capability Permit records with a write, qualified by the capability's cell: the bearer's
     /// proved account, or the chain's stable assigned key for a key-only bearer.
-    pub fn capability_actor(&self) -> Option<rtdb_domain::tenant::TenantSelector> {
+    pub fn capability_actor(&self) -> Option<rtdb_domain::tenant::PrincipalIdentity> {
         self.stable_actor(self.capability()?.cell())
     }
 
@@ -583,8 +583,8 @@ impl Principal {
     /// a proved local account names its realm, name and incarnation, and an OIDC account its issuer-qualified identity.
     /// No grant, receipt-namespace input or label
     /// enters it. A named configured account, a pool-signed ticket and a chain for another cell have none.
-    pub fn stable_actor(&self, realm: &rtdb_domain::names::CellName) -> Option<rtdb_domain::tenant::TenantSelector> {
-        rtdb_domain::tenant::TenantSelector::from_member(realm, self.tenant_member()?)
+    pub fn stable_actor(&self, realm: &rtdb_domain::names::CellName) -> Option<rtdb_domain::tenant::PrincipalIdentity> {
+        rtdb_domain::tenant::PrincipalIdentity::from_member(realm, self.tenant_member()?)
     }
 
     #[cfg(any(test, feature = "test-support"))]

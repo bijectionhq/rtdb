@@ -20,13 +20,6 @@ use crate::{
 mod restore_step;
 use restore_step::Stated;
 
-/// The fork a `Restored` section keeps the undone head in, and the name the control plane binds it to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeptFork {
-    pub child: DatabaseId,
-    pub name: String,
-}
-
 /// The scope and surviving cut authenticated by a scoped restore section.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreScopeChange {
@@ -38,7 +31,6 @@ pub struct RestoreScopeChange {
     pub cell: String,
     pub cut_time_micros: Option<i64>,
     pub proof: Option<RestoreCutProof>,
-    pub kept_database: Option<[u8; 16]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,7 +73,6 @@ pub struct Restored {
     pub position: Version,
     pub at: Lsn,
     pub root: [u8; 32],
-    pub kept: Option<KeptFork>,
     pub scope_change: Option<RestoreScopeChange>,
     pub previous_marker: Option<Version>,
 }
@@ -102,10 +93,6 @@ impl Schema for Restored {
             position: self.position,
             at: self.at,
             root: self.root.to_vec(),
-            kept: self.kept.as_ref().map(|kept| proto::KeptFork {
-                child: Some(kept.child.0.to_vec()),
-                name: Some(kept.name.clone()),
-            }),
             scope_change,
             previous_marker: self.previous_marker,
         }).encode_to_vec())
@@ -120,7 +107,7 @@ impl TryFrom<proto::Restored> for Restored {
     type Error = Anomaly;
 
     fn try_from(restored: proto::Restored) -> Result<Self> {
-        let RestoredFields { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = restore_fields::restored(restored);
+        let RestoredFields { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = restore_fields::restored(restored);
         if !crate::basis::marker_bytes::nonzero_predecessor_marker(previous_marker.map(|m| m.0)) {
             return Err(invalid("A restore predecessor marker must be nonzero"));
         }
@@ -135,7 +122,6 @@ impl TryFrom<proto::Restored> for Restored {
         )?;
         let root = root.and_then(exact_bytes)
             .ok_or_else(|| invalid("A restore section requires a 32-byte root digest"))?;
-        let kept = kept.map(decode_kept).transpose()?;
         let scope_change = scope_change.map(decode_scope).transpose()?;
         Ok(Self {
             cap,
@@ -143,7 +129,6 @@ impl TryFrom<proto::Restored> for Restored {
             position,
             at,
             root,
-            kept,
             scope_change,
             previous_marker,
         })
@@ -162,13 +147,6 @@ fn both_stated<A, B>(first: Option<A>, second: Option<B>, absent: [&'static str;
 
 fn exact_bytes<const N: usize>(bytes: Vec<u8>) -> Option<[u8; N]> { bytes.try_into().ok() }
 
-fn decode_kept(kept: proto::KeptFork) -> Result<KeptFork> {
-    let (child, name) = both_stated(
-        kept.child.and_then(exact_bytes), kept.name.filter(|name| restore_step::names_fork(name.len())),
-        ["A kept fork requires a 16-byte child database id", "A kept fork requires a non-empty name"],
-    )?;
-    Ok(KeptFork { child: DatabaseId(child), name })
-}
 
 impl RestoreScopeChange {
     /// This scope change as its own `rtdb.history.RestoreScopeChange` message, for a register snapshot that keeps it
@@ -221,7 +199,6 @@ fn encode_scope(scope: &RestoreScopeChange) -> Result<proto::RestoreScopeChange>
         cell: scope.cell.clone(),
         cut_time_micros: scope.cut_time_micros,
         proof,
-        kept_database: scope.kept_database.map(|database| database.to_vec()),
     }))
 }
 
@@ -245,7 +222,7 @@ fn decode_proof(proof: proto::restore_scope_change::Proof) -> Result<RestoreCutP
 fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> {
     let malformed = malformed_scope;
     let ScopeFields {
-        database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof, kept_database,
+        database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof,
     } = restore_fields::scope(scope);
     let (predecessor_epoch, successor_epoch, pool, cell) =
         restore_step::whole_scope(predecessor_epoch, successor_epoch, pool, cell).ok_or_else(malformed)?;
@@ -253,9 +230,6 @@ fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> 
     let proof = decode_proof(proof.ok_or_else(malformed)?)?;
     let (database, retry_digest) = restore_step::whole_identity(
         database.and_then(exact_bytes), retry_digest.and_then(exact_bytes),
-    ).ok_or_else(malformed)?;
-    let kept_database = restore_step::kept_database(
-        kept_database.is_some(), kept_database.and_then(exact_bytes),
     ).ok_or_else(malformed)?;
     Ok(RestoreScopeChange {
         database,
@@ -266,7 +240,6 @@ fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> 
         cell,
         cut_time_micros,
         proof: Some(proof),
-        kept_database,
     })
 }
 
@@ -298,7 +271,6 @@ mod tests {
             position: Version(3),
             at: Lsn(9),
             root: [9; 32],
-            kept: Some(KeptFork { child: DatabaseId([10; 16]), name: "orders-before".into() }),
             scope_change: Some(RestoreScopeChange {
                 database: [1; 16],
                 retry_digest: [2; 32],
@@ -311,7 +283,6 @@ mod tests {
                     seal: RestoredCutSeal { frame_digest: [3; 32], sealed: vec![4, 5] },
                     frame: vec![6, 7],
                 })),
-                kept_database: Some([6; 16]),
             }),
             previous_marker: Some(Version(6)),
         };
@@ -332,7 +303,7 @@ mod tests {
 
         assert!(Restored::try_decode(&proto::Restored {
             cap: None, position: Some(3), at: Some(9), root: Some(vec![9; 32]),
-            kept: None, scope_change: None, previous_marker: None, marker_commit_micros: Some(300),
+            scope_change: None, previous_marker: None, marker_commit_micros: Some(300),
         }.encode_to_vec()).is_err());
         let mut missing_commit = proto::Restored::decode(base.encode().unwrap().as_slice()).unwrap();
         missing_commit.marker_commit_micros = None;
@@ -344,7 +315,7 @@ mod tests {
     fn a_scope_that_nobody_can_open_is_not_written() {
         let whole = RestoreScopeChange {
             database: [1; 16], retry_digest: [2; 32], predecessor_epoch: 4, successor_epoch: 5, pool: "p".into(), cell: "c".into(),
-            cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), kept_database: None,
+            cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), 
         };
         assert_eq!(RestoreScopeChange::decode_message(&whole.encode_message().unwrap()).unwrap(), whole);
         let frameless = ExactRestoreCut { seal: RestoredCutSeal { frame_digest: [3; 32], sealed: vec![4] }, frame: Vec::new() };
@@ -358,7 +329,7 @@ mod tests {
         ] {
             assert_eq!(broken.encode_message().unwrap_err().code, crate::errors::INVALID_RESTORE);
             let record = Restored {
-                cap: 150, marker_commit_micros: 300, position: Version(3), at: Lsn(9), root: [9; 32], kept: None,
+                cap: 150, marker_commit_micros: 300, position: Version(3), at: Lsn(9), root: [9; 32],
                 scope_change: Some(broken), previous_marker: None,
             };
             assert!(record.encode().is_err());

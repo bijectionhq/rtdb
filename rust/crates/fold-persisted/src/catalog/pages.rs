@@ -552,7 +552,7 @@ impl BoundedCatalog {
     pub async fn empty_projection(&self, destination: Arc<UnitStore>) -> Result<Self> {
         let (next, _) = self.admitted(&destination).await?;
         let mut empty = Self::empty(
-            self.database_id(), self.schema.for_filtered_fork(), destination,
+            self.database_id(), self.schema.without_row_statistics(), destination,
             self.store.names.clone(), Arc::clone(&self.cache),
         );
         empty.root.version_line = self.root.version_line;
@@ -562,7 +562,7 @@ impl BoundedCatalog {
 
     /// Seeds a fork's new table from the file built at its birth cut.
     pub fn with_fork_file(&self, table: &TableRef, file: publication::File, row_count: u32) -> Result<Self> {
-        let mut next = self.with_table_catalog(Arc::new(self.schema.with_fork_row_count(table, i64::from(row_count))))?;
+        let mut next = self.with_table_catalog(Arc::new(self.schema.with_rebuilt_row_count(table, i64::from(row_count))))?;
         let file = LiveFile::new(file)?;
         let name = file.meta().object.name;
         let at = self.at();

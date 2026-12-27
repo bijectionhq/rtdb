@@ -270,114 +270,10 @@ pub async fn unmasked_row_keys(
     Ok(reader.stored_keys(table, &iids).await?.into_values().collect())
 }
 
-/// Rebuilds one table's inherited events at the exact cut: the rows that `filter` selects, or the entries of an index table
-/// whose rows it selects. `places` holds the places of the rows selected before, those of the indexed table among them.
-#[allow(clippy::too_many_arguments)]
-pub async fn filtered_fork_rows(
-    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    table: &TableRef, filter: &ForkScopeFilter, places: &SelectedPlaces, position: u64, time: Timestamp,
-) -> Result<AccountedRows> {
-    filter.check()?;
-    rows_at_cut(head, storage, memory, table, Some(Filtered { filter, labels: &SelectedLabels::default(), places }), position, time).await
-}
-
-/// Every batch time through the exact cut, each with those of its labels that `labels` holds for it. A batch names the
-/// label of every row it wrote, and a label can be a place or an account: a filtered fork keeps when each batch was and
-/// leaves out the labels of the rows its filter excludes.
-pub async fn filtered_batch_times(
-    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    filter: &ForkScopeFilter, labels: &SelectedLabels, position: u64, time: Timestamp,
-) -> Result<AccountedRows> {
-    filter.check()?;
-    rows_at_cut(head, storage, memory, &batches_table(), Some(Filtered { filter, labels, places: &SelectedPlaces::default() }), position, time).await
-}
-
-/// The labels of the rows and samples a filter selects, by the batch that wrote, ended or replaced each, as batches name
-/// them ([`batch_label`]).
-#[derive(Clone, Debug, Default)]
-pub struct SelectedLabels {
-    rows: BTreeMap<Timestamp, BTreeSet<Vec<u8>>>,
-    samples: BTreeMap<Version, BTreeSet<Vec<u8>>>,
-}
-
-impl SelectedLabels {
-    /// The labels of the samples and edits in `series`, a manifest that holds the selected series alone. `memory` holds each
-    /// block while it is read.
-    pub fn of_series(
-        keys: &LineageKeys, series: &crate::persisted::timeseries_store::InstantSeriesManifest, memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        let mut samples = BTreeMap::<Version, BTreeSet<Vec<u8>>>::new();
-        for (&at, edits) in series.events.iter() {
-            samples.entry(at).or_default().extend(edits.iter().map(|(_, edit)| batch_label(keys, &edit.label)));
-        }
-        for block in series.series.values().flat_map(|store| store.blocks().iter()) {
-            let mut held = None;
-            let rows = block.samples(|need| { held = Some(memory.reserve(need)?); Ok(()) })?;
-            samples.entry(block.created_at).or_default().extend(rows.iter().map(|sample| batch_label(keys, &sample.label)));
-            drop(held);
-        }
-        Ok(Self { rows: BTreeMap::new(), samples })
-    }
-
-    /// Adds the label of every version in `rows`, one table's selected rows, under any visibility the table has had. Every
-    /// batch that changed a selected row also holds the labels of the row's older versions: a delete, a move to another label
-    /// and an erase name the label they took the row from.
-    pub fn add_rows(&mut self, keys: &LineageKeys, meta: &crate::history::DbHead, rows: &crate::live::LiveTable) -> Result<()> {
-        let columns: BTreeSet<_> = meta.visibility_columns(rows.table()).collect();
-        if columns.is_empty() { return Ok(()); }
-        let mut changes = BTreeMap::<Iid, BTreeSet<Timestamp>>::new();
-        let mut written = BTreeMap::<Iid, BTreeMap<Vec<u8>, Timestamp>>::new();
-        for row in rows.ordered_events()? {
-            let event = whole_row(rows.table(), &row.source)?;
-            changes.entry(event.iid).or_default().insert(event.system_from);
-            let StoredOperation::Put(cells) = &event.operation else { continue };
-            for label in columns.iter().filter_map(|column| binary_cell(cells.get(*column))) {
-                written.entry(event.iid).or_default().entry(label.to_vec())
-                    .and_modify(|first| *first = (*first).min(event.system_from)).or_insert(event.system_from);
-            }
-        }
-        for (iid, labels) in written { self.add_labels(keys, changes.get(&iid).ok_or_else(miss)?, labels); }
-        Ok(())
-    }
-
-    /// Adds each of `labels` of one row for every one of its `changes` since the label was first written.
-    fn add_labels(&mut self, keys: &LineageKeys, changes: &BTreeSet<Timestamp>, labels: BTreeMap<Vec<u8>, Timestamp>) {
-        for (label, first) in labels {
-            let label = batch_label(keys, &label);
-            for &at in changes.range(first..) { self.rows.entry(at).or_default().insert(label.clone()); }
-        }
-    }
-
-    fn holds(&self, at: Option<u64>, time: Timestamp, label: &[u8]) -> bool {
-        // The unknown label stands for a change of the whole database, which the fork inherits, and names no row.
-        step::keeps_label(
-            label == time_map::UNKNOWN_LABEL, self.rows.get(&time).is_some_and(|held| held.contains(label)),
-            at.and_then(|at| self.samples.get(&Version(at))).is_some_and(|held| held.contains(label)),
-        )
-    }
-
-    /// `event`, a row of the batch times, with the labels held for its batch alone.
-    fn restrict(&self, event: &mut StoredEvent) {
-        let (at, time) = (rtdb_fold_core::temporal::time_map::batch_pos(event.iid), event.system_from);
-        let StoredOperation::Put(cells) = &mut event.operation else { return };
-        let kept = super::seek::batch_labels(cells.get(time_map::BATCH_LABELS)).into_iter()
-            .filter(|label| self.holds(at, time, label)).map(Value::Binary).collect();
-        cells.insert(time_map::BATCH_LABELS.to_owned(), Value::Set(kept));
-    }
-}
-
-/// Rebuilds every event of one table at the exact cut, as [`filtered_fork_rows`] rebuilds a filter's selection: a
-/// regional replacement's imported birth image holds its source's whole history at the certified cut.
+/// Rebuild every event at the certified cut.
 pub async fn whole_rows_at_cut(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     table: &TableRef, position: u64, time: Timestamp,
-) -> Result<AccountedRows> {
-    rows_at_cut(head, storage, memory, table, None, position, time).await
-}
-
-async fn rows_at_cut(
-    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    table: &TableRef, filter: Option<Filtered<'_>>, position: u64, time: Timestamp,
 ) -> Result<AccountedRows> {
     use crate::live::{IndexBatch, TableWrite};
     use rtdb_format::trie::TrieConfig;
@@ -387,7 +283,7 @@ async fn rows_at_cut(
     // An archived run above the cut is read too: its rows are then counted as such, and not missed.
     reader.cold_window = Some(crate::persisted::ColdReadWindow { from: Timestamp::MIN, to: Timestamp::MAX });
     let mut sources = Sources::of(&resident, &reader, table).await?;
-    let scope = RebuildScope { filtered: filter.is_some(), receipts: *table == receipts_table() };
+    let scope = RebuildScope { filtered: false, receipts: *table == receipts_table() };
     let span = EventSelection::Span(Iid::MIN, Iid::MAX);
     let at_cut = |row: std::result::Result<StoredEvent, RebuildReason>| -> Result<std::result::Result<StoredEvent, RebuildReason>> {
         let event = match row { Ok(event) => event, Err(why) => return Ok(Err(why)) };
@@ -395,7 +291,6 @@ async fn rows_at_cut(
     };
     let mut scratch = memory.reserve(4096)?;
     let mut held = 4096_usize;
-    let mut iids = BTreeSet::new();
     let batch_times = *table == batches_table();
     // A batch time is in a file and live until its whole flush group landed, and the live one then stands for both. A row
     // leaves the live index with its file, and is asked the same here: a new file that held it twice could never be merged.
@@ -419,56 +314,17 @@ async fn rows_at_cut(
             Answer::Live => Err(RebuildReason::Live),
         }
     };
-    let mut by_row = filter.filter(|_| !batch_times).map(|filtered| Selector::of(filtered, table));
-    if let Some(selector) = &mut by_row {
-        let columns = selector.columns();
-        // The account of a table of which the filter selects no row.
-        let mut without = sources.clone();
-        told(table, reader.visit_judged(table, span, Some(&columns), None, None, None, |file, row| {
-            let event = match at_cut(row)? {
-                Ok(event) => event,
-                Err(why) => return without.leave(file, &why),
-            };
-            without.leave(file, &RebuildReason::Unselected)?;
-            if step::already_selected(iids.contains(&event.iid), selector.weighs_versions()) { return Ok(()); }
-            if selector.selects(&event)? && iids.insert(event.iid) {
-                held = held.saturating_add(if selector.weighs_versions() { 256 } else { 64 });
-                grow(&mut scratch, held)?;
-            }
-            Ok(())
-        }).await)?;
-        if iids.is_empty() {
-            return Ok(AccountedRows { rows: LiveTable::new(table.clone(), TrieConfig::default()), account: without.settle(&scope)? });
-        }
-        // A put can select the versions of its row that were read before it, so they are counted once every put was read.
-        told(table, reader.visit_judged(table, span, Some(&columns), None, None, None, |file, row| {
-            let kept = at_cut(row)?.and_then(|event| judged(&event, iids.contains(&event.iid) && selector.takes(&event), file));
-            match kept {
-                Ok(()) => sources.keep(file),
-                Err(why) => sources.leave(file, &why),
-            }
-        }).await)?;
-    }
-
-    grow(&mut scratch, held.saturating_add(iids.len().saturating_mul(size_of::<Iid>())))?;
-    let iids = iids.into_iter().collect::<Vec<_>>();
-    let selected = if by_row.is_none() { span } else { EventSelection::Selected(&iids) };
+    let selected = span;
     let mut events = Vec::new();
     told(table, reader.visit_judged(table, selected, None, None, None, None, |file, row| {
         let taken = at_cut(row)?.and_then(|event| {
-            let selected = by_row.as_ref().is_none_or(|selector| selector.takes(&event));
-            judged(&event, selected, file).map(|()| event)
+            judged(&event, true, file).map(|()| event)
         });
         let mut event = match taken {
             Ok(event) => event,
-            // The rows of a selection were counted above, over the whole of each file.
-            Err(_) if by_row.is_some() => return Ok(()),
             Err(why) => return sources.leave(file, &why),
         };
-        match &by_row {
-            Some(selector) => selector.settle(&mut event),
-            None => sources.keep(file)?,
-        }
+        sources.keep(file)?;
         held = step::grown(held, event_bytes(&event)?);
         grow(&mut scratch, held)?;
         event.recency = None;
@@ -488,7 +344,6 @@ async fn rows_at_cut(
             grow(&mut scratch, held)?;
             events.push(event);
         }
-        if let Some(Filtered { labels, .. }) = filter { events.iter_mut().for_each(|event| labels.restrict(event)); }
     }
     let account = sources.settle(&scope)?;
     newest_first(&mut events);

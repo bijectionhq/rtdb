@@ -112,8 +112,8 @@ const _: () = {
 };
 
 impl DueKind {
-    pub const ALL: [Self; 18] = [
-        Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::LateBirth, Self::Dispose, Self::Erasure,
+    pub const ALL: [Self; 16] = [
+        Self::Awake, Self::Unbound, Self::ForkEdge, Self::LateBirth, Self::Dispose, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::PinExpiry, Self::RegisterDisposal,
         Self::RowExpiry, Self::FinishErase, Self::AfterErase, Self::ScopeJob, Self::Restore,
     ];
@@ -122,8 +122,6 @@ impl DueKind {
         match self {
             Self::Awake => "awake",
             Self::Unbound => "unbound",
-            Self::Fork => "fork",
-            Self::ForkStaging => "fork_staging",
             Self::ForkEdge => "fork_edge",
             Self::LateBirth => "late_birth",
             Self::Dispose => "dispose",
@@ -671,7 +669,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| {
-            let named = matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::RowExpiry);
+            let named = matches!(marker.kind, DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::RowExpiry);
             armed.kind == marker.kind && answers(
                 named && armed.id == marker.id, untokened, entry.body.deadline == body.deadline,
                 signals_owed_work(marker.at, body.waits.is_some(), marker.kind.pays_all_owed()), armed.id != armed.subject(),
@@ -1975,10 +1973,10 @@ mod tests {
         let registers = DueStore::new(opened.registers);
         let pool = Pool::new("p");
         let timers = registers.timers();
-        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Unbound, db(1));
         timers.arm_in_pool(&marker, "x", Some("first")).await.unwrap();
         timers.arm_in_pool(&marker, "y", Some("second")).await.unwrap();
-        let other = DueMarker::of_db(pool.clone(), 21, DueKind::Fork, db(2));
+        let other = DueMarker::of_db(pool.clone(), 21, DueKind::Unbound, db(2));
         timers.arm_in_pool(&other, "x", Some("other")).await.unwrap();
         assert_eq!(timers.marker_name(&marker).await.unwrap().as_deref(), Some("first"));
         assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()]);
@@ -2006,7 +2004,7 @@ mod tests {
     async fn disposal_removes_a_pending_invitation_even_after_its_queue_row_was_deleted() {
         let registers = DueStore::in_memory();
         let pool = Pool::new("p");
-        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Unbound, db(1));
         let timers = registers.timers();
         timers.arm_in_pool(&marker, "node", None).await.unwrap();
         let shard = marker.prefix();
@@ -2032,7 +2030,7 @@ mod tests {
         let entropy = rtdb_effects::system::entropy();
         let timers = DueRegisters { entropy: entropy.as_ref(), store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
-        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Unbound, db(1));
         timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         timers.settle(&work, 20).await.unwrap();
@@ -2059,7 +2057,7 @@ mod tests {
         let registers = DueStore::in_memory();
         let timers = registers.timers();
         let pool = Pool::new("p");
-        let marker = DueMarker::of_db(pool.clone(), 10, DueKind::Fork, db(1));
+        let marker = DueMarker::of_db(pool.clone(), 10, DueKind::Unbound, db(1));
         let root = marker.prefix();
         let child = root.child(&marker).unwrap();
         timers.arm_in_pool(&marker, "n", Some("name")).await.unwrap();
@@ -2092,7 +2090,7 @@ mod tests {
         let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
-        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Unbound, db(1));
         let root = marker.prefix();
         let child = root.child(&marker).unwrap();
         timers.split(&pool, &root).await.unwrap();
@@ -2140,9 +2138,9 @@ mod tests {
         let registers = DueStore::new(opened.registers);
         let timers = registers.timers();
         let pool = Pool::new("p");
-        let first = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        let first = DueMarker::of_db(pool.clone(), 20, DueKind::Unbound, db(1));
         let shard = first.prefix();
-        let later = (2..=128).map(|id| DueMarker::of_db(pool.clone(), 30, DueKind::Fork, db(id)))
+        let later = (2..=128).map(|id| DueMarker::of_db(pool.clone(), 30, DueKind::Unbound, db(id)))
             .find(|later| later.prefix() == shard).unwrap();
         timers.arm_in_pool(&first, "writer", None).await.unwrap();
         let RegisterRead::Changed(Tagged { value: before, tag: seen }) = timers.range_revisions(&pool, None).await.unwrap()
@@ -2161,7 +2159,7 @@ mod tests {
         let registers = DueStore::new(opened.registers);
         let pool = Pool::new("p");
         let timers = registers.timers();
-        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Unbound, db(1));
         timers.arm_in_pool(&marker, "n", None).await.unwrap();
         assert!(timers.due(&pool, &marker.prefix(), 19, 8).await.unwrap().is_empty());
     }
@@ -2171,7 +2169,7 @@ mod tests {
         let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
-        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Unbound, db(1));
         timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let shard = marker.prefix();
         let work = timers.due(&pool, &shard, 20, 1).await.unwrap().pop().unwrap();

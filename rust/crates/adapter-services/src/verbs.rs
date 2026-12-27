@@ -25,9 +25,9 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::protocol::decode::cell::{
-    DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedFeedPosition, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolWatch,
-    DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
+    DecodedConfirmScopes, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop,
+    DecodedFeedPosition, DecodedHeadsRequest, DecodedPoolWatch,
+    DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealsAfter,
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, OpenedScope, SignedEnd};
@@ -922,10 +922,10 @@ pub async fn serving_scope(
     let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
     let mut reply = match backend.opened_scope(database).await {
-        Ok(OpenedScope { scope, lineage_policy, birth, audience_salt }) => {
+        Ok(OpenedScope { scope, birth, audience_salt }) => {
             fields::serving_scope_reply(Some(&scope), &database_id)?;
             proto::ServingScopeReply {
-                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, lineage_policy: Some(lineage_policy.into()), birth,
+                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, birth,
                 audience_salt,
             }
         }
@@ -1057,11 +1057,11 @@ pub async fn confirm_scopes(
     let mut scopes = futures::stream::iter(databases)
         .map(|database| async move {
             let database_id = Bytes::copy_from_slice(&database.0);
-            Ok(match backend.scope_with_policy(database).await {
-                Ok((scope, lineage_policy)) => {
+            Ok(match backend.serving_scope(database).await {
+                Ok(scope) => {
                     fields::serving_scope_reply(Some(&scope), &database_id)?;
                     proto::ServingScopeReply {
-                        database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, lineage_policy: Some(lineage_policy.into()), birth: None,
+                        database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, birth: None,
                         audience_salt: None,
                     }
                 }
@@ -1238,20 +1238,6 @@ pub(crate) fn read_refusal_with_work(
     refusal
 }
 
-pub async fn fork_filter_opening(
-    backend: &BoundHeads, request: proto::ForkFilterOpeningRequest,
-) -> Result<UnaryAnswer<proto::ForkFilterOpeningReply>, Status> {
-    use proto::fork_filter_opening_reply::Outcome;
-    let request = DecodedForkFilterOpeningRequest::try_from(request)?;
-    Ok(UnaryAnswer::from_unerasable(backend.fork_filter_opening(request.child_database_id).await, NoErasable::ForkFilter, |answer| {
-        let outcome = match answer {
-            Ok(opening) => Outcome::Opening(opening),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ForkFilterOpening, reason, true)),
-        };
-        proto::ForkFilterOpeningReply { outcome: Some(outcome) }
-    }))
-}
-
 pub async fn feed_position(
     backend: &BoundHeads, request: proto::FeedPositionRequest,
 ) -> Result<UnaryAnswer<proto::FeedPositionReply>, Status> {
@@ -1313,31 +1299,6 @@ pub(crate) fn pool_watch_reply(result: Outcome<proto::PoolWatchPage>) -> proto::
     proto::PoolWatchReply { outcome: Some(outcome) }
 }
 
-pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> Result<proto::CreateReply, Status> {
-    use proto::create_reply::Outcome;
-    let verb = Verb::Create;
-    let post = |error| status_after_handoff(verb, error);
-    let (database, result) = match DecodedCreate::try_from(request) {
-        Ok(decoded) => {
-            let database = decoded.placement.database.0;
-            let feed_key = rtdb_log::feed_key::at_birth(&decoded.placement.feed_key, database);
-            let lineage_policy = decoded.placement.lineage_policy;
-            let result = backend.create(decoded).await;
-            if let Ok(created) = &result {
-                lifecycle::created(created, database.as_bytes(), &feed_key, lineage_policy, backend.replication()).map_err(post)?;
-            }
-            (database, result)
-        }
-        Err(LifecycleDecodeError::Malformed(status)) => return Err(status),
-        Err(LifecycleDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Create, &error))),
-    };
-    let outcome = match result {
-        Ok(created) => Outcome::Created(created),
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
-    };
-    Ok(proto::CreateReply { database_id: Bytes::copy_from_slice(database.as_bytes()), outcome: Some(outcome) })
-}
-
 pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest) -> Result<proto::DropReply, Status> {
     use proto::drop_reply::Outcome;
     let verb = Verb::Drop;
@@ -1355,81 +1316,16 @@ pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest
     Ok(proto::DropReply { database_id: database, outcome: Some(outcome) })
 }
 
-pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Result<proto::ForkReply, Status> {
-    use proto::fork_reply::Outcome;
-    let verb = Verb::Fork;
-    let post = |error| status_after_handoff(verb, error);
-    let decoded = DecodedFork::decode(&request)?;
-    let (child, parent, cut, filtered) = (decoded.child, decoded.parent, decoded.cut, decoded.filter.is_some());
-    let outcome = match backend.fork(decoded).await {
-        Ok(crate::cell::lifecycle::ForkAnswer::NeverAttached) => Outcome::NeverAttached(proto::Empty {}),
-        Ok(crate::cell::lifecycle::ForkAnswer::NeverAdmitted) => Outcome::NeverAdmitted(proto::Empty {}),
-        Ok(crate::cell::lifecycle::ForkAnswer::Ended(gone)) => Outcome::EndedChild(gone),
-        Ok(crate::cell::lifecycle::ForkAnswer::Born(forked)) => {
-            lifecycle::forked(&forked, child, parent, cut, filtered).map_err(post)?;
-            Outcome::Forked(proto::Forked {
-                database_id: request.child_database_id.clone(),
-                at: request.parent_cut,
-                sealed: request.parent_seal,
-                scope: Some(forked.scope),
-                birth: Some(forked.birth),
-                audience_salt: forked.audience_salt,
-            })
-        }
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
-    };
-    Ok(proto::ForkReply { database_id: request.child_database_id, outcome: Some(outcome) })
-}
-
-pub async fn discard_fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Result<proto::ForkDiscardReply, Status> {
-    use proto::fork_discard_reply::Outcome;
-    let verb = Verb::DiscardFork;
-    let decoded = DecodedFork::decode(&request)?;
-    if decoded.mode != Some(proto::ForkMode::Order) {
-        return Err(invalid_request_status("DiscardFork takes the original fork order"));
-    }
-    let child = request.child_database_id;
-    let outcome = match backend.discard_fork(decoded).await {
-        Ok(discarded) if discarded.database_id == child => Outcome::Discarded(discarded),
-        Ok(_) => return Err(internal_status("adapter discarded another child", lost_effect(verb))),
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
-    };
-    Ok(proto::ForkDiscardReply { database_id: child, outcome: Some(outcome) })
-}
-
-pub async fn attach(backend: &BoundLifecycle, request: proto::AttachRequest) -> Result<proto::AttachReply, Status> {
-    use proto::attach_reply::Outcome;
-    let verb = Verb::Attach;
-    let post = |error| status_after_handoff(verb, error);
-    let (child, result) = match DecodedAttach::try_from(request) {
-        Ok(decoded) => {
-            let child = decoded.child.0;
-            let result = backend.attach(decoded).await;
-            if let Ok(attached) = &result {
-                lifecycle::attached(attached, child.as_bytes()).map_err(post)?;
-            }
-            (child, result)
-        }
-        Err(LifecycleDecodeError::Malformed(status)) => return Err(status),
-        Err(LifecycleDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Attach, &error))),
-    };
-    let outcome = match result {
-        Ok(attached) => Outcome::Attached(attached),
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
-    };
-    Ok(proto::AttachReply { database_id: Bytes::copy_from_slice(child.as_bytes()), outcome: Some(outcome) })
-}
-
 pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -> Result<proto::RestoreReply, Status> {
     use proto::restore_reply::Outcome;
     let verb = Verb::Restore;
     let post = |error| status_after_handoff(verb, error);
     let (database, result) = match DecodedRestore::try_from(request) {
         Ok(decoded) => {
-            let (scope, target, keeps) = (decoded.scope, decoded.target, decoded.keep_name.is_some());
+            let (scope, target) = (decoded.scope, decoded.target);
             let result = backend.restore(decoded).await;
             if let Ok(done) = &result {
-                lifecycle::restore_done(done, scope, target, keeps, backend.frame_facts()).map_err(post)?;
+                lifecycle::restore_done(done, scope, target, backend.frame_facts()).map_err(post)?;
             }
             (scope.database_id.0, result)
         }
@@ -1441,25 +1337,6 @@ pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -
         Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::RestoreReply { database_id: Bytes::copy_from_slice(database.as_bytes()), outcome: Some(outcome) })
-}
-
-pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTerminalRequest) -> Result<proto::SealTerminalReply, Status> {
-    use proto::seal_terminal_reply::Outcome;
-    let verb = Verb::SealTerminal;
-    let post = |error| status_after_handoff(verb, error);
-    let result = match DecodedSealTerminal::try_from(&request) {
-        Ok(decoded) => backend.seal_terminal(decoded).await,
-        Err(LifecycleDecodeError::Malformed(status)) => return Err(status),
-        Err(LifecycleDecodeError::Invalid { error, .. }) => Err(backend.refuse_decoding(LifecycleVerb::SealTerminal, &error)),
-    };
-    let outcome = match result {
-        Ok(sealed) => {
-            lifecycle::terminal_sealed(&sealed, &request, backend.frame_facts()).map_err(post)?;
-            Outcome::Sealed(sealed)
-        }
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
-    };
-    Ok(proto::SealTerminalReply { database_id: request.database_id, outcome: Some(outcome) })
 }
 
 pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -> Result<proto::SuspendReply, Status> {
@@ -1497,22 +1374,6 @@ pub async fn read_suspension(
         Err(reason) => State::Refusal(proto::Refusal::for_verb(verb, reason, true)),
     };
     Ok(proto::ReadSuspensionReply { database_id, state: Some(state) })
-}
-
-pub async fn list_forks(backend: &BoundLifecycleReads, request: proto::ListForksRequest) -> Result<proto::ListForksReply, Status> {
-    use proto::{forks_page::More, list_forks_reply::Result as Answer};
-    let decoded = DecodedListForks::try_from(&request)?;
-    let database_id = Bytes::copy_from_slice(decoded.scope.database_id.0.as_bytes());
-    let result = match backend.list_forks(decoded).await {
-        Ok(page) => {
-            if let Some(More::Suspended(receipt)) = &page.more {
-                lifecycle::suspension_receipt(receipt, request.scope.as_ref(), None, backend.frame_facts())?;
-            }
-            Answer::Page(page)
-        }
-        Err(reason) => Answer::Refusal(proto::Refusal::for_verb(Verb::ListForks, reason, true)),
-    };
-    Ok(proto::ListForksReply { database_id, result: Some(result) })
 }
 
 pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> Result<proto::ResumeReply, Status> {

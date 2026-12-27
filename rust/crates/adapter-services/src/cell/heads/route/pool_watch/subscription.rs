@@ -121,7 +121,7 @@ impl PoolWatch {
             return Err(forbidden());
         }
         let (sampled, now) = (self.monotonic.now(), self.wall.now());
-        capability.authorize_database(&self.pool, *db.as_bytes(), &key, &rtdb_domain::tenant::ExplicitCeilings::NONE,
+        capability.authorize_database(&self.pool, *db.as_bytes(), &key, &rtdb_domain::tenant::KeyGrants::NONE,
             rtdb_trust::rights::RightSet::only(Right::Read), now)?
             .check_page(capability, sampled, now)
     }

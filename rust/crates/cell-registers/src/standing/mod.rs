@@ -492,13 +492,6 @@ pub enum TerminalDecision {
         #[serde(with = "crate::byte_text")]
         evidence_digest: [u8; 32],
     },
-    Split {
-        #[serde(with = "crate::byte_text::children")]
-        children: Vec<(Uuid, [u8; 32])>,
-        end_position: u64,
-        #[serde(with = "crate::byte_text")]
-        evidence_digest: [u8; 32],
-    },
     Lost { successor: Uuid, end_position: u64 },
 }
 
@@ -1062,7 +1055,7 @@ impl Standing {
             StandingEvent::End(decision) => {
                 // Terminal seal requests are refused while quarantined; operator-approved drops
                 // clear quarantine or use explicit DropQuarantined (Pass C §3.2).
-                if quarantine.is_some() && matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. }) {
+                if quarantine.is_some() && matches!(decision, TerminalDecision::Sealed { .. }) {
                     return Err(StandingRefusal::Quarantined);
                 }
                 Ok(Self::Ended(decision))

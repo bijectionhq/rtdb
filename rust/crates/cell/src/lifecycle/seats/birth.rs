@@ -124,7 +124,7 @@ impl Seats {
         let port = |act| async move {
             Ok::<_, Infallible>(self.bear_act(bearing, act).await.unwrap_or_else(bear_run::Told::Failed))
         };
-        let Ok(end) = drive(bear_run::begin(false), port).await;
+        let Ok(end) = drive(bear_run::begin(), port).await;
         let born = end.map_err(|why| bore_nothing(db, why))?;
         let born = self.born(db, born, succession).await?;
         if !birth_step::records_loss_cut(kind_of(plan)) { return Ok(born); }
@@ -147,8 +147,6 @@ impl Seats {
                 if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
                 Told::GivenUp
             }
-            // The caller has the record and the timer of this birth. The write of the image judges its parent.
-            Act::Arm | Act::AskPool | Act::Judge(_) | Act::Record(_) => Told::Odd,
         })
     }
 
@@ -167,15 +165,15 @@ impl Seats {
         use crate::lifecycle::acts::BirthPlan;
         let Bearing { db, plan, terms, .. } = bearing;
         match plan {
-            BirthPlan::Created { window, lineage_policy, custody_edep, .. } => {
-                let cold = RootImage::empty_birth(*window, *lineage_policy, terms)?.with_birth_custody_edep(*custody_edep)?;
+            BirthPlan::Created { window, custody_edep, .. } => {
+                let cold = RootImage::empty_birth(*window, terms)?.with_birth_custody_edep(*custody_edep)?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
                 Ok(cold)
             }
-            BirthPlan::Forked { parent, cut_position, filter, window, custody_edep, kept_by } => {
-                self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, terms, *kept_by).await
+            BirthPlan::Forked { parent, cut_position, window, custody_edep } => {
+                self.fork_root(parent.db(), db, *cut_position, *window, *custody_edep, terms).await
             }
             BirthPlan::LossSuccessor { lost, evidence, custody_edep, .. } =>
                 self.loss_successor_root(lost.db(), db, evidence, *custody_edep, terms).await,
@@ -197,7 +195,6 @@ impl Seats {
                     let succession = succession.ok_or_else(|| log_error(Refusal::Corrupted))?;
                     let registered = self.registered_fork_image(db, &image).await?;
                     let folded = self.fold_fork_birth(&registered).await?;
-                    self.arm_filtered_birth_erasures(&registered, &folded).await?;
                     Ok(log.create_with_standing(image.root, unpublished(&log)?).ours().await)
                 }
             }
@@ -334,16 +331,14 @@ impl Seats {
 
     /// Writes `child`'s birth root object. A retry that finds the object a fork of `parent` published answers it.
     pub(super) async fn publish_birth_root(
-        &self, parent: Db, child: Db, cold: RootImage, staging: WritingForkStaging,
+        &self, parent: Db, child: Db, cold: RootImage,
     ) -> Result<RootImage> {
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let store = buffers.object_store();
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
             .witness().await?;
-        staging.ensure_open_for(child.0).await?;
-        let objects = store.with_fork_staging(staging);
-        match rtdb_fold_persisted::durable_roots::put_birth_root(&objects, child.0, &cold, Some(witnessed)).await {
+        match rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), child.0, &cold, Some(witnessed)).await {
             Ok(()) => Ok(cold),
             Err(error) => {
                 let Some(published) = rtdb_fold_persisted::durable_roots::born_object(store.as_ref(), child.0).await? else {
@@ -386,7 +381,7 @@ pub(crate) async fn arm_late_birth(
 mod tests {
     use super::*;
     use crate::maintenance::due_store::DueStore;
-    use rtdb_history::lineage::{BirthStatement, LineagePolicy};
+    use rtdb_history::lineage::{BirthStatement};
     use crate::{
         lifecycle::{
             acts::{BirthAdmission, BirthPlan, founder_control, test_birth_access},
@@ -396,38 +391,4 @@ mod tests {
         test_support::hosted_cell::HostedCell,
     };
 
-    /// The store alone tells no other birth from damage: it answers for the bytes of the root. So an act compares the birth
-    /// record before it comes here, and the double of its tests answers as this store does.
-    #[tokio::test]
-    async fn the_store_refuses_the_root_of_another_creator_or_class_as_a_conflict_of_bytes() {
-        let hosted = HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10))).with_scoped_heads();
-        let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(uuid::Uuid::from_u128(77)));
-        let registers = DueStore::in_memory();
-        let records = registers.control_records();
-        records.create_founder_authority(
-            &cell, db, &pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &founder_control().await,
-        ).await.unwrap();
-        let seats = Seats::new(SeatsParts {
-            cell: cell.clone(), pool: pool.clone(), node: NodeId::new("node-2"), me: [2; 32],
-            own: hosted.logs().observer_pool(), databases: Arc::new(TestDatabases::of(&hosted)),
-            registers, residency: Arc::new(Residency::new(8, 4)),
-        });
-        let birth = async |lineage_policy, creator, admission| {
-            let founder = records.open_founder_birth(&cell, db, &pool).await.unwrap();
-            let plan = BirthPlan::Created {
-                founder, custody_edep: None, window: Duration::from_secs(3600), lineage_policy,
-            };
-            let access = test_birth_access(&cell, creator);
-            let terms = BirthStatement::new([0x5a; 32]).unwrap().over(access.audience(), rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));
-            seats.birth(db, &plan, terms, admission).await
-        };
-        birth(LineagePolicy::Mutable, "alice", BirthAdmission::Fresh).await.unwrap();
-        let born = seats.observe(db).await.unwrap().unwrap().into_head();
-        birth(LineagePolicy::Mutable, "alice", BirthAdmission::Replay).await.unwrap();
-        for (lineage_policy, creator) in [(LineagePolicy::Mutable, "bob"), (LineagePolicy::Immutable, "alice")] {
-            let refused = birth(lineage_policy, creator, BirthAdmission::Replay).await.err().expect("another birth");
-            assert_eq!(refused.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
-        }
-        assert_eq!(seats.observe(db).await.unwrap().unwrap().head, born, "the first birth stands");
-    }
 }

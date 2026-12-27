@@ -751,12 +751,12 @@ impl Forks<'_> {
     }
 
     /// The sections of the record of an awake `restore`: what it undoes, the census over it and the staged rows that it lets go.
-    async fn awake_sections<K>(
-        &self, writer_epoch: AppendAuthority, at_lsn: Lsn, restore: &Restore<K>, time: Timestamp, stored_census: &super::StoredCensus,
+    async fn awake_sections(
+        &self, writer_epoch: AppendAuthority, at_lsn: Lsn, restore: &Restore, time: Timestamp, stored_census: &super::StoredCensus,
     ) -> Result<rtdb_history::Entry> {
         let (position, at_version) = (restore.position, Version(restore.at));
         let restored_section = rtdb_history::lineage::Restored {
-            cap: restore.cap.0, position: Version(position), at: rtdb_value::coord::Lsn(restore.through), root: restore.root, kept: None, scope_change: None,
+            cap: restore.cap.0, position: Version(position), at: rtdb_value::coord::Lsn(restore.through), root: restore.root, scope_change: None,
             marker_commit_micros: time.0,
             previous_marker: restore.previous_marker.map(Version),
         };
@@ -804,7 +804,7 @@ impl Forks<'_> {
             let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
             let restore = Restore {
                 position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through: through.0, root,
-                kept: None, scope_change: None,
+                scope_change: None,
                 previous_marker: previous_marker.map(|marker| marker.0),
             };
             let census = self.database.erasure().masked(&point.head)?
@@ -855,7 +855,7 @@ impl Forks<'_> {
         let scope = RestoreScopeChange {
             database: log.database().into_bytes(), retry_digest, predecessor_epoch: observed.writer_epoch.0,
             successor_epoch: successor_epoch(expected)?, pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(),
-            cut_time_micros: None, proof: None, kept_database: None,
+            cut_time_micros: None, proof: None, 
         };
         let (head, recorded) = self.restore_cold_cut(log, to, expected, scope, None, None).await?;
         Ok((head, Restored {
@@ -962,7 +962,7 @@ impl Forks<'_> {
             None => None,
         };
         let rtdb_log::CommittedRestore { retry, predecessor_epoch, base, working, claim, .. } = committed;
-        // The record names the target, the times and the kept fork. The exposure compares the rest with it.
+        // The record names the target and the times. The exposure compares the rest with it.
         let scope = committed_scope(log, retry, predecessor_epoch, base.version)?;
         let (to, custody_edep) = match (left, &saved) {
             (LeftOrder::Rewind, Some(SavedRestore::Rewind(recorded))) => (TerminalCut { position: recorded.restore.position, time_micros: None }, None),
@@ -1376,7 +1376,7 @@ impl Forks<'_> {
                 let restore = Restore {
                     position, cap: cap_time, marker_commit: Some(time), at: version.0,
                     through: parked.root_publish.through.0, root: parked.root_publish.root,
-                    kept: None, scope_change: Some(record_scope),
+                    scope_change: Some(record_scope),
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let (sections, stored_census) = self.restore_sections(epoch, at, &restore, &parked, custody_edep).await?;
@@ -1394,7 +1394,7 @@ impl Forks<'_> {
         let Some(restored_section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) else {
             return Err(invalid_restore());
         };
-        let rtdb_history::lineage::Restored { position, at: through, root, scope_change: Some(bound), kept: None, previous_marker, .. } = restored_section.decode()? else {
+        let rtdb_history::lineage::Restored { position, at: through, root, scope_change: Some(bound), previous_marker, .. } = restored_section.decode()? else {
             return Err(invalid_restore());
         };
         if !plan_step::rewind_record_valid(
@@ -1428,9 +1428,9 @@ impl Forks<'_> {
 
         let time = restore.marker_commit.ok_or_else(invalid_restore)?;
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
-        let record = rtdb_fold_persisted::history::RestoreRecord {
+        let record = rtdb_fold_persisted::history::Restore {
             position: restore.position, cap: restore.cap, marker_commit: restore.marker_commit,
-            at: restore.at, through: restore.through, root: restore.root, kept: None,
+            at: restore.at, through: restore.through, root: restore.root,
             scope_change: restore.scope_change.clone(), previous_marker: restore.previous_marker,
         };
         let census = head.census_at_restore(&record, time, &self.database.buffers, &self.database.options.memory).await?;
@@ -1438,7 +1438,7 @@ impl Forks<'_> {
         let mut sections = vec![
             Framed::encode(&rtdb_history::lineage::Restored {
                 cap: restore.cap.0, position: Version(restore.position), at: parked.root_publish.through,
-                root: parked.root_publish.root, kept: None, scope_change: restore.scope_change.clone(),
+                root: parked.root_publish.root, scope_change: restore.scope_change.clone(),
                 marker_commit_micros: time.0, previous_marker: restore.previous_marker.map(Version),
             })?,
             Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest))?,
@@ -2267,9 +2267,6 @@ fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, b
         && bound.predecessor_epoch == scope.predecessor_epoch && bound.successor_epoch == scope.successor_epoch
         && bound.pool == scope.pool && bound.cell == scope.cell
         && plan_step::cut_time_agrees(to.time_micros, bound.cut_time_micros)
-        && record_step::keeps_fork(
-            scope.kept_database.map(u128::from_be_bytes), bound.kept_database.map(u128::from_be_bytes),
-        )
 }
 
 /// The step of a restore that is prepared at `at`: an earlier writer's record is taken, else the pending one is sent.
@@ -2289,7 +2286,7 @@ fn committed_scope(log: &DatabaseLog, retry_digest: [u8; 32], predecessor_epoch:
     Ok(RestoreScopeChange {
         database: log.database().into_bytes(), retry_digest, predecessor_epoch, successor_epoch: successor_epoch(base)?,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(),
-        cut_time_micros: None, proof: None, kept_database: None,
+        cut_time_micros: None, proof: None, 
     })
 }
 

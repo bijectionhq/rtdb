@@ -26,16 +26,8 @@ message CensusAggregate {
   repeated CensusTableTotals tables = 1;
 }
 
-message FilteredBirthCensusEntry {
-  optional uint64 position = 1;
-  optional sint64 time = 2;
-  optional CensusAggregate aggregate = 3;
-}
-
-// Snapshot of the host census register (Pass B §3.4): a filtered fork's birth census and the persisted census pages that
-// hold the rows. The live aggregate is the index head's (LiveRowsSnapshot).
+// Snapshot of the persisted census pages. The index head owns the live aggregate.
 message CensusFoldSnapshot {
-  optional FilteredBirthCensusEntry filtered_birth = 1;
   repeated PersistedCensusEntry persisted = 2;
 }
 

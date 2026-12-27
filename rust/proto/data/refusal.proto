@@ -131,14 +131,6 @@ message Refusal {
       reserved "site";
     }
   }
-  message ReservationStockExhausted {
-    enum Stock {
-      STOCK_UNSPECIFIED = 0;
-      STOCK_COUNT = 1;
-      STOCK_LEASE_TIME = 2;
-    }
-    Stock stock = 1;
-    reserved 2;
     reserved "limit";
   }
   message UnknownTable { Table table = 1; }
@@ -357,7 +349,7 @@ message Refusal {
   message Gone {
     GoneCause cause = 1;
     Rescope rescope = 2;
-    // The current serving scope when a resume retired the requested epoch. ReadSuspension and ListForks name the
+    // The current serving scope when a resume retired the requested epoch. ReadSuspension names the
     // suspended scope here while a suspension stands.
     ServingScope current_scope = 3;
   }
@@ -537,17 +529,6 @@ message Refusal {
   // database, absent when it is not a fork of this database. Nothing was
   // applied.
   message NotForkedAt { Cut fork_cut = 1; }
-  // A split child failed admission. No end was ordered.
-  message SplitChildRejected {
-    enum Cause {
-      CAUSE_UNSPECIFIED = 0;
-      CAUSE_NOT_RESERVED = 1;
-      CAUSE_WRONG_CUT = 2;
-      CAUSE_WRONG_FILTER = 3;
-    }
-    bytes child_database_id = 1;
-    Cause cause = 2;
-  }
   // The database is terminally sealed: it accepts no append, erase, floor
   // change, pin or restore, and a seal_terminal naming another successor or
   // cut is refused with the decision that stands. Reads of its history are
@@ -666,8 +647,6 @@ message Refusal {
     LIMIT_KIND_CALLER_LABEL_BYTES = 11;
     // Maximum number of feed key intervals in one pool feed request.
     LIMIT_KIND_FEED_INTERVALS = 12;
-    // Maximum number of split children in one terminal split.
-    LIMIT_KIND_SPLIT_CHILDREN = 13;
     // Maximum encoded request bytes across all queries of a Read.
     LIMIT_KIND_READ_REQUEST_BYTES = 14;
     // Native admission classes survive a data reply as well as status metadata.
@@ -803,20 +782,9 @@ message Refusal {
     WriterEpochStale writer_epoch_stale = 47;
     CutRetired cut_retired = 48;
     CutUnsealable cut_unsealable = 49;
-    // This observation never certifies expiry or closure. The effect concerns the order.
-    // On Attach, the retry key holds no prepared fork of this child, so there is nothing to attach. Only a Fork of the
-    // same caller under the same key can change that, one that is still under way or is sent again. A caller whose Fork was
-    // answered can take it as final. A child that another key forked is refused the same.
-    Empty fork_reservation_missing = 50;
-    SplitChildRejected split_child_rejected = 51;
     // DEFINITE: no decision was recorded and no mutation applied. The
     // submission exceeds the advertised capabilities; the stream can continue.
     Empty append_envelope_exceeded = 52;
-    Empty fork_attach_selected = 53;
-    // Final: the fork ended, by the expiry of its reservation, a discard, a drop or a loss, and no attach publishes it any more.
-    // On an Attach the effect is NOT_APPLIED if none ever did. MAY_HAVE_APPLIED means that an earlier attempt may have
-    // published the fork before it ended.
-    Empty fork_discard_selected = 54;
     LimitExceeded limit_exceeded = 58;
     // DEFINITE: the request, header, framing, cursor or argument is malformed,
     // or it names something in the database that is not there. The database
@@ -835,10 +803,6 @@ message Refusal {
     // A definition changes a defined table in a way that would discard or
     // reinterpret its stored values.
     IncompatibleDefinition incompatible_definition = 66;
-    // DEFINITE: the request forks, restores, rewinds or declares lost a database of
-    // LINEAGE_POLICY_IMMUTABLE. RTDB never re-creates its state from an
-    // earlier cut; nothing was applied.
-    Empty immutable_lineage = 67;
     Moved moved = 68;
     Erased erased = 69;
     Expired expired = 70;
@@ -879,8 +843,6 @@ message Refusal {
     Empty erasure_behind = 92;
     // Staging or its payload key custody holds settlement. Retry EraseStatus for the same erase.
     Empty erase_staging_held = 93;
-    // DEFINITE (NOT_APPLIED): the reservation could not spend its count or lease stock.
-    ReservationStockExhausted reservation_stock_exhausted = 95;
     GenerationBelowFloor generation_below_floor = 97;
     // NOT_APPLIED: an erase entry needed by the operation has retired. Re-plan at a current basis.
     Empty erase_retired = 98;

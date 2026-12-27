@@ -28,7 +28,7 @@ pub async fn bear_head_fork(cell: &HostedCell, child: Uuid, parent: Uuid, at: u6
 pub async fn adopt_native_fork(cell: &HostedCell, parent: &WriterHandle, child: Uuid, position: Option<u64>) {
     let from = position.map_or(ForkFrom::Head, ForkFrom::Position);
     let origin = parent.cold_fork_point(child, from).await.unwrap();
-    let birth = parent.shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let birth = parent.shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     adopt(cell, child, &birth).await;
 }
 

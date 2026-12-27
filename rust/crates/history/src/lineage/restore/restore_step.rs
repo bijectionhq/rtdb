@@ -32,14 +32,6 @@ pub open spec fn frames(bytes: int) -> bool {
     bytes > 0
 }
 
-pub open spec fn kept_as<D>(recorded: bool, decoded: Option<D>) -> Option<Option<D>> {
-    if !recorded {
-        Some(None)
-    } else {
-        match decoded { Some(database) => Some(Some(database)), None => None }
-    }
-}
-
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -123,20 +115,5 @@ pub(super) fn exact_cut<D, S, F>(digest: Option<D>, sealed: Option<S>, frame: Op
     match (digest, sealed, frame) {
         (Some(digest), Some(sealed), Some(frame)) => Some((digest, sealed, frame)),
         _ => None,
-    }
-}
-
-/// The database that keeps what was undone. None in it says that nothing is kept, and no answer that the record is malformed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == kept_as(recorded, decoded),
-))]
-pub(super) fn kept_database<D>(recorded: bool, decoded: Option<D>) -> Option<Option<D>> {
-    if !recorded {
-        Some(None)
-    } else {
-        match decoded {
-            Some(database) => Some(Some(database)),
-            None => None,
-        }
     }
 }

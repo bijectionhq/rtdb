@@ -30,7 +30,6 @@ use rtdb_gc::loss::LossReleaseRefusal;
 use rtdb_reclaim::AwaitReason;
 use rtdb_reclaim_ledger::collection::{CollectionKey, CollectionRecords};
 use rtdb_cell::decide::LossEvidence;
-use rtdb_cell::lifecycle::acts::PreparedFork;
 use rtdb_cell::lifecycle::desk::{
     LifecycleRead, LifecycleReadAnswer, TerminalReplay,
 };
@@ -357,7 +356,7 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
     node.put(parent, &[(2, "after the cut")]).await.unwrap();
 
     let (child, _) = node.fork_as_of(parent, "child", at).await.unwrap();
-    let _ = node.fork(parent, "child-at", Some(before), None).await.unwrap();
+    let _ = node.fork(parent, "child-at", Some(before)).await.unwrap();
     assert_eq!(node.seats().cut_time(parent, rtdb_value::coord::Version(before)).await.unwrap(), Some(before_micros), "a fork at a position answers the parent's recorded time there");
     node.put(parent, &[(3, "after the fork")]).await.unwrap();
 
@@ -389,7 +388,7 @@ async fn a_fork_at_the_head_holds_every_commit_of_an_awake_and_of_a_parked_paren
             panic!("a born database tells its fork point");
         };
         assert!(point.0 >= last, "the last commit is in the cut");
-        let (child, _) = node.fork(parent, name, Some(point.0), None).await.unwrap();
+        let (child, _) = node.fork(parent, name, Some(point.0)).await.unwrap();
         assert_eq!(node.session(child).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "first"), (2, "second")]));
     }
     node.kill().await;
@@ -500,7 +499,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     let parent = cell.create("parent", &node).await.unwrap();
     let (position, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
     node.put(parent, &[(2, "outside the fork cut")]).await.unwrap();
-    let (child, _) = node.fork(parent, "child", Some(position), None).await.unwrap();
+    let (child, _) = node.fork(parent, "child", Some(position)).await.unwrap();
     node.put(child, &[(1, "changed by child"), (3, "inserted by child")]).await.unwrap();
     assert_eq!(node.session(child).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "changed by child"), (3, "inserted by child")]));
 
@@ -876,7 +875,7 @@ async fn an_uncheckpointed_fork_loss_keeps_the_selected_parent_prefix_on_wake() 
     let parent = cell.create("parent", &node).await.unwrap();
     let (position, time) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
     node.put(parent, &[(2, "outside the fork")]).await.unwrap();
-    let (child, _) = node.fork(parent, "child", Some(position), None).await.unwrap();
+    let (child, _) = node.fork(parent, "child", Some(position)).await.unwrap();
     node.put(child, &[(3, "lost")]).await.unwrap();
     let keepers: Vec<_> = segment_members(node.log(), child).await.unwrap().into_iter().take(2).collect();
     for keeper in &keepers {
@@ -894,50 +893,6 @@ async fn an_uncheckpointed_fork_loss_keeps_the_selected_parent_prefix_on_wake() 
     assert_eq!(node.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept")]));
     node.put(successor, &[(4, "new")]).await.unwrap();
     assert_eq!(node.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept"), (4, "new")]));
-    let scope = node.serving_scope(successor).await.unwrap().r#ref;
-    let observed = node.scoped_head_evidence(successor, scope.writer_epoch).await.unwrap();
-    let rtdb_cell::head_evidence::ConfirmedKind::Awake {
-        restorable_floor: rtdb_cell::floor_evidence::FloorEvidence::Fork(birth), ..
-    } = observed.kind else { panic!("expected the signed loss birth") };
-    let fork = birth.forked(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().unwrap();
-    let rtdb_history::lineage::ForkOrigin::SucceedsLoss {
-        lost, start: rtdb_history::lineage::LossStart::At(point),
-    } = fork.origin() else { panic!("expected loss origin") };
-    assert_eq!(lost.0, child.0.into_bytes());
-    assert_eq!((point.cut.basis.position(), point.time_micros()), (position, Some(time)));
-    node.kill().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() {
-    use rtdb_history::fork_scope::ForkScopeFilter;
-
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let parent = cell.create("parent", &node).await.unwrap();
-    node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"id", "at cut"), (&[2, 0, b'b'], b"id", "excluded")], true).await.unwrap();
-    let (position, time) = node.put_recorded(parent, &[(1, "cut")]).await.unwrap();
-    node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"id", "after cut")], false).await.unwrap();
-    let (_, later) = node.put_recorded(parent, &[(2, "checkpoint")]).await.unwrap();
-    assert!(later > time);
-    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
-    let (child, _) = node.fork(parent, "child", Some(position), Some(filter)).await.unwrap();
-    node.put(child, &[(3, "lost")]).await.unwrap();
-    let keepers: Vec<_> = segment_members(node.log(), child).await.unwrap().into_iter().take(2).collect();
-    for keeper in &keepers {
-        cell.keepers().stop(*keeper);
-    }
-    let evidence = LossEvidence {
-        keepers: keepers.iter().map(|keeper| keeper.0).collect(),
-        replaced: Vec::new(),
-        terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
-        statement: "both instances terminated by the operator".into(),
-        confirmed: true,
-    };
-    let outcome = node.declare_lost(child, "child", Db(uuid::Uuid::new_v4()), evidence).await.unwrap();
-    let LifecycleOutcome::Lost { successor, .. } = outcome else { panic!("expected a successor") };
-    assert_eq!(node.session(successor).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
-    node.put(successor, &[(4, "new")]).await.unwrap();
     let scope = node.serving_scope(successor).await.unwrap().r#ref;
     let observed = node.scoped_head_evidence(successor, scope.writer_epoch).await.unwrap();
     let rtdb_cell::head_evidence::ConfirmedKind::Awake {
@@ -1320,7 +1275,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     node.put(parent, &[(1, "personal"), (2, "kept")]).await.unwrap();
     let (Head::Open { segment: logged, genesis, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
     let written = cut().await;
-    let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
+    let (child, _) = node.fork(parent, "child", None).await.unwrap();
 
     let (backup, units) = cell.backup_units().await;
 
@@ -1389,7 +1344,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(searched, "the writer's jobs build a search file within 30s");
-    let (child, _) = node.fork(parent, "zebranamechild", None, None).await.unwrap();
+    let (child, _) = node.fork(parent, "zebranamechild", None).await.unwrap();
     node.erase(parent, &[1]).await.unwrap();
     let outcomes = Collector::over(&node.collection().erasure_for(&node.storage().domain_floor()), rtdb_log::KeeperTime::new(&node.log().database(parent.0))).run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
@@ -2026,7 +1981,7 @@ async fn an_awake_due_ends_only_after_the_live_node_that_the_head_names_writes_a
     let first = cell.start_node().await.unwrap();
     let parent = cell.create("orders", &first).await.unwrap();
     first.put(parent, &[(1, "parent")]).await.unwrap();
-    let (fork, _) = first.fork(parent, "fork", None, None).await.unwrap();
+    let (fork, _) = first.fork(parent, "fork", None).await.unwrap();
     first.put(fork, &[(2, "fork")]).await.unwrap();
     let second = cell.start_node().await.unwrap();
     let log = second.log().database(fork.0);
@@ -2224,7 +2179,7 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
     released(&second, db).await;
     assert!(standing(&second, db).await.is_quarantined());
 
-    let refused = second.fork(db, "copy", None, None).await.unwrap_err();
+    let refused = second.fork(db, "copy", None).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
 
     cleared(&second, db, &bytes(held)).await;
@@ -2326,7 +2281,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
     node.put(founder, &[(1, "pinned")]).await.unwrap();
     let mut family = vec![founder];
     for child in ["child-one", "child-two"] {
-        let (db, _) = node.fork(founder, child, None, None).await.unwrap();
+        let (db, _) = node.fork(founder, child, None).await.unwrap();
         family.push(db);
     }
     node.park(founder).await.unwrap();
@@ -3147,7 +3102,7 @@ async fn a_fork_of_a_parent_whose_segment_expired_rolls_it_and_forks() {
     tokio::time::sleep(Duration::from_millis(2200)).await;
     assert!(matches!(head(&node, parent).await, Head::Open { segment, .. } if segment == s1), "the stalled tick rolled nothing");
 
-    let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
+    let (child, _) = node.fork(parent, "child", None).await.unwrap();
     let (Head::Open { segment, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the parent stays awake") };
     assert_ne!(segment, s1, "the fork rolled the parent off S1");
     assert_eq!(written(&node, child).await, BTreeMap::from([(1, "one".to_owned())]), "the child reads the parent's row");
@@ -3176,7 +3131,7 @@ async fn an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost() {
     let key = uuid::Uuid::new_v4().into_bytes();
     let (written_first, forked) = tokio::join!(
         node.put_keyed(parent, &[(2, "in flight")], key),
-        node.fork(parent, "child", None, None),
+        node.fork(parent, "child", None),
     );
     let _ = forked.unwrap();
     if let Err(error) = &written_first {
@@ -3214,7 +3169,7 @@ async fn a_fork_rolls_its_parent_in_place_and_the_parent_keeps_its_writer() {
     let opened = node.serving_scope(parent).await.unwrap().r#ref.writer_epoch;
     tokio::time::sleep(Duration::from_millis(2200)).await;
 
-    let _ = node.fork(parent, "child", None, None).await.unwrap();
+    let _ = node.fork(parent, "child", None).await.unwrap();
     let (Head::Open { segment, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the parent stays awake") };
     assert_ne!(segment, s1, "the fork rolled the parent off S1");
     let after = node.seats().held(parent).expect("the parent is still written here");
@@ -3251,7 +3206,7 @@ async fn concurrent_appends_while_a_fork_rolls_the_parent_each_land_exactly_once
         node.put_keyed(parent, std::slice::from_ref(&rows[1]), keys[1]),
         node.put_keyed(parent, std::slice::from_ref(&rows[2]), keys[2]),
         node.put_keyed(parent, std::slice::from_ref(&rows[3]), keys[3]),
-        node.fork(parent, "child", None, None),
+        node.fork(parent, "child", None),
     );
     let _ = forked.unwrap();
     for ((row, key), initial) in rows.into_iter().zip(keys).zip([a, b, c, d]) {
@@ -3457,7 +3412,7 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     let parent = cell.create("parent", &node).await.unwrap();
     let session = node.session(parent).await.unwrap();
     node.put(parent, &[(1, "inherited")]).await.unwrap();
-    let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
+    let (child, _) = node.fork(parent, "child", None).await.unwrap();
     let before_parent_write = uploads(&cell).await;
     node.put(parent, &[(2, "parent only")]).await.unwrap();
     node.seats().held(parent).expect("the parent's session holds it").maintenance().retained_root(None).await.unwrap();
@@ -3616,7 +3571,7 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
     let (position, _) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
-    let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
+    let (child, _) = node.fork(parent, "child", None).await.unwrap();
     node.put(parent, &[(2, "parent only")]).await.unwrap();
 
     let (parent_writer, _) = freeze(&node, parent, 1).await;
@@ -3739,8 +3694,8 @@ async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
     let parent = cell.create("parent", &node).await.unwrap();
     let (first, _) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
     node.put(parent, &[(2, "undone")]).await.unwrap();
-    let (branch, _) = node.fork(parent, "branch", None, None).await.unwrap();
-    let (copy, _) = node.fork(parent, "copy", None, None).await.unwrap();
+    let (branch, _) = node.fork(parent, "branch", None).await.unwrap();
+    let (copy, _) = node.fork(parent, "copy", None).await.unwrap();
     node.restore(parent, first, None).await.unwrap();
     node.put(parent, &[(3, "after the restore")]).await.unwrap();
 
@@ -3771,59 +3726,6 @@ async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
 // 1. The list of forks, read after the drop, names the fork and can no longer grow. The parent's disposal waits for the fork.
 // 2. The fork is discarded without its parent, and a repeat has the same answer.
 // 3. The list shows no living fork, and both databases are disposed of.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_prepared_fork_of_a_dropped_parent_is_listed_and_discarded() {
-    use rtdb_cell::lifecycle::{desk::ForkState, fork_list_step::ForkGrowth};
-    use rtdb_cell_registers::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, DropCoverage};
-
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let parent = cell.create("parent", &node).await.unwrap();
-    let (position, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
-    node.park(parent).await.unwrap();
-    let cut = rtdb_value::coord::TerminalCut { position, time_micros: Some(time) };
-    let child = Db(uuid::Uuid::new_v4());
-    node.acts().prepare_fork(child, PreparedFork {
-        reservation: [3; 32],
-        retry_digest: [1; 32],
-        purpose: rtdb_history::lineage::ForkPurpose::Branch,
-        admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
-        seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
-        parent, cut,
-        evidence: node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap(),
-        filter: None, feed_key: b"never-attached".to_vec(), window: None,
-        expires_at: now_micros().div_euclid(1_000) + 60_000, custody_edep: None,
-    }).await.unwrap();
-
-    let (writer, _) = freeze(&node, parent, 1).await;
-    drop_frozen(&node, parent, "parent", writer, DropCoverage::TargetOnly).await.unwrap();
-    let forks = || async {
-        let LifecycleReadAnswer::Forks(Some(list)) = node.acts().read(LifecycleRead::Forks { db: parent, after: None }).await.unwrap()
-            else { panic!("a dropped database answers with its forks") };
-        assert_eq!(list.growth, ForkGrowth::Never);
-        list.forks
-    };
-    assert_eq!(forks().await.iter().map(|fork| fork.child).collect::<Vec<_>>(), [child]);
-    node.dispose_due().await.unwrap();
-    let objects = cell.objects();
-    let disposal = CollectionRecords::new(&objects);
-    assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "the prepared fork holds the parent's disposal");
-
-    let order = ForkDiscard { reservation: [3; 32], decision: [4; 32] };
-    let target = ForkDiscardTarget { parent, cut, filtered: false, feed_key: b"never-attached".to_vec() };
-    let other = ForkDiscard { reservation: [5; 32], decision: [6; 32] };
-    let filtered = ForkDiscardTarget { filtered: true, ..target.clone() };
-    assert_eq!(node.acts().discard_fork(child, other, target.clone()).await.unwrap_err().code, rtdb_log::errors::FORK_DISPOSITION);
-    assert_eq!(node.acts().discard_fork(child, order, filtered).await.unwrap_err().code, rtdb_log::errors::FORK_DISPOSITION);
-    let discarded = node.acts().discard_fork(child, order, target.clone()).await.unwrap();
-    assert!(matches!(&discarded, LifecycleOutcome::ForkDiscarded { fence: ForkDiscardFence::Born { birth: DiscardedBirth::Sealed(_), .. }, .. }));
-    assert_eq!(node.acts().discard_fork(child, order, target).await.unwrap(), discarded);
-    assert!(forks().await.iter().all(|fork| fork.child == child && fork.state == ForkState::Ended));
-
-    wait_for_storage_disposal(&cell, &node, &[parent, child]).await;
-    node.kill().await;
-}
-
 // A fork attempt that stopped before its link, resumed at every stage of its parent's disposal.
 // Setup: one cell, one node, a parked parent dropped with nothing linked to it. Each disposal pass is a cut at which the
 //    disposing node can stop, since the next pass reads everything again.
@@ -3881,7 +3783,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
 // Actions and assertions: the parent is dropped and listed, and each attempt then goes on. It is refused and bears nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
-    use rtdb_cell::lifecycle::{acts::{BirthAdmission, BirthPlan}, desk::LifecycleRead, fork_list_step::ForkGrowth};
+    use rtdb_cell::lifecycle::{acts::{BirthAdmission, BirthPlan}};
     use rtdb_lineage::lineage;
 
     let cell = Cell::new();
@@ -3892,7 +3794,7 @@ async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
     let source = node.registers().control_records().require_rebuildable(
         &rtdb_cell_registers::records::Cell::new(support::CELL), parent,
     ).await.unwrap();
-    let kept = BirthPlan::Forked { custody_edep: None, kept_by: None, parent: source.clone(), cut_position: position, filter: None, window: None };
+    let kept = BirthPlan::Forked { custody_edep: None, parent: source.clone(), cut_position: position, window: None };
     let successor = BirthPlan::LossSuccessor {
         lost: source, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, custody_edep: None,
         evidence: LossEvidence {
@@ -3915,12 +3817,6 @@ async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
         }
     }
     assert!(matches!(node.drop_db(parent, "parent").await.unwrap(), LifecycleOutcome::Dropped { .. }));
-    let LifecycleReadAnswer::Forks(Some(list)) = node.acts().read(LifecycleRead::Forks { db: parent, after: None }).await.unwrap()
-        else { panic!("a dropped database answers with its forks") };
-    assert_eq!(list.growth, ForkGrowth::Never);
-    let listed: std::collections::BTreeSet<_> = list.forks.iter().map(|fork| fork.child).collect();
-    assert_eq!(listed, attempts.iter().filter(|(_, armed, _)| *armed).map(|(child, ..)| *child).collect());
-
     let terms = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));
     for (child, _, plan) in attempts {
         let refused = node.seats().birth(child, &plan, terms(), BirthAdmission::Replay).await.unwrap_err();
@@ -3939,73 +3835,6 @@ async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
 // 2. Once it opens none, the answer is that the id is spent, and the head slot holds an unborn fence.
 // 3. A retry, a replay and a new node after a crash say the same.
 // 4. The stalled attempt links and still gets no head. The disposals of both databases finish and spend the id.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_fork_of_a_closed_parent_is_refused_for_good_and_every_retry_says_so() {
-    use rtdb_cell::lifecycle::desk::LifecycleRead;
-    use rtdb_cell_registers::errors::FORK_ID_SPENT;
-    use rtdb_lineage::lineage;
-
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let parent = cell.create("parent", &node).await.unwrap();
-    let (position, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
-    node.park(parent).await.unwrap();
-    let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
-    let fork = PreparedFork {
-        reservation: [3; 32],
-        retry_digest: [1; 32],
-        purpose: rtdb_history::lineage::ForkPurpose::Branch,
-        admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
-        seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
-        parent,
-        cut: rtdb_value::coord::TerminalCut { position, time_micros: Some(time) },
-        evidence,
-        filter: None,
-        feed_key: b"range-child".to_vec(),
-        window: None,
-        expires_at: now_micros().div_euclid(1_000) + 60_000,
-        custody_edep: None,
-    };
-    let child = Db(uuid::Uuid::new_v4());
-    let objects = cell.objects();
-    let stalled = uuid::Uuid::new_v4();
-    lineage::open_birth_edge(&objects, parent.0, child.0, now_micros(), stalled, i64::MAX, None).await.unwrap();
-    assert!(matches!(node.drop_db(parent, "parent").await.unwrap(), LifecycleOutcome::Dropped { .. }));
-
-    let slot = |node: &Node| node.log().database(child.0);
-    let mut answered = None;
-    for _ in 0..20 {
-        let closed = lineage::lineage(&objects, parent.0).await.unwrap().opens_no_edge();
-        let refused = node.acts().prepare_fork(child, fork.clone()).await.unwrap_err();
-        if refused.code == FORK_ID_SPENT { answered = Some(refused); break; }
-        assert!(!closed, "a closed parent makes the refusal final: {refused:?}");
-        assert!(matches!(slot(&node).head().await, Err(logkeeper_contract::Refusal::NotFound)), "an open refusal fences nothing");
-        node.dispose_due().await.unwrap();
-    }
-    assert!(answered.expect("the disposal closes the parent").message.unwrap().contains(&child.to_string()));
-    assert!(slot(&node).head().await.is_err_and(|refusal| rtdb_log::refusal::is_retired_unborn(&refusal)));
-    assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap_err().code, FORK_ID_SPENT);
-    assert_eq!(node.acts().read(LifecycleRead::ForkBirth { child, log_cut: None }).await.unwrap_err().code, FORK_ID_SPENT);
-
-    node.kill().await;
-    let node = cell.start_node().await.unwrap();
-    // The stalled attempt still owns its edge, so it can link. Its child has no head slot to be born in.
-    let linked = lineage::record_child(&objects, parent.0, child.0, lineage::Birth::fork(position, None, None), None, lineage::BornOn::default()).await;
-    assert!(linked.is_ok() || linked.unwrap_err().code == rtdb_lineage::errors::LINEAGE_UNLINKED);
-    assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap_err().code, FORK_ID_SPENT);
-    let late = Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX)));
-    let left = lineage::close_birth_edge(&objects, parent.0, child.0, stalled, late).await.unwrap();
-    assert_ne!(left, lineage::AttemptEdge::Unsettled, "the deadline settles the birth");
-    wait_for_storage_disposal(&cell, &node, &[parent]).await;
-    for _ in 0..20 {
-        if lineage::lineage(&objects, child.0).await.unwrap().is_spent() { break; }
-        node.dispose_due().await.unwrap();
-    }
-    assert!(lineage::lineage(&objects, child.0).await.unwrap().is_spent());
-    assert_eq!(node.acts().prepare_fork(child, fork).await.unwrap_err().code, FORK_ID_SPENT, "and after both are gone");
-    node.kill().await;
-}
-
 async fn wait_for_storage_disposal(cell: &Cell, node: &Node, databases: &[Db]) {
     let objects = cell.objects();
     let disposal = CollectionRecords::new(&objects);
@@ -4135,8 +3964,6 @@ async fn seal_terminal(
         cut_time_micros: expected.time_micros,
         capture_digest: [5; 32],
         sealed_batch: None,
-        split_children: Vec::new(),
-        split_source: None,
         retain_for,
         retain_until_micros: None,
     };
@@ -4157,7 +3984,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
     let _session = node.session(parent).await.unwrap();
     let (first, _) = node.put_recorded(parent, &[(1, "one"), (2, "two")]).await.unwrap();
     node.put(parent, &[(3, "three")]).await.unwrap();
-    let _ = node.fork(parent, "child", Some(first), None).await.unwrap();
+    let _ = node.fork(parent, "child", Some(first)).await.unwrap();
     let sealed = node.seats().cut_seal_for(parent, Lsn(first)).await.unwrap().map(|seal| seal.bytes().unwrap());
     exact_seal(sealed, first);
     node.kill().await;
@@ -4170,298 +3997,6 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 // 2. Fork it for a named window: that child keeps the named one.
 // 3. Restore the parent and keep its undone head: the kept copy and the restored database both keep the parent's.
 // Must NOT happen: a child that keeps the default window, whose history then ends before its parent's.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_fork_and_the_copy_a_restore_keeps_take_the_window_of_their_parent() {
-    use rtdb_value::coord::TerminalCut;
-
-    let long = Duration::from_secs(35 * 86_400);
-    assert!(long > rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let parent = cell.create("parent", &node).await.unwrap();
-    let window = |db: Db| {
-        let node = &node;
-        async move {
-            let _session = node.session(db).await.unwrap();
-            node.seats().restore_points(db).await.unwrap().readable_floor.history_window_secs
-        }
-    };
-    let session = node.session(parent).await.unwrap();
-    node.seats().held(parent).unwrap().maintenance().set_history_window(long).await.unwrap();
-    let (first, time) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
-    node.put(parent, &[(2, "undone")]).await.unwrap();
-
-    let (awake, _) = node.fork(parent, "awake", Some(first), None).await.unwrap();
-    assert_eq!(window(awake).await, long.as_secs());
-
-    drop(session);
-    node.park(parent).await.unwrap();
-    let (parked, _) = node.fork(parent, "parked", Some(first), None).await.unwrap();
-    assert_eq!(window(parked).await, long.as_secs());
-
-    let evidence = node.seats().cut_seal_for(parent, Lsn(first)).await.unwrap().unwrap().bytes().unwrap();
-    let hosted = Db(uuid::Uuid::new_v4());
-    let order = PreparedFork {
-        reservation: [3; 32],
-        retry_digest: [1; 32],
-        purpose: rtdb_history::lineage::ForkPurpose::Branch,
-        admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
-        seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
-        parent,
-        cut: TerminalCut { position: first, time_micros: Some(time) },
-        evidence,
-        filter: None,
-        feed_key: b"hosted".to_vec(),
-        window: None,
-        expires_at: now_micros().div_euclid(1_000) + 60_000,
-        custody_edep: None,
-    };
-    let prepared = node.acts().prepare_fork(hosted, order.clone()).await.unwrap();
-    assert_eq!(node.acts().prepare_fork(hosted, order).await.unwrap(), prepared, "a repeat finds the child whatever window it kept");
-    assert_eq!(window(hosted).await, long.as_secs());
-
-    let named = Db(uuid::Uuid::new_v4());
-    let day = Duration::from_secs(86_400);
-    node.acts().fork(parent, named, &DatabaseName::parse("named").unwrap(), first, None, Some(day), None).await.unwrap();
-    assert_eq!(window(named).await, day.as_secs());
-
-    let kept = Db(uuid::Uuid::new_v4());
-    let last_commit = node.last_commit(parent).await.unwrap();
-    node.acts().restore(parent, rtdb_cell::lifecycle::acts::RestoreOrder {
-        target: TerminalCut { position: first, time_micros: None },
-        statement: rtdb_cell_registers::records::RestoreStatement {
-            restored: parent, basis: rtdb_cell_registers::records::RestoreBasis::Standalone { last_commit },
-        },
-        sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
-        keep_as: Some((DatabaseName::parse("before").unwrap(), kept)),
-        window: None,
-        retry_digest: [7; 32],
-        custody_edep: None,
-    }).await.unwrap();
-    assert_eq!(window(kept).await, long.as_secs());
-    assert_eq!(window(parent).await, long.as_secs());
-    node.kill().await;
-}
-
-/// A copy of the undone state that was made too early stays, and the restore undoes nothing. Another id keeps every commit. The
-/// commits after the copy came over an ordinary roll of the same writer, or from a second node that took the database over.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_restore_undoes_nothing_that_its_kept_copy_lacks() {
-    for taken_over in [false, true] {
-        let cell = Cell::new();
-        let first = cell.start_node().await.unwrap();
-        let second = cell.start_node().await.unwrap();
-        let parent = cell.create("parent", &first).await.unwrap();
-        let (at, _) = first.put_recorded(parent, &[(1, "kept")]).await.unwrap();
-        let copy = Db(uuid::Uuid::new_v4());
-        first.acts().fork(parent, copy, &DatabaseName::parse("before").unwrap(), at, None, None, None).await.unwrap();
-        first.put(parent, &[(2, "after the copy")]).await.unwrap();
-
-        let node = if taken_over {
-            first.kill().await;
-            tokio::time::timeout(Duration::from_secs(60), async {
-                while second.put(parent, &[(3, "last")]).await.is_err() { tokio::time::sleep(Duration::from_millis(200)).await; }
-            }).await.expect("the second node takes over");
-            second
-        } else {
-            first.park(parent).await.unwrap();
-            first.put(parent, &[(3, "last")]).await.unwrap();
-            second.kill().await;
-            first
-        };
-        let all = docs(&[(1, "kept"), (2, "after the copy"), (3, "last")]);
-        let last_commit = node.last_commit(parent).await.unwrap();
-        let order = |name: &str, kept: Db, retry: u8| rtdb_cell::lifecycle::acts::RestoreOrder {
-            target: rtdb_value::coord::TerminalCut { position: at, time_micros: None },
-            statement: rtdb_cell_registers::records::RestoreStatement {
-                restored: parent, basis: rtdb_cell_registers::records::RestoreBasis::Standalone { last_commit },
-            },
-            sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
-            keep_as: Some((DatabaseName::parse(name).unwrap(), kept)),
-            window: None,
-            retry_digest: [retry; 32],
-            custody_edep: None,
-        };
-
-        let refused = node.acts().restore(parent, order("before", copy, 7)).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_registers::errors::CLAIMED_ID_BOUND, "taken over: {taken_over}");
-        assert_eq!(node.session(parent).await.unwrap().docs(None).await.unwrap(), all, "nothing was undone");
-        assert_eq!(node.session(copy).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept")]), "the copy stays");
-
-        let whole = Db(uuid::Uuid::new_v4());
-        node.acts().restore(parent, order("before-again", whole, 8)).await.unwrap();
-        assert_eq!(node.session(whole).await.unwrap().docs(None).await.unwrap(), all);
-        assert_eq!(node.session(parent).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept")]));
-        node.kill().await;
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
-    use rtdb_cell::lifecycle::acts::{BirthAdmission, BirthPlan, VerifiedDiscardBirth};
-    use rtdb_cell_registers::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget};
-    use rtdb_value::coord::TerminalCut;
-
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let parent = cell.create("parent", &node).await.unwrap();
-    let (version, time) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
-    node.put(parent, &[(2, "past the fork")]).await.unwrap();
-    node.park(parent).await.unwrap();
-
-    let child = Db(uuid::Uuid::new_v4());
-    let source = node.registers().control_records().require_rebuildable(
-        &rtdb_cell_registers::records::Cell::new(support::CELL), parent,
-    ).await.unwrap();
-    let born = node.seats().birth(child, &BirthPlan::Forked {
-        custody_edep: None, kept_by: None,
-        parent: source, cut_position: version, filter: None, window: None,
-    }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), BirthAdmission::Fresh).await.unwrap();
-    assert!(born.birth_bytes.is_empty());
-    assert!(born.lsn > version);
-
-    let target = ForkDiscardTarget {
-        parent, cut: TerminalCut { position: version, time_micros: Some(time) },
-        filtered: false, feed_key: Vec::new(),
-    };
-    assert_eq!(
-        node.seats().verify_discard_birth(child, &target).await.unwrap(),
-        VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(born.lsn) },
-    );
-    let mut wrong = target.clone();
-    wrong.cut.position = born.lsn;
-    let error = node.seats().verify_discard_birth(child, &wrong).await.unwrap_err();
-    assert_eq!(error.code.name, rtdb_log::errors::FORK_DISPOSITION.name);
-
-    let order = ForkDiscard { reservation: [3; 32], decision: [4; 32] };
-    for _ in 0..2 {
-        let LifecycleOutcome::ForkDiscarded { fence, .. } =
-            node.acts().discard_fork(child, order, target.clone()).await.unwrap()
-        else {
-            panic!("expected the discard outcome");
-        };
-        assert!(matches!(
-            fence,
-            ForkDiscardFence::Born { position, birth: DiscardedBirth::EndedBeforeSeal, .. } if position == born.lsn
-        ));
-    }
-    node.kill().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
-    use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
-    use rtdb_value::coord::TerminalCut;
-    use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_history::fork_scope::ForkScopeFilter, rtdb_log::sealed_frame::SealedBirth};
-
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let parent = cell.create("parent", &node).await.unwrap();
-    node.put_fork_docs(parent, &[(b"patient", b"id-start", "inherited"), (b"patient", b"z", "filtered out")], true).await.unwrap();
-    node.park(parent).await.unwrap();
-    let observed = node.head_evidence(parent).await.unwrap();
-    let ConfirmedKind::Parked { evidence: Some(ParkedEvidence::Exact(parent_seal)), .. } = observed.kind else {
-        panic!("expected Exact evidence of the parent cut");
-    };
-    let child = Db(uuid::Uuid::new_v4());
-    // The rows of app.fork_docs at place "patient" with ids in [id-start, id-stop).
-    let start = b"id-start";
-    let end = b"id-stop";
-    let filter = ForkScopeFilter::builder().select_ids(
-        rtdb_value::id::TableRef::new("app", "fork_docs"),
-        rtdb_value::place::Selector::Places([b"patient".to_vec()].into()),
-        start.to_vec(), Some(end.to_vec()),
-    ).unwrap().build().unwrap();
-    let desk = cell.fork_desk(&node).await.unwrap();
-    let (outcome, reservation) = desk.prepare("parent", child, PreparedFork {
-        reservation: [3; 32],
-        retry_digest: [1; 32],
-        purpose: rtdb_history::lineage::ForkPurpose::Branch,
-        admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
-        seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
-        parent,
-        cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
-        evidence: parent_seal.bytes().unwrap(),
-        filter: Some(filter.clone()),
-        feed_key: b"filtered-fork".to_vec(),
-        window: None,
-        expires_at: now_micros().div_euclid(1_000) + 60_000,
-        custody_edep: None,
-    }).await.unwrap();
-    let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = outcome else {
-        panic!("expected Forked outcome: {outcome:?}");
-    };
-    assert_eq!(prepared_child, child);
-    let birth = SealedBirth::decode(&birth_bytes).unwrap();
-    assert_eq!(birth.witness.genesis.feed_key.as_bytes(), b"filtered-fork");
-    let header = &birth.frame.opening.header;
-    let bytes = header.encode().unwrap();
-    let canonical = filter.split_bytes().unwrap();
-    let log = node.log().database(child.0);
-    let initial_root = rtdb_fold_persisted::durable_roots::birth_object(node.storage().buffers().object_store().as_ref(), child.0)
-        .await.unwrap().unwrap().root;
-    for public in [&bytes[..], initial_root.as_ref()] {
-        for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {
-            assert!(!public.windows(clear.len()).any(|part| part == clear));
-        }
-    }
-    let (head_bytes, _) = logkeeper::Objects::get(cell.head_objects(), &logkeeper::locator::head_key(&log.log_ref())).await.unwrap().unwrap();
-    for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {
-        assert!(!head_bytes.windows(clear.len()).any(|part| part == clear));
-    }
-
-    let opening = node.storage().record_keys().open_fork_filter(&log).await.unwrap().unwrap();
-    assert_eq!(*opening.filter(), filter);
-    assert!(opening.verifies(header.birth().unwrap().filter_digest().unwrap()).unwrap());
-    assert!(!bytes.windows(opening.salt().len()).any(|part| part == opening.salt().as_slice()));
-
-    node.park(child).await.unwrap();
-    assert!(node.storage().record_keys().open_fork_filter(&log).await.unwrap().is_none());
-    let buffers = node.storage().buffers();
-    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
-        buffers.object_store().as_ref(), node.storage().domain_name(), child.0, logkeeper_contract::Replication::Standard,
-    );
-    let (frame, witness) = archive.birth().await.unwrap().unwrap();
-    assert_eq!(frame, birth.frame);
-    frame.verify(&witness, witness.genesis.base).unwrap();
-
-    let source = rtdb_cell_registers::records::ForkSource {
-        parent, cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
-    };
-    // A prepared child already has a signed, archived birth. Its pending
-    // reservation must not be sufficient for either form of terminal seal.
-    let split = TerminalSealEvidenceRecord {
-        database: parent, successor: uuid::Uuid::nil(),
-        cut_version: rtdb_value::coord::Version(source.cut.position), cut_time_micros: source.cut.time_micros,
-        capture_digest: [5; 32], sealed_batch: None, split_source: None, retain_for: 60, retain_until_micros: None,
-        split_children: vec![(child, header.birth().unwrap().filter_digest().unwrap().0), (Db(uuid::Uuid::new_v4()), [1; 32])],
-    };
-    use rtdb_cell_registers::records::SplitChildRefusal;
-    let pending = node.acts().seal_terminal(parent, split.clone()).await.unwrap_err();
-    assert_eq!(SplitChildRefusal::from_anomaly(&pending), Some(SplitChildRefusal::NotReserved(child)));
-    assert_eq!(seal_terminal(&node, parent, child, source.cut, 0).await.unwrap_err().code,
-        rtdb_cell_registers::errors::NOT_FORKED_AT);
-    assert!(!matches!(head(&node, parent).await, Head::Ended { .. }));
-
-    let attached = desk.attach(child, "child", reservation, source, b"filtered-fork").await.unwrap();
-    assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
-    // Attachment removes the pending refusal. This child now passes its
-    // split check, but its projection still cannot succeed the entire parent.
-    let other = split.split_children[1].0;
-    let missing = node.acts().seal_terminal(parent, split).await.unwrap_err();
-    assert_eq!(SplitChildRefusal::from_anomaly(&missing), Some(SplitChildRefusal::NotReserved(other)));
-    assert_eq!(seal_terminal(&node, parent, child, source.cut, 0).await.unwrap_err().code,
-        rtdb_cell_registers::errors::NOT_FORKED_AT);
-    assert!(!matches!(head(&node, parent).await, Head::Ended { .. }));
-    node.put_fork_docs(child, &[(b"patient", b"id-start", "changed"), (b"patient", b"z", "child only")], false).await.unwrap();
-    let cut = header.birth().unwrap().forked().unwrap().branch().unwrap();
-    let to = TerminalCut { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
-    let receipt = node.restore(child, to.position, None).await.unwrap().unwrap();
-    assert_eq!(receipt.restored.unwrap().proof, RestoreCutProof::ForkBirth(birth.encode().unwrap()));
-    assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap(), vec![vec![Some("inherited".into())]]);
-    node.kill().await;
-}
-
 // A terminal seal of a database that still owes an owner counter to its receiver.
 // 1. Add to a counter, park the database and fork it at its head.
 // 2. Seal it in favour of the fork, which took over no counter: refused by name, and the database stands.
@@ -4477,7 +4012,7 @@ async fn a_terminal_seal_is_refused_while_the_database_owes_an_owner_counter() {
     node.park(db).await.unwrap();
     let Register::Sealed { cut: SealedCut { through, .. }, .. } = head(&node, db).await else { panic!("parked") };
     let at = TerminalCut { position: through.0, time_micros: node.head_evidence(db).await.unwrap().time_micros };
-    let (successor, _) = node.fork(db, "successor", Some(at.position), None).await.unwrap();
+    let (successor, _) = node.fork(db, "successor", Some(at.position)).await.unwrap();
     let refused = seal_terminal(&node, db, successor, at, 0).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_registers::errors::TERMINAL_COUNTERS_PENDING);
     assert!(matches!(head(&node, db).await, Register::Sealed { .. }), "nothing ended");
@@ -4554,7 +4089,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     node.park(parked).await.unwrap();
     let Register::Sealed { cut: SealedCut { through, .. }, .. } = head(&node, parked).await else { panic!("parked") };
     let at = TerminalCut { position: through.0, time_micros: node.head_evidence(parked).await.unwrap().time_micros };
-    let (successor, _) = node.fork(parked, "successor", Some(at.position), None).await.unwrap();
+    let (successor, _) = node.fork(parked, "successor", Some(at.position)).await.unwrap();
     let outcome = seal_terminal(&node, parked, successor, at, 0).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::TerminalSealed { database, .. } if database == parked));
     let records = rtdb_log::terminal_register::TerminalRegisters::new(node.registers().directory().shared());
@@ -4576,7 +4111,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     node.park(awake).await.unwrap();
     let Register::Sealed { cut: SealedCut { through: awake_end, .. }, .. } = head(&node, awake).await else { panic!("parked") };
     let awake_cut = TerminalCut { position: awake_end.0, time_micros: node.head_evidence(awake).await.unwrap().time_micros };
-    let (successor, _) = node.fork(awake, "awakesuccessor", Some(awake_cut.position), None).await.unwrap();
+    let (successor, _) = node.fork(awake, "awakesuccessor", Some(awake_cut.position)).await.unwrap();
     let outcome = seal_terminal(&node, awake, successor, awake_cut, 0).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::TerminalSealed { database, .. } if database == awake));
     let LifecycleReadAnswer::Terminal(TerminalReplay::Sealed { evidence, .. }) =
@@ -4610,7 +4145,7 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
     let source = records.require_rebuildable(&cell_name, parent).await.unwrap();
     let (terms, seed) = records.birth_terms(&cell_name, unopened).await.unwrap();
     let born = node.seats().birth(unopened, &BirthPlan::Forked {
-        custody_edep: None, kept_by: None, parent: source, cut_position: version, filter: None, window: None,
+        custody_edep: None, parent: source, cut_position: version, window: None,
     }, terms.signed(seed.salt()), BirthAdmission::Fresh).await.unwrap();
     assert!(born.birth_bytes.is_empty(), "no writer signed the birth");
 
@@ -4626,7 +4161,7 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
     node.park(unopened).await.unwrap();
     let stands = told().await;
     let cut = TerminalCut { position: stands.position, time_micros: stands.time_micros };
-    let (successor, _) = node.fork(unopened, "successor", Some(cut.position), None).await.unwrap();
+    let (successor, _) = node.fork(unopened, "successor", Some(cut.position)).await.unwrap();
     assert!(matches!(seal_terminal(&node, unopened, successor, cut, 0).await.unwrap(), LifecycleOutcome::TerminalSealed { .. }));
     let LifecycleReadAnswer::Terminal(TerminalReplay::Sealed { evidence, .. }) =
         node.acts().read(LifecycleRead::ReplayTerminal { db: unopened }).await.unwrap()
@@ -4643,58 +4178,6 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
 // 2. The same with a write after L: refused as a moved head, since neither child has it.
 // 3. The same where the parent still owes an owner counter from before L: refused, since no child would deliver it.
 // Must NOT happen: an end without a seal, an end over a write that no child has, or a counter that nobody owes any more.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
-    use {rtdb_history::fork_scope::ForkScopeFilter, rtdb_frame_evidence::frame_facts::AlignedFacts};
-    use rtdb_log::sealed_frame::SealedBirth;
-
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    for (name, written, owing) in [("quiet", false, false), ("written", true, false), ("owing", false, true)] {
-        let parent = cell.create(name, &node).await.unwrap();
-        if owing { node.add_owner_counter(parent).await.unwrap(); }
-        node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"left", "one"), (&[2, 0, b'b'], b"right", "two")], true).await.unwrap();
-        let (position, time) = node.put_recorded(parent, &[(1, "closing")]).await.unwrap();
-        let mut split_children = Vec::new();
-        for (half, family) in [("left", 1u8), ("right", 2)] {
-            let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[family]).unwrap();
-            let (child, birth) = node.fork(parent, &format!("{name}{half}"), Some(position), Some(filter)).await.unwrap();
-            assert!(SealedBirth::births_range(&birth, child.0.into_bytes(), &AlignedFacts).unwrap(), "Control reads it as a range");
-            assert!(!SealedBirth::births_range(&birth, parent.0.into_bytes(), &AlignedFacts).unwrap());
-            let birth = SealedBirth::decode(&birth).unwrap().branch(&AlignedFacts).unwrap().unwrap();
-            split_children.push((child, birth.filter.unwrap().0));
-        }
-        let _session = node.session(parent).await.unwrap();
-        if written { node.put(parent, &[(2, "after the cut")]).await.unwrap(); }
-        assert!(matches!(head(&node, parent).await, Head::Open { .. }), "the parent is awake when its seal is asked for");
-
-        let evidence = TerminalSealEvidenceRecord {
-            database: parent, successor: uuid::Uuid::nil(), cut_version: rtdb_value::coord::Version(position), cut_time_micros: Some(time), capture_digest: [5; 32],
-            sealed_batch: None, split_children: split_children.clone(), split_source: None, retain_for: 60, retain_until_micros: None,
-        };
-        let sealed = node.acts().seal_terminal(parent, evidence).await;
-        if written {
-            assert_eq!(sealed.unwrap_err().code.name, rtdb_value::error::HEAD_MOVED);
-            assert!(!matches!(head(&node, parent).await, Head::Ended { .. }));
-            continue;
-        }
-        if owing {
-            assert_eq!(sealed.unwrap_err().code, rtdb_cell_registers::errors::TERMINAL_COUNTERS_PENDING);
-            assert!(!matches!(head(&node, parent).await, Head::Ended { .. }), "nothing ended");
-            continue;
-        }
-        let LifecycleOutcome::TerminalSplit { children, end_position, .. } = sealed.unwrap() else { panic!("expected a split end") };
-        assert_eq!(children, split_children);
-        assert!(end_position > position, "the park recorded its own publications after the cut");
-        let LifecycleReadAnswer::Terminal(TerminalReplay::Split { evidence, .. }) =
-            node.acts().read(LifecycleRead::ReplayTerminal { db: parent }).await.unwrap()
-        else { panic!("expected a replayed split") };
-        assert_eq!(evidence.cut_version, rtdb_value::coord::Version(position));
-        assert_eq!(kept_seal(evidence.sealed_batch, position).last.0, position, "the batch that ends at the closing cut");
-    }
-    node.kill().await;
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_seal_at_a_restore_marker_accepts_the_cap_reported_by_heads() {
     seal_at_restore_marker(false).await;
@@ -4740,7 +4223,7 @@ async fn seal_at_restore_marker(move_to_another_pool: bool) {
     assert_eq!(observed.time_micros, Some(cap));
     assert_eq!(observed.frame_digest, Some(marker.marker.frame_digest));
 
-    let (successor, _) = serving.fork(parent, "successor", Some(marker.mark.at.0), None).await.unwrap();
+    let (successor, _) = serving.fork(parent, "successor", Some(marker.mark.at.0)).await.unwrap();
     let expected = TerminalCut { position: observed.position, time_micros: observed.time_micros };
     let stale = TerminalCut { position: expected.position + 1, ..expected };
     assert_eq!(seal_terminal(serving, parent, successor, stale, 0).await.unwrap_err().code.name, rtdb_value::error::HEAD_MOVED);
@@ -4758,192 +4241,9 @@ async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() 
     let (old, _) = node.put_recorded(parent, &[(1, "old")]).await.unwrap();
     node.put(parent, &[(2, "later")]).await.unwrap();
     node.park(parent).await.unwrap();
-    let _ = node.fork(parent, "child", Some(old), None).await.unwrap();
+    let _ = node.fork(parent, "child", Some(old)).await.unwrap();
     let sealed = node.seats().cut_seal_for(parent, Lsn(old)).await.unwrap().map(|seal| seal.bytes().unwrap());
     exact_seal(sealed, old);
-    node.kill().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires() {
-    use rtdb_log::{restorable_floor::RestorableFloor, sealed_frame::SealedBirth};
-    use rtdb_value::coord::TerminalCut;
-    use {rtdb_history::fork_scope::ForkScopeFilter, rtdb_value::error::{CUT_RETIRED, CUT_UNSEALABLE}};
-
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let parent = cell.create("parent", &node).await.unwrap();
-    let (older, older_time) = node.put_recorded(parent, &[(1, "older")]).await.unwrap();
-    node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"selected", "at cut"), (&[2, 0, b'b'], b"outside", "excluded by filter")], true).await.unwrap();
-    let (position, time) = node.put_recorded(parent, &[(2, "cut marker")]).await.unwrap();
-    node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"selected", "after cut")], false).await.unwrap();
-    let Head::Open { segment, .. } = head(&node, parent).await else { panic!("expected a writer"); };
-    node.park(parent).await.unwrap();
-    assert_eq!(cell.segment_key(POOL, parent, segment).await.unwrap(), SegmentKey::Retired);
-
-    let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
-    let older_evidence = node.seats().cut_seal_for(parent, Lsn(older)).await.unwrap().unwrap().bytes().unwrap();
-    let log = node.log().database(parent.0);
-    let floor = RestorableFloor { position, time_micros: Some(time) };
-    let parked = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
-    let end = parked.value.recorded().0;
-    assert!(end > position);
-    let expected = TerminalCut { position: end, time_micros: node.seats().cut_time(parent, rtdb_value::coord::Version(end)).await.unwrap() };
-    let (successor, _) = node.fork(parent, "successor", Some(end), None).await.unwrap();
-    let _ = seal_terminal(&node, parent, successor, expected, 60).await.unwrap();
-    let LifecycleReadAnswer::Terminal(TerminalReplay::Sealed { evidence: end_record, .. }) =
-        node.acts().read(LifecycleRead::ReplayTerminal { db: parent }).await.unwrap()
-    else { panic!("expected replayed sealed terminal") };
-    let end_evidence = end_record.sealed_batch.expect("terminal seal batch").seal;
-    let sealed = log.head().await.unwrap();
-    assert_eq!(RestorableFloor::from_head(&sealed).unwrap(), floor);
-
-    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
-    let fork = |cut, evidence| PreparedFork {
-        reservation: [3; 32],
-        retry_digest: [1; 32],
-        purpose: rtdb_history::lineage::ForkPurpose::Branch,
-        admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
-        seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
-        custody_edep: None,
-        parent,
-        cut,
-        evidence,
-        filter: Some(filter.clone()),
-        feed_key: b"retained-fork".to_vec(),
-        window: None,
-        expires_at: now_micros().div_euclid(1_000) + 60_000,
-    };
-    let prepare = |child, cut, evidence| node.acts().prepare_fork(child, fork(cut, evidence));
-    let cut = TerminalCut { position, time_micros: Some(time) };
-    let older_cut = TerminalCut { position: older, time_micros: Some(older_time) };
-    let past_end = TerminalCut { position: end + 1, ..expected };
-    let child = Db(uuid::Uuid::new_v4());
-    assert_eq!(prepare(Db(uuid::Uuid::new_v4()), older_cut, older_evidence.clone()).await.unwrap_err().code.name, CUT_RETIRED);
-    assert_eq!(prepare(Db(uuid::Uuid::new_v4()), past_end, end_evidence.clone()).await.unwrap_err().code.name, CUT_UNSEALABLE);
-    assert_eq!(prepare(Db(uuid::Uuid::new_v4()), cut, older_evidence).await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
-    assert_eq!(prepare(Db(uuid::Uuid::new_v4()), TerminalCut { time_micros: Some(time + 1), ..cut }, evidence.clone())
-        .await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
-
-    let desk = cell.fork_desk(&node).await.unwrap();
-    let (outcome, reservation) = desk.prepare("parent", child, fork(cut, evidence.clone())).await.unwrap();
-    let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = outcome else { panic!("expected Forked outcome") };
-    assert_eq!(prepared_child, child);
-    let birth = SealedBirth::decode(&birth_bytes).unwrap();
-    let header = birth.forked(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().unwrap();
-    let point = header.branch().unwrap();
-    assert_eq!((point.cut.basis.database.0, header.child().0, point.cut.basis.version.0, point.time_micros()),
-        (parent.0.into_bytes(), child.0.into_bytes(), position, Some(time)));
-    let opening = node.storage().record_keys().open_fork_filter(&node.log().database(child.0)).await.unwrap().unwrap();
-    assert_eq!(*opening.filter(), filter);
-    assert!(opening.verifies(point.filter.unwrap()).unwrap());
-    let source = rtdb_cell_registers::records::ForkSource { parent, cut };
-    let attached = desk.attach(child, "filtered", reservation, source, b"retained-fork").await.unwrap();
-    assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
-    assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
-
-    let end_child = Db(uuid::Uuid::new_v4());
-    let LifecycleOutcome::Forked { child: prepared_end, birth_bytes: end_birth_bytes, .. } = node.acts().prepare_fork(end_child, PreparedFork {
-        reservation: [3; 32],
-        retry_digest: [1; 32],
-        purpose: rtdb_history::lineage::ForkPurpose::Branch,
-        admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
-        seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
-        custody_edep: None,
-        parent,
-        cut: expected,
-        evidence: end_evidence,
-        filter: None,
-        feed_key: b"retained-end-fork".to_vec(),
-        window: None,
-        expires_at: now_micros().div_euclid(1_000) + 60_000,
-    }).await.unwrap() else { panic!("expected Forked outcome") };
-    assert_eq!(prepared_end, end_child);
-    let end_birth = SealedBirth::decode(&end_birth_bytes).unwrap().branch(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().unwrap();
-    assert_eq!((end_birth.cut.basis.version.0, end_birth.time_micros()), (end, expected.time_micros));
-    assert_eq!(log.head().await.unwrap(), sealed);
-
-    cell.advance_witness(Duration::from_secs(120));
-    assert!(prepare(Db(uuid::Uuid::new_v4()), cut, evidence).await.is_err());
-    node.kill().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
-    use rtdb_value::coord::TerminalCut;
-
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let parent = cell.create("parent", &node).await.unwrap();
-    let (position, time) = node.put_recorded(parent, &[(1, "dropped")]).await.unwrap();
-    node.park(parent).await.unwrap();
-    let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
-    assert!(matches!(node.drop_db(parent, "parent").await.unwrap(), LifecycleOutcome::Dropped { .. }));
-
-    let refused = node.acts().prepare_fork(Db(uuid::Uuid::new_v4()), PreparedFork {
-        reservation: [3; 32],
-        retry_digest: [1; 32],
-        purpose: rtdb_history::lineage::ForkPurpose::Branch,
-        admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
-        seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
-        parent,
-        cut: TerminalCut { position, time_micros: Some(time) },
-        evidence,
-        filter: None,
-        feed_key: b"dropped-fork".to_vec(),
-        window: None,
-        expires_at: now_micros().div_euclid(1_000) + 60_000,
-        custody_edep: None,
-    }).await;
-    assert!(refused.is_err());
-    node.kill().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let parent = cell.create("parent", &node).await.unwrap();
-    let (position, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
-    node.park(parent).await.unwrap();
-    let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
-    let fork = PreparedFork {
-        reservation: [3; 32],
-        retry_digest: [1; 32],
-        purpose: rtdb_history::lineage::ForkPurpose::Branch,
-        admitted: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().admitting(rtdb_history::lineage::Audience::Closed),
-        seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]),
-        parent,
-        cut: rtdb_value::coord::TerminalCut { position, time_micros: Some(time) },
-        evidence,
-        filter: None,
-        feed_key: b"reserved-before-suspension".to_vec(),
-        window: None,
-        expires_at: now_micros().div_euclid(1_000) + 60_000,
-        custody_edep: None,
-    };
-    let child = Db(uuid::Uuid::new_v4());
-    let prepared = node.acts().prepare_fork(child, fork.clone()).await.unwrap();
-
-    let session = node.session(parent).await.unwrap();
-    node.put(parent, &[(2, "parent only")]).await.unwrap();
-    let epoch = node.serving_scope(parent).await.unwrap().r#ref.writer_epoch;
-    let id = SuspensionId { database_id: parent.0, writer_epoch: epoch, retry_key: vec![7; 16], began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
-    assert!(matches!(node.suspend(parent, id).await.unwrap(), LifecycleOutcome::Suspended { .. }));
-    drop(session);
-
-    assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap(), prepared);
-    let continued = PreparedFork { purpose: rtdb_history::lineage::ForkPurpose::Continue, ..fork.clone() };
-    assert_eq!(node.acts().prepare_fork(child, continued).await.unwrap_err().code, rtdb_cell_registers::errors::CLAIMED_ID_TAKEN,
-        "a branch is never reopened as the continuation of its parent");
-    let fresh = Db(uuid::Uuid::new_v4());
-    let fresh_refused = node.acts().prepare_fork(fresh, fork.clone()).await.unwrap_err();
-    assert_eq!(fresh_refused.code.name, rtdb_value::error::SUSPENDED);
-    let name = DatabaseName::parse("named-child").unwrap();
-    let named_refused = node.acts().fork(parent, fresh, &name, position, None, fork.window, None).await.unwrap_err();
-    assert_eq!(named_refused.code.name, rtdb_value::error::SUSPENDED);
-    assert!(node.seats().observe(fresh).await.unwrap().is_none());
-
     node.kill().await;
 }
 
@@ -5016,8 +4316,8 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
         indexes: vec![], valid_mode: false.into(), expires: false,
         place_by: None,
     }), put(1)]).await;
-    let (parked, _) = node.fork(parent, "parked", None, None).await.unwrap();
-    let (suspended, _) = node.fork(parent, "suspended", None, None).await.unwrap();
+    let (parked, _) = node.fork(parent, "parked", None).await.unwrap();
+    let (suspended, _) = node.fork(parent, "suspended", None).await.unwrap();
     let parked_session = node.session(parked).await.unwrap();
     let suspended_session = node.session(suspended).await.unwrap();
     for (member, row) in [(parked, 2), (suspended, 3)] {
@@ -5079,7 +4379,7 @@ async fn a_maintenance_pass_tells_the_feeds_of_an_awake_fork_of_its_parents_eras
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("root", &node).await.unwrap();
     let (cut, _) = node.put_recorded(parent, &[(1, "inherited"), (2, "kept")]).await.unwrap();
-    let (fork, _) = node.fork(parent, "fork", Some(cut), None).await.unwrap();
+    let (fork, _) = node.fork(parent, "fork", Some(cut)).await.unwrap();
     let awake = node.session(fork).await.unwrap();
     let (after, _) = node.put_recorded(fork, &[(3, "own")]).await.unwrap();
     let request = Changes {
@@ -5199,7 +4499,7 @@ async fn a_pool_arms_dues_for_the_four_who_may_ask_and_for_nobody_else() {
     let right = cell.start_node_in(OTHER_POOL).await.unwrap();
     let parent = cell.create("parent", &left).await.unwrap();
     left.put(parent, &[(1, "kept")]).await.unwrap();
-    let (child, _) = left.fork(parent, "child", None, None).await.unwrap();
+    let (child, _) = left.fork(parent, "child", None).await.unwrap();
     cell.move_to(child, "child", &right).await.unwrap();
     let stranger = cell.create("stranger", &right).await.unwrap();
     let now = |node: &Node, db, kind| DatabaseDue::now(&node.pool(), db, kind, "test");

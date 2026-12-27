@@ -38,7 +38,7 @@ use rtdb_log::ended::{HeadEnd, head_end};
 use rtdb_log::head_annex::{Control, ControlKind, HeadAnnex};
 use rtdb_log::refusal::is_retired_unborn;
 use rtdb_log::scoped_head::HeadObservation;
-use rtdb_log::succession::{SplitChild, Successor};
+use rtdb_log::succession::{Successor};
 use rtdb_log::terminal::LogEnding;
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
@@ -64,7 +64,7 @@ use super::place_run::{self, At};
 use super::pool_heads_step;
 use super::succession::{EndRoute, MoveRefusal, MoveStep, end_route, move_refusal};
 use crate::PoolLogs;
-use rtdb_cell_registers::records::{ControlRecords, ForkDiscard, QuarantineEvidenceRecord};
+use rtdb_cell_registers::records::{ControlRecords, QuarantineEvidenceRecord};
 use rtdb_writer::WriterAdmission;
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 
@@ -108,13 +108,6 @@ fn terminal_decision_of_end(end: HeadEnd, end_position: u64, sealed_evidence: Op
             })?;
             Ok(TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest })
         }
-        HeadEnd::Split { children } => {
-            let evidence_digest = sealed_evidence.ok_or_else(|| {
-                Anomaly::from_code(rtdb_cell_registers::errors::TERMINAL_EVIDENCE_UNSETTLED, "The split terminal decision's evidence is not readable yet; retry")
-            })?;
-            let children = children.into_iter().map(|child| (child.successor.db, child.filter)).collect();
-            Ok(TerminalDecision::Split { children, end_position, evidence_digest })
-        }
     }
 }
 
@@ -140,9 +133,6 @@ pub fn ending_for(db: Db, decision: &TerminalDecision, through: Lsn) -> Result<L
         TerminalDecision::Lost { .. } => {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::LOSS_EVIDENCE_REQUIRED, format!("{db}: a declared loss seals only a Hot head, over operator evidence of a lost quorum")));
         }
-        TerminalDecision::Split { .. } => {
-            return Err(Anomaly::from_code(rtdb_cell_registers::errors::SEAL_TERMINAL_SPLIT, format!("{db}: a split ending requires resolving each child's pool via PoolHeads")));
-        }
     })
 }
 
@@ -157,17 +147,12 @@ const fn decision_end(decision: &TerminalDecision) -> u64 {
     match decision {
         TerminalDecision::Dropped { end_position }
         | TerminalDecision::Sealed { end_position, .. }
-        | TerminalDecision::Split { end_position, .. }
         | TerminalDecision::Lost { end_position, .. } => *end_position,
     }
 }
 
 fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved: {detail}"))
-}
-
-fn fork_conflict() -> Anomaly {
-    Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")
 }
 
 fn not_parked(db: Db) -> Anomaly {
@@ -337,7 +322,7 @@ fn decode_hot_drop_envelope(
         DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. } =>
             (Ordered::Quarantine { replaced: *version == predecessor }, Some(evidence_digest)),
         DropEvidence::Named { scope: DropScope::Ordinary, .. } => (Ordered::Ordinary, None),
-        DropEvidence::Unbound { .. } | DropEvidence::ForkDiscard { .. } => (Ordered::ByNobody, None),
+        DropEvidence::Unbound { .. } => (Ordered::ByNobody, None),
     };
     let kept = incident.map_or(Incident::None, |incident| Incident::Kept {
         of_this: incident.database == db, named: named == Some(&incident.digest()),
@@ -384,16 +369,12 @@ fn kept_cut(
 }
 
 fn terminal_cause_of(evidence: &rtdb_cell_registers::records::TerminalSealEvidenceRecord) -> TerminalCause {
-    if evidence.is_split() {
-        TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
-    } else {
-        TerminalCause::Successor(Db(evidence.successor))
-    }
+    TerminalCause::Successor(Db(evidence.successor))
 }
 
 fn needs_sealed_terminal_evidence(head: &Versioned<Head>) -> Result<bool> {
     let end = head_end(head).map_err(log_error)?;
-    let (decided, split) = (matches!(end, Some(HeadEnd::Decided(_))), matches!(end, Some(HeadEnd::Split { .. })));
+    let (decided, split) = (matches!(end, Some(HeadEnd::Decided(_))), false);
     Ok(pool_heads_step::sealed_terminal_needs_evidence(decided, split))
 }
 
@@ -1350,10 +1331,10 @@ impl PoolHeads {
             Err(sealed) => return Ok(sealed),
         };
         let through = committed.head.value.recorded();
-        let ending = self.ending_for_decision(db, decision, through).await?;
+        let ending = ending_for(db, decision, through)?;
         let masking = last_masking(&committed.head, through)?;
         let envelope = match decision {
-            TerminalDecision::Sealed { evidence_digest, .. } | TerminalDecision::Split { evidence_digest, .. } => {
+            TerminalDecision::Sealed { evidence_digest, .. } => {
                 let predecessor = committed.version();
                 let key = self.records.terminal_evidence_key(&self.cell, db, predecessor)?;
                 let evidence = self.records.terminal_evidence().read(&key).await?.map(|record| record.value)
@@ -1367,29 +1348,6 @@ impl PoolHeads {
         };
         let ended = self.seal(db, committed.head.version, ending, masking, envelope).await?;
         Ok(SealOutcome::Sealed { version: ended.version.0, lsn: ended.value.recorded().0, writer_epoch: committed.writer_epoch })
-    }
-
-    async fn ending_for_decision(&self, db: Db, decision: &TerminalDecision, through: Lsn) -> Result<LogEnding> {
-        let TerminalDecision::Split { children, end_position, .. } = decision else {
-            return ending_for(db, decision, through);
-        };
-        if *end_position != through.0 {
-            return Err(head_moved(db, format!("its head recorded {}, not the decided end", through.0)));
-        }
-        let log = self.log(db);
-        let mut named_children = Vec::with_capacity(children.len());
-        for (child, filter_digest) in children {
-            let child_db = Db(*child);
-            let named = self.records.named(&self.cell, child_db).await?.map(|tagged| tagged.value);
-            let pool_name = named
-                .and_then(|record| record.provisioned)
-                .map(|reservation| reservation.pool)
-                .unwrap_or_else(|| self.pool.clone());
-            let pool = self.records.log_pool(&pool_name).await?;
-            if pool.domain != log.db.pool.domain { return Err(log_error(Refusal::InvalidBasis)); }
-            named_children.push(SplitChild { successor: Successor { pool, db: *child }, filter: *filter_digest });
-        }
-        Ok(LogEnding::Split { expected_end: through, children: named_children })
     }
 
     /// Seals `db` from `expected` to `ending` through [`seal_end`], answering a lost predecessor `HeadMoved`.
@@ -1585,9 +1543,6 @@ impl PoolHeads {
         rtdb_log::checked_head(&log, &observed.head.value)?;
         let selecting = MoveFence::open(&log, &observed).await?;
         // An attach ends a prepared fork in its own way, and no route is given back for it.
-        if pool_heads_w34_step::fork_keeps_move(selecting.is_some(), matches!(authority, MoveAuthority::PreparedFork(_))) {
-            return Err(rtdb_log::moving(id));
-        }
         let ground = self.move_ground((db, id), to, authority, &observed, selecting).await?;
         self.refuse_on(db, to, authority, &log, observed, ground).await
     }
@@ -1645,71 +1600,6 @@ impl PoolHeads {
             .ok_or_else(|| head_moved(db, "the admitted Move does not have a keeper fence"))?;
         fence.require_order(from, &self.pool, authority)?;
         Ok(fence.cut.head_version)
-    }
-
-    async fn attach_move_phase(&self, db: Db) -> Result<rtdb_cell_registers::records::MovePhase> {
-        use rtdb_cell_registers::records::MovePhase;
-        Ok(if self.records.read_route(&self.cell, db).await?.is_some() { MovePhase::MarkSource } else { MovePhase::Adopt })
-    }
-
-    pub(super) async fn read_for_attach(&self, db: Db) -> Result<Option<Committed>> {
-        use rtdb_cell_registers::records::{MoveAuthority, MoveGuard};
-        let log = self.log(db);
-        let observed = match log.observe_head().await {
-            Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(None),
-            Err(error) => return Err(log_error(error)),
-        };
-        rtdb_log::checked_head(&log, &observed.head.value)?;
-        let Some((fence, phase)) = MoveFence::open(&log, &observed).await? else {
-            return self.read(db).await;
-        };
-        if !pool_heads_step::attach_move_fence_valid(
-            matches!(&fence.authority, MoveAuthority::PreparedFork(_)),
-            phase == MoveStep::Adopted,
-            fence.destination == self.pool,
-        ) {
-            return Err(rtdb_log::moving(fence.id()?));
-        }
-        let phase = self.attach_move_phase(db).await?;
-        MoveGuard::new(&self.records, &self.cell, db, &fence.source, &self.pool, &fence.authority, phase).check().await?;
-        // A quarantined fork attaches too, as one that stays in its pool does, and then waits for its resolution. Only the
-        // published route ends the move, and no End passes a selected Move, so refusing here would keep the mark for good.
-        Ok(Some(Committed {
-            writer_epoch: observed.writer_epoch.0, time_micros: observed.cut.time_micros,
-            standing: fence.standing, sealed_at: observed.last_seal.0, head: observed.into_head(),
-        }))
-    }
-
-    fn check_retire_unborn_occupied(
-        log: &DatabaseLog,
-        reserved: &FeedKey,
-        born: &HeadRecord,
-    ) -> Result<RetireOutcome> {
-        if !pool_heads_step::retire_unborn_occupied_matches(log_address::names(&born.log_ref, &log.db), born.feed_key == *reserved) {
-            return Err(fork_conflict());
-        }
-        Ok(RetireOutcome::Occupied)
-    }
-
-    /// Retires `child`, a reserved fork never born, by the keepers' create-only fence keyed by its
-    /// reserved feed key and `order`, answering [`RetireOutcome::Unborn`] with the fence receipt's
-    /// bytes, or [`RetireOutcome::Occupied`] when `child` was already born (so its discard verifies
-    /// its birth and ends it by drop).
-    pub async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome> {
-        let named = self.records.named(&self.cell, child).await?.ok_or_else(fork_conflict)?.value;
-        if named.feed_key != expected_feed_key { return Err(fork_conflict()); }
-        let feed_key = FeedKey::new(named.feed_key).ok_or_else(fork_conflict)?;
-        let log = self.log(child);
-        let retirement = RetireUnborn {
-            child: log.db.clone(), feed_key: feed_key.clone(), reservation: order.reservation, decision: order.decision,
-        };
-        let retired = own_write(log.retire_unborn(retirement), |answer| matches!(answer,
-            Err(WriteError::Definite(_)) | Ok(RetireUnbornOutcome::Occupied(_)))).await;
-        match retired.map_err(rtdb_log::write_error)? {
-            RetireUnbornOutcome::RetiredUnborn(receipt) => Ok(RetireOutcome::Unborn(receipt.bytes())),
-            RetireUnbornOutcome::Occupied(record) => Self::check_retire_unborn_occupied(&log, &feed_key, &record),
-        }
     }
 
     /// What `db`'s create-only head slot holds.
@@ -2078,66 +1968,6 @@ mod tests {
             heads.refuse_move(db, &destination, &authority).await.unwrap();
             assert_eq!(heads.read(db).await.unwrap().unwrap().version(), back.version(), "a repeat writes nothing");
         }
-    }
-
-    /// The mark lands after the destination adopted the prepared fork. The attach still publishes the fork, which ends the
-    /// Move and gives an operator a way to it, and the Drop then ends it.
-    #[tokio::test]
-    async fn a_fork_quarantined_after_its_adoption_attaches_and_is_dropped() {
-        use rtdb_cell_registers::records::{ForkDisposition, ForkPublication, MoveAuthority, QuarantineEvidenceRecord};
-        use rtdb_cell_registers::standing::{Quarantine, ReceiptKey, StandingEvent};
-
-        let TwoPools { cell, source, destination, source_log, destination_log, pools, records } = two_pools();
-        let db = Db(uuid::Uuid::from_u128(14));
-        let (from, to) = (source_log.database(db.0), destination_log.database(db.0));
-        from.create(Bytes::new()).await.unwrap();
-        let before = from.observe_head().await.unwrap();
-        let owner = ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() };
-        let claim = ForkDisposition::Claimed { binding: ForkPublication {
-            name: None, owner: owner.clone(), placement: destination.clone(), birth_bytes: Vec::new(), ceilings: Default::default(),
-            audience: rtdb_domain::tenant::TenantSelectors::for_local(
-                "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
-            ).unwrap(),
-        } };
-        records.put_fork_disposition(&source, db, None, &claim).await.unwrap();
-        let claimed = records.fork_disposition(&source, db).await.unwrap().unwrap();
-        assert_eq!(records.name_attach(&cell, &source, db, &claimed).await.unwrap(), rtdb_cell_registers::records::AttachName::Taken);
-        records.reserve_birth_pool(&cell, &destination, db).await.unwrap();
-        let fence = MoveFence {
-            database: db, source: source.clone(), destination: destination.clone(), original_digest: None,
-            authority: MoveAuthority::PreparedFork(owner), predecessor_head_version: before.head.version.0,
-            cut: ParkedCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
-            standing: Standing::default(),
-        };
-        let id = fence.id().unwrap();
-        from.fence_parked_for_move(&before, id, fence.encode().unwrap()).await.unwrap();
-        to.adopt_move_at(&from.observe_head().await.unwrap(), id).await.unwrap();
-
-        let incident = QuarantineEvidenceRecord { database: db, genesis: vec![1], held: Some(vec![2]), sent: vec![3] };
-        let mark = Quarantine { evidence_digest: incident.digest(), verified_through: None };
-        let key = records.quarantine_evidence_key(&cell, db, &mark.evidence_digest).unwrap();
-        records.quarantine_evidence().create(&key, &incident).await.unwrap();
-        let heads = PoolHeads::new(cell.clone(), destination.clone(), destination_log, pools, records.clone());
-        heads.record_quarantine(db, mark).await.unwrap();
-
-        assert!(heads.read_for_attach(db).await.unwrap().unwrap().standing.is_quarantined());
-        records.publish_unnamed_route(&cell, &destination, db).await.unwrap();
-        assert!(heads.read_for_attach(db).await.unwrap().unwrap().standing.is_quarantined(), "a repeated attach reads it too");
-        let adopted = to.observe_head().await.unwrap();
-        let (marked, _) = MoveFence::open(&to, &adopted).await.unwrap().unwrap();
-        let next_head_version = adopted.head.version.0 + 1;
-        let standing = marked.standing.step(StandingEvent::PoolMove { next_head_version }).unwrap();
-        to.finish_move(&adopted, id, standing.encode().unwrap()).await.unwrap();
-
-        let settled = heads.read(db).await.unwrap().unwrap();
-        assert!(settled.standing.is_quarantined());
-        let version = settled.version();
-        let evidence = DropEvidence::Named {
-            name: rtdb_cell_registers::name::DatabaseName::parse("fork").unwrap(), record: Disputed::drop_record(77),
-            scope: DropScope::Quarantined { version, evidence_digest: mark.evidence_digest },
-        };
-        heads.drop_selected(db, version, evidence.clone(), unmarked()).await.unwrap();
-        assert_eq!(heads.selected_drop(db, version + 1).await.unwrap(), evidence);
     }
 
     /// A register store that answers the next put of one armed key `Ambiguous` without applying it, and applies it
@@ -3676,44 +3506,6 @@ mod tests {
         let head = seal_end(&log, db, expected, recomputed, Lsn(0), envelope, None).await.unwrap().unwrap();
         assert_eq!(head.version.0, expected.0 + 1);
         assert_eq!(head_end(&head).unwrap(), Some(HeadEnd::Dropped));
-    }
-
-    /// The children of a split stand and its order is recorded, but the process stops before the End of the parent is known to be
-    /// written. The parent is still parked then, and the repeated order ends it once and names each child.
-    #[tokio::test]
-    async fn a_split_that_stopped_between_its_children_and_its_parent_is_finished_by_its_repeated_order() {
-        use rtdb_cell_registers::records::TerminalSealEvidenceRecord;
-
-        let (_store, db, log, parked, _) = delayed_end().await;
-        let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
-        let records = rtdb_cell_registers::registers::Registers::in_memory().control_records();
-        crate::disposal::bind_pools(&records, &[&pool]).await;
-        let heads = PoolHeads::new(cell.clone(), pool, log.pool(), Arc::new(Local(log.pool())), records.clone());
-        let children = [(22, [1; 32]), (23, [2; 32])].map(|(child, filter)| (uuid::Uuid::from_u128(child), filter));
-        let evidence = TerminalSealEvidenceRecord {
-            database: db, successor: uuid::Uuid::nil(), cut_version: rtdb_value::coord::Version(0), cut_time_micros: None,
-            capture_digest: [7; 32], sealed_batch: None, split_children: children.map(|(child, filter)| (Db(child), filter)).to_vec(),
-            split_source: None, retain_for: 0, retain_until_micros: None,
-        };
-        let decision = TerminalDecision::Split { children: children.to_vec(), end_position: 0, evidence_digest: evidence.digest() };
-        let refused = heads.end_parked(db, parked.0, &decision).await.unwrap_err();
-        assert_eq!(refused.code, terminal_unsettled().code, "an order that nobody recorded ends nothing");
-
-        records.terminal_evidence().create(&records.terminal_evidence_key(&cell, db, parked.0).unwrap(), &evidence).await.unwrap();
-        let ending = heads.ending_for_decision(db, &decision, Lsn(0)).await.unwrap();
-        let envelope = encode_terminal(&PreparedTerminal::Successor { predecessor: parked.0, evidence }).unwrap();
-        let stopped = log.seal_terminal_at(parked, ending, Lsn(0), envelope).await;
-        assert!(matches!(stopped, Err(WriteError::Unknown(_))));
-        let between = log.head().await.unwrap();
-        assert!(between.version == parked && matches!(between.value, Head::Sealed { .. }), "the parent stands until its End does");
-
-        let ended = heads.end_parked(db, parked.0, &decision).await.unwrap();
-        let head = log.head().await.unwrap();
-        assert_eq!(head.version.0, parked.0 + 1);
-        let Some(HeadEnd::Split { children: named }) = head_end(&head).unwrap() else { panic!("a split ended the parent") };
-        assert_eq!(named.iter().map(|child| (child.successor.db, child.filter)).collect::<Vec<_>>(), children);
-        assert_eq!(heads.end_parked(db, parked.0, &decision).await.unwrap(), ended, "a later repeat finds the same end");
-        assert_eq!(log.head().await.unwrap(), head);
     }
 
     /// Control: the late End of another act at the same version, with the same ending, is not this act's.

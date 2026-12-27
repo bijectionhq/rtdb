@@ -254,20 +254,17 @@ pub(crate) fn inspect_incident(ended: bool, rooted: bool) -> bool {
 pub(crate) enum Envelope<T> {
     Named(T),
     Unbound(T),
-    ForkDiscard,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match envelope {
         Envelope::Named(record) => Some(record),
         Envelope::Unbound(record) => Some(record),
-        Envelope::ForkDiscard => None,
     },
 ))]
 pub(crate) fn selected_record<T>(envelope: Envelope<T>) -> Option<T> {
     match envelope {
         Envelope::Named(record) | Envelope::Unbound(record) => Some(record),
-        Envelope::ForkDiscard => None,
     }
 }
 

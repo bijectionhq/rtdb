@@ -26,7 +26,6 @@ mod expiry_carries;
 mod fence_edits;
 mod fence_floors;
 mod fences_enrolled;
-mod filtered;
 pub(crate) mod folded_fields;
 mod fork_child;
 mod generation_floors;
@@ -118,7 +117,7 @@ pub use scoped_hold::scoped_publication_version;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use reservation::{LiveReservation, RedemptionState, ReservationRedemption, ReservationRegister, ReservationSnapshot};
-pub use restore::{KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
+pub use restore::{MAX_RESTORES, Restore, RestoreCoverage};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, logical_fields, logical_fields_of};
 pub use witness::{HeadWitness, inherited_bound};
@@ -624,26 +623,6 @@ impl IndexHead {
 
     pub fn inherited_cap(&self, capped_at: rtdb_value::coord::Version) -> Option<rtdb_catalog::ForkCap> { self.lineage.inherited_cap(capped_at) }
 
-    #[cfg(test)]
-    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_name(child) }
-
-    pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.lineage.restore_coverage(floor) }
-
-    pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.lineage.check_feed_resume(after) }
-
-    pub fn feed_bound(&self, after: u64, upper: u64) -> Result<restore::FeedBound> { self.lineage.feed_bound(after, upper) }
-
-    pub fn feed_restore(&self, after: u64) -> Option<rtdb_history::lineage::RestoreMark> { self.lineage.feed_restore(after) }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<rtdb_history::lineage::fork_pins::PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
-
-    pub fn readable_window(&self) -> std::time::Duration { self.retention.readable_window() }
-
-    pub fn live_scoped_hold_floor(&self, witnessed: Option<WitnessedLower>) -> Option<Timestamp> {
-        self.retention.live_scoped_hold_floor(witnessed)
-    }
-
     pub fn oldest_scoped_hold_basis(&self) -> Option<u64> { self.retention.oldest_scoped_hold_basis() }
 
     pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> { self.retention.oldest_scoped_hold_floor() }
@@ -849,15 +828,14 @@ impl IndexHead {
     /// Home's restore folded into the index registers through the one carry policy [`IndexHead::restore_in_place`] that
     /// [`crate::history::DbHead::restored`] applies, over the head `previous` the entry folds over.
     fn restore(&mut self, record: Restored, previous: TimedCut) -> Result<()> {
-        let Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = record;
-        let restore = RestoreRecord {
+        let Restored { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = record;
+        let restore = Restore {
             position: position.0,
             cap: Timestamp(cap),
             marker_commit: Some(Timestamp(marker_commit_micros)),
             at: self.cut.basis.position(),
             through: at.0,
             root,
-            kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
             scope_change,
             previous_marker: previous_marker.map(|marker| marker.0),
         };
@@ -1174,9 +1152,9 @@ impl HostRegisters {
     ) -> Result<Self> {
         let (census,) = <(CensusHostRegister,) as RegisterSet<IndexHead>>::restore(snapshots, index)?;
         let reservations = ReservationRegister::restore(snapshots)?;
-        // No commit of the parent signed for this line. A filtered birth signs only what follows the version of its root.
-        if let Some(edge) = index.lineage.birth_edge() {
-            let born = if census.filtered_birth().is_some() { edge.frontier.0 } else { index.inherited_version().0 };
+        // No commit of the parent signed for this line.
+        if index.lineage.birth_edge().is_some() {
+            let born = index.inherited_version().0;
             if index.addresses_signed_from().is_some_and(|from| from.0 <= born) {
                 return Err(invalid("The row address checkpoint counts inherited commits as signed"));
             }
@@ -1699,9 +1677,9 @@ mod tests {
         let (rows, units) = (name.table_ref(), rtdb_typed_model::seek::Index::Units.of(&name));
         let head = DbHead::genesis([1; 16]).advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap();
         assert!(!head.uncaps_first(&units));
-        let restored = head.restored(RestoreRecord {
+        let restored = head.restored(Restore {
             position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32],
-            kept: None, scope_change: None, previous_marker: None,
+            scope_change: None, previous_marker: None,
         }).unwrap();
         assert!(restored.uncaps_first(&units));
         assert!(!restored.uncaps_first(&rows));
@@ -1716,7 +1694,7 @@ mod tests {
             position: rtdb_value::coord::Version(3),
             at: rtdb_value::coord::Lsn(9),
             root: [9; 32],
-            kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
+
             scope_change: None,
             previous_marker: None,
         };
@@ -1725,9 +1703,9 @@ mod tests {
 
         let installed = DbHead::genesis([1; 16])
             .advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap()
-            .restored(RestoreRecord {
+            .restored(Restore {
                 position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32],
-                kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
+                scope_change: None, previous_marker: None,
             }).unwrap();
         assert_eq!(folded.index().fork_caps(), installed.fork_caps());
         assert_eq!(folded.index().restores(), installed.restores());
@@ -1748,7 +1726,7 @@ mod tests {
         assert_eq!(restored_head.index().witnessed_lo(), Some(Timestamp(800)));
         assert_eq!(restored_head.snapshots().unwrap(), snapshots);
 
-        let next = Restored { at: rtdb_value::coord::Lsn(10), marker_commit_micros: 1_100, kept: None, ..restore };
+        let next = Restored { at: rtdb_value::coord::Lsn(10), marker_commit_micros: 1_100, ..restore };
         let cut = Cut::new([1; 16], 11);
         let unlinked = Entry::single(&next).unwrap();
         let replayed = folded.fold(cut, None, None, &unlinked, &inventory).unwrap_err();
@@ -1983,20 +1961,19 @@ mod tests {
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &window, &inventory).unwrap();
         let restored = Entry::single(&Restored {
             cap: 300, marker_commit_micros: 1_000, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(9), root: [9; 32],
-            kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
+
             scope_change: None, previous_marker: None,
         }).unwrap();
         let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
         let installed = DbHead::genesis([1; 16])
             .fold_control(&control_section(&HistoryWindow { micros: 60_000_000 }), 9).unwrap()
             .advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap()
-            .restored(RestoreRecord {
+            .restored(Restore {
                 position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32],
-                kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
+                scope_change: None, previous_marker: None,
             }).unwrap();
         let index = folded.index();
         assert_eq!(index.readable_window(), installed.readable_window());
-        assert_eq!(index.kept_name(&[2; 16]), installed.kept_name(&[2; 16]));
         assert_eq!(index.fork_pin(&[2; 16]), installed.fork_pin(&[2; 16]));
         assert_eq!(index.restore_coverage(0), installed.restore_coverage(0));
         assert_eq!(index.feed_restore(3), installed.feed_restore(3));

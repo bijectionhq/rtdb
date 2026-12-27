@@ -42,7 +42,7 @@ fn await_anomaly(lost: Uuid, reason: AwaitReason) -> Anomaly {
             crate::errors::UNCERTIFIED_COVERAGE,
             format!("{lost} keeps its roots until its durable generation range is certified"),
         ),
-        other @ (AwaitReason::RetentionHeld { .. } | AwaitReason::ForkStagingActive
+        other @ (AwaitReason::RetentionHeld { .. }
             | AwaitReason::LineageHoldsRemain | AwaitReason::HoldInstanceStands) => Anomaly::from_code(
             crate::errors::DISPOSAL_AWAIT,
             format!("{lost} awaits disposal precondition: {other:?}"),
@@ -65,7 +65,6 @@ mod tests {
             (AwaitReason::SuccessorUnrooted { successor }, SUCCESSOR_UNROOTED),
             (AwaitReason::UncertifiedCoverage, UNCERTIFIED_COVERAGE),
             (AwaitReason::RetentionHeld { until: rtdb_value::timestamp::Timestamp(1) }, DISPOSAL_AWAIT),
-            (AwaitReason::ForkStagingActive, DISPOSAL_AWAIT),
             (AwaitReason::LineageHoldsRemain, DISPOSAL_AWAIT),
             (AwaitReason::HoldInstanceStands, DISPOSAL_AWAIT),
         ] {

@@ -13,7 +13,6 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Verb {
     Read,
-    DescendantBindingProbe,
     Submit,
     Changes,
     AdvanceRetentionFloor,
@@ -22,7 +21,6 @@ pub enum Verb {
     Heads,
     SealsAfter,
     RestoreChain,
-    ForkFilterOpening,
     FeedPosition,
     PoolWatch,
     ServingScope,
@@ -34,18 +32,11 @@ pub enum Verb {
     RouteSnapshot,
     PoolEnvelope,
     ConfirmScopes,
-    Create,
     Drop,
-    Fork,
-    DiscardFork,
-    Attach,
     Restore,
-    SealTerminal,
     Suspend,
     ReadSuspension,
-    ListForks,
     Resume,
-    ApplyAssignment,
     CreateDatabase,
     DeleteDatabase,
     ForkDatabase,
@@ -74,19 +65,18 @@ pub(crate) fn work(verb: Verb) -> Work {
     match verb {
         Verb::Submit => Work::ChangesUnderKey,
         Verb::AdvanceRetentionFloor => Work::Changes,
-        Verb::RetirePool | Verb::ApplyAssignment | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
-        | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
+        Verb::RetirePool | Verb::Drop | Verb::Restore
+        | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
         Verb::Read
-        | Verb::DescendantBindingProbe
         | Verb::Changes
         | Verb::Capabilities | Verb::WatchSession
-        | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening
+        | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
         | Verb::FeedPosition | Verb::PoolWatch
 
         | Verb::ServingScope | Verb::WriterContinuation
         | Verb::Route | Verb::DatabaseEnd | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
-        | Verb::ReadSuspension | Verb::ListForks => Work::Reads,
+        | Verb::ReadSuspension => Work::Reads,
     }
 }
 

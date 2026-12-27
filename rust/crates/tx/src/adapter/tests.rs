@@ -1404,7 +1404,7 @@ fn ordered_binding_checks_all_selected_write_labels_before_disclosing_expiry() {
 fn ordered_adoption_requires_live_descendant_evidence_and_checks_parent_closure() {
     use rtdb_typed_model::erase::binding::{
         self, AdoptionBirth, AdoptionEvidence, BindingEvidence, BindingIntent, BindingRef, BoundUnit,
-        DescendantBindingProbe,
+        BindingObservation,
     };
     use rtdb_value::coord::DatabaseId;
 
@@ -1424,7 +1424,7 @@ fn ordered_adoption_requires_live_descendant_evidence_and_checks_parent_closure(
         Refusal::DescendantBindingUnread { bindings: vec![binding.clone()] });
 
     view.binding_adoption.as_mut().unwrap().probes.insert(binding.clone(),
-        DescendantBindingProbe::Live { unit, issued: Version(8), basis: BTreeMap::new() });
+        BindingObservation::Live { unit, issued: Version(8), basis: BTreeMap::new() });
     view.bindings.insert(binding.key(), BindingEvidence::Closed);
     assert_eq!(decide_with(&view, &request).unwrap_err(), Refusal::BindingClosed {
         mutation: 0, binding_ref_index: 0, binding_ref: binding.clone(),

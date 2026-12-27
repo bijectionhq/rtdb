@@ -16,7 +16,6 @@ use rtdb_erase_ledger::{erase_ledger::{self, ActiveErases, MaskingMarks}, failed
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
-use rtdb_fork_staging::staging::ForkStaging;
 use rtdb_store::register::Db;
 use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
@@ -293,10 +292,6 @@ impl ErasureStorage {
 
     pub async fn disposed(&self, db_id: Uuid) -> Result<bool> {
         CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await
-    }
-
-    pub fn fork_staging(&self, database: Db) -> Result<ForkStaging> {
-        ForkStaging::new(&self.reclaim_registers, self.domain.as_str(), database)
     }
 
     pub async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {

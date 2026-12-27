@@ -56,11 +56,7 @@ pub use rtdb_history::disposal::FenceTold;
 pub enum DropBasis {
     /// What the drop's order carried ([`DropBasis::ordered`]).
     Ordered(DropStatement),
-    /// The order that dropped `root` ends its whole fork tree ([`DropOrigin::cascade_forks`]), and RTDB ends this
-    /// descendant for it. `statement` is the one that the drop of `root` carried. Nobody suspended the descendant and nobody
-    /// ordered its own drop.
-    Family { root: Db, statement: DropStatement },
-    /// RTDB itself ends a database that no name serves, such as an expired fork that was never attached. Nobody ordered
+    /// RTDB itself ends a database that no name serves. Nobody ordered
     /// this drop, so nobody stated anything. No order can claim this.
     Unbound,
 }
@@ -69,17 +65,16 @@ impl DropBasis {
     pub fn fence_told(&self) -> Option<FenceTold> {
         match self {
             Self::Ordered(statement) => statement.fence_told(),
-            Self::Family { .. } | Self::Unbound => None,
+            Self::Unbound => None,
         }
     }
 
     /// Refuses a drop of `database` unless its statement was made over `hidden`, the restore that hides the head, or over
     /// none if none does. A restore that was shown or given up since the statement left another state than the one its owner saw.
-    /// A drop that nobody ordered names none. The end of a family covers a descendant whatever restore hides its head.
+    /// A drop that nobody ordered names none.
     pub fn require_restore(&self, database: Db, hidden: Option<[u8; 32]>) -> Result<()> {
         let named = match self {
             Self::Ordered(statement) => statement.restore,
-            Self::Family { .. } => return Ok(()),
             Self::Unbound => None,
         };
         let Err(current) = drop_step::check_restore(named, hidden) else { return Ok(()) };
@@ -104,18 +99,6 @@ impl DropBasis {
 }
 
 impl DropRecord {
-    /// The record under which RTDB ends a descendant of `root`, if this drop of `root` ends its fork tree. The
-    /// descendant is unreadable by the same time as `root`, and gives up the owner counters that it owes.
-    pub fn of_descendant(&self, root: Db) -> Option<Self> {
-        let DropBasis::Ordered(statement) = self.basis else { return None };
-        self.origin.cascade_forks.then(|| Self {
-            origin: DropOrigin { caller_label: self.origin.caller_label.clone(), ..DropOrigin::default() },
-            basis: DropBasis::Family { root, statement },
-            counters: DropCounters::ordered(true),
-            ..self.clone()
-        })
-    }
-
     /// The record of a drop admitted when the keepers' witnessed time was at least `fork_time_lo_micros`, promising
     /// unreadability within `legal_erasure_bound` of it. The bound is the one configured where the drop is admitted
     /// (`domainStorage.legalErasureBound`); it is stamped here, once, and the record is create-only, so a later change
@@ -149,9 +132,6 @@ pub struct DropOrigin {
     /// The writer epoch that whoever ordered the drop froze before it looked at the holds. Only a drop nobody ordered has none.
     #[serde(deserialize_with = "Deserialize::deserialize")]
     pub scope_epoch: Option<u64>,
-    /// Whether the order also ends every database that descends from the dropped one. The record is create-only and the End
-    /// selects it, so one write decides about the whole tree.
-    pub cascade_forks: bool,
 }
 
 impl DropOrigin {

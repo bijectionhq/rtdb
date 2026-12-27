@@ -1077,7 +1077,6 @@ fn a_node_may_do_all_that_a_pool_move_asks_of_it() {
         (ControlFamily::Name, false, false),
         (ControlFamily::NameIndex, false, false),
         // The guard of a move of a prepared fork, and the pool that is asked for a due of an attached one.
-        (ControlFamily::ForkDisposition, true, false),
         (ControlFamily::PoolSegmentHold, false, false),
         (ControlFamily::DueReport, false, false),
         (ControlFamily::DueTimeIndex, false, false),

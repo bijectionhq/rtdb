@@ -20,7 +20,7 @@ use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
 use crate::{history::DbHead, meta::HeadLimits};
-use crate::history::RestoreRecord;
+use crate::history::Restore;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cold_input;
@@ -539,7 +539,7 @@ impl HeadState {
     /// This head restored in place by `restore`: the fold rolled back, every file admitted before its record read
     /// under its cap, and the catalog advanced to the record, so a job planned on the next root is not taken for one
     /// planned before the restore. The head's live index must be empty, every row flushed into the files the cap reaches.
-    pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
+    pub fn restored(&self, restore: Restore) -> Result<Self> {
         if !head_step::restore_live_empty(self.live().row_count()) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED, "A restore folds only over a head with every row flushed"));
         }
@@ -582,7 +582,7 @@ impl HeadState {
     }
 
     pub async fn load_restore_census(
-        &self, restore: &RestoreRecord, snapshot: &crate::sections::CensusSnapshot,
+        &self, restore: &Restore, snapshot: &crate::sections::CensusSnapshot,
     ) -> Result<crate::census::CensusFold> {
         let census = self.read_census_snapshot(snapshot.base_digest()?).await?;
         if census.time() != restore.cap || restore.marker_commit != Some(census.moment_time())
@@ -710,7 +710,7 @@ impl HeadState {
     }
 
     pub async fn census_at_restore(
-        &self, restore: &RestoreRecord, at: Timestamp, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+        &self, restore: &Restore, at: Timestamp, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
         memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<crate::census::CensusFold> {
         let restored = self.restored(restore.clone())?;
@@ -1419,7 +1419,7 @@ mod tests {
         let meta = Arc::new(both.meta.advance(head).unwrap());
         let first = first.replacing_meta(Arc::clone(&meta));
         let both = both.replacing_meta(meta);
-        let restore = RestoreRecord { position: 1, cap: Timestamp(1), marker_commit: Some(Timestamp(1 + 1_000)), at: 5, through: 4, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
+        let restore = Restore { position: 1, cap: Timestamp(1), marker_commit: Some(Timestamp(1 + 1_000)), at: 5, through: 4, root: [9; 32], scope_change: None, previous_marker: None };
 
         assert_eq!(first.restored(restore.clone()).unwrap_err().code, crate::errors::RESTORE_UNFLUSHED);
 

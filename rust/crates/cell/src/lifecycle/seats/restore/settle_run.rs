@@ -22,7 +22,6 @@ pub enum Job {
         /// The order names the time of its cut.
         timed: bool,
         /// The version at which the state that is undone was forked, if the order keeps it.
-        kept: Option<u64>,
     },
     /// What another caller left pending, if anything.
     Left,
@@ -70,8 +69,6 @@ pub enum Refusal<E> {
     OtherStanding,
     /// The head holds a commit that the order did not see.
     LaterCommit,
-    /// The head holds a commit that the kept fork, cut at `through`, lacks.
-    ShortCopy { through: u64 },
     /// An answer belongs to another step.
     Stray,
 }
@@ -120,15 +117,10 @@ pub uninterp spec fn nothing_pending() -> bool;
 /// The timers are in step with the shown head.
 pub uninterp spec fn in_step() -> bool;
 
-/// The fork that keeps the undone state has every commit of the head.
-pub open spec fn copied(kept: Option<u64>) -> bool {
-    kept matches Some(through) ==> exists|last: u64| #[trigger] last_commit_is(last) && last <= through
-}
-
 /// The head is the one that the job was judged on.
 pub open spec fn judged(job: Job) -> bool {
     match job {
-        Job::New { expected, ends, kept, .. } => head_is(expected, true) && standing_is(true, ends) && covered() && copied(kept),
+        Job::New { expected, ends, .. } => head_is(expected, true) && standing_is(true, ends) && covered(),
         Job::Left => true,
     }
 }
@@ -197,8 +189,6 @@ pub open spec fn true_of<E>(job: Job, end: End<E>) -> bool {
         Err(Refusal::OtherStanding) => job matches Job::New { ends, .. }
             && exists|same: bool, now: bool| #[trigger] standing_is(same, now) && (!same || now != ends),
         Err(Refusal::LaterCommit) => job is New,
-        Err(Refusal::ShortCopy { through }) => job matches Job::New { kept, .. } && kept == Some(through)
-            && exists|last: u64| #[trigger] last_commit_is(last) && last > through,
         Err(Refusal::Stray) => false,
     }
 }
@@ -218,19 +208,6 @@ impl<E> Law<Ask, Told<E>, End<E>> for SettleRun {
 }
 
 } // verus!
-
-/// The cut of a kept fork that lacks the commit at `last`.
-#[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
-    ensures
-        out is None <==> (kept matches Some(through) ==> last <= through),
-        out is Some ==> out == kept,
-))]
-fn short_of(kept: Option<u64>, last: u64) -> Option<u64> {
-    match kept {
-        Some(through) if last > through => Some(through),
-        _ => None,
-    }
-}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, SettleRun>(out, job),
@@ -282,11 +259,10 @@ impl<E> Plan<Ask, Told<E>, End<E>> for SettleRun {
             // The order was admitted before its record. Its parked base alone says whether the restored head ends a suspension.
             (Stage::Standing, Told::Standing { .. }, Job::Left) => Next::Ask(Ask::Write, SettleRun { job, stage: Stage::Write }),
             (Stage::Commits, Told::Commits { covered: false, .. }, _) => Next::Done(Err(Refusal::LaterCommit)),
-            (Stage::Commits, Told::Commits { covered: true, last }, Job::New { timed, kept, .. }) => match short_of(kept, last) {
-                Some(through) => Next::Done(Err(Refusal::ShortCopy { through })),
-                None if timed => Next::Ask(Ask::Write, SettleRun { job, stage: Stage::Write }),
-                None => Next::Ask(Ask::Time, SettleRun { job, stage: Stage::Time }),
-            },
+            (Stage::Commits, Told::Commits { covered: true, .. }, Job::New { timed: true, .. }) =>
+                Next::Ask(Ask::Write, SettleRun { job, stage: Stage::Write }),
+            (Stage::Commits, Told::Commits { covered: true, .. }, Job::New { timed: false, .. }) =>
+                Next::Ask(Ask::Time, SettleRun { job, stage: Stage::Time }),
             (Stage::Time, Told::Done, _) => Next::Ask(Ask::Write, SettleRun { job, stage: Stage::Write }),
             (Stage::Write, Told::Shown(true), _) => Next::Ask(Ask::Timers, SettleRun { job, stage: Stage::Timers }),
             (Stage::Write, Told::Shown(false), _) | (Stage::Timers, Told::Done, _) => close(job),
@@ -300,18 +276,13 @@ impl<E> Plan<Ask, Told<E>, End<E>> for SettleRun {
 mod tests {
     use super::*;
 
-    /// What a new order hears of a parked head whose last commit is `last`, with a copy of the undone state at `kept`.
-    fn over(kept: Option<u64>, covered: bool, last: u64) -> Step<()> {
-        let run = |stage| SettleRun { job: Job::New { expected: 4, ends: false, timed: true, kept }, stage };
-        run(Stage::Commits).step(Told::Commits { covered, last })
-    }
-
     #[test]
-    fn a_copy_that_lacks_a_commit_stops_the_restore() {
-        assert!(matches!(over(Some(9), true, 10), Next::Done(Err(Refusal::ShortCopy { through: 9 }))));
-        assert!(matches!(over(Some(9), false, 10), Next::Done(Err(Refusal::LaterCommit))));
-        for (kept, last) in [(Some(10), 10), (Some(12), 10), (None, 10)] {
-            assert!(matches!(over(kept, true, last), Next::Ask(Ask::Write, _)), "{kept:?} {last}");
-        }
+    fn only_a_covered_commit_allows_the_restore_to_proceed() {
+        let over = |covered| {
+            let job = Job::New { expected: 4, ends: false, timed: true };
+            SettleRun { job, stage: Stage::Commits }.step(Told::<()>::Commits { covered, last: 10 })
+        };
+        assert!(matches!(over(false), Next::Done(Err(Refusal::LaterCommit))));
+        assert!(matches!(over(true), Next::Ask(Ask::Write, _)));
     }
 }

@@ -94,11 +94,6 @@ pub mod data_paths {
     pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
 }
 
-/// gRPC paths of `rtdb.peer.family.v1.Family`, which only the nodes of one pool call.
-pub mod family_paths {
-    pub const SERVICE: &str = "rtdb.peer.family.v1.Family";
-    pub const DESCENDANT_BINDING_PROBE: &str = "/rtdb.peer.family.v1.Family/DescendantBindingProbe";
-}
 
 /// Directory calls on the authenticated ingress connection.
 pub mod peer_paths {

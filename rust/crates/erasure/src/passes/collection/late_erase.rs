@@ -81,7 +81,7 @@ impl Reclamation<'_> {
         let db = log.database();
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
-        if self.fork_uploads_in_flight(db).await? || records.has_final_retirement(db).await? { return Ok(()); }
+        if records.has_final_retirement(db).await? { return Ok(()); }
         let Some(late) = Collector::over(self.storage, self.time.clone()).waits_for_collection(db).await? else { return Ok(()) };
         let live = current_roots_unbounded(store.as_ref(), db, false).await?.cut.live;
         let roots = Roots::of(db, inventory, newest, &live);

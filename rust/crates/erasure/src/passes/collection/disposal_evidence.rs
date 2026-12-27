@@ -54,7 +54,7 @@ pub enum UnreadWait {
     /// The fork family is unreadable, or its register does not list the database.
     Family,
     /// A fork of the database, or of a relative that ended, is still under way.
-    ForkStaging,
+    PendingBirth,
     /// The drop retains the database, so forks of it are still admitted and nobody can say who will read it.
     StillForkable,
     /// The log holds an erase that the living relatives never got, nobody has published it yet for the reason `code` gives,
@@ -101,7 +101,7 @@ impl std::fmt::Display for UnreadWait {
                         record by hand, and do not repeat the drop."),
             Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read and \
                         lists the database. {certified}"),
-            Self::ForkStaging => write!(f, "A fork of the database is still being staged. It continues once the staging ends."),
+            Self::PendingBirth => write!(f, "A child birth is pending. Disposal waits for its outcome."),
             Self::StillForkable => write!(f, "The drop retains the database, and until that hold ends it can still be forked. It continues then."),
             Self::OwedErase { code } => write!(f, "The log may hold an erase that the living relatives never got, and publishing it was \
                         refused ({code}). The next pass tries again."),
@@ -216,7 +216,7 @@ impl Relatives {
         match self {
             Self::Named(_) => None,
             Self::Open => Some(UnreadWait::StillForkable),
-            Self::UnderWay => Some(UnreadWait::ForkStaging),
+            Self::UnderWay => Some(UnreadWait::PendingBirth),
             Self::Unlisted => Some(UnreadWait::Family),
         }
     }
@@ -592,13 +592,9 @@ impl DisposalRead for Reader<'_, '_> {
         let tombstones = records.tombstones(database).await?;
         let retirement = records.final_retirement(database).await?;
         self.check_ending(database, retirement.as_ref(), &tombstones)?;
-        // A writer announces itself before checking these storage fences. After a fence,
-        // scan for the earlier attempts before sampling anything their last transfer can
-        // change. An empty inventory sampled before a successful payment could be stale.
-        let has_fork_staging_writers = self.reclamation.fork_uploads_in_flight(database).await?;
         let manifest = lineage::lineage(store, database).await?;
         let admission = self.admission(database, retirement.as_ref(), &tombstones, &manifest)?;
-        self.observed(database, admission, &manifest, has_fork_staging_writers).await
+        self.observed(database, admission, &manifest).await
     }
 }
 
@@ -700,7 +696,7 @@ impl Reader<'_, '_> {
 
     /// Reads everything else that the verdict asks about, after the admission was read.
     async fn observed(
-        &self, database: Uuid, admission: DisposalAdmission, manifest: &lineage::Lineage, has_fork_staging_writers: bool,
+        &self, database: Uuid, admission: DisposalAdmission, manifest: &lineage::Lineage,
     ) -> Result<DisposalObservation> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
@@ -721,7 +717,6 @@ impl Reader<'_, '_> {
             coverage,
             has_root_objects: generations.newest_root().is_some(),
             has_root_register: records.read_root_register(database).await?.is_some(),
-            has_fork_staging_writers,
             lineage: LineageEvidence {
                 parent: manifest.parent(),
                 has_live_children: manifest.has_live_children(),

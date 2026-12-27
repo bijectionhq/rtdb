@@ -45,7 +45,6 @@ pub enum NoErasable {
     Directory,
     /// The selection a fork was born with, as the forking caller stated it: tables, places and id ranges, never read
     /// from a row.
-    ForkFilter,
     /// The bytes a database retains.
     Footprint,
     /// The cut of the table totals of a database and its suspension identity, with no total, or the totals of a birth root

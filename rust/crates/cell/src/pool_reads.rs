@@ -28,9 +28,6 @@ use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_registers::records::{NamePlace, NameRecord, RouteRecord, under_way};
 use crate::maintenance::due_store::DueStore;
 
-mod family;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod family_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -38,7 +35,6 @@ mod still_head;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_reads_step;
-pub use family::FamilyMember;
 use pool_reads_step as step;
 use reach_step::{Placed, may_hear, serves_here};
 use still_head::{Found, still_head};
@@ -533,7 +529,7 @@ mod tests {
         let provisioned = Db(Uuid::from_u128(22));
         records.create_named(&cell, unprovisioned, &NamedRecord::new("unprovisioned", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
         records.create_named(&cell, provisioned, &NamedRecord {
-            birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::TenantSelectors::for_local(
+            birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::DatabaseAudience::for_local(
                 rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
             ).unwrap(), Default::default())),
             ..NamedRecord::new("provisioned", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())

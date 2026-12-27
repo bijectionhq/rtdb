@@ -1,10 +1,4 @@
-//! Unit upload tagging (`UploadTag`, `claims`) and due-armed fork-staged unit publication
-//! (Pass L §3.2, Decisions 17, 27, 27r, invariant 11).
-//!
-//! Fork uploads use the due-armed `ForkStaging` register as their durable intent before any
-//! payload transfer, verifying pre-existing immutable content before allocating a provider
-//! handle so retries preserve immutable dedup on unfenced providers (S3/Azure) without minting
-//! superfluous handles.
+//! Immutable unit publication and upload claims.
 
 pub mod claims;
 pub mod ending;
@@ -26,12 +20,11 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_blob::{
-    ForkUploadId, ObjectKey, Published, ReadContext, StagePayload, spaces::ForkSpace,
+    ObjectKey,
     error::{Error, Result},
     sha256,
 };
 use rtdb_keys::{keyrings::{KeyringCommit, ObjectErasure}, names::KeyringId};
-use rtdb_fork_staging::{ForkUpload, ForkUploadFence, staging::WritingForkStaging};
 use rtdb_value::coord::{Version, WriterEpoch};
 use uuid::Uuid;
 
@@ -291,102 +284,3 @@ impl TagOrigin {
     }
 }
 
-/// Publishes sealed bytes or an immutable birth object through the due-armed fork attempt.
-pub(crate) async fn publish_fork_staged_bytes(
-    units: &ForkSpace<'_>,
-    key: &ObjectKey,
-    bytes: Bytes,
-    fork: &WritingForkStaging,
-    entropy: &dyn logkeeper_effects::Entropy,
-) -> Result<Published> {
-    let digest = sha256(&bytes);
-    let size = bytes.len() as u64;
-    publish_fork_staged(units, key, StagePayload::Bytes(bytes), digest, size, fork, entropy).await
-}
-
-/// Publishes a sealed file through the same admission and transfer as sealed bytes.
-pub(crate) async fn publish_fork_staged_file(
-    units: &ForkSpace<'_>,
-    key: &ObjectKey,
-    spool: &crate::unit_store::SealedSpool,
-    fork: &WritingForkStaging,
-    entropy: &dyn logkeeper_effects::Entropy,
-) -> Result<Published> {
-    let (source, digest, size) = spool.upload();
-    publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork, entropy).await
-}
-
-/// Checks whether `key` already holds immutable bytes matching `(digest, size)` before
-/// allocating a provider upload handle, preserving immutable dedup on retries across unfenced
-/// providers (S3/Azure) without minting an unfenced handle.
-async fn existing_immutable_unit(
-    units: &ForkSpace<'_>,
-    key: &ObjectKey,
-    expected_digest: [u8; 32],
-    expected_size: u64,
-    ctx: &ReadContext,
-) -> Result<Option<Published>> {
-    let Some(meta) = found(units.head(key, ctx).await)? else { return Ok(None) };
-    let mut content = compared(meta.size, meta.sha256.as_ref(), expected_size, &expected_digest);
-    if matches!(content, Content::Unread) && let Some((bytes, tag)) = units.get_tagged(key, ctx).await? {
-        content = read_back(tag == meta.tag, bytes.len() as u64, &sha256(&bytes), expected_size, &expected_digest);
-    }
-    match content {
-        Content::Same => Ok(Some(Published {
-            digest: expected_digest,
-            size: expected_size,
-            tag: meta.tag,
-            version: meta.version,
-        })),
-        Content::Other => Err(Error::ConflictingObject(key.to_string())),
-        // It went or changed after it was listed. The upload that follows settles it at the provider.
-        Content::Unread => Ok(None),
-    }
-}
-
-async fn publish_fork_staged(
-    units: &ForkSpace<'_>,
-    key: &ObjectKey,
-    payload: StagePayload,
-    digest: [u8; 32],
-    size: u64,
-    fork: &WritingForkStaging,
-    entropy: &dyn logkeeper_effects::Entropy,
-) -> Result<Published> {
-    fork.ensure_open().await?;
-    if let Some(existing) =
-        existing_immutable_unit(units, key, digest, size, &ReadContext::foreground()).await?
-    {
-        fork.ensure_open().await?;
-        return Ok(existing);
-    }
-    let upload = ForkUpload {
-        id: ForkUploadId(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|error| Error::Unsent(error.to_string()))?)),
-        key: key.clone(),
-        length: size,
-        digest,
-        fence: ForkUploadFence::Unarmed,
-    };
-    fork.admit(&upload).await?;
-    let token = units.allocate_fork(key, upload.id, size).await?;
-    let allocated = match fork.record_allocation(&upload, token.clone()).await {
-        Ok(allocated) => allocated,
-        Err(error) => {
-            // Salvage custody after a transient register failure, even during Draining.
-            // Never authorize on this path. If the slot is already gone, only the
-            // provider can reclaim an empty session whose cancellation is lost.
-            if fork.record_allocation(&upload, token.clone()).await.is_err() {
-                match units.cancel_fork(key, upload.id, &token).await {
-                    Ok(answer) if answer.releases_allocation() => {}
-                    Ok(_) => tracing::warn!(%key, operation = %upload.id.0, "Empty fork session needs provider cleanup"),
-                    Err(error) => tracing::warn!(%key, operation = %upload.id.0, code = %rtdb_value::error::Anomaly::from(error).code.name,
-                        "Empty fork session needs provider cleanup"),
-                }
-            }
-            return Err(error.into());
-        }
-    };
-    let attached = fork.authorize(&allocated).await?;
-    let receipt = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;
-    fork.resolved(&attached, receipt).await.map_err(Error::from)
-}

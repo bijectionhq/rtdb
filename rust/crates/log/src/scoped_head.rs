@@ -301,16 +301,10 @@ pub(crate) fn move_refusal(id: Uuid) -> Refusal {
     Refusal::JudgeRefused { code: crate::errors::MOVING.name.to_owned(), detail: id.to_string() }
 }
 
-/// Whether `head` is the end of a database that was split.
-fn splits(head: &Versioned<Head>) -> ReadResult<bool> {
-    Ok(matches!(crate::ended::head_end(head)?, Some(crate::ended::HeadEnd::Split { .. })))
-}
-
 /// `current` is the head a seal over `expected` was prepared from. Whether that head has the versions the seal needs is
 /// Logkeeper's decision when it takes the seal (`law::seal_over`).
 pub(crate) fn check_seal_predecessor(current: &Versioned<Head>, expected: HeadVersion) -> ReadResult<()> {
-    let split = splits(current)?;
-    match head_step::seal_over(split, current.version.0, expected.0) {
+    match head_step::seal_over(false, current.version.0, expected.0) {
         head_step::Over::Stands => Ok(()),
         head_step::Over::Ended => Err(Refusal::Ended { current: Box::new(current.clone()) }),
         head_step::Over::Moved => Err(Refusal::HeadMoved { current: Box::new(current.clone()) }),
@@ -1997,7 +1991,6 @@ impl ScopedHeadRegisters {
         Ok(match &next.head {
             Head::Open { .. } => cut_walk::Next::Hot,
             Head::Sealed { .. } => cut_walk::Next::Cold,
-            Head::Ended { .. } if splits(&Versioned::from(next.clone()))? => cut_walk::Next::Split,
             Head::Ended { .. } => cut_walk::Next::Ended,
         })
     }
@@ -3303,7 +3296,7 @@ mod tests {
     #[test]
     fn a_reader_without_a_policy_takes_the_birth_of_a_single_keeper() {
         use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
-        use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, LineagePolicy};
+        use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
         let signer = logkeeper_contract::Signer::from_seed(&[7; 32]);
         let mut genesis = crate::seal_pack::tests::test_genesis(&signer, Lsn(1));
         genesis.members.truncate(1);
@@ -3314,7 +3307,7 @@ mod tests {
                 segment: genesis.id(), coordinates: Default::default(), digest: [3; 32],
                 birth: rtdb_history::lineage::Birth::Created {
                     database: rtdb_value::coord::DatabaseId(db.db.into_bytes()),
-                    writer_epoch: WriterEpoch(1), lineage_policy: LineagePolicy::Mutable,
+                    writer_epoch: WriterEpoch(1), 
                     terms: BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32])),
                 },
             },

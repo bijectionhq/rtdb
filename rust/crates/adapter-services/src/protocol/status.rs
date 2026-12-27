@@ -160,7 +160,7 @@ fn class(reason: &Reason) -> Class {
         Reason::Unauthorized(_) => Class::Unauthenticated,
         Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
         | Reason::LifecycleCapabilityRequired(_)
-        | Reason::ConfigurationDrift(_) | Reason::Forbidden(_) | Reason::DatabaseIdTaken(_) | Reason::ImmutableLineage(_)
+        | Reason::ConfigurationDrift(_) | Reason::Forbidden(_) | Reason::DatabaseIdTaken(_)
         | Reason::ConstraintAboveWriter(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) => Class::Forbidden,
         Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_)
@@ -170,7 +170,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::LimitExceeded(_) | Reason::InvalidRequest(_) => Class::BadRequest,
         Reason::Unsupported(_) | Reason::ReservationDisabled(_) => Class::Unsupported,
         Reason::StagingExhausted(_) | Reason::ErasureBehind(_) | Reason::Overloaded(_) | Reason::SpanBusy(_)
-        | Reason::ReservationStockExhausted(_) => Class::Exhausted,
+        => Class::Exhausted,
         Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_)
         | Reason::ReadOvertaken(_) => Class::Overtaken,
         Reason::FounderUndeclared(_) | Reason::UnknownTable(_) | Reason::CutRetired(_) | Reason::CutUnsealable(_) =>
@@ -190,8 +190,8 @@ fn class(reason: &Reason) -> Class {
         | Reason::NotErasable(_) | Reason::PinConflict(_) | Reason::FeedPinLapsed(_) | Reason::NameTaken(_)
         | Reason::ErasureIssuedByAncestor(_) | Reason::NoDecision(_) | Reason::HeadMoved(_) | Reason::NotForkedAt(_) | Reason::Terminal(_)
         | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::Undone(_) | Reason::OutsideWindow(_)
-        | Reason::ForkReservationMissing(_) | Reason::SplitChildRejected(_) | Reason::ForkAttachSelected(_)
-        | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_) | Reason::BirthPoolUncovered(_)
+       
+        | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_) | Reason::BirthPoolUncovered(_)
         | Reason::RestoreGivenUp(_) | Reason::InvalidMutation(_)
         | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::Erased(_)
         | Reason::Expired(_) | Reason::Duplicate(_) | Reason::CapacityExceeded(_)

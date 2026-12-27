@@ -10,8 +10,8 @@ use rtdb_domain::tenant::TenantMember;
 use rtdb_fold_persisted::obligations::{Disposition, DueReporter};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
-    BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, RestoreFrontier, SealOp, SealOutcome,
-    VerifiedDiscardBirth, WriterSeat,
+    BirthPlan, Born, HeadAuthority, LifecycleActs, RestoreFrontier, SealOp, SealOutcome,
+    WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::HeadView;
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
@@ -20,7 +20,7 @@ use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
 use rtdb_cell::seat::SeatKind;
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::records::{
-    ControlRecords, ForkDiscard, ForkDiscardTarget, LifecycleOutcome, LossStated, QuarantineEvidenceRecord,
+    ControlRecords, LifecycleOutcome, LossStated, QuarantineEvidenceRecord,
     NamedRecord, RestoreReceipt, RouteClaim, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
@@ -147,21 +147,6 @@ impl HeadAuthority for QuietHeads {
         self.standings.lock().insert(db, (1, 10, Standing::default()));
         Ok(Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }
-    async fn prepare_fork(&self, _: Db, _: rtdb_cell_registers::records::Rebuildable, _: PreparedFork, _: futures::future::BoxFuture<'_, Result<()>>) -> Result<Born> { unreachable!() }
-    async fn require_unused_media(&self, _: Db) -> Result<()> { Ok(()) }
-    async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
-    async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
-    async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
-    async fn lost_erases(&self, _: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { unreachable!() }
-    async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
-        Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
-            version: v,
-            position: rtdb_value::coord::Lsn(p),
-            time_micros: None,
-            writer_epoch: 1,
-            standing: s,
-        }))
-    }
     async fn verify_fork_log_cut(&self, _: Db, _: rtdb_value::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
     async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
@@ -179,13 +164,8 @@ impl HeadAuthority for QuietHeads {
         Ok(version)
     }
     async fn prepare_terminal_seal(&self, _: Db, expected_version: u64, _: &TerminalSealEvidenceRecord) -> Result<u64> { Ok(expected_version) }
-    async fn recorded_restore(&self, _: Db, _: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> { Ok(None) }
-    async fn verify_discard_birth(&self, _: Db, _: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
-        Err(Anomaly::from_code(NOT_FOUND, "missing"))
-    }
-    async fn retire_unborn(&self, _: Db, _: ForkDiscard, _: &[u8]) -> Result<RetireOutcome> { unreachable!() }
+    async fn recorded_restore(&self, _: Db, _: [u8; 32]) -> Result<Option<RestoreReceipt>> { Ok(None) }
     async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_registers::records::MoveAuthority) -> Result<u64> { Ok(0) }
-    async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
     async fn retire_moved_dues(&self, _: &rtdb_cell_registers::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }

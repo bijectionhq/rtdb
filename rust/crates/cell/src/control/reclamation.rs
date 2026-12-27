@@ -710,7 +710,6 @@ mod tests {
         ReceiptRecord {
             request_fingerprint: [7; 32],
             planned: Some(db),
-            fork_expires_at: None,
             drop_plan: None,
             loss_plan: None, brought_by: None, ordered_again: false,
             outcome: Some(LifecycleOutcome::Created {
@@ -1284,8 +1283,8 @@ mod tests {
         PoolCeiling::Pools { pools: NonemptyPools::try_from(names).unwrap() }
     }
 
-    fn holder(cell: &Cell) -> TenantSelector {
-        TenantSelector::CapabilityKey { cell: CellName::try_from(cell.as_str().to_owned()).unwrap(), key_digest: HOLDER }
+    fn holder(cell: &Cell) -> PrincipalIdentity {
+        PrincipalIdentity::CapabilityKey { cell: CellName::try_from(cell.as_str().to_owned()).unwrap(), key_digest: HOLDER }
     }
 
     /// A live chain of [`HOLDER`] over the whole cell, for the pools of `pool_ceiling`.
@@ -1313,8 +1312,8 @@ mod tests {
             statement: BirthStatement::new([0x5a; 32]).unwrap(), custody_edep: None,
             ordering: rtdb_cell_registers::records::DatabaseOrdering::Shared, stale_work_bound_micros: None,
             pool_class: PoolClass::parse("hot").unwrap(), name: DatabaseName::parse(name).unwrap(), database, history_window: None,
-            custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-            audience: TenantSelectors::provision(holder(&harness.cell), None).unwrap(), feed_key: Vec::new(), ceilings: Default::default(),
+            custody: rtdb_history::disposal::Custody::Standalone, 
+            audience: DatabaseAudience::provision(holder(&harness.cell), None).unwrap(), feed_key: Vec::new(), ceilings: Default::default(),
         }
     }
 
@@ -1335,21 +1334,20 @@ mod tests {
             records.bind_pool_class(pool, class).await.unwrap();
         }
         records.retire_route_pool(&harness.cell, &closed).await.unwrap();
-        let chosen = async |cover: PoolCeiling, holds_range: Option<&Pool>, db: u128| {
-            let wanted = PoolWanted { class: &hot, domain: None, cover: &cover, exclude: None, holds_range };
+        let chosen = async |cover: PoolCeiling, db: u128| {
+            let wanted = PoolWanted { class: &hot, domain: None, cover: &cover, exclude: None };
             plane.choose_pool(&wanted, Db(Uuid::from_u128(db))).await.unwrap()
         };
 
         let mut wide = std::collections::BTreeSet::new();
         for db in 1..=64 {
-            wide.extend(chosen(PoolCeiling::CellWide, None, db).await);
-            assert_eq!(chosen(only(&[&b]), None, db).await.as_ref(), Some(&b));
-            assert_eq!(chosen(only(&[&b, &closed, &cold, &unknown]), None, db).await.as_ref(), Some(&b));
+            wide.extend(chosen(PoolCeiling::CellWide, db).await);
+            assert_eq!(chosen(only(&[&b]), db).await.as_ref(), Some(&b));
+            assert_eq!(chosen(only(&[&b, &closed, &cold, &unknown]), db).await.as_ref(), Some(&b));
         }
         assert_eq!(wide, std::collections::BTreeSet::from([a.clone(), b.clone()]), "without a ceiling both pools take databases");
         for pool in [&closed, &cold, &unknown] {
-            assert_eq!(chosen(only(&[pool]), None, 1).await, None);
-            assert_eq!(chosen(only(&[pool]), Some(pool), 1).await, None, "a prepared range waives headroom and nothing else");
+            assert_eq!(chosen(only(&[pool]), 1).await, None);
         }
 
         let now = rtdb_cell_registers::timing::wall_millis(harness.effects.wall().as_ref());
@@ -1359,91 +1357,9 @@ mod tests {
             plane.membership().install_fixture(&b, Some(&*held), PoolView::published(&b, version, now, now + 60_000, vec![member]));
         };
         load(2, 1.0, false);
-        assert_eq!(chosen(only(&[&b]), None, 1).await, None);
-        assert_eq!(chosen(only(&[&b]), Some(&b), 1).await.as_ref(), Some(&b));
-        assert_eq!(chosen(only(&[&a]), Some(&b), 1).await.as_ref(), Some(&a), "a range never leaves the cover");
+        assert_eq!(chosen(only(&[&b]), 1).await, None);
         load(3, 1.0, true);
-        assert_eq!(chosen(only(&[&b]), Some(&b), 1).await, None, "no live node takes the range");
-    }
-
-    /// The sealed birth of `child` as a branch of `parent`, with the digest of a filter or without one.
-    fn branch_birth(parent: Db, child: Db, filter: Option<[u8; 32]>) -> Vec<u8> {
-        use logkeeper_contract::{
-            BatchSeal, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, Predecessor, Replication, SegmentGenesis,
-            Signer, StoreIncarnation, Zone, chain_base, plain_root,
-        };
-        use {rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameHeader, FrameOpening}, rtdb_history::lineage::{Audience, AudienceSalt, Birth, ForkOrigin, ForkPoint, ForkedBirth}};
-        use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
-        use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
-
-        let signer = Signer::from_seed(&[7; 32]);
-        let log_ref = rtdb_log::log_address::log_ref(&rtdb_log::memory::named("c", "p").db(child.0));
-        let members = (1..=3).map(|id| Member {
-            keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: StoreIncarnation::volatile(KeeperId(id)),
-        }).collect();
-        let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
-            writer_binding: logkeeper_testkit::unbound_writer(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0,
-            feed_key: FeedKey::for_log(log_ref.log), log_ref,
-            writer: [1; 32], writer_node: logkeeper_contract::NodeId(1), segment_key: signer.public_key(),
-            base: Lsn(1), predecessor: Predecessor::Empty { opaque_root_digest: [3; 32] }, members, nonce: 1,
-            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
-        });
-        let from = ForkPoint {
-            cut: TimedCut { basis: Cut::new(parent.0.into_bytes(), 5), system_time: Timestamp(9) }, filter: filter.map(Into::into),
-        };
-        let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
-        let birth = ForkedBirth::new(DatabaseId(child.0.into_bytes()), ForkOrigin::Branch { from }, terms).unwrap();
-        let opening = FrameOpening {
-            header: FrameHeader::Genesis {
-                segment: genesis.id(), birth: Birth::Forked(birth), coordinates: FrameCoordinates::aligned(5), digest: [3; 32],
-            },
-            record_leaf: [5; 32],
-        };
-        let root = plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
-        let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
-        let witness = WriterSeal { genesis, seal: Some(seal) };
-        SealedBirth::from_batch(SealedFrames::open(witness, vec![opening], Replication::Standard).unwrap()).unwrap().encode().unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_full_pool_takes_the_attach_of_a_fork_only_where_the_signed_birth_shows_a_range_of_it() {
-        let harness = TestControlHarness::new(BTreeMap::new()).await;
-        let [full, free] = ["pool-full", "pool-free"].map(Pool::new);
-        let (plane, _agent) = harness.start_control(&[full.clone(), free.clone()], ClockBounds::DEFAULT).await;
-        let records = harness.records();
-        let domain = rtdb_identity::issuer_records::StorageBinding::in_memory("one");
-        for pool in [&full, &free] {
-            records.bind_pool_domain(pool, &domain).await.unwrap();
-            records.bind_pool_class(pool, &PoolClass::parse("hot").unwrap()).await.unwrap();
-        }
-        let now = rtdb_cell_registers::timing::wall_millis(harness.effects.wall().as_ref());
-        let held = plane.membership().pool(&full).unwrap();
-        let member = harness.node_member(&full, now, 1.0, false);
-        plane.membership().install_fixture(&full, Some(&*held), PoolView::published(&full, 2, now, now + 60_000, vec![member]));
-
-        let [parent, range, whole, other] = [1, 2, 3, 4].map(|id| Db(Uuid::from_u128(id)));
-        let chosen = async |key: &str, child: Db, birth_bytes: Vec<u8>, cover: PoolCeiling| {
-            let reservation = placed_order(&harness, key);
-            records.begin_receipt(&full, &reservation, &ReceiptRecord {
-                request_fingerprint: [0; 32], planned: Some(child),
-                fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
-                outcome: Some(LifecycleOutcome::Forked { child, parent, writer_epoch: 1, pool: full.clone(), birth_bytes }),
-                issued_at_millis: reservation.issued_at_millis,
-            }).await.unwrap().unwrap();
-            plane.choose_attach_pool(&full, child, &reservation, &cover).await
-        };
-        let signed = branch_birth(parent, range, Some([6; 32]));
-        assert_eq!(chosen("range", range, signed.clone(), only(&[&full])).await.unwrap(), full);
-        assert_eq!(chosen("wide", range, signed.clone(), only(&[&full, &free])).await.unwrap(), free, "another pool has room");
-        for (key, child, birth) in [
-            ("whole", whole, branch_birth(parent, whole, None)),
-            ("another", other, signed.clone()),
-            ("broken", range, signed[..signed.len() - 1].to_vec()),
-        ] {
-            let refused = chosen(key, child, birth, only(&[&full])).await.unwrap_err();
-            assert_eq!(refused.code, rtdb_cell_registers::errors::NO_BIRTH_POOL, "{key}");
-        }
+        assert_eq!(chosen(only(&[&b]), 1).await, None);
     }
 
     #[tokio::test]
@@ -1490,63 +1406,4 @@ mod tests {
         assert_eq!(ask(only(&[&b, &relay]), &order, "orders").await.unwrap(), born, "the caller hears of its own birth under any ceiling");
     }
 
-    #[tokio::test]
-    async fn an_attach_needs_a_chain_over_its_preparation_pool_and_over_the_placement_that_an_earlier_attempt_claimed() {
-        use rtdb_cell_registers::errors::{BIRTH_POOL_UNCOVERED, FORK_RESERVATION_MISSING, NO_BIRTH_POOL};
-        use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkDisposition, ForkPublication, ForkSource};
-        use rtdb_value::{coord::TerminalCut, error::OutcomeEffect};
-
-        let harness = TestControlHarness::new(BTreeMap::new()).await;
-        let [a, b] = ["pool-a", "pool-b"].map(Pool::new);
-        let (plane, _agent) = harness.start_control(&[a.clone(), b.clone()], ClockBounds::DEFAULT).await;
-        let records = harness.records();
-        let signer = trusting(&plane).await;
-        let (parent, child) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
-        records.create_named(&harness.cell, child, &NamedRecord {
-            fork_source: Some(ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } }),
-            fork_reservation_pool: Some(a.clone()),
-            ..NamedRecord::at_birth(None, Some(BirthStatement::new([0x5a; 32]).unwrap()))
-        }).await.unwrap();
-        let reservation = placed_order(&harness, "fork");
-        records.begin_receipt(&a, &reservation, &ReceiptRecord {
-            request_fingerprint: [1; 32], planned: Some(child), fork_expires_at: None, drop_plan: None, loss_plan: None,
-            brought_by: None, ordered_again: false, outcome: None, issued_at_millis: reservation.issued_at_millis,
-        }).await.unwrap().unwrap();
-        let audience = TenantSelectors::provision(holder(&harness.cell), None).unwrap();
-        let attach = async |child: Db, cover: PoolCeiling, relay: &Pool| {
-            let proof = proof(&harness, &signer, cover);
-            plane.attach_placed(PlacedAttach {
-                child, name: None, reservation: reservation.clone(), ceilings: Default::default(),
-                source: ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } }, feed_key: Vec::new(),
-                audience: audience.clone(), proof,
-            }, (relay, NodeId::new("node-relay"))).await.unwrap_err()
-        };
-        let ask = async |cover: PoolCeiling, relay: &Pool| attach(child, cover, relay).await;
-
-        // An unknown child and one that ended under another reservation get one answer.
-        let gone = Db(Uuid::from_u128(3));
-        let never = attach(gone, only(&[&a]), &a).await;
-        assert_eq!((never.code.clone(), never.is_without_effect()), (FORK_RESERVATION_MISSING, false));
-        let access = EndedAccess::of(gone, &a, &Default::default());
-        let kept = NamedRecord::at_birth(None, Some(BirthStatement::new([0x5a; 32]).unwrap()));
-        records.record_end(&harness.cell, gone, &EndedDatabase::of(gone, &kept, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
-        let ended = attach(gone, only(&[&a]), &a).await;
-        assert_eq!((ended.code.clone(), ended.is_without_effect()), (FORK_RESERVATION_MISSING, false));
-
-        let none = ask(only(&[&b]), &b).await;
-        assert_eq!((none.code.clone(), none.effect()), (NO_BIRTH_POOL, OutcomeEffect::NotApplied));
-        assert!(none.is_without_effect());
-        assert!(records.fork_disposition(&a, child).await.unwrap().is_none());
-
-        let claim = ForkDisposition::Claimed { binding: ForkPublication {
-            name: None, audience: audience.clone(), ceilings: Default::default(), owner: reservation.clone(), placement: b.clone(),
-            birth_bytes: vec![1],
-        } };
-        records.put_fork_disposition(&a, child, None, &claim).await.unwrap();
-        for (cover, relay) in [(only(&[&a]), &a), (only(&[&b]), &b)] {
-            let refused = ask(cover, relay).await;
-            assert_eq!((refused.code.clone(), refused.effect()), (BIRTH_POOL_UNCOVERED, OutcomeEffect::MayHaveApplied));
-        }
-        assert_ne!(ask(only(&[&a, &b]), &a).await.code, BIRTH_POOL_UNCOVERED);
-    }
 }

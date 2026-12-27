@@ -30,8 +30,6 @@ pub struct EndCut {
 pub enum Shown {
     /// The terminal seal. `decided` when its memo names a decision. A drop's memo is empty.
     Terminal { decided: bool, cut: EndCut },
-    /// The end of a split, which is always a decision's.
-    Split { cut: EndCut },
     /// A log that goes on, or was declared lost.
     Neither,
 }
@@ -85,7 +83,6 @@ pub open spec fn shows<T>(head: HeadShown, record: Option<Recorded<T>>, dropped:
     &&& head.own
     &&& match head.shown {
         Shown::Terminal { cut, .. } => dropped.cut == cut,
-        Shown::Split { cut } => dropped.cut == cut,
         Shown::Neither => false,
     }
     &&& match record {
@@ -147,7 +144,6 @@ pub fn judged<T>(head: HeadShown, record: Option<Recorded<T>>) -> Result<Dropped
     if !head.own { return Err(NotDropped::OtherDatabase); }
     let (decided, cut) = match head.shown {
         Shown::Terminal { decided, cut } => (decided, cut),
-        Shown::Split { cut } => (true, cut),
         Shown::Neither => return Err(NotDropped::NoDropEnd),
     };
     match record {
@@ -175,7 +171,7 @@ pub struct DropRead {
 ))]
 pub fn begin<T>(database: u128, head: HeadShown) -> Next<TerminalDrop, DropRead, Result<Dropped<T>, NotDropped>> {
     match head.shown {
-        Shown::Terminal { decided: true, .. } | Shown::Split { .. } =>
+        Shown::Terminal { decided: true, .. } =>
             Next::Ask(TerminalDrop { database }, DropRead { database, head }),
         Shown::Terminal { decided: false, .. } | Shown::Neither => Next::Done(judged(head, None)),
     }

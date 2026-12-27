@@ -24,12 +24,16 @@ mod named;
 mod book;
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod stock;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 pub use book::{AfterConflict, Book, Check, ConflictId, Grant, Refusal, Reservation, RestoreFence, Rival, Succession, Ticket};
-pub use stock::{ChargingLimits, Limits, LiveCharge, StockLimit};
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub struct Limits {
+    pub attempt_lease_micros: std::num::NonZeroU64,
+}
 
 /// A hosted decision's authenticated input for the next attempt's reservation.
 /// The adapter seals these bytes under a database-bound purpose before returning them to the caller.
@@ -219,7 +223,6 @@ impl Turn {
 mod tests {
     use std::num::{NonZeroU32, NonZeroU64};
 
-    use rtdb_value::error::{ReservationStock, ReservationStockExhaustion};
 
     use super::*;
     use crate::{filter::ValidSelect, model::TableName};
@@ -298,21 +301,6 @@ mod tests {
         let later = check(ranges().with_live_at(Timestamp(15)));
         assert_eq!(later.defer(&changes, &sweep(15)), None);
         assert_eq!(later.defer(&changes, &sweep(16)), Some(Timestamp(10)));
-    }
-
-    #[test]
-    fn dedicated_reservation_stock_checks_count_and_full_admitted_lease() {
-        let policy = ChargingLimits {
-            attempt_lease_micros: NonZeroU64::new(100).unwrap(),
-            stock: StockLimit { count: NonZeroU32::new(2).unwrap(), lease_micros: NonZeroU64::new(60).unwrap() },
-        };
-        let charge = |lease_micros| LiveCharge { lease_micros };
-        let proposed = charge(30);
-        assert_eq!(policy.require_stock(proposed, &[charge(30)]), Ok(()));
-        assert_eq!(policy.require_stock(proposed, &[charge(1); 2]),
-            Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count })));
-        assert_eq!(policy.require_stock(proposed, &[charge(31)]),
-            Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime })));
     }
 
     /// The widened footprint of a predicate and of a signed range over another table: any row of either table and any entry of
@@ -444,7 +432,7 @@ mod tests {
             Refusal::SequenceExhausted);
     }
 
-    fn limits() -> Limits { Limits { outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(1_000).unwrap() } }
+    fn limits() -> Limits { Limits { attempt_lease_micros: NonZeroU64::new(1_000).unwrap() } }
 
     fn conflict(principal: u8, incarnation: u64) -> AfterConflict {
         AfterConflict::new([1; 16], [principal; 32], incarnation, Ok(vec![footprint(b"a")]))

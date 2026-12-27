@@ -1,7 +1,7 @@
 //! For whom a node asks Control about a retry key, and what Control tells it.
 
 use rtdb_cell_registers::records::{Pool, ReceiptBirth, ReceiptBirthOwner, birth_not_admitted, unknown_birth};
-use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector}};
+use rtdb_domain::{names::CellName, tenant::{TenantMember, PrincipalIdentity}};
 use rtdb_trust::trust_roots::DatabaseSession;
 use {rtdb_value::error::Result, rtdb_domain::retry_identity::BoundedIdentity};
 use serde::{Deserialize, Serialize};
@@ -20,17 +20,17 @@ pub enum KeyCaller {
     /// The holder of a capability chain. Control takes the actor from the chain that it verifies.
     Member { subject_key: [u8; 32], signed_token: Vec<u8> },
     /// An account that proved itself to the node. No signature of it reaches Control, so it is the word of the node.
-    Account(TenantSelector),
+    Account(PrincipalIdentity),
 }
 
 impl KeyCaller {
     /// `None` where `member` is no stable actor of `realm`, or a key that shows no chain.
     pub fn of(realm: &CellName, member: TenantMember<'_>, capability: Option<&DatabaseSession>) -> Option<Self> {
-        match TenantSelector::from_member(realm, member)? {
-            TenantSelector::CapabilityKey { .. } => capability.map(|grant| Self::Member {
+        match PrincipalIdentity::from_member(realm, member)? {
+            PrincipalIdentity::CapabilityKey { .. } => capability.map(|grant| Self::Member {
                 subject_key: grant.subject_key(), signed_token: grant.signed_token().to_vec(),
             }),
-            account @ (TenantSelector::Local { .. } | TenantSelector::Oidc { .. }) => Some(Self::Account(account)),
+            account @ (PrincipalIdentity::Local { .. } | PrincipalIdentity::Oidc { .. }) => Some(Self::Account(account)),
         }
     }
 }
@@ -60,12 +60,12 @@ impl LifecycleDesk {
             KeyCaller::Member { subject_key, signed_token } => {
                 let grant = judge.admit(&signed_token, subject_key).await?;
                 let member = grant.tenant_member_key().ok_or_else(birth_not_admitted)?;
-                let actor = TenantSelector::CapabilityKey { cell: CellName::try_from(self.cell().as_str().to_owned())?, key_digest: member };
+                let actor = PrincipalIdentity::CapabilityKey { cell: CellName::try_from(self.cell().as_str().to_owned())?, key_digest: member };
                 self.require_unrevoked(&grant, &actor, member, judge.wall).await?;
                 Ok(KeyHolder { owner: ReceiptBirthOwner::new(actor, key), grant: Some(grant) })
             }
-            KeyCaller::Account(TenantSelector::CapabilityKey { .. }) => Err(birth_not_admitted()),
-            KeyCaller::Account(account @ (TenantSelector::Local { .. } | TenantSelector::Oidc { .. })) =>
+            KeyCaller::Account(PrincipalIdentity::CapabilityKey { .. }) => Err(birth_not_admitted()),
+            KeyCaller::Account(account @ (PrincipalIdentity::Local { .. } | PrincipalIdentity::Oidc { .. })) =>
                 Ok(KeyHolder { owner: ReceiptBirthOwner::new(account, key), grant: None }),
         }
     }
@@ -109,8 +109,8 @@ mod tests {
         KeyCaller::Member { subject_key: proof.subject_key, signed_token: proof.signed_token }
     }
 
-    fn account(fixture: &Fixture) -> TenantSelector {
-        TenantSelector::Local { realm: fixture.realm(), subject: "ada".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }
+    fn account(fixture: &Fixture) -> PrincipalIdentity {
+        PrincipalIdentity::Local { realm: fixture.realm(), subject: "ada".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }
     }
 
     async fn born(fixture: &Fixture, id: u128, pool: &Pool, access: TenantAccess) -> ReceiptBirth {

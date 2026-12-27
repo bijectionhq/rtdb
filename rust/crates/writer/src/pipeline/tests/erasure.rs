@@ -241,7 +241,7 @@ async fn a_projection_is_overtaken_by_an_ancestors_erase_acknowledged_after_its_
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_filtered_birth_arms_the_erase_job_of_each_issuer_of_its_chain_that_erased_anything() {
+async fn a_fork_arms_the_erase_job_of_each_issuer_of_its_chain_that_erased_anything() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let due = Arc::new(DueItems::default());
     let storage = cell.storage.reattached(|ports| ports.due_reporter = Some(due.clone()));

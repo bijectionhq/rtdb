@@ -417,7 +417,7 @@ impl ServerDriver {
         let mut analytical_router = None;
         if let Some(settings) = &config.grpc {
             let (handle, driver) = rtdb_grpc::server::ServerDriver::new(cancellation.child_token());
-            // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.peer.family.v1.Family`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin`
+            // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin`
             // and Flight SQL share one gRPC server, routed by path; all but Flight SQL, which admits inside its session protocol, pass the
             // shared gRPC admission.
             let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(effects.monotonic()));
@@ -447,14 +447,12 @@ impl ServerDriver {
             }
             let admin = rtdb_adapter_services::admin::AdminService::new(rtdb_adapter_services::admin::AdminRoutes {
                 retention: Some(data.clone()),
-                assignments: config.adapter_lifecycle.clone(),
                 lifecycle: config.adapter_lifecycle.clone().map(|lifecycle| {
                     lifecycle as Arc<dyn rtdb_adapter_services::cell::lifecycle::DatabaseLifecycle>
                 }),
                 authority: config.database_admin.clone(),
             });
             rtdb_adapter_server::AdapterServer {
-                family: admission.admit(data.family()),
                 data: admission.admit(data),
                 directory: admission.admit(cell.peer_directory()),
                 cell: admission.admit(cell),

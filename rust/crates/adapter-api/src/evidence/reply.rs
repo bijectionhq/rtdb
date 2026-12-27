@@ -7,7 +7,7 @@
 
 use rtdb_frame_evidence::certificate::{EvidenceVerifier, Invalid, SealedFrame};
 use rtdb_frame_evidence::frame_facts::AlignedFacts;
-use rtdb_history::lineage::{Birth, LineagePolicy};
+use rtdb_history::lineage::{Birth};
 pub use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 use rtdb_frame_evidence::writer_evidence::{admit_segment, attests, check};
 use rtdb_typed_model::submit::decision::{commitment, Binding, Outcome, RefusalClass};
@@ -114,23 +114,6 @@ impl<'a> ReplyVerifier<'a> {
     /// Kept evidence, because the segment can be old. But the node under suspicion presents it.
     pub fn new(cell: &'a str, database: [u8; 16], writers: &'a dyn EvidenceVerifier) -> Self {
         Self { cell, database, writers }
-    }
-
-    /// Verifies that an opened database has the lineage policy the caller expects.
-    /// The lineage policy the reply states must equal the lineage policy its signed birth binds, and both must equal `expected`.
-    /// A reply without a birth is refused, because the stated lineage policy is then the node's word alone.
-    pub fn lineage_policy(&self, reply: &cell::ServingScopeReply, expected: LineagePolicy) -> Result<Birth> {
-        let Some(cell::serving_scope_reply::Outcome::Scope(scope)) = &reply.outcome else {
-            return Err(Invalid::Malformed.anomaly());
-        };
-        if !step::is_in_scope(&reply.database_id, &self.database, &scope.cell, self.cell) {
-            return Err(Invalid::Identity.anomaly());
-        }
-        let stated = reply.lineage_policy.and_then(|lineage_policy| cell::LineagePolicy::try_from(lineage_policy).ok()).and_then(lineage_policy_of)
-            .ok_or_else(|| Invalid::Malformed.anomaly())?;
-        let birth = self.birth(required(&reply.birth)?)?;
-        if !step::policy_matches(birth.lineage_policy() == expected, stated == expected) { return Err(Invalid::Identity.anomaly()); }
-        Ok(birth)
     }
 
     /// Verifies the database's signed birth. Its pool can be an earlier one, because a move keeps the birth.
@@ -378,10 +361,3 @@ impl<'a> ReplyVerifier<'a> {
     }
 }
 
-fn lineage_policy_of(wire: cell::LineagePolicy) -> Option<LineagePolicy> {
-    match wire {
-        cell::LineagePolicy::Mutable => Some(LineagePolicy::Mutable),
-        cell::LineagePolicy::Immutable => Some(LineagePolicy::Immutable),
-        cell::LineagePolicy::Unspecified => None,
-    }
-}

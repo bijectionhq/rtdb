@@ -16,7 +16,7 @@
 use super::*;
 use crate::transact::batches::{self, ACTOR, Batch, Batches, DESCENDANT, FENCE, Feature, ISSUER, PLACE, possible};
 use rtdb_typed_model::{
-    erase::binding::{self, AdoptionBirth, AdoptionEvidence, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe},
+    erase::binding::{self, AdoptionBirth, AdoptionEvidence, BindingIntent, BindingRef, BoundUnit, BindingObservation},
     fence::FenceRegister,
     submit::{BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write},
 };
@@ -32,7 +32,7 @@ fn descendant_evidence(ops: &[Mutation]) -> AdoptionEvidence {
         let Some(descendant) = binding.intent.descendant() else { continue };
         let through = rtdb_value::coord::Version(1);
         evidence.births.insert(descendant, AdoptionBirth { through, t_birth_hi: None, basis: Default::default() });
-        evidence.probes.insert(binding.clone(), DescendantBindingProbe::Live {
+        evidence.probes.insert(binding.clone(), BindingObservation::Live {
             unit: binding.intent.unit(), issued: rtdb_value::coord::Version(2), basis: Default::default(),
         });
     }

@@ -27,7 +27,6 @@ macro_rules! verbs {
 
 verbs! {
     Read,
-    DescendantBindingProbe,
     Submit,
     Changes,
     AdvanceRetentionFloor,
@@ -36,7 +35,6 @@ verbs! {
     Heads,
     SealsAfter,
     RestoreChain,
-    ForkFilterOpening,
     FeedPosition,
     PoolWatch,
     ServingScope,
@@ -49,8 +47,6 @@ verbs! {
     PoolEnvelope,
     ConfirmScopes,
     ReadSuspension,
-    ListForks,
-    ApplyAssignment,
     CreateDatabase,
     DeleteDatabase,
     ForkDatabase,

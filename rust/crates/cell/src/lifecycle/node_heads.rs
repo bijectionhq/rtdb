@@ -17,7 +17,7 @@ use rtdb_value::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};
 
 
-use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, RestoreFrontier, SealOp, SealOutcome, Unsealed, VerifiedDiscardBirth, WriterSeat};
+use super::acts::{BirthPlan, Born, Handed, HeadAuthority, RestoreFrontier, SealOp, SealOutcome, Unsealed, WriterSeat};
 use super::desk::{HeadView, LostErases};
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_value::coord::{Lsn, TerminalCut, Version};
@@ -31,7 +31,7 @@ use crate::decide::Place;
 use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_cell_registers::records::{
-    ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt,
+    MoveGuard, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt,
     TerminalSealEvidenceRecord,
 };
 use rtdb_writer::WriterAdmission;
@@ -118,7 +118,7 @@ impl NodeHeads {
 pub(super) fn waits_for_counters(evidence: &super::acts::DropEvidence) -> bool {
     match evidence {
         super::acts::DropEvidence::Named { record, .. } => !record.counters.abandoned,
-        super::acts::DropEvidence::Unbound { .. } | super::acts::DropEvidence::ForkDiscard { .. } => false,
+        super::acts::DropEvidence::Unbound { .. } => false,
     }
 }
 
@@ -295,11 +295,11 @@ impl HeadAuthority for NodeHeads {
                 self.seats.require_parked_home_history(db, expected_version).await?;
                 Ok(self.heads.end_parked(db, expected_version, &decision).await?)
             }
-            SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, kept, custody_edep, source } => {
+            SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, custody_edep, source } => {
                 require_source(source, db)?;
                 let version = self.parked_for_restore(db, expected_version).await?;
                 let target = rtdb_value::coord::TerminalCut { position: target_position.0, time_micros: target_time };
-                Ok(self.seats.restore(db, version, target, admitted, retry_digest, kept, custody_edep).await?)
+                Ok(self.seats.restore(db, version, target, admitted, retry_digest, custody_edep).await?)
             }
             SealOp::PrepareMove { to_pool, authority } => {
                 Ok(self.seats.prepare_pool_move(db, &to_pool, authority, Arc::clone(&self.pools)).await?)
@@ -353,17 +353,6 @@ impl HeadAuthority for NodeHeads {
             self.seats.report_refused_loss(lost.db(), refused);
         }
         born
-    }
-
-    async fn prepare_fork(
-        &self, child: Db, parent: Rebuildable, fork: PreparedFork, record: futures::future::BoxFuture<'_, Result<()>>,
-    ) -> Result<Born> {
-        require_source(parent, fork.parent)?;
-        tokio::select! {
-            biased;
-            outlived = self.birth_outlived() => Err(outlived),
-            born = self.seats.prepare_fork(child, &fork, record) => born,
-        }
     }
 
     async fn fork_id_spent(&self, child: Db) -> Result<bool> {
@@ -424,10 +413,6 @@ impl HeadAuthority for NodeHeads {
         })
     }
 
-    async fn recorded_forks(&self, db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
-        self.seats.recorded_forks(db).await
-    }
-
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         let read = self.heads.read(db).await.inspect_err(|unread| self.seats.report_refused_loss(db, unread));
         Ok(read?.map(|committed| HeadView {
@@ -445,16 +430,6 @@ impl HeadAuthority for NodeHeads {
             return self.seats.restore_basis(db).await.map(Some);
         }
         read
-    }
-
-    async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> {
-        Ok(self.heads.read_for_attach(db).await?.map(|committed| HeadView {
-            version: committed.version(),
-            position: Lsn(committed.position()),
-            time_micros: committed.time_micros,
-            writer_epoch: committed.writer_epoch,
-            standing: committed.standing,
-        }))
     }
 
     async fn verify_fork_log_cut(&self, parent: Db, cut: rtdb_value::coord::TerminalCut, seal: &[u8]) -> Result<()> {
@@ -497,12 +472,9 @@ impl HeadAuthority for NodeHeads {
 
     async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
         self.seats.require_hold_drained(db).await?;
-        // RTDB keeps writing to an awake parent, so what a split compares is settled only once the parent is parked.
-        if !evidence.is_split() {
-            self.seats.verify_terminal_children(db, expected_version, evidence, self.pools.as_ref()).await?;
-        }
+        self.seats.verify_terminal_children(db, expected_version, evidence, self.pools.as_ref()).await?;
         let version = self.parked_version(db, expected_version).await?;
-        if evidence.is_split() || version != expected_version {
+        if version != expected_version {
             self.seats.verify_terminal_children(db, version, evidence, self.pools.as_ref()).await?;
         }
         Ok(version)
@@ -512,17 +484,8 @@ impl HeadAuthority for NodeHeads {
         self.seats.terminal_cut_seal(db, evidence).await
     }
 
-    async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
+    async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<RestoreReceipt>> {
         self.seats.recorded_restore(db, retry_digest).await
-    }
-
-    async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
-        self.seats.verify_discard_birth(child, target).await
-    }
-
-    async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome> {
-        self.heads.retire_unborn(child, order, expected_feed_key).await
-            .inspect_err(|refused| self.seats.report_refused_loss(child, refused))
     }
 
     async fn retire_abandoned_unborn(&self, db: Db) -> Result<super::acts::AbandonedUnborn> {

@@ -16,9 +16,9 @@ use rtdb_value::error::public;
 use hosted::{Acts, LifecycleApi};
 pub use reads::BoundLifecycleReads;
 pub use verb_step::Verb;
-use verb_step::{Gate, gate, needed};
+use verb_step::needed;
 use crate::protocol::decode::admin::{DecodedDatabaseFork, DecodedDatabaseRestore};
-use crate::protocol::decode::cell::{drop_statement, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
+use crate::protocol::decode::cell::{drop_statement, DecodedDrop, DecodedRestore, DecodedResume, DecodedSuspend};
 
 use std::{fmt, sync::Arc};
 
@@ -41,45 +41,21 @@ type Ordered<T> = std::result::Result<T, Refused>;
 /// A lifecycle order, which [`LifecycleApi`] maps onto a `LifecycleRequest`.
 #[derive(Clone, Debug, PartialEq)]
 enum Request {
-    Publish(Publication),
     Drop(DecodedDrop),
-    Fork(DecodedFork),
-    DiscardFork(DecodedFork),
     Restore(DecodedRestore),
-    SealTerminal(DecodedSealTerminal),
     Suspend(DecodedSuspend),
     Resume(DecodedResume),
 }
 
-/// Only publication asks Control to establish an audience from the authenticated creator.
-#[derive(Clone, Debug, PartialEq)]
-enum Publication {
-    Create(DecodedCreate),
-    Attach(DecodedAttach),
-}
-
-/// Rendered wire lifecycle reply.
+/// The decisions exposed by named administration.
 #[derive(Clone, Debug, PartialEq)]
 enum Done {
+    Restored(proto::RestoreDone),
     Created(proto::Created),
     Dropped(proto::Dropped),
     Forked(ForkedChild),
-    EndedChild(proto::refusal::Gone),
-    NeverAttached,
-    NeverAdmitted,
-    ForkDiscarded(proto::ForkDiscarded),
-    Restored(proto::RestoreDone),
-    TerminalSealed(proto::TerminalSealed),
     Suspended(proto::SuspensionReceipt),
     Resumed(proto::ResumptionReceipt),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum ForkAnswer {
-    Born(ForkedChild),
-    Ended(proto::refusal::Gone),
-    NeverAttached,
-    NeverAdmitted,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,38 +66,15 @@ pub struct ForkedChild {
     pub audience_salt: Option<bytes::Bytes>,
 }
 
-impl Request {
-    fn verb(&self) -> Verb {
-        match self {
-            Self::Publish(Publication::Create(_)) => Verb::Create,
-            Self::Drop(_) => Verb::Drop,
-            Self::Fork(_) | Self::DiscardFork(_) => self.fork_verb(),
-            Self::Publish(Publication::Attach(_)) => Verb::Attach,
-            Self::Restore(_) => Verb::Restore,
-            Self::SealTerminal(request) => verb_step::terminal(request.evidence.split_children.len()),
-            Self::Suspend(_) | Self::Resume(_) => self.standing_verb(),
-        }
-    }
-
-    fn fork_verb(&self) -> Verb {
-        if matches!(self, Self::DiscardFork(_)) { Verb::DiscardFork } else { Verb::Fork }
-    }
-
-    fn standing_verb(&self) -> Verb {
-        if matches!(self, Self::Resume(_)) { Verb::Resume } else { Verb::Suspend }
-    }
-}
 
 /// Tells of the grant alone. The caller may have lost its access after it gave the order, so a refusal says nothing about an
 /// earlier attempt, nor about any database.
-fn admit(verb: Verb, capability: Option<&DatabaseSession>, wall: &dyn WallClock) -> Reply<Gate> {
-    let Some(access) = needed(verb) else { return Err(Reason::Forbidden(Empty {})) };
-    let Some(capability) = capability else { return Ok(Gate::Admitted) };
-    let covers = capability.admits_lifecycle(access, wall.now()).map_err(|error| refusal(&error))?;
-    let holds = capability.holds_lifecycle(access);
-    match gate(verb, covers, holds) {
-        Gate::Refused => Err(Reason::Forbidden(Empty {})),
-        admitted => Ok(admitted),
+fn admit(verb: Verb, capability: Option<&DatabaseSession>, wall: &dyn WallClock) -> Reply<()> {
+    let Some(capability) = capability else { return Ok(()) };
+    if capability.admits_lifecycle(needed(verb), wall.now()).map_err(|error| refusal(&error))? {
+        Ok(())
+    } else {
+        Err(Reason::Forbidden(Empty {}))
     }
 }
 
@@ -130,7 +83,7 @@ pub struct BoundLifecycle {
     api: Arc<LifecycleApi>,
     caller: CallerScope,
     capability: Option<DatabaseSession>,
-    creator: rtdb_domain::tenant::TenantSelector,
+    creator: rtdb_domain::tenant::PrincipalIdentity,
     wall: Arc<dyn WallClock>,
 }
 
@@ -152,22 +105,17 @@ impl BoundLifecycle {
         }
     }
 
-    fn admit(&self, verb: Verb) -> Reply<Gate> { admit(verb, self.capability.as_ref(), self.wall.as_ref()) }
+    fn admit(&self, verb: Verb) -> Reply<()> { admit(verb, self.capability.as_ref(), self.wall.as_ref()) }
 
     async fn run(&self, request: Request) -> Ordered<Done> {
-        let verb = request.verb();
+        let verb = match &request {
+            Request::Drop(_) => Verb::Drop,
+            Request::Restore(_) => Verb::Restore,
+            Request::Suspend(_) => Verb::Suspend,
+            Request::Resume(_) => Verb::Resume,
+        };
         self.admit(verb).map_err(Refused::before_order)?;
         self.api.dispatch(&self.caller, Some(&self.creator), self.capability.as_ref(), request).await
-    }
-}
-
-/// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
-impl BoundLifecycle {
-    pub async fn create(&self, request: DecodedCreate) -> Ordered<proto::Created> {
-        match self.run(Request::Publish(Publication::Create(request))).await? {
-            Done::Created(created) => Ok(created),
-            _ => Err(Refused::open(unavailable())),
-        }
     }
 
     pub fn refuse_decoding(&self, verb: Verb, error: &Anomaly) -> Refused {
@@ -184,56 +132,9 @@ impl BoundLifecycle {
         }
     }
 
-    pub async fn fork(&self, request: DecodedFork) -> Ordered<ForkAnswer> {
-        use lifecycle_step::{ForkQuestion, fork_answer};
-        let question = match request.mode {
-            Some(proto::ForkMode::ReplayOnly) => ForkQuestion::Replay,
-            Some(proto::ForkMode::ResolveForkExpiry) => ForkQuestion::Resolve,
-            Some(proto::ForkMode::Order | proto::ForkMode::Unspecified) | None => ForkQuestion::Order,
-        };
-        let report = Self::fork_report(self.run(Request::Fork(request)).await);
-        fork_answer(question, report).ok_or_else(|| Refused::open(unavailable()))?
-    }
-
-    fn fork_report(answer: Ordered<Done>) -> lifecycle_step::ForkReport<ForkAnswer, Refused> {
-        use lifecycle_step::ForkReport::*;
-        match answer {
-            Ok(Done::Forked(forked)) => Birth(ForkAnswer::Born(forked)),
-            Ok(Done::EndedChild(end)) => End(ForkAnswer::Ended(end)),
-            Ok(Done::NeverAttached) => Absence(ForkAnswer::NeverAttached),
-            Ok(Done::NeverAdmitted) => Absence(ForkAnswer::NeverAdmitted),
-            Err(error) => {
-                let indirect = matches!(error.reason(), Reason::ForkDiscardSelected(_) | Reason::ForkReservationMissing(_));
-                Refusal(error, indirect)
-            }
-            Ok(_) => Unexpected,
-        }
-    }
-
-    pub async fn discard_fork(&self, request: DecodedFork) -> Ordered<proto::ForkDiscarded> {
-        match self.run(Request::DiscardFork(request)).await? {
-            Done::ForkDiscarded(discarded) => Ok(discarded),
-            _ => Err(Refused::open(unavailable())),
-        }
-    }
-
-    pub async fn attach(&self, request: DecodedAttach) -> Ordered<proto::Created> {
-        match self.run(Request::Publish(Publication::Attach(request))).await? {
-            Done::Created(created) => Ok(created),
-            _ => Err(Refused::open(unavailable())),
-        }
-    }
-
     pub async fn restore(&self, request: DecodedRestore) -> Ordered<proto::RestoreDone> {
         match self.run(Request::Restore(request)).await? {
             Done::Restored(done) => Ok(done),
-            _ => Err(Refused::open(unavailable())),
-        }
-    }
-
-    pub async fn seal_terminal(&self, request: DecodedSealTerminal) -> Ordered<proto::TerminalSealed> {
-        match self.run(Request::SealTerminal(request)).await? {
-            Done::TerminalSealed(sealed) => Ok(sealed),
             _ => Err(Refused::open(unavailable())),
         }
     }
@@ -323,27 +224,27 @@ pub trait DatabaseLifecycle: Send + Sync {
     fn realm(&self) -> Result<rtdb_domain::names::CellName>;
 
     async fn create_database(
-        &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector,
+        &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::NamedDatabase>;
 
     async fn delete_database(
-        &self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector,
+        &self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::ErasureProof>;
 
     async fn fork_database(
-        &self, order: DecodedDatabaseFork, actor: &rtdb_domain::tenant::TenantSelector,
+        &self, order: DecodedDatabaseFork, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::NamedDatabase>;
 
     async fn restore_database(
-        &self, order: DecodedDatabaseRestore, actor: &rtdb_domain::tenant::TenantSelector,
+        &self, order: DecodedDatabaseRestore, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::RestoredDatabase>;
 
     async fn suspend_database(
-        &self, order: DecodedSuspend, actor: &rtdb_domain::tenant::TenantSelector,
+        &self, order: DecodedSuspend, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::Suspension>;
 
     async fn resume_database(
-        &self, order: DecodedResume, actor: &rtdb_domain::tenant::TenantSelector,
+        &self, order: DecodedResume, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::ResumedDatabase>;
 }
 
@@ -360,7 +261,7 @@ impl DatabaseLifecycle for PoolLifecycle {
     }
 
     async fn create_database(
-        &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector,
+        &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> Result<admin::NamedDatabase> {
         self.api.require_current_administrator(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
@@ -373,7 +274,7 @@ impl DatabaseLifecycle for PoolLifecycle {
         response
     }
 
-    async fn delete_database(&self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::ErasureProof> {
+    async fn delete_database(&self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::ErasureProof> {
         self.api.require_current_administrator(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
         if !lifecycle_step::names_writer(request.writer_epoch) { return Err(rtdb_cell_registers::records::DropOrigin::without_writer()); }
@@ -387,7 +288,7 @@ impl DatabaseLifecycle for PoolLifecycle {
         response
     }
 
-    async fn fork_database(&self, order: DecodedDatabaseFork, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::NamedDatabase> {
+    async fn fork_database(&self, order: DecodedDatabaseFork, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::NamedDatabase> {
         self.api.require_current_administrator(actor).await?;
         let name = order.name.as_str().to_owned();
         let answer = self.api.fork_database(&self.administrator(actor), order).await;
@@ -400,7 +301,7 @@ impl DatabaseLifecycle for PoolLifecycle {
         }
     }
 
-    async fn restore_database(&self, order: DecodedDatabaseRestore, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::RestoredDatabase> {
+    async fn restore_database(&self, order: DecodedDatabaseRestore, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::RestoredDatabase> {
         self.api.require_current_administrator(actor).await?;
         let answer = match self.api.account_acts(actor, order.scope.database_id).await {
             Ok(acts) => in_place::restore(&AccountOrders { api: &self.api, caller: self.administrator(actor), actor, acts }, &order).await,
@@ -413,7 +314,7 @@ impl DatabaseLifecycle for PoolLifecycle {
         }
     }
 
-    async fn suspend_database(&self, order: DecodedSuspend, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::Suspension> {
+    async fn suspend_database(&self, order: DecodedSuspend, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::Suspension> {
         match self.administer(Request::Suspend(order), actor).await? {
             Ok(Done::Suspended(receipt)) => Ok(admin::Suspension {
                 scope: Some(admin_scope(told(receipt.scope)?)?),
@@ -424,7 +325,7 @@ impl DatabaseLifecycle for PoolLifecycle {
         }
     }
 
-    async fn resume_database(&self, order: DecodedResume, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::ResumedDatabase> {
+    async fn resume_database(&self, order: DecodedResume, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::ResumedDatabase> {
         match self.administer(Request::Resume(order), actor).await? {
             Ok(Done::Resumed(receipt)) => Ok(admin::ResumedDatabase {
                 scope: Some(admin_scope(told(receipt.successor)?)?),
@@ -436,12 +337,12 @@ impl DatabaseLifecycle for PoolLifecycle {
 }
 
 impl PoolLifecycle {
-    fn administrator(&self, actor: &rtdb_domain::tenant::TenantSelector) -> CallerScope {
+    fn administrator(&self, actor: &rtdb_domain::tenant::PrincipalIdentity) -> CallerScope {
         CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() }
     }
 
     /// Gives an order of the configured account `actor`, which has to be current before and after it.
-    async fn administer(&self, request: Request, actor: &rtdb_domain::tenant::TenantSelector) -> Result<Ordered<Done>> {
+    async fn administer(&self, request: Request, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<Ordered<Done>> {
         self.api.require_current_administrator(actor).await?;
         let answer = self.api.dispatch(&self.administrator(actor), Some(actor), None, request).await;
         self.api.require_current_administrator(actor).await?;
@@ -453,7 +354,7 @@ impl PoolLifecycle {
 struct AccountOrders<'a> {
     api: &'a LifecycleApi,
     caller: CallerScope,
-    actor: &'a rtdb_domain::tenant::TenantSelector,
+    actor: &'a rtdb_domain::tenant::PrincipalIdentity,
     acts: Acts,
 }
 
@@ -494,7 +395,7 @@ fn restored_database(done: proto::RestoreDone) -> Result<admin::RestoredDatabase
         through: told(restored.cap)?, at: told(restored.at)?, through_time_micros: restored.cap_time_micros,
     })).transpose()?;
     Ok(admin::RestoredDatabase {
-        scope: Some(admin_scope(told(done.successor)?)?), rewind, kept_database_id: done.kept_database_id.map(|id| id.to_vec()),
+        scope: Some(admin_scope(told(done.successor)?)?), rewind,
     })
 }
 

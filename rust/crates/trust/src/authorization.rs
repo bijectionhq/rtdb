@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use logkeeper_effects::{Tick, WallTime};
 use {rtdb_value::error::Result, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
-use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector}};
+use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, PrincipalIdentity}};
 
 use crate::{
     capability::{AccessTarget, RootVersions},
@@ -22,7 +22,7 @@ pub struct DatabaseTarget {
     id: [u8; 16],
     birth_key: Vec<u8>,
     /// The exact birth's explicit ceilings, under which a birth-gated right was admitted; an advance keeps them.
-    ceilings: rtdb_domain::tenant::ExplicitCeilings,
+    ceilings: rtdb_domain::tenant::KeyGrants,
     needed: RightSet,
     token_digest: [u8; 32],
     member_key: Option<[u8; 32]>,
@@ -108,7 +108,7 @@ pub(crate) fn authorize_directory_page(
 /// Complete source export with the actor selected at admission.
 pub struct CopyExportTarget {
     database: DatabaseTarget,
-    actor: TenantSelector,
+    actor: PrincipalIdentity,
 }
 
 impl Authorized<DatabaseTarget> {
@@ -151,7 +151,7 @@ impl Authorized<DatabaseTarget> {
         self.target.fresh_until
     }
 
-    pub(crate) fn bind_copy_actor(self, actor: TenantSelector, verified_member: [u8; 32]) -> Result<Authorized<CopyExportTarget>> {
+    pub(crate) fn bind_copy_actor(self, actor: PrincipalIdentity, verified_member: [u8; 32]) -> Result<Authorized<CopyExportTarget>> {
         let database = self.target;
         let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
         let member = actor.member_in(&database.cell).ok_or_else(invalid_grant)?;
@@ -213,7 +213,7 @@ pub(crate) fn authorize_footprint(
         return Err(invalid_grant());
     }
     let expires_at = capability.expires_at();
-    let permit = authorize(observation, pool, id, birth_key, &rtdb_domain::tenant::ExplicitCeilings::NONE,
+    let permit = authorize(observation, pool, id, birth_key, &rtdb_domain::tenant::KeyGrants::NONE,
         RightSet::only(Right::ReadFootprint))?;
     Ok(Authorized { target: FootprintTarget { fresh_until: permit.fresh_until(), expires_at } })
 }
@@ -235,7 +235,7 @@ pub(crate) fn authorize_member_page(
 
 pub(crate) fn authorize(
     observation: IssuerObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
-    ceilings: &rtdb_domain::tenant::ExplicitCeilings, needed: RightSet,
+    ceilings: &rtdb_domain::tenant::KeyGrants, needed: RightSet,
 ) -> Result<Authorized<DatabaseTarget>> {
     let capability = observation.capability();
     let labels = capability.label_coverage();

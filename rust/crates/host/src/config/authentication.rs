@@ -292,14 +292,14 @@ fn login_method(name: &str) -> Result<Method> {
 #[cfg(feature = "servers")]
 #[derive(Debug)]
 struct DatabaseAdministrators {
-    administrators: BTreeSet<rtdb_domain::tenant::TenantSelector>,
-    creators: BTreeSet<rtdb_domain::tenant::TenantSelector>,
+    administrators: BTreeSet<rtdb_domain::tenant::PrincipalIdentity>,
+    creators: BTreeSet<rtdb_domain::tenant::PrincipalIdentity>,
 }
 
 #[cfg(feature = "servers")]
 impl rtdb_adapter_services::admin::database::DatabaseAdminAuthority for DatabaseAdministrators {
     fn authorize(
-        &self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_services::admin::database::DatabaseAdminAction<'_>,
+        &self, actor: &rtdb_domain::tenant::PrincipalIdentity, action: rtdb_adapter_services::admin::database::DatabaseAdminAction<'_>,
     ) -> Result<()> {
         if self.administrators.contains(actor)
             || matches!(action, rtdb_adapter_services::admin::database::DatabaseAdminAction::Create { .. }) && self.creators.contains(actor)
@@ -326,20 +326,20 @@ pub(super) fn database_administrators(
 #[cfg(feature = "servers")]
 fn administrator_selectors(
     field: &str, values: Option<Vec<Yaml>>,
-) -> Result<BTreeSet<rtdb_domain::tenant::TenantSelector>> {
-    use rtdb_domain::tenant::TenantSelectors;
+) -> Result<BTreeSet<rtdb_domain::tenant::PrincipalIdentity>> {
+    use rtdb_domain::tenant::DatabaseAudience;
 
     let mut principals = BTreeSet::new();
     for value in values.into_iter().flatten() {
         principals.insert(administrator_selector(field, value)?);
     }
     if principals.is_empty() { return Ok(principals); }
-    TenantSelectors::try_from(principals).map(BTreeSet::from)
+    DatabaseAudience::try_from(principals).map(BTreeSet::from)
 }
 
 #[cfg(feature = "servers")]
-fn administrator_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenant::TenantSelector> {
-    use rtdb_domain::{names::CellName, tenant::TenantSelector};
+fn administrator_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenant::PrincipalIdentity> {
+    use rtdb_domain::{names::CellName, tenant::PrincipalIdentity};
 
     let mut selector = YamlFields::new(value, field)?;
     let mut text = |name| match selector.require(name)? {
@@ -348,12 +348,12 @@ fn administrator_selector(field: &str, value: Yaml) -> Result<rtdb_domain::tenan
     };
     let subject = text("subject")?;
     let principal = match text("kind")?.as_str() {
-        "local" => TenantSelector::Local {
+        "local" => PrincipalIdentity::Local {
             realm: CellName::try_from(text("realm")?)?, subject,
             incarnation: uuid::Uuid::parse_str(&text("incarnation")?).map(|id| AccountIncarnation::from_bytes(id.into_bytes()))
                 .map_err(|_| invalid(format!("'incarnation' in {field} must be a UUID")))?,
         },
-        "oidc" => TenantSelector::Oidc { issuer: text("issuer")?, subject },
+        "oidc" => PrincipalIdentity::Oidc { issuer: text("issuer")?, subject },
         _ => return Err(invalid(format!("{field} requires a local or oidc identity selector"))),
     };
     selector.finish()?;
@@ -365,12 +365,12 @@ mod administration_tests {
     use super::*;
     use rtdb_adapter_services::admin::database::DatabaseAdminAction::{Create, Delete, Fork, Restore, Resume, Suspend};
     use rtdb_cell_registers::records::Db;
-    use rtdb_domain::tenant::TenantSelector;
+    use rtdb_domain::tenant::PrincipalIdentity;
 
     #[test]
     fn administration_grants_distinguish_issuer_realm_and_action() {
-        let issuer = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
-        let reassigned = |realm: &str, incarnation| TenantSelector::Local {
+        let issuer = |issuer: &str| PrincipalIdentity::Oidc { issuer: issuer.into(), subject: "operator".into() };
+        let reassigned = |realm: &str, incarnation| PrincipalIdentity::Local {
             realm: realm.to_owned().try_into().unwrap(), subject: "operator".into(), incarnation: AccountIncarnation::from_bytes([incarnation; 16]),
         };
         let local = |realm: &str| reassigned(realm, 1);

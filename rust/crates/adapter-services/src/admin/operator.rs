@@ -6,7 +6,7 @@ use operator_step as step;
 
 use prost::Message;
 use rtdb_adapter_api::{operator::v1 as proto, operator_paths as path, status::invalid_request_status};
-use rtdb_cell_registers::records::{Db, ReservationLimitEdit};
+use rtdb_cell_registers::records::{Db};
 use rtdb_value::error::MayStand;
 use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget as Target, Permit};
 use sha2::{Digest, Sha256};
@@ -110,9 +110,6 @@ impl OperatorService {
             }),
             path::RETIRE_POOL => authorized!(RetirePoolRequest, Write, |b| Target::RetirePool { pool: b.pool.clone() },
                 |s, r, permit, peer| s.retire(&permit, r).await),
-            path::SET_RESERVATION_LIMITS => authorized!(SetReservationLimitsRequest, Write,
-                |b| Target::ReservationLimits { database: database_id(&b.database_id)? },
-                |s, r, permit, peer| s.limits(r.into_inner()).await),
             path::MOVE => authorized!(MoveRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
                 let body = r.into_inner();
                 told(|| database_id(&body.database_id))?;
@@ -137,32 +134,6 @@ impl OperatorService {
             }),
             _ => Box::pin(async { Ok(unsupported_status("operator.method", "Unknown operator RPC").into_http()) }),
         }
-    }
-
-    async fn limits(&self, body: proto::SetReservationLimitsRequest) -> Result<proto::SetReservationLimitsReply, WriteStatus> {
-        use rtdb_cell_registers::records::{ReservationLimits, StockLimits};
-        let limits = told(|| body.limits.map(|l| {
-            let invalid = |_| invalid_request_status("Reservation limits must be positive");
-            Ok::<_, Status>(ReservationLimits {
-                attempt_lease_micros: l.attempt_lease_micros.try_into().map_err(invalid)?,
-                stock: StockLimits {
-                    count: l.count.try_into().map_err(invalid)?, lease_micros: l.lease_micros.try_into().map_err(invalid)?,
-                },
-            })
-        }).transpose())?;
-        let db = Db(uuid::Uuid::from_bytes(told(|| database_id(&body.database_id))?));
-        let desk = self.cell.plane.desk();
-        let edit = desk.records().set_reservation_limits(desk.cell(), db, body.expected_revision, limits).await.map_err(WriteStatus::edited)?;
-        let (recorded, record) = step::edit_reply(match edit {
-            ReservationLimitEdit::Recorded(record) => Ok(record),
-            ReservationLimitEdit::Conflict(record) => Err(record),
-        });
-        Ok(proto::SetReservationLimitsReply {
-            recorded, revision: step::reply_revision(record.map(|r| r.revision.get())),
-            limits: record.and_then(|r| r.limits).map(|l| proto::ReservationLimits {
-                attempt_lease_micros: l.attempt_lease_micros.get(), count: l.stock.count.get(), lease_micros: l.stock.lease_micros.get(),
-            }),
-        })
     }
 
     async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, WriteStatus> {

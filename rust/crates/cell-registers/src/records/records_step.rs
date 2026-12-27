@@ -146,7 +146,7 @@ pub fn import_holds_birth(birth_reserved: bool, attaches: bool) -> bool {
     birth_reserved && !attaches
 }
 
-/// Whether `refuse_immutable_rebuild` propagates an error (ignoring `LINEAGE_POLICY_UNRECORDED` before receipt lookup).
+/// Whether `refuse_immutable_rebuild` propagates an error (ignoring `BIRTH_UNRECORDED` before receipt lookup).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (is_err && !is_unrecorded_code),

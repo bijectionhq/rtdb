@@ -1378,26 +1378,6 @@ async fn a_staged_root_holds_its_upload_without_becoming_a_replay_owner() {
 }
 
 #[tokio::test]
-async fn ordinary_retirement_waits_for_expired_fork_writers_to_drain() {
-    let (cell, store) = fixture();
-    cell.create(CHILD).await;
-    let records = CollectionRecords::new(store.as_ref());
-    let key = ObjectKey::new(format!("~objects/{}/staged", CHILD.simple())).unwrap();
-    cell.publish_unit(CHILD, CHILD, &key, Bytes::from_static(b"staged")).await;
-    records.write_retirement(CHILD, &Retirement::from_keys(7, [1; 32], [key.clone()], []).unwrap()).await.unwrap();
-    let stages = cell.erasure.fork_staging(rtdb_store::register::Db(CHILD)).unwrap();
-    let attempt = Uuid::from_u128(37);
-    let prepared = stages.prepare(attempt, 50).await.unwrap();
-    let _writing = stages.start(prepared).await.unwrap();
-    let pass = cell.reclamation(CHILD);
-    stages.close_expired(attempt, 51).await.unwrap();
-    assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 0, pending: 1, revisit: None });
-    assert!(cell.raw.holds(&key).await);
-    stages.drain(attempt, store.as_ref()).await.unwrap();
-    assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0, revisit: None });
-}
-
-#[tokio::test]
 async fn an_unreadable_owner_at_the_same_position_blocks_an_aborted_retirement() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -1460,7 +1440,7 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     assert!(collection.is_disposed(CHILD).await.unwrap());
     cell.reclamation(DATABASE).forget_ended(CHILD, None).await.unwrap();
     assert!(!collection.is_disposed(CHILD).await.unwrap());
-    assert!(collection.fork_staging_closed(CHILD).await.unwrap());
+    assert!(collection.disposal_started(CHILD).await.unwrap());
 }
 
 #[tokio::test]
@@ -1642,43 +1622,6 @@ fn a_disposal_deletes_its_root_objects_before_the_files_they_name() {
     let mut keys = vec![page.clone(), root(1), foreign.clone(), root(2)];
     super::roots_first(CHILD, &mut keys);
     assert_eq!(keys, [root(1), root(2), page, foreign]);
-}
-
-#[tokio::test]
-async fn disposal_preserves_the_root_register_while_fork_staging_is_unsettled() {
-    use logkeeper_contract::{Ending, Next};
-    use rtdb_log::ended::{EndWitness, LogEnded};
-
-    let (cell, store) = fixture();
-    cell.create(CHILD).await;
-    let collection = CollectionRecords::new(store.as_ref());
-    collection.write_root_register(CHILD, 1, [(1, [7; 32])], None).await.unwrap();
-
-    let stages = cell.erasure.fork_staging(rtdb_store::register::Db(CHILD)).unwrap();
-    let attempt = Uuid::from_u128(37);
-    let prepared = stages.prepare(attempt, 50).await.unwrap();
-    let _writing = stages.start(prepared).await.unwrap();
-    let log = cell.observer(CHILD);
-    let cold = log.observe_head().await.unwrap().into_head();
-    let terminal = Next::End(Ending::Closed { expected_end: cold.value.recorded(), memo: Bytes::new() });
-    let sealed = log.seal(cold.version, terminal).await.unwrap().into_head();
-    let ended = LogEnded::checked(CHILD, EndWitness::Drop(&sealed)).unwrap();
-    let ending = DisposalEnd::Dropped { end: ended.end().0 };
-    collection.write_final_retirement(&FinalRetirement::from_keys(CHILD, ending, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
-    collection.write_tombstone(CHILD, None, ending).await.unwrap();
-    let reclamation = cell.reclamation(CHILD);
-
-    let progress = reclamation.collect_disposed(&log).await.unwrap();
-    assert!(matches!(progress, super::DisposalProgress::Remaining { .. }));
-    assert!(collection.has_registered_root(CHILD).await.unwrap());
-
-    stages.close_expired(attempt, 51).await.unwrap();
-    let progress = reclamation.collect_disposed(&log).await.unwrap();
-    assert!(matches!(progress, super::DisposalProgress::Remaining { .. }));
-    assert!(collection.has_registered_root(CHILD).await.unwrap());
-
-    stages.drain(attempt, store.as_ref()).await.unwrap();
-    assert!(!reclamation.fork_uploads_in_flight(CHILD).await.unwrap());
 }
 
 #[tokio::test]
@@ -1992,89 +1935,6 @@ fn the_archive_compacts_its_retired_prefix_and_preserves_a_gap_above_it() {
 
     assert_eq!(StoredGenerations::from_evidence(Some(4), 8, &[(9, 12)]).through_end(12), Coverage::Known);
     assert_eq!(StoredGenerations::from_evidence(Some(4), 8, &[(10, 12)]).through_end(12), Coverage::Unknown);
-}
-
-#[tokio::test]
-async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh_inventory() {
-    use super::disposal_evidence::{Ending, verdict};
-    use rtdb_blob::{ForkUploadId, sha256};
-    use rtdb_reclaim::{AwaitReason, DisposalVerdict};
-    use rtdb_fork_staging::{
-        ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{ForkStaging, ForkStagingPhase},
-    };
-    use rtdb_store::register::{Db, RegisterStore};
-    use rtdb_unit_store::publication::claims::Claimant;
-    use rtdb_value::coord::SpaceId;
-
-    struct PaySibling<'a>(&'a ForkStaging, Uuid, &'a UnitStore);
-
-    #[async_trait::async_trait]
-    impl ForkUploadSettler for PaySibling<'_> {
-        async fn settle_fork_upload(&self, obligation: &ForkObligation) -> rtdb_blob::error::Result<UploadReceipt> {
-            let receipt = self.2.settle_fork_upload(obligation).await?;
-            self.0.drain(self.1, self.2).await.unwrap();
-            assert_eq!(self.0.observe(self.1).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 2);
-            Ok(receipt)
-        }
-    }
-
-    let (cell, store) = fixture();
-    let records = CollectionRecords::new(store.as_ref());
-    let reopen = || cell.erasure.fork_staging(Db(CHILD)).unwrap();
-    let stages = reopen();
-    for id in 1..=128 {
-        let prepared = stages.prepare(Uuid::from_u128(id), 50).await.unwrap();
-        stages.start(prepared).await.unwrap().finish().await.unwrap();
-    }
-    let other = cell.erasure.fork_staging(Db(DATABASE)).unwrap();
-    let attempt = Uuid::from_u128(129);
-    let _unrelated = other.start(other.prepare(attempt, 50).await.unwrap()).await.unwrap();
-    let (opened, _) = cell.raw.0.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
-    let foreign = ForkStaging::new(&RegisterStore::new(opened.registers), "elsewhere", Db(CHILD)).unwrap();
-    let _foreign = foreign.start(foreign.prepare(attempt, 50).await.unwrap()).await.unwrap();
-    let first = stages.start(stages.prepare(attempt, 50).await.unwrap()).await.unwrap();
-    let last = Uuid::from_u128(130);
-    let writer = stages.start(stages.prepare(last, 50).await.unwrap()).await.unwrap();
-    let key = ObjectKey::new(format!("~objects/{}/fork", CHILD.simple())).unwrap();
-    for id in [131, 132, 133] {
-        if id == 133 {
-            records.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::DeclaredLoss).await.unwrap();
-            assert!(records.fork_staging_closed(CHILD).await.unwrap());
-        }
-        let upload = ForkUpload {
-            id: ForkUploadId(Uuid::from_u128(id)), key: key.clone(), length: 4,
-            digest: sha256(b"same"), fence: ForkUploadFence::Unarmed,
-        };
-        writer.admit(&upload).await.unwrap();
-        let token = cell.raw.0.allocate_fork(&Raw::at(&key), upload.id, upload.length).await.unwrap();
-        let allocated = writer.record_allocation(&upload, token).await.unwrap();
-        writer.authorize(&allocated).await.unwrap();
-    }
-    let reclamation = cell.reclamation(CHILD);
-    let observe = || verdict(&reclamation, CHILD, Ending::Recorded);
-    let held = DisposalVerdict::Await(AwaitReason::ForkStagingActive);
-    assert_eq!(observe().await.unwrap(), held);
-    first.finish().await.unwrap();
-    let claim = records.claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_value::coord::Version(0) }, None, key).await.unwrap();
-    writer.abort().await.unwrap();
-    stages.drain(last, &PaySibling(&stages, last, store.as_ref())).await.unwrap();
-    assert_eq!(stages.observe(last).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 1);
-    let remaining = reopen().physical_obligations().await.unwrap();
-    assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0].upload().id, ForkUploadId(Uuid::from_u128(133)));
-    assert!(!reopen().has_open_writers().await.unwrap());
-    assert_eq!(observe().await.unwrap(), held);
-    assert!(matches!(reclamation.forget_ended(CHILD, None).await.unwrap().1,
-        super::DisposalProgress::Remaining { .. }));
-    assert!(records.is_disposed(CHILD).await.unwrap());
-    reopen().drain(last, store.as_ref()).await.unwrap();
-    assert_eq!(reopen().observe(last).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
-    assert_eq!(observe().await.unwrap(), DisposalVerdict::Sweep);
-    records.release_claim_key(claim.claim_key()).await.unwrap();
-    let DisposalVerdict::Gone(grant) = observe().await.unwrap() else { panic!("missing grant") };
-    assert_eq!(grant.space(), SpaceId::catalog(CHILD.into()));
-    assert!(other.has_writers().await.unwrap());
-    assert!(foreign.has_writers().await.unwrap());
 }
 
 #[tokio::test]
@@ -3129,7 +2989,7 @@ mod erase_retirement {
 
         let (cell, ledger, writer) = retirement_fixture();
         birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
-        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
+        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let plain = cell.erasure.clone().with_retirement_windows(None);
         let archive = plain.purge_archive().unwrap();
@@ -3701,30 +3561,6 @@ mod erase_retirement {
         cell.reclamation(CHILD).record_disposal(CHILD, DisposalEnd::Unborn, true).await.unwrap();
     }
 
-    #[tokio::test]
-    async fn custody_without_a_manifest_cannot_supply_a_shared_cut() {
-        let (cell, ledger, writer) = retirement_fixture();
-        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
-        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
-        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
-        let archive = cell.erasure.purge_archive().unwrap();
-        let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await, 0).await.unwrap();
-        archive.publish(DATABASE, 8, &entry).await.unwrap();
-        record_child_clear(&cell, 8, 25).await;
-        end_images(&cell, DATABASE, 8).await;
-        witness_from(&cell.world, EXPIRED);
-        let restart = || cell.reclamation(DATABASE);
-        cell.wall.store(ERASE_BY.0 + 5, std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
-        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
-        let waiting = || cell.erasure.pending_retirements().reading();
-        assert_eq!(waiting(), crate::PendingRetirementsReading { databases: 1, oldest_age: Duration::from_micros(5) });
-        settle_disposal(&cell, CHILD, 1).await;
-        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
-        assert_eq!(waiting(), crate::PendingRetirementsReading::default());
-    }
-
     /// Unrun. Without the policy that forgets, the same review raises the record and removes nothing.
     #[tokio::test]
     async fn the_ledger_is_settled_through_the_reviewed_erase_and_keeps_its_entry() {
@@ -3732,7 +3568,7 @@ mod erase_retirement {
 
         let (cell, ledger, writer) = retirement_fixture();
         birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
-        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
+        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let plain = cell.erasure.clone().with_retirement_windows(None);
         let review = async || Reclamation::over(&plain, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap();
@@ -3754,129 +3590,6 @@ mod erase_retirement {
         assert_eq!(frontier(&cell.store, DOMAIN, DATABASE).await.unwrap(), Some(Settled { through: 8, entries: 1 }));
         assert_eq!(erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap().units, entry.units);
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn a_same_child_retry_owes_each_transfer_after_the_fence_and_owner_replacement() {
-        use rtdb_blob::{BlobStore as _, ForkUploadId, sha256};
-        use rtdb_fork_staging::{ForkUpload, ForkUploadFence};
-        use rtdb_store::register::Db;
-
-        let (cell, ledger, writer) = retirement_fixture();
-        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
-        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
-        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
-        let archive = cell.erasure.purge_archive().unwrap();
-        let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await, 0).await.unwrap();
-        archive.publish(DATABASE, 8, &entry).await.unwrap();
-        record_child_clear(&cell, 8, 25).await;
-        witness_from(&cell.world, EXPIRED);
-
-        let reopen = || cell.erasure.fork_staging(Db(CHILD)).unwrap();
-        let stages = reopen();
-        let [first_owner, replacement, attempt] = [19, 20, 21].map(Uuid::from_u128);
-        lineage::open_birth_edge(&cell.store, DATABASE, CHILD, EXPIRED, first_owner, EXPIRED + 100, None).await.unwrap();
-        let writing = stages.start(stages.prepare(attempt, EXPIRED).await.unwrap()).await.unwrap();
-        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
-        let key = ObjectKey::new(format!("~objects/{}/retry", CHILD.simple())).unwrap();
-        for id in [22, 23] {
-            let upload = ForkUpload {
-                id: ForkUploadId(Uuid::from_u128(id)), key: key.clone(), length: 4,
-                digest: sha256(b"same"), fence: ForkUploadFence::Unarmed,
-            };
-            writing.admit(&upload).await.unwrap();
-            let token = cell.raw.0.allocate_fork(&Raw::at(&key), upload.id, upload.length).await.unwrap();
-            let allocated = writing.record_allocation(&upload, token).await.unwrap();
-            writing.authorize(&allocated).await.unwrap();
-        }
-        lineage::open_birth_edge(&cell.store, DATABASE, CHILD, EXPIRED, replacement, EXPIRED + 100, None).await.unwrap();
-        let expired = Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(EXPIRED + 100)));
-        for (owner, left) in [(first_owner, lineage::AttemptEdge::Absent), (replacement, lineage::AttemptEdge::Closed)] {
-            assert_eq!(lineage::close_birth_edge(&cell.store, DATABASE, CHILD, owner, expired).await.unwrap(), left);
-        }
-        end_images(&cell, DATABASE, 8).await;
-        end_images(&cell, CHILD, 1).await;
-        let restart = || cell.reclamation(DATABASE);
-        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
-        let below_floor = lineage::require_fork_cut(&cell.store, DATABASE, 1).await.unwrap_err();
-        assert_eq!(below_floor.code.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired));
-        let refused = lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_lineage::errors::LINEAGE_UNLINKED, "the expired edge closed only after the birth was refused for good");
-        writing.abort().await.unwrap();
-        reopen().drain(attempt, cell.store.as_ref()).await.unwrap();
-        assert!(!reopen().has_open_writers().await.unwrap());
-        assert_eq!(reopen().physical_obligations().await.unwrap().len(), 1);
-        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
-        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
-        assert_eq!(erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap().scope(), SCOPE);
-        reopen().drain(attempt, cell.store.as_ref()).await.unwrap();
-        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
-        assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
-        let reader = erase_ledger::ErasureReader::new(
-            Arc::clone(&cell.store), DOMAIN.into(), DATABASE, cell.erasure.masking_marks().cloned());
-        let masks = reader.refresh(std::future::ready(Ok(vec![DATABASE])), erase_ledger::AncestorMarks::Fresh).await.unwrap();
-        assert_eq!(masks.retired().collect::<Vec<_>>(), [(DATABASE.into_bytes(), 8)]);
-    }
-
-    #[tokio::test]
-    async fn finished_duplicate_outlives_the_cached_review_until_claim_and_lease_settle() {
-        use super::super::{LeaseScope, Reachability, Release, RetirementBatch, claim_lease_scopes};
-        use rtdb_store::register::Db;
-        use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
-        use rtdb_value::coord::WriterEpoch;
-
-        let (cell, ledger, writer) = retirement_fixture();
-        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
-        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
-        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
-        let archive = cell.erasure.purge_archive().unwrap();
-        let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
-        let receipt = observed_receipt(&cell, 8).await;
-        archive.prepare(DATABASE, 8, &entry, receipt.clone(), 0).await.unwrap();
-        archive.publish(DATABASE, 8, &entry).await.unwrap();
-        record_child_clear(&cell, 8, 25).await;
-        witness_from(&cell.world, EXPIRED);
-        let stages = cell.erasure.fork_staging(Db(CHILD)).unwrap();
-        let writing = stages.start(stages.prepare(Uuid::from_u128(31), EXPIRED + 100).await.unwrap()).await.unwrap();
-        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
-        let records = crate::settlement::ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
-        assert!(records.sources_current(&receipt, &entry, EXPIRED).await.unwrap().is_some());
-        lineage::fence_forks(&cell.store, DATABASE, 13).await.unwrap();
-        let staged = cell.store.with_fork_staging(writing.clone());
-        let tag = UploadTag::writer(Arc::new(staged.clone()), CHILD, WriterEpoch::GENESIS);
-        let (keys, output) = staged.confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
-        let object = ObjectKey::new(format!("~objects/{}/finished", CHILD.simple())).unwrap();
-        output.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"old")).await.unwrap();
-        keys.publish().await.unwrap();
-        writing.finish().await.unwrap();
-        assert!(!stages.has_writers().await.unwrap());
-        assert!(cell.raw.holds(&object).await);
-        end_images(&cell, DATABASE, 8).await;
-        end_images(&cell, CHILD, 1).await;
-        let restart = || cell.reclamation(DATABASE);
-        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
-        assert!(lineage::require_fork_cut(&cell.store, DATABASE, 12).await.is_err());
-        let collection = CollectionRecords::new(&cell.store);
-        let claims = collection.claims(CHILD).await.unwrap().remove(&object).unwrap();
-        let scopes = claim_lease_scopes(&claims);
-        assert_eq!(scopes, [LeaseScope::Unbounded]);
-        let owner = restart();
-        let mut family = Reachability::of(&owner, CHILD).await.unwrap();
-        let mut batch = RetirementBatch::new(CHILD);
-        let seal = cell.store.seal_of(&object).await.unwrap();
-        let probe = rtdb_unit_store::retirement::RetirementProbe::begin(&cell.store, &object).await.unwrap();
-        assert!(probe.close(&cell.store).await.unwrap());
-        let gone = owner.puncture_then_delete(&mut family, &mut batch, &object, Some(seal), &scopes, None).await.unwrap();
-        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
-        batch.orphan(Release::Deleted(gone, &claims), &scopes);
-        puncture_retired(&owner, batch).await.unwrap();
-        assert!(!collection.claims(CHILD).await.unwrap().contains_key(&object));
-        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
-        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
-        let until = collection.retired_key_leases(CHILD).await.unwrap().max_deadline().unwrap();
-        witness_from(&cell.world, until.as_micros() + 1);
-        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
     }
 
     #[tokio::test]

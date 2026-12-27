@@ -137,7 +137,7 @@ impl ReplacementRoot for ImportedRoots {
         if !root_step::accept_image(
             root_step::source_matches(image.database().as_u128(), source.as_u128()),
             *binding == image.binding(binding.certificate_digest),
-            root_step::whole_image(cut, point.filter.is_some()),
+            root_step::whole_image(cut, false),
         ) {
             return Err(Anomaly::from_code(
                 Kind::Incorrect(IncorrectKind::Invalid).code(), "A replacement root disagrees with its checked image",
@@ -254,7 +254,7 @@ pub(in crate::lifecycle) mod tests {
     use rtdb_recovery_proof::{Bucket, Generation, Object, RegionalKey};
     use rtdb_dr_recovery::family_head::recovery::{
         RecoveryImage, RecoveryImageBuilder,
-        image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageLineage},
+        image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth},
     };
     use rtdb_recovery_proof::replaced::ReplacedRegion;
     use rtdb_keys::keyrings::LineageKey;
@@ -317,7 +317,7 @@ pub(in crate::lifecycle) mod tests {
             root_publish: exported.base.root_publish.clone(),
             units: exported.base.units.clone(),
             open_erases: open.map_or_else(|| exported.open_erases.clone(), Into::into),
-            birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: CellName::try_from("source".to_owned()).unwrap(), lineage_policy: ImageLineage::Mutable, access: ImageAccess::Open,
+            birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: CellName::try_from("source".to_owned()).unwrap(), access: ImageAccess::Open,
                 statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
             founder: FounderBound::Declared(0),
@@ -387,7 +387,7 @@ pub(in crate::lifecycle) mod tests {
         assert_eq!(armed(REPLACEMENT).await, 1, "the birth record has an owner before it is written");
         let binding = image.binding([9; 32]);
         let birth = |replacement| ReplacementBirth {
-            source: SOURCE, lost: &lost, replacement, point: ForkPoint { cut: image.cut().1, filter: None }, binding,
+            source: SOURCE, lost: &lost, replacement, point: ForkPoint { cut: image.cut().1 }, binding,
             image: &image, lineage: &lineage,
         };
 

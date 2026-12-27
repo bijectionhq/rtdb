@@ -14,12 +14,6 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum HoldState { Frozen, Held, JustExpired, Closed }
 
-/// What a retry finds under the name of its fork.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum ReplaySlot { Contradicted, Retired, Vacant, Missing, Live }
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -92,52 +86,6 @@ pub(super) fn duration_parts(nanos: u128) -> Option<(u64, u32)> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stamped(position, timed)))]
 pub(super) fn cut_stands(position: u64, timed: bool) -> bool { (position == 0) != timed }
-
-/// A target is kept only where a keyed order found an unused slot.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (vacant <==> !born && keyed)))]
-pub(super) fn vacancy_stands(vacant: bool, born: bool, keyed: bool) -> bool { vacant == (!born && keyed) }
-
-/// The source of a vacancy names a parent other than the child, at a cut that can exist.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !nil_parent && !own_parent && stamped(position, timed)))]
-pub(super) fn target_stands(nil_parent: bool, own_parent: bool, position: u64, timed: bool) -> bool {
-    !nil_parent && !own_parent && cut_stands(position, timed)
-}
-
-/// The frames of a discarded birth lie above its source, the first no later than the last.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stamped(position, timed) && position < first && first <= end))]
-pub(super) fn frames_stand(position: u64, timed: bool, first: u64, end: u64) -> bool {
-    cut_stands(position, timed) && position < first && first <= end
-}
-
-/// A fork that expired before it had a birth was never admitted.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !born && expired))]
-pub(super) fn is_unadmitted(born: bool, expired: bool) -> bool { !born && expired }
-
-/// A claim is of a birth only where source, feed and filter all agree.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> source && feed && filter))]
-pub(super) fn claims_birth(source: bool, feed: bool, filter: bool) -> bool { source && feed && filter }
-
-/// A retired name has no live member. Without either, only an order that holds no birth finds an unused slot.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Contradicted <==> retired && live,
-    out is Retired <==> retired && !live,
-    out is Live <==> !retired && live,
-    out is Vacant <==> !retired && !live && !born && fresh,
-))]
-pub(super) fn replay_slot(retired: bool, live: bool, born: bool, fresh: bool) -> ReplaySlot {
-    match (retired, live) {
-        (true, true) => ReplaySlot::Contradicted,
-        (true, false) => ReplaySlot::Retired,
-        (false, true) => ReplaySlot::Live,
-        (false, false) => if !born && fresh { ReplaySlot::Vacant } else { ReplaySlot::Missing },
-    }
-}
-
-/// An order that holds a birth needs a member that was reserved under its key and that its claim describes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (born ==> !direct && same_key && claimed)))]
-pub(super) fn receipt_stands(born: bool, direct: bool, same_key: bool, claimed: bool) -> bool {
-    !born || (!direct && same_key && claimed)
-}
 
 /// A successor of the writer keeps its database and takes the very next epoch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_database && next == epoch + 1))]

@@ -153,7 +153,6 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<rtdb_history::admission::SchemaAdmitted>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::Birth>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::ForkCatalog>().expect("unique schema family");
-    inventory.add::<rtdb_history::lineage::ForkBirthProof>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::ForkPinned>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::ForkReleased>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::ForkMaterialized>().expect("unique schema family");
@@ -352,8 +351,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
     } else {
         let head = open_projected_birth(database, fork, catalogs).await?;
         let version = head.meta.inherited_birth_version().ok_or_else(|| install_refused("The projection has no parent cut"))?;
-        let system_time = fork.filtered.as_ref().map(|image| image.time)
-            .or_else(|| fork.shared.as_ref().map(|image| image.time))
+        let system_time = fork.shared.as_ref().map(|image| image.time)
             .ok_or_else(|| install_refused("The projection has no recorded time"))?;
         (head, Cut { basis: Basis::new(fork.parent.into_bytes(), version.0), system_time }, OwnerCounterSnapshot::default())
     };
@@ -396,7 +394,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
     let catalog = catalogs.install(fork.catalog_root()).await?;
     let meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused("the fork root records no head"))?;
     let edge = ForkEdge { predecessor: database_id(fork.parent), through: Lsn(fork.at), frontier: fork.frontier, evidence: fork.root };
-    let depth = roots_step::birth_depth(fork.filtered.is_some(), fork.depth);
+    let depth = roots_step::birth_depth(false, fork.depth);
     if catalog.database_id() != database_id(owner)
         || meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
         || meta.head().basis != Basis::new(*owner.as_bytes(), fork.frontier.0)
@@ -418,13 +416,6 @@ fn require_projected_cut(meta: &DbHead, fork: &crate::durable_roots::ForkRoot) -
     {
         return Err(install_refused("the catalog does not record the fork's exact inherited version"));
     }
-    if let Some(image) = &fork.filtered
-        && (inherited != Some(Version(image.position)) || meta.filtered_birth_census().is_none_or(|birth| !roots_step::census_fits(
-            birth.position, image.position, birth.time == image.time,
-        )))
-    {
-        return Err(install_refused("the filtered root has no census for its birth cut"));
-    }
     if !roots_step::is_met(fork.shared.as_ref().map(|image| meta.census_fold().time() == image.time)) {
         return Err(install_refused("the shared root has no census at its cap"));
     }
@@ -441,10 +432,6 @@ fn own_projection(
         Owner::Lost => {
             let mut meta = meta.rebase_fork_birth(*database.as_bytes())?;
             meta.census_fold_mut().start_at(fork.birth_time);
-            if let Some(mut birth) = meta.filtered_birth_census().cloned() {
-                birth.aggregate = meta.census_fold().aggregate().clone();
-                meta = meta.with_filtered_birth_census(birth);
-            }
             Ok((catalog.reincarnate(database_id(database), fork.frontier)?, meta))
         }
         Owner::Own if meta.census_fold().moment_time() != fork.birth_time =>
@@ -721,7 +708,7 @@ mod tests {
 
     #[test]
     fn table_versions_survive_a_checkpoint_and_restores_advance_every_one() -> Result<()> {
-        use crate::{BaseHead, history::{RestoreRecord, TableVersionHistory, VersionMask}};
+        use crate::{BaseHead, history::{Restore, TableVersionHistory, VersionMask}};
         use rtdb_value::{coord::{Cut as Basis, TimedCut}, id::TableRef, schema::Schema, timestamp::Timestamp};
 
         let inventory = base_inventory();
@@ -741,9 +728,9 @@ mod tests {
         assert_eq!(reopened.index().table_versions_at(Version(1))?.catalog, 1);
         assert_eq!(reopened.index().table_versions_at(Version(2))?.table(&control), 0, "before its first write");
 
-        let restored = reopened.restored(RestoreRecord {
+        let restored = reopened.restored(Restore {
             position: 1, cap: Timestamp(10), marker_commit: Some(Timestamp(100)), at: 4, through: 3, root: [9; 32],
-            kept: None, scope_change: None, previous_marker: None,
+            scope_change: None, previous_marker: None,
         })?.advance(cut(4))?;
         let after = restored.index().table_versions().clone();
         assert_eq!((after.catalog, after.erasure), (2, 1));
@@ -974,7 +961,6 @@ mod tests {
         let projected = |position| ColdRoot::Fork(ForkRoot {
             parent: PARENT, at: pin.root_lsn.0, frontier: parent.head().basis.version(), root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time), valid_time: None },
             depth: 1, window: parent.readable_window(), birth_time, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
-            filtered: None,
             shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),
             owed: Vec::new(), custody_edep: None, witnessed_floor: Some(Timestamp(1234)),
         });

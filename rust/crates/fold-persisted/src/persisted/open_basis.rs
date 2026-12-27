@@ -155,7 +155,7 @@ async fn data_time(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{catalog::PageCache, history::{DbHead, RestoreRecord}, live::TransactionBuffer};
+    use crate::{catalog::PageCache, history::{DbHead, Restore}, live::TransactionBuffer};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::{coord::SpaceId, error::{CUT_RETIRED, CUT_UNDONE, HISTORY_WINDOW}, position::{TransactionKey, TxId}};
 
@@ -206,9 +206,9 @@ mod tests {
             state.apply(&buffer.stage()?)?;
         }
         let cut = |version, time| TimedCut { basis: Cut::new(database, version), system_time: Timestamp(time) };
-        let meta = DbHead::genesis(database).advance(cut(19, 190))?.restored(RestoreRecord {
+        let meta = DbHead::genesis(database).advance(cut(19, 190))?.restored(Restore {
             position: 10, cap: Timestamp(100), marker_commit: Some(Timestamp(200)), at: 20,
-            through: 19, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+            through: 19, root: [0; 32], scope_change: None, previous_marker: None,
         })?.advance(cut(21, 300))?;
         let head = HeadState::empty(SpaceId([9; 32]), meta, &rtdb_unit_store::memory::writer(), PageCache::new(memory),
             Default::default(), keys).with_snapshot(state.snapshot()).with_applied_version(Version(23));
@@ -285,9 +285,9 @@ mod tests {
             state.apply(&buffer.stage()?)?;
         }
         let cut = |version, time| TimedCut { basis: Cut::new(parent, version), system_time: Timestamp(time) };
-        let restored = DbHead::genesis(parent).advance(cut(19, 190))?.restored(RestoreRecord {
+        let restored = DbHead::genesis(parent).advance(cut(19, 190))?.restored(Restore {
             position: 10, cap: Timestamp(100), marker_commit: Some(Timestamp(200)), at: 20,
-            through: 19, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+            through: 19, root: [0; 32], scope_change: None, previous_marker: None,
         })?.advance(cut(21, 300))?;
         let edge = ForkEdge { predecessor: SpaceId([1; 32]), through: Lsn(21), frontier: Version(21), evidence: [7; 32] };
         let born = |at| -> Result<HeadState> {

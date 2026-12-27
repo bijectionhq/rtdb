@@ -29,8 +29,6 @@ pub(crate) enum Phase {
 pub(crate) enum Act {
     Claim,
     ReserveBirth,
-    /// Reserves the pool that a prepared fork is in already.
-    KeepBirth,
     PublishBirth,
     Replace,
     Reserve,
@@ -55,7 +53,7 @@ pub(crate) open spec fn after(phase: Phase, act: Act) -> Option<Phase> {
     match phase {
         Phase::Vacant => match act {
             Act::Claim => Some(Phase::Routed),
-            Act::ReserveBirth | Act::KeepBirth => Some(Phase::BirthReserved),
+            Act::ReserveBirth => Some(Phase::BirthReserved),
             _ => None,
         },
         Phase::BirthReserved => match act {
@@ -95,7 +93,7 @@ pub(crate) open spec fn enters(act: Act) -> bool {
 pub(crate) fn phase_after(phase: Phase, act: Act) -> Option<Phase> {
     match (phase, act) {
         (Phase::Vacant, Act::Claim) => Some(Phase::Routed),
-        (Phase::Vacant, Act::ReserveBirth | Act::KeepBirth) => Some(Phase::BirthReserved),
+        (Phase::Vacant, Act::ReserveBirth) => Some(Phase::BirthReserved),
         (Phase::BirthReserved, Act::PublishBirth) => Some(Phase::Routed),
         (Phase::BirthReserved | Phase::Routed, Act::Vacate) => Some(Phase::Vacant),
         (Phase::Routed, Act::Replace) => Some(Phase::Replacing),
@@ -113,24 +111,23 @@ pub(crate) fn phase_after(phase: Phase, act: Act) -> Option<Phase> {
 /// from the start.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Next <==> act is Finish || act is Cancel || act is AbortAdmitted,
-    out is First <==> act is Claim || act is ReserveBirth || act is KeepBirth || act is PublishBirth,
+    out is First <==> act is Claim || act is ReserveBirth || act is PublishBirth,
 ))]
 pub(crate) fn counted(act: Act) -> Count {
     match act {
-        Act::Claim | Act::ReserveBirth | Act::KeepBirth | Act::PublishBirth => Count::First,
+        Act::Claim | Act::ReserveBirth | Act::PublishBirth => Count::First,
         Act::Finish { .. } | Act::Cancel | Act::AbortAdmitted => Count::Next,
         Act::Replace | Act::Reserve | Act::Admit | Act::Vacate => Count::Same,
     }
 }
 
-/// Whether a pool commits the act. One that closed takes nobody in, and one that retired keeps no reservation either.
+/// Whether a pool commits the act. One that closed takes no new placements.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> !(closed && enters(act)) && !(retired && act is KeepBirth),
+    out <==> !(closed && enters(act)),
 ))]
-pub(crate) fn pool_takes(act: Act, closed: bool, retired: bool) -> bool {
+pub(crate) fn pool_takes(act: Act, closed: bool) -> bool {
     match act {
         Act::Claim | Act::ReserveBirth | Act::Replace | Act::Admit => !closed,
-        Act::KeepBirth => !retired,
         _ => true,
     }
 }

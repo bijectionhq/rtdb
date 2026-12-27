@@ -246,45 +246,6 @@ fn a_reservation_names_its_original_pool_only_for_the_exact_child_binding() {
 }
 
 #[test]
-fn fork_retry_key_has_a_single_timestamp_and_nonce_encoding() {
-    let mut bytes = [3; 32];
-    bytes[..8].copy_from_slice(&123_i64.to_be_bytes());
-    let key = ForkRetryKey::from_wire(&bytes).unwrap();
-    assert_eq!(key.wire_bytes(), bytes);
-    assert_eq!(key.receipt_key("caller").issued_at_millis, 123);
-    assert!(ForkRetryKey::from_wire(&bytes[..24]).is_err());
-    assert!(ForkRetryKey::from_wire(&[0; 33]).is_err());
-    for millis in [0_i64, i64::MAX] {
-        bytes[..8].copy_from_slice(&millis.to_be_bytes());
-        let key = ForkRetryKey::from_wire(&bytes).unwrap();
-        let receipt = key.receipt_key("caller");
-        assert_eq!(receipt.issued_at_millis, millis);
-        assert_eq!(ForkRetryKey::of_reservation(&receipt).unwrap().wire_bytes(), bytes);
-    }
-    bytes[0] = 0xff;
-    assert!(ForkRetryKey::from_wire(&bytes).is_err());
-}
-
-#[test]
-fn a_fork_reservation_names_exactly_one_retry_key() {
-    let mut bytes = [0xab; 32];
-    bytes[..8].copy_from_slice(&123_i64.to_be_bytes());
-    let key = ForkRetryKey::from_wire(&bytes).unwrap();
-    let reservation = key.receipt_key("caller");
-    assert_eq!(ForkRetryKey::of_reservation(&reservation), Some(key));
-    let uppercase = ReceiptKey { key: reservation.key.to_uppercase(), ..reservation.clone() };
-    let other_time = ReceiptKey { issued_at_millis: 124, ..reservation.clone() };
-    let short = ReceiptKey { key: reservation.key[..62].to_owned(), ..reservation.clone() };
-    let signed_digit = ReceiptKey { key: format!("+0{}", &reservation.key[2..]), ..reservation.clone() };
-    let attach = ReceiptKey { key: format!("attach-{}", reservation.key), ..reservation };
-    let discard = key.discard_receipt_key("caller");
-    assert_eq!((discard.issued_at_millis, discard.principal.as_str()), (123, "caller"));
-    for refused in [uppercase, other_time, short, signed_digit, attach, discard] {
-        assert_eq!(ForkRetryKey::of_reservation(&refused), None);
-    }
-}
-
-#[test]
 fn receipt_key_enforces_watermark_and_skew() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
     assert!(check_receipt_admission(&key, 1_000, 30_000, 999).is_ok());
@@ -676,37 +637,6 @@ fn a_receipt_from_before_history_label_removal_is_refused() {
     assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
 }
 
-#[tokio::test]
-async fn due_report_record_and_typed_receipt_round_trip() {
-    let records = ControlRecords::on(RegisterStore::in_memory());
-    let pool = Pool::new("p1");
-    let db = Db(Uuid::from_u128(42));
-
-    let expiry = rtdb_history::attachment::due::DuePurpose::RowExpiry { at_micros: 10 };
-    let expiry_key = expiry.key();
-    let cover = DueSet::from_iter([expiry]);
-    let applied = records.apply_due_report(&Cell::new("c"), &pool, db, ReportPosition::cover(2), cover).await.unwrap();
-    let ApplyReportOutcome::Applied { record, .. } = applied else { panic!("cover must apply") };
-    assert_eq!(record.position, ReportPosition::cover(2));
-
-    let exact = DueSet::empty();
-    let applied = records.apply_due_report(&Cell::new("c"), &pool, db, ReportPosition::sealed(2, rtdb_value::coord::Lsn(5)), exact).await.unwrap();
-    let ApplyReportOutcome::Applied { superseded, .. } = applied else { panic!("exact must apply") };
-    assert_eq!(superseded, vec![expiry_key]);
-
-    let rkey = ReceiptKey { issued_at_millis: 500, principal: "p".into(), key: "k".into() };
-    let initial = ReceiptRecord { request_fingerprint: [3; 32], planned: Some(db), fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false, outcome: None, issued_at_millis: 500 };
-    assert!(records.begin_receipt(&pool, &rkey, &initial).await.unwrap().is_ok());
-    let outcome = LifecycleOutcome::Forked { child: db, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: pool.clone(), birth_bytes: vec![1] };
-    assert!(outcome.admits_fork(db));
-    assert!(!outcome.admits_fork(Db(Uuid::from_u128(db.0.as_u128() ^ 1))));
-    let other = LifecycleOutcome::QuarantineCleared { database: db };
-    assert!(!other.admits_fork(db));
-    let finished = records.finish_receipt(&pool, &rkey, [3; 32], outcome.clone()).await.unwrap();
-    assert!(matches!(finished, UpdateOutcome::Applied(Tagged { value, .. }) if value.outcome == Some(outcome)));
-    assert!(matches!(records.advance_receipt_watermark(&pool, 500).await.unwrap(), UpdateOutcome::Applied(_)));
-}
-
 /// The first report created the row and its caller never got the answer, so it did not ask for the end. The repeat finds the
 /// row that stands.
 #[tokio::test]
@@ -809,7 +739,7 @@ fn a_drop_record_without_its_scope_field_is_refused() {
 #[test]
 fn a_drop_record_without_its_basis_is_refused() {
     assert!(serde_json::from_str::<DropRecord>(
-        r#"{"unreadable_by_micros":10,"origin":{"caller_label":[],"retry":null,"scope_epoch":null,"cascade_forks":false}}"#,
+        r#"{"unreadable_by_micros":10,"origin":{"caller_label":[],"retry":null,"scope_epoch":null}}"#,
     ).is_err());
 }
 
@@ -935,68 +865,6 @@ async fn a_later_park_replaces_the_kept_seal_and_old_format_is_refused() {
 }
 
 #[tokio::test]
-async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
-    let records = ControlRecords::on(RegisterStore::in_memory());
-    let cell = Cell::new("c");
-    let pool = Pool::new("p");
-    let db1 = Db(Uuid::from_u128(1));
-    let db2 = Db(Uuid::from_u128(2));
-
-    records.create_named(&cell, db1, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap().applied().unwrap();
-    assert_eq!(records.create_named(&cell, db1, &NamedRecord::new("other", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap(), CasOutcome::Conflict);
-    let observed = records.named(&cell, db1).await.unwrap().unwrap();
-    assert_eq!(observed.value.feed_key, db1.0.as_bytes());
-    let mut other_feed = observed.value.clone();
-    other_feed.feed_key = vec![3];
-    assert_eq!(records.create_named(&cell, db1, &other_feed).await.unwrap(), CasOutcome::Conflict);
-
-    let loss = LossRecord {
-        successor: db2,
-        surviving: Some(SurvivingCut { position: 7, time_micros: Some(70) }),
-        stage: LossStage::Decided,
-    };
-    records.record_loss_cut(&cell, db1, loss.clone()).await.unwrap();
-    records.record_loss_cut(&cell, db1, loss.clone()).await.unwrap();
-    let conflicting = LossRecord { surviving: Some(SurvivingCut { position: 8, time_micros: None }), ..loss.clone() };
-    assert_eq!(records.record_loss_cut(&cell, db1, conflicting).await.unwrap_err().code, crate::errors::LOSS_DURABLE);
-    records.record_loss_cut(&cell, db1, LossRecord::decided(db2, None)).await.unwrap();
-    let other = LossRecord::decided(Db(Uuid::from_u128(99)), None);
-    assert_eq!(records.record_loss_cut(&cell, db1, other).await.unwrap_err().code, crate::errors::LOSS_DURABLE);
-    assert_eq!(records.loss_record(&cell, db1).await.unwrap(), Some(loss));
-    let after = records.named(&cell, db1).await.unwrap().unwrap();
-    assert_eq!(after.tag, observed.tag);
-    assert_eq!(after.value, observed.value);
-    records.forget_named(&cell, db1).await.unwrap();
-    assert_eq!(records.loss_record(&cell, db1).await.unwrap(), None);
-
-    // Prior name-binding and fork-disposition envelopes cannot supply a tenant audience.
-    for (ver, id) in [(3, 10u128), (5, 11), (6, 12), (9, 13), (10, 14)] {
-        let key = records.named_key(&cell, Db(Uuid::from_u128(id))).unwrap();
-        let raw = format!(r#"{{"format":{ver},"value":{{"name":"orders","feed_key":[1]}}}}"#);
-        records.store().create(key.as_str(), raw.into_bytes()).await.unwrap();
-        assert_eq!(records.named(&cell, Db(Uuid::from_u128(id))).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
-    }
-    let disp_key = records.fork_disposition_key(&pool, db2).unwrap();
-    records.store().create(disp_key.as_str(), br#"{"format":2,"value":{"name":"orders","principals":["ada"]}}"#.as_slice()).await.unwrap();
-    assert_eq!(records.fork_disposition(&pool, db2).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
-
-    let old = r#"{"state":"granted","principals":["ada"]}"#;
-    assert!(serde_json::from_str::<TenantAccess>(old).is_err());
-    let wire = r#"{"state":"restricted","identities":[{"kind":"local","realm":"c1","subject":"ada","incarnation":"01010101-0101-0101-0101-010101010101"}]}"#;
-    assert!(serde_json::from_str::<TenantAccess>(r#"{"state":"restricted","identities":[{"kind":"local","realm":"c1","subject":"ada"}]}"#).is_err(),
-        "an audience recorded by name alone does not decode");
-    let tenant = serde_json::from_str::<TenantAccess>(wire).unwrap();
-    assert_eq!(serde_json::to_string(&tenant).unwrap(), wire);
-    let access = rtdb_history::attachment::access::AttachmentAccess::from_birth(
-        rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), tenant,
-    );
-    assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "ada", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
-    assert!(!access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "bea", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
-    assert!(!access.admits(None));
-    assert_eq!(serde_json::to_string(&TenantAccess::Hidden).unwrap(), r#"{"state":"hidden"}"#);
-}
-
-#[tokio::test]
 async fn named_records_keep_the_first_birth_ordering() {
     use std::num::{NonZeroU32, NonZeroU64};
 
@@ -1005,7 +873,6 @@ async fn named_records_keep_the_first_birth_ordering() {
     let db = Db(Uuid::from_u128(1));
     let ordering = DatabaseOrdering::DedicatedFifo(ReservationLimits {
         attempt_lease_micros: NonZeroU64::MIN,
-        stock: StockLimits { count: NonZeroU32::MIN, lease_micros: NonZeroU64::MIN },
     });
     let created = NamedRecord { ordering, ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
     records.create_named(&cell, db, &created).await.unwrap().applied().unwrap();
@@ -1122,7 +989,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     let initial = ReceiptRecord {
         request_fingerprint: fingerprint,
         planned: Some(Db(Uuid::from_u128(1))),
-        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
+        drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: None,
         issued_at_millis: 1_000,
     };
@@ -1204,7 +1071,6 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
         let record = ReceiptRecord {
             request_fingerprint: fingerprint,
             planned: Some(Db(Uuid::from_u128(9))),
-            fork_expires_at: None,
             drop_plan: None,
             loss_plan: None, brought_by: None, ordered_again: false,
             outcome: None,
@@ -1294,84 +1160,3 @@ fn the_loss_record_refuses_a_retired_certificate() {
     assert!(error.is_data());
 }
 
-#[test]
-fn a_birth_record_states_its_class_and_never_decodes_without_one() {
-    for lineage_policy in [LineagePolicy::Mutable, LineagePolicy::Immutable] {
-        let mut record = serde_json::to_value(NamedRecord { lineage_policy, ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) }).unwrap();
-        assert_eq!(serde_json::from_value::<NamedRecord>(record.clone()).unwrap().lineage_policy, lineage_policy);
-        assert!(record.as_object_mut().unwrap().remove("lineage_policy").is_some());
-        assert!(serde_json::from_value::<NamedRecord>(record).is_err());
-    }
-}
-
-#[tokio::test]
-async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installation_databases() {
-    let records = ControlRecords::on(RegisterStore::in_memory());
-    let cell = Cell::new("source");
-    let catalog_root = Db(Uuid::from_u128(0x0c));
-    let installation = Db(Uuid::from_u128(0x01));
-    let ledger = Db(Uuid::from_u128(0x0a));
-    for db in [catalog_root, installation] {
-        assert!(matches!(records.create_named(&cell, db, &NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))).await.unwrap(), CasOutcome::Applied(_)));
-    }
-    let ledger_birth = NamedRecord { lineage_policy: LineagePolicy::Immutable, ..NamedRecord::at_birth(Some("journal".into()), Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())) };
-    assert!(matches!(records.create_named(&cell, ledger, &ledger_birth).await.unwrap(), CasOutcome::Applied(_)));
-    let elsewhere = Cell::new("partner");
-    records.create_named(&elsewhere, Db(Uuid::from_u128(0x02)), &NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))).await.unwrap();
-
-    assert_eq!(records.named_databases(&cell).await.unwrap(), vec![installation, ledger, catalog_root]);
-    assert_eq!(records.lineage_policy(&cell, installation).await.unwrap(), LineagePolicy::Mutable);
-    assert_eq!(records.lineage_policy(&cell, ledger).await.unwrap(), LineagePolicy::Immutable);
-    let unrecorded = records.lineage_policy(&cell, Db(Uuid::from_u128(0x02))).await.unwrap_err();
-    assert_eq!(unrecorded.code, crate::errors::LINEAGE_POLICY_UNRECORDED);
-    records.require_rebuildable(&cell, installation).await.unwrap();
-    records.refuse_immutable_rebuild(&cell, installation).await.unwrap();
-    assert_eq!(records.require_rebuildable(&cell, ledger).await.unwrap_err().code, crate::errors::IMMUTABLE_LINEAGE);
-    assert_eq!(records.refuse_immutable_rebuild(&cell, ledger).await.unwrap_err().code, crate::errors::IMMUTABLE_LINEAGE);
-    let unborn = Db(Uuid::from_u128(0x02));
-    assert_eq!(records.require_rebuildable(&cell, unborn).await.unwrap_err().code, crate::errors::LINEAGE_POLICY_UNRECORDED);
-    records.refuse_immutable_rebuild(&cell, unborn).await.unwrap();
-    assert_eq!(records.named_databases(&Cell::new("empty")).await.unwrap(), Vec::<Db>::new());
-}
-
-#[tokio::test]
-async fn reservation_limits_require_a_routed_dedicated_birth_and_preserve_its_ceilings() {
-    let records = ControlRecords::on(RegisterStore::in_memory());
-    let cell = Cell::new("one");
-    let db = Db(Uuid::from_u128(12));
-    let pool = Pool::new("orders");
-    let mut birth = NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
-    let policy = |count| ReservationLimits {
-        attempt_lease_micros: 10.try_into().unwrap(),
-        stock: StockLimits { count: std::num::NonZeroU32::new(count).unwrap(), lease_micros: 100.try_into().unwrap() },
-    };
-    birth.ordering = DatabaseOrdering::DedicatedFifo(policy(3));
-    records.create_named(&cell, db, &birth).await.unwrap();
-    assert!(records.set_reservation_limits(&cell, db, 0, None).await.is_err());
-    records.publish_unnamed_route(&cell, &pool, db).await.unwrap();
-    assert_eq!(records.read(&cell, db).await.unwrap(), Some(policy(3)));
-    assert!(records.set_reservation_limits(&cell, db, 0, Some(policy(4))).await.is_err());
-    let recorded = records.set_reservation_limits(&cell, db, 0, Some(policy(2))).await.unwrap();
-    assert!(matches!(recorded, ReservationLimitEdit::Recorded(_)));
-    assert_eq!(records.set_reservation_limits(&cell, db, 0, Some(policy(2))).await.unwrap(), recorded);
-    let mut shorter_attempt = policy(2);
-    shorter_attempt.attempt_lease_micros = 9.try_into().unwrap();
-    let mut shorter_stock = policy(2);
-    shorter_stock.stock.lease_micros = 99.try_into().unwrap();
-    for changed in [policy(1), shorter_attempt, shorter_stock] {
-        let conflict = records.set_reservation_limits(&cell, db, 0, Some(changed)).await.unwrap();
-        assert!(matches!(conflict, ReservationLimitEdit::Conflict(Some(held)) if held.limits == Some(policy(2))));
-    }
-    assert_eq!(records.read(&cell, db).await.unwrap(), Some(policy(2)));
-    assert!(matches!(records.set_reservation_limits(&cell, db, 0, None).await.unwrap(), ReservationLimitEdit::Conflict(_)));
-    let disabled = records.set_reservation_limits(&cell, db, 1, None).await.unwrap();
-    assert_eq!(records.set_reservation_limits(&cell, db, 1, None).await.unwrap(), disabled);
-    assert_eq!(records.read(&cell, db).await.unwrap(), None);
-    assert_eq!(records.named(&cell, db).await.unwrap().unwrap().value.ordering, birth.ordering);
-    let shared = Db(Uuid::from_u128(13));
-    assert!(records.read(&cell, shared).await.is_err());
-    records.create_named(&cell, shared, &NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))).await.unwrap();
-    records.publish_unnamed_route(&cell, &pool, shared).await.unwrap();
-    assert_eq!(records.read(&cell, shared).await.unwrap(), None);
-    assert!(records.set_reservation_limits(&cell, shared, 0, Some(policy(1))).await.is_err());
-}

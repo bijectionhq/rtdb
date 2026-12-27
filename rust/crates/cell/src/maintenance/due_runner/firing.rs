@@ -380,16 +380,6 @@ impl DueRunner {
                 }
                 DuePurpose::LateBirth { attempt, at_micros, import }
             }
-            DueKind::ForkStaging => {
-                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
-                let attempt = body.name().ok_or_else(|| malformed("staging attempt"))?.to_owned();
-                let id = Uuid::try_parse(&attempt).map_err(|_| malformed("staging attempt"))?;
-                if marker.id != format!("{}.{}", db()?, id.simple()) {
-                    return Err(malformed("staging attempt"));
-                }
-                DuePurpose::ForkStaging { attempt, at_micros }
-            }
-            DueKind::Fork => DuePurpose::Fork { at_micros: timers.marker_deadline(claimed).await?.saturating_mul(1_000) },
             DueKind::Unbound => {
                 let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
                 let at_micros = match body.name() {

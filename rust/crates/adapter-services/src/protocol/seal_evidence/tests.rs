@@ -293,7 +293,7 @@ pub fn created_birth_evidence(
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
             coordinates: Default::default(), digest: [3; 32],
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
         },
         record_leaf: [5; 32],
     };
@@ -304,11 +304,10 @@ pub fn created_birth_evidence(
 }
 
 pub fn birth_evidence(
-    child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_history::fork_scope::ForkScopeFilter>,
+    child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>,
 ) -> proto::ForkBirthEvidence {
     use rtdb_history::lineage::{ForkOrigin, ForkPoint};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
-    use rtdb_history::lineage::fork_filter_digest;
     use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate().unwrap();
@@ -322,7 +321,6 @@ pub fn birth_evidence(
             birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::Branch {
                 from: ForkPoint {
                     cut: TimedCut { basis: Cut::new(parent, position), system_time: time_micros.map_or(Timestamp::MIN, Timestamp) },
-                    filter: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap().into()),
                 },
             }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap()),
         },
@@ -332,27 +330,6 @@ pub fn birth_evidence(
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
     fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening], logkeeper_contract::Replication::Standard).unwrap()).unwrap()).unwrap()
-}
-
-#[test]
-fn a_created_birth_evidence_binds_database_epoch_and_scope() {
-    let created = created_birth_evidence([6; 16], 2, "p", "c");
-    let wrapped = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created.clone())) };
-    let (birth, genesis) = verify_birth(&wrapped).unwrap();
-    let opened = birth.created().unwrap();
-    assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
-    assert_eq!(birth.lineage_policy(), rtdb_history::lineage::LineagePolicy::Mutable);
-    assert_eq!((genesis.log_ref.owner.group.as_str(), genesis.log_ref.cluster.as_str()), ("p", "c"));
-    let written = segment_replication(&genesis);
-    let under = |replication| verify_created_birth_with_replication(&created, replication).map(drop);
-    assert_eq!((under(written), under(written.other())), (Ok(()), Err(SealRefused::OtherReplication)));
-    let mut edited = created;
-    let frame = edited.frame.as_mut().unwrap();
-    let mut header = rtdb_frame_evidence::frame_header::FrameHeader::decode(&frame.header).unwrap();
-    let rtdb_frame_evidence::frame_header::FrameHeader::Genesis { digest, .. } = &mut header else { panic!("genesis header") };
-    digest[0] ^= 1;
-    frame.header = header.encode().unwrap().into();
-    assert!(matches!(verify_created_birth(&edited), Err(SealRefused::BadSignature)));
 }
 
 #[cfg(test)]
@@ -779,86 +756,6 @@ fn a_signed_cut_of_an_imported_database_reaches_the_versions_its_frame_states() 
     assert!(verifier.signed_cut(&foreign, &cut(9)).is_err(), "a frame that the sealed batch does not hold");
     let unsealed = proto::SignedCut { proof: None, ..signed(9, 100) };
     assert!(verifier.signed_cut(&unsealed, &cut(0)).is_err(), "a frame needs the seal of its batch");
-}
-
-#[test]
-fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() {
-    use rtdb_adapter_api::evidence::reply::ReplyVerifier;
-    use rtdb_history::lineage::LineagePolicy;
-    struct Refuses;
-    impl logkeeper_contract::IdentityVerifier for Refuses {
-        fn verify_identity(
-            &self, _: logkeeper_contract::KeeperId, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
-        ) -> Option<logkeeper_contract::Zone> { None }
-        fn verify_keeper_node(
-            &self, _: logkeeper_contract::KeeperId, _: &ClusterId, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
-        ) -> bool { false }
-        fn verify_caller(
-            &self, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
-        ) -> Option<logkeeper_contract::Caller> { None }
-        fn snapshot(&self) -> Option<std::sync::Arc<dyn logkeeper_contract::IdentityVerifier>> { None }
-    }
-    let birth = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created_birth_evidence([6; 16], 2, "p", "c"))) };
-    let reply = |lineage_policy: proto::LineagePolicy, birth| proto::ServingScopeReply {
-        database_id: Bytes::from_static(&[6; 16]), recovery_coverage: None, lineage_policy: Some(lineage_policy.into()), birth,
-        audience_salt: Some(Bytes::from_static(&[0x5c; 32])),
-        outcome: Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope::placed(
-            proto::ScopeRef { database_id: Bytes::from_static(&[6; 16]), writer_epoch: 2 }, "p", "c",
-        ))),
-    };
-    let trust = TestIdentities::new();
-    let verifier = ReplyVerifier::new("c", [6; 16], &trust);
-    let honest = reply(proto::LineagePolicy::Mutable, Some(birth.clone()));
-    let opened = verifier.lineage_policy(&honest, LineagePolicy::Mutable).unwrap();
-    assert_eq!(opened.lineage_policy(), LineagePolicy::Mutable);
-    let salt = rtdb_history::lineage::AudienceSalt::new([0x5c; 32]);
-    assert!(opened.terms().admits(rtdb_history::lineage::Audience::Closed.digest(), salt), "the opener compares the audience it commissioned");
-    assert!(!opened.terms().admits(rtdb_history::lineage::Audience::Open.digest(), salt));
-    assert!(verifier.lineage_policy(&honest, LineagePolicy::Immutable).is_err());
-    assert!(verifier.lineage_policy(&reply(proto::LineagePolicy::Immutable, Some(birth)), LineagePolicy::Immutable).is_err(), "the stated policy is not the signed one");
-    assert!(verifier.lineage_policy(&reply(proto::LineagePolicy::Mutable, None), LineagePolicy::Mutable).is_err(), "a policy without its birth");
-    assert!(ReplyVerifier::new("other", [6; 16], &trust).lineage_policy(&honest, LineagePolicy::Mutable).is_err());
-    assert!(ReplyVerifier::new("c", [6; 16], &logkeeper_contract::NoneRetired::new(std::sync::Arc::new(Refuses))).lineage_policy(&honest, LineagePolicy::Mutable).is_err());
-}
-
-#[test]
-fn a_birth_header_verifies_without_the_record_key_or_salt() {
-    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_history::fork_scope::ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap()));
-    let opened = verify_fork_birth(&receipt).unwrap();
-    let cut = opened.branch().unwrap();
-    assert_eq!((opened.child().0, cut.cut.basis.database.0, cut.cut.basis.version.0, cut.time_micros()), ([6; 16], [8; 16], 21, Some(77)));
-    let mut edited = receipt.clone();
-    let frame = edited.frame.as_mut().unwrap();
-    let mut header = rtdb_frame_evidence::frame_header::FrameHeader::decode(&frame.header).unwrap();
-    let rtdb_frame_evidence::frame_header::FrameHeader::Genesis { digest, .. } = &mut header else { panic!("genesis header") };
-    digest[0] ^= 1;
-    frame.header = header.encode().unwrap().into();
-    assert!(matches!(verify_fork_birth(&edited), Err(SealRefused::BadSignature)));
-}
-
-#[test]
-fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
-    use rtdb_history::fork_scope::ForkScopeFilter;
-
-    let rows = || rtdb_value::id::TableRef::new("app", "rows");
-    let patients = || rtdb_value::place::Selector::Places([b"patient".to_vec()].into());
-    let filter = ForkScopeFilter::builder()
-        .select_ids(rows(), patients(), b"100".to_vec(), Some(b"200".to_vec())).unwrap()
-        .select_ids(rows(), patients(), b"400".to_vec(), None).unwrap()
-        .build().unwrap();
-    let evidence = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(filter.clone()));
-    let opening = proto::ForkFilterOpening { canonical_filter: filter.split_bytes().unwrap().into(), salt: vec![4; 32].into() };
-    assert_eq!(verify_fork_filter_opening(&evidence, &opening).unwrap(), filter);
-    let different_filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"patient-100").unwrap();
-    let edited = proto::ForkFilterOpening { canonical_filter: different_filter.split_bytes().unwrap().into(), ..opening.clone() };
-    assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
-    let edited = proto::ForkFilterOpening { salt: vec![5; 32].into(), ..opening };
-    assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
-    let retired_single = proto::ForkFilterOpening {
-        canonical_filter: br#"{"Prefix":[112,97,116,105,101,110,116]}"#.as_slice().into(),
-        salt: vec![4; 32].into(),
-    };
-    assert_eq!(verify_fork_filter_opening(&evidence, &retired_single), Err(SealRefused::Malformed));
 }
 
 
@@ -1311,7 +1208,7 @@ mod birth_cut {
     fn terms() -> BirthTerms { BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32])) }
 
     fn point(source: [u8; 16]) -> ForkPoint {
-        ForkPoint { cut: TimedCut { basis: Cut::new(source, VERSION), system_time: Timestamp(TIME) }, filter: None }
+        ForkPoint { cut: TimedCut { basis: Cut::new(source, VERSION), system_time: Timestamp(TIME) } }
     }
 
     fn successor(source: [u8; 16]) -> ForkedBirth {
@@ -1380,42 +1277,6 @@ mod birth_cut {
             let untimed = proto::Cut { time_micros: Some(TIME + 1), ..cut(VERSION) };
             assert!(verify_birth_cut(&evidence, &untimed, child().0).is_err(), "another time than the signed one");
         }
-    }
-
-    #[test]
-    fn only_a_certified_sparse_birth_at_the_registry_cursor_skips_comparisons() {
-        let signer = Signer::generate().unwrap();
-        let trust = TestIdentities::new();
-        let verifier = ReplyVerifier::new("cell", child().0, &trust);
-        let root = VERSION + 100;
-        let segment = forked_segment(&signer);
-        let sparse = evidence(&signer, &segment, branch(), root as i64, 0);
-        assert_eq!(verifier.registry_comparison_base(None, VERSION).unwrap(), VERSION);
-        assert_eq!(verifier.registry_comparison_base(Some(&sparse), VERSION).unwrap(), root);
-        for cursor in [0, VERSION] {
-            let from = ForkPoint {
-                cut: TimedCut {
-                    basis: Cut::new(SOURCE, cursor),
-                    system_time: if cursor == 0 { Timestamp::MIN } else { Timestamp(TIME) },
-                },
-                filter: Some(rtdb_history::lineage::FilterDigest([4; 32])),
-            };
-            let filtered = ForkedBirth::new(child(), ForkOrigin::Branch { from }, terms()).unwrap();
-            let proof = evidence(&signer, &segment, filtered, root as i64, 0);
-            assert_eq!(verifier.registry_comparison_base(Some(&proof), cursor).unwrap(), root);
-        }
-        for at in [0, VERSION - 1, VERSION + 1, root] {
-            assert!(verifier.registry_comparison_base(Some(&sparse), at).is_err());
-        }
-        assert!(ReplyVerifier::new("other", child().0, &trust).registry_comparison_base(Some(&sparse), VERSION).is_err());
-        assert!(ReplyVerifier::new("cell", SOURCE, &trust).registry_comparison_base(Some(&sparse), VERSION).is_err());
-        let dense = evidence(&signer, &forked_segment(&signer), branch(), VERSION as i64, 0);
-        assert!(verifier.registry_comparison_base(Some(&dense), VERSION).is_err());
-        let imported = evidence(&signer, &genesis(&signer, 1, empty()), import(), VERSION as i64, 0);
-        assert!(verifier.registry_comparison_base(Some(&imported), VERSION).is_err());
-        let mut damaged = sparse;
-        damaged.frame = None;
-        assert!(verifier.registry_comparison_base(Some(&damaged), VERSION).is_err());
     }
 
     #[test]

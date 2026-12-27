@@ -102,7 +102,6 @@ pub trait AdapterIngress: Debug + Send + Sync {
     }
 
     fn read_indexes(&self) -> Option<&dyn ReadIndexRouting> { None }
-    fn family_member_routing(&self) -> Option<&dyn FamilyMemberRouting> { None }
 
     /// Revalidate the live name and provisioning before releasing each
     /// replica page, including caller-bounded reads without a writer index.
@@ -111,29 +110,6 @@ pub trait AdapterIngress: Debug + Send + Sync {
     ) -> rtdb_value::error::Result<()> {
         Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "This process serves no replica read"))
     }
-}
-
-#[async_trait::async_trait]
-pub trait FamilyMemberRouting: Send + Sync {
-    async fn member_read_skew(&self, member: DatabaseId) -> rtdb_value::error::Result<Option<Duration>>;
-
-    fn member_history(&self, member: DatabaseId) -> rtdb_value::error::Result<rtdb_database::serving::MemberHistory>;
-
-    async fn family_member_pool(&self, member: DatabaseId) -> rtdb_value::error::Result<rtdb_domain::names::PoolName>;
-
-    async fn admit_family_member(
-        &self, member: DatabaseId, account: Option<rtdb_domain::tenant::TenantMember<'_>>, coverage: &Coverage,
-    ) -> rtdb_value::error::Result<()>;
-
-    async fn family_member_target(
-        &self, member: DatabaseId, origin: RequestOrigin,
-    ) -> rtdb_value::error::Result<FamilyMemberTarget>;
-}
-
-pub enum FamilyMemberTarget {
-    Writer(WriterTarget),
-    /// A parked or ended member read through a cut view, whose permit `hold` keeps until the page is served.
-    Dormant { database: HostedDatabase, hold: Box<dyn Send + Sync> },
 }
 
 /// Placement for the pool node that initiates and certifies head reads.

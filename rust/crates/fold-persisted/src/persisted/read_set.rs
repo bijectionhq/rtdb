@@ -19,7 +19,6 @@ use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_fold_core::erasure::dependency::Dependencies;
-use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_index::section::SectionKey;
 use tokio_util::sync::CancellationToken;
@@ -64,7 +63,6 @@ mod reader;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_step;
 mod scan;
-mod selection;
 mod seek;
 mod shown;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -80,8 +78,8 @@ mod walk;
 mod tests;
 
 pub(crate) use self::nominee::HeaderRange;
-pub use self::{carriers::{CarrierRead, Carriers, Told}, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, shown::{Shown, ShownRead}, sources::AccountedRows};
-use self::{account::Account, aside::AsideCells, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, read_set_step::Role, reader::*, selection::{Filtered, Selector}, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
+pub use self::{carriers::{CarrierRead, Carriers, Told}, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, shown::{Shown, ShownRead}, sources::AccountedRows};
+use self::{account::Account, aside::AsideCells, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, read_set_step::Role, reader::*, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]

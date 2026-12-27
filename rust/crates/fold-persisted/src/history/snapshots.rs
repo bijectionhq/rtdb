@@ -177,7 +177,6 @@ impl Schema for Lineage {
                 at: Some(link.marker.0),
                 marker_commit_micros: link.marker_commit.map(|time| time.0),
             }).collect(),
-            kept_names: encode_kept_names(&self.kept_names),
             inherited_undone: self.inherited_undone.iter().copied().map(encode_undone_span).collect(),
             inherited_restore: self.inherited_restore.map(encode_undone_span),
             ancestors_count: Some(self.ancestors.len() as u64),
@@ -185,7 +184,6 @@ impl Schema for Lineage {
             fork_pins_count: Some(self.fork_pins.fork_pins().count() as u64),
             restores_count: Some(self.restores.len() as u64),
             evicted_restore_count: Some(self.evicted_restore.len() as u64),
-            kept_names_count: Some(self.kept_names.len() as u64),
             inherited_undone_count: Some(self.inherited_undone.len() as u64),
             cap_valid_times_count: Some(count_cap_valid_times(self.caps.all())),
         }.encode_to_vec();
@@ -198,7 +196,6 @@ impl Schema for Lineage {
         let ext = LineageSnapshotBitemporalExt::decode(bytes).map_err(malformed)?;
         let caps = decode_lineage_caps(snapshot.caps_count, snapshot.caps, snapshot.cap_valid_times_count, ext.cap_valid_times, snapshot.restore_cap_count)?;
         let fork_pins = decode_fork_pins(snapshot.fork_pins_count, snapshot.fork_pins)?;
-        let kept_names = decode_kept_names(snapshot.kept_names_count, snapshot.kept_names)?;
         let inherited_undone = listed(snapshot.inherited_undone_count, snapshot.inherited_undone, "inherited_undone")?
             .into_iter().map(decode_undone_span).collect::<Result<Vec<_>>>()?;
         let inherited_restore = snapshot.inherited_restore.map(decode_undone_span).transpose()?;
@@ -223,7 +220,6 @@ impl Schema for Lineage {
                     },
                 })
             }).collect::<Result<_>>()?,
-            kept_names,
             inherited_undone,
             inherited_restore,
         };
@@ -261,13 +257,6 @@ fn encode_fork_pins(fork_pins: &ForkPins) -> Vec<proto::PinnedForkEntry> {
         child: Some(child.to_vec()),
         at: Some(pin.at.0),
         root: Some(pin.root.to_vec()),
-    }).collect()
-}
-
-fn encode_kept_names(kept_names: &Map<[u8; 16], String>) -> Vec<proto::KeptNameEntry> {
-    kept_names.iter().map(|(child, name)| proto::KeptNameEntry {
-        child: Some(child.to_vec()),
-        name: Some(name.clone()),
     }).collect()
 }
 
@@ -352,15 +341,6 @@ fn decode_fork_pins(count: Option<u64>, entries: Vec<proto::PinnedForkEntry>) ->
     Ok(fork_pins)
 }
 
-fn decode_kept_names(count: Option<u64>, entries: Vec<proto::KeptNameEntry>) -> Result<Map<[u8; 16], String>> {
-    let mut kept_names = Map::new();
-    for kept in listed(count, entries, "kept_names")? {
-        let child = SNAPSHOT.fixed::<16>(kept.child, "a kept fork")?;
-        SNAPSHOT.once(kept_names.insert(child, SNAPSHOT.required(kept.name, "a kept fork's name")?).is_none(), "a kept fork")?;
-    }
-    Ok(kept_names)
-}
-
 fn decode_undone_span(span: proto::UndoneSpanEntry) -> Result<rtdb_history::basis::UndoneSpan> {
     let span = rtdb_history::basis::UndoneSpan {
         cap: SNAPSHOT.required(span.cap, "an inherited restore's cap")?,
@@ -397,7 +377,6 @@ fn encode_restore(restore: &Restore) -> Result<proto::RestoreEntry> {
         at: Some(restore.at),
         through: Some(restore.through),
         root: Some(restore.root.to_vec()),
-        kept: restore.kept.map(|child| child.to_vec()),
         scope_change: restore.scope_change.as_ref().map(RestoreScopeChange::encode_message).transpose()?,
         previous_marker: restore.previous_marker,
     })
@@ -405,7 +384,7 @@ fn encode_restore(restore: &Restore) -> Result<proto::RestoreEntry> {
 
 fn decode_restore(restore: proto::RestoreEntry) -> Result<Restore> {
     let RestoreFields {
-        position, cap, at, through, root, kept, scope_change, previous_marker, marker_commit_micros,
+        position, cap, at, through, root, scope_change, previous_marker, marker_commit_micros,
     } = folded_fields::restore(restore);
     Ok(Restore {
         position: SNAPSHOT.required(position, "a restore's position")?,
@@ -414,7 +393,6 @@ fn decode_restore(restore: proto::RestoreEntry) -> Result<Restore> {
         at: SNAPSHOT.required(at, "a restore's marker")?,
         through: SNAPSHOT.required(through, "a restore's root coverage")?,
         root: SNAPSHOT.fixed::<32>(root, "a restore's root")?,
-        kept: kept.map(|child| SNAPSHOT.fixed::<16>(Some(child), "a restore's kept fork")).transpose()?,
         scope_change: scope_change.map(|scope| RestoreScopeChange::decode_message(&scope)).transpose()?,
         previous_marker,
     })
@@ -1418,7 +1396,7 @@ mod tests {
     use super::*;
     use rtdb_value::coord::TimedCut;
 
-    use super::super::{KeptFork, RestoreRecord};
+    use super::super::{Restore};
 
     #[test]
     fn catalog_head_recovers_the_exact_cut_between_punctures_and_root() -> Result<()> {
@@ -1592,14 +1570,14 @@ mod tests {
     }
 
     #[test]
-    fn lineage_round_trips_its_edge_caps_pins_restores_and_kept_names() -> Result<()> {
+    fn lineage_round_trips_its_edge_caps_pins_restores_markers() -> Result<()> {
         let mut lineage = Lineage::genesis([1; 16]);
         lineage.edge = Some(ForkEdge { predecessor: SpaceId([3; 32]), through: Lsn(2), frontier: Version(9), evidence: [4; 32] });
         lineage.depth = 1;
         lineage.ancestors.push(Ancestor { database_id: [5; 16], forked_at: 2 });
-        lineage.restore(RestoreRecord {
+        lineage.restore(Restore {
             position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(300 + 1_000)), at: 10, through: 9, root: [9; 32],
-            kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
+            scope_change: None, previous_marker: None,
         })?;
         lineage.inherited_undone.push(rtdb_history::basis::UndoneSpan { cap: 0, marker: 2 });
         lineage.inherited_restore = lineage.inherited_undone.last().copied();
@@ -1615,7 +1593,6 @@ mod tests {
         assert_eq!(decoded.fork_pins.fork_pins().collect::<Vec<_>>(), lineage.fork_pins.fork_pins().collect::<Vec<_>>());
         assert_eq!(decoded.restores, lineage.restores);
         assert_eq!(decoded.evicted_restore, lineage.evicted_restore);
-        assert_eq!(decoded.kept_names, lineage.kept_names);
         Ok(())
     }
 
@@ -1627,9 +1604,9 @@ mod tests {
         for step in 0..super::super::MAX_RESTORES as u64 + 2 {
             let cap = 10 * step + 3;
             let marker = cap + 5;
-            lineage.restore(RestoreRecord {
+            lineage.restore(Restore {
                 position: cap, cap: Timestamp(cap as i64), marker_commit: Some(Timestamp(marker as i64)),
-                at: marker, through: marker - 1, root: [0; 32], kept: None, scope_change: None,
+                at: marker, through: marker - 1, root: [0; 32], scope_change: None,
                 previous_marker: lineage.last_restore_marker(),
             })?;
         }

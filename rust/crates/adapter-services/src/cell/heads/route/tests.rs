@@ -167,145 +167,6 @@ async fn an_account_without_a_grant_hears_of_a_database_as_of_an_unknown_id() {
 }
 
 #[tokio::test]
-async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
-    let fixture = Fixture::new();
-    fixture.bind("parent", 1).await;
-    let child = fixture.bind("child", 2).await;
-    let backend = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["parent"]).await, writer_epoch: None };
-    let child = DatabaseId(child.0.into_bytes());
-    assert_eq!(backend.fork_filter_opening(child).await, Err(gone(GoneCause::Unspecified)));
-}
-
-#[tokio::test]
-async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::{ColdImage, put_birth_root}};
-    use rtdb_writer::recovery::Won;
-    use crate::cell::test_support::hosted_cell::HostedCell;
-    use {rtdb_history::fork_scope::ForkScopeFilter, rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp}};
-
-    let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
-    let storage = cell.storage();
-    let registers = DueStore::in_memory();
-    let fixture = Fixture::with_parts(registers, CellHeadsCollaborators {
-        fork_filter_reader: Some(ForkFilterReader::new(Pool::new("pool"), storage.clone())),
-        ..Default::default()
-    });
-    let parent = fixture.bind("parent", 1).await.0;
-    let child = fixture.bind("child", 2).await.0;
-    let mut pool = fixture.logs.of(&Pool::new("pool")).await.unwrap();
-    pool.set_fixture_limits(rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20));
-    let log = pool.database(parent);
-    let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    put_birth_root(storage.buffers().object_store().as_ref(), parent, &root, None).await.unwrap();
-    let created = log.heads().birth(&log.log_ref(), logkeeper_contract::Birth::empty(log_address::log_id(log.db.db), root_digest(&root.root))).await.unwrap();
-    let (head, writer) = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&log.db), created.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let database = storage.writer_database(parent).await.unwrap();
-    database.open_writer(Won {
-        log, writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
-    }).await.unwrap();
-    let epoch = database.adapter_writer().await.unwrap().epoch;
-    let table = rtdb_typed_model::model::TableName::new("app", "rows").unwrap();
-    let (submitted, _) = database.adapter_submit(epoch, [1; 32], rtdb_typed_model::submit::Submit {
-        fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(parent.into_bytes())).bytes(),
-        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: Vec::new(),
-        ops: vec![
-            rtdb_typed_model::submit::Mutation::Define(rtdb_typed_model::model::TableDef {
-                table: table.clone(),
-                columns: vec![rtdb_typed_model::model::ColumnDef {
-                    name: "v".to_owned(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None,
-                }],
-                indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
-            }),
-            rtdb_typed_model::submit::Mutation::Put {
-                table,
-                row: rtdb_typed_model::submit::PutRow {
-                    id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
-                    valid_from: None, valid_to: None, expires: None,
-                    columns: [("v".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8("value".to_owned())))].into(),
-                },
-            },
-        ],
-
-        within: None,
-    }, None, DecisionScope::unrestricted()).await.unwrap();
-    let cut = Cut { basis: submitted.basis, system_time: submitted.system_time };
-    let parked = database.park_cold().await.unwrap();
-    database.seal_parked(parked).await.unwrap();
-    let parent_reader = storage.reader_database(parent).await.unwrap();
-    parent_reader.load_newest_root().await.unwrap();
-    let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let filter = ForkScopeFilter::builder()
-        .select(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"private account".to_vec())).unwrap()
-        .select_ids(
-            rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Places([b"public".to_vec()].into()), b"/".to_vec(), None,
-        ).unwrap()
-        .build().unwrap();
-    let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    put_birth_root(storage.buffers().object_store().as_ref(), child, &root, None).await.unwrap();
-    let log = pool.database(child);
-    let created = log.create(root.root.clone()).await.unwrap();
-    let (head, writer) = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log_address::log_ref(&log.db), created.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let database = storage.writer_database(child).await.unwrap();
-    database.open_writer(Won {
-        log: log.clone(), writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
-    }).await.unwrap();
-    let signed = log.scoped_heads().unwrap().fork_birth(&log.db).await.unwrap().unwrap();
-    let birth = crate::protocol::seal_evidence::fork_birth(&signed).unwrap();
-    let backend = BoundHeads { heads: fixture.heads, principal: reader(&["child"]).await, writer_epoch: None };
-    let child_id = DatabaseId(child.into_bytes());
-    let opening = backend.fork_filter_opening(child_id).await.unwrap();
-    assert_eq!(crate::protocol::seal_evidence::verify_fork_filter_opening(&birth, &opening).unwrap(), filter);
-
-    let (_, ciphertext) = log.fork_birth_ciphertext().await.unwrap().unwrap();
-    let keys = rtdb_record_payload::RecordKeys::new(
-        storage.units().keys().clone(), rtdb_keys::names::LineageId(parent.into_bytes()), child,
-    );
-    keys.puncture(rtdb_frame_evidence::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();
-    assert!(log.fork_birth_ciphertext().await.unwrap().is_some());
-    assert_eq!(backend.fork_filter_opening(child_id).await,
-        Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None, inherited_through: None })));
-}
-
-#[test]
-fn a_split_feed_head_carries_only_the_ordered_child_digests() {
-    use prost::Message;
-    use rtdb_log::scoped_head::HeadObservation;
-    use rtdb_history::lineage::{fork_filter_digest};
-    use rtdb_history::fork_scope::ForkScopeFilter;
-    use rtdb_log::{ended::HeadEnd, succession::SplitChild};
-    use super::pool_watch::wire_head;
-
-    let parent = address(Db(Uuid::from_u128(1)));
-    let child = address(Db(Uuid::from_u128(2)));
-    let filter = ForkScopeFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"private split filter").unwrap();
-    let digest = fork_filter_digest(&[4; 32], &filter).unwrap();
-    let observed = HeadObservation::from_parts(logkeeper_contract::Versioned {
-        version: logkeeper_contract::HeadVersion(3),
-        owner: log_address::group_id(&parent.pool),
-        value: Head::Ended {
-            cut: logkeeper_contract::SealedCut { through: Lsn(4), chain: [0; 32], opaque_root_digest: [6; 32] },
-            cause: logkeeper_contract::EndCause::Closed {
-                proof: logkeeper_contract::DurablePoint::Empty, last: None, held: None, memo: Bytes::from_static(b"split"),
-            },
-        },
-        annex: Bytes::new(),
-    }, rtdb_value::coord::WriterEpoch(2), logkeeper_contract::HeadVersion(3), RecordedCut::parked(Some(40), [7; 32]));
-    let id = Bytes::copy_from_slice(parent.db.as_bytes());
-    let end = HeadEnd::Split { children: vec![SplitChild { successor: Successor { pool: child.pool, db: child.db }, filter: digest }] };
-    assert!(wire_head(&observed, None, &parent, &id).is_err(), "the head alone does not say how it ended");
-    assert!(wire_head(&observed, Some(&HeadEnd::Lost { successor: None }), &parent, &id).is_err());
-    let entry = wire_head(&observed, Some(&end), &parent, &id).unwrap();
-    let encoded = entry.encode_to_vec();
-    let clear = b"private split filter";
-    assert!(!encoded.windows(clear.len()).any(|window| window == clear));
-    let Some(proto::pool_watch_head::Head::Ended(ended)) = entry.head else { panic!("expected an ended head") };
-    assert_eq!((ended.opaque_root_digest.as_ref(), ended.proof.as_ref()), ([6; 32].as_slice(), [0].as_slice()));
-    let Some(proto::pool_watch_ended::Cause::Split(split)) = ended.cause else { panic!("expected a split end") };
-    assert_eq!(split.successors[0].child.as_ref().unwrap().filter_digest.as_ref(), digest.as_slice());
-}
-
-#[tokio::test]
 async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
     use super::pool_watch::{HeldHead, cursor_head, wire_head};
     use logkeeper_contract::HeadVersion;
@@ -540,7 +401,7 @@ async fn private_restore_retry() {
     assert_eq!(observed.head, predecessor);
     let retry = [7; 32];
     let change = RestoreScopeChange {
-        database: db.into_bytes(), retry_digest: retry, kept_database: None,
+        database: db.into_bytes(), retry_digest: retry, 
         predecessor_epoch: observed.writer_epoch.0, successor_epoch: predecessor.version.0 + 1,
         pool: placed().pool.name.as_str().into(), cell: placed().cell.as_str().into(), cut_time_micros: to.time_micros, proof: None,
     };
@@ -1248,58 +1109,6 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
     assert!(matches!(after.value, Head::Sealed { .. }));
 }
 
-/// A caller finds an immutable lineage by id, so the directory's lineage policy must be the recorded one wherever the database serves.
-#[tokio::test]
-async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves() {
-    let fixture = Fixture::new();
-    let records = fixture.registers.control_records();
-    let (cell, source, dest) = (Cell::new("cell"), Pool::new("pool"), Pool::new("dest"));
-    let ledger = Db(Uuid::from_u128(52));
-    records.create_named(&cell, ledger, &NamedRecord {
-        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open),
-        lineage_policy: rtdb_history::lineage::LineagePolicy::Immutable, ..NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
-    }).await.unwrap();
-    records.claim_route(&cell, "journal", &source, ledger, true).await.unwrap();
-    records.put_name(&source, "journal", None, &NameRecord::bound(ledger)).await.unwrap();
-    let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    fixture.born(ledger, &image.root).await.unwrap();
-    let data = fixture.create("orders", 51).await;
-    let destinations = fixture.add_destination(&dest);
-    let principal = reader(&["orders", "journal"]).await;
-    let route = Arc::clone(&fixture.heads);
-
-    for (db, name, expected) in [
-        (data, "orders", proto::LineagePolicy::Mutable), (ledger, "journal", proto::LineagePolicy::Immutable),
-    ] {
-        let id = DatabaseId(*db.0.as_bytes());
-        let answer = || async {
-            let bound = Arc::clone(&route).bind(Arc::clone(&principal), None);
-            let (scope, lineage_policy) = bound.scope_with_policy(id).await.unwrap();
-            let opened = bound.opened_scope(id).await.unwrap();
-            assert_eq!((&opened.scope, opened.lineage_policy, &opened.birth), (&scope, lineage_policy, &None));
-            assert_eq!(lineage_policy, expected, "{name}");
-            scope
-        };
-        let parked = answer().await;
-        let source_log = fixture.logs.of(&source).await.unwrap().database(db.0);
-        let move_id = Uuid::from_u128(53);
-        source_log.fence_parked_for_move(&source_log.observe_head().await.unwrap(), move_id, Bytes::from_static(b"class move")).await.unwrap();
-        let destination = destinations.database(db.0);
-        destination.adopt_move_at(&source_log.observe_head().await.unwrap(), move_id).await.unwrap();
-        records.put_name(&dest, name, None, &NameRecord::bound(db)).await.unwrap();
-        let bound = records.name(&source, name).await.unwrap().unwrap();
-        records.put_name(&source, name, Some(&bound), &NameRecord::Moved { db, pool: dest.clone() }).await.unwrap();
-        records.move_route(&cell, name, &source, &dest, db).await.unwrap();
-        destination.finish_move(&destination.observe_head().await.unwrap(), move_id, Bytes::new()).await.unwrap();
-        let moved = answer().await;
-        assert_eq!((parked.pool.as_str(), moved.pool.as_str()), ("pool", "dest"));
-
-        let cold = destination.head().await.unwrap();
-        let _writer = destination.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap();
-        assert!(answer().await.r#ref.unwrap().writer_epoch > moved.r#ref.unwrap().writer_epoch);
-    }
-}
-
 #[tokio::test]
 async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_route_generation() {
     let fixture = Fixture::new();
@@ -1450,40 +1259,6 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
     }
 }
 
-
-#[tokio::test]
-async fn a_fork_filter_opens_only_for_the_audience_of_the_child_or_of_its_parent_before_the_attach() {
-    use rtdb_cell_registers::records::ForkSource;
-    use rtdb_history::attachment::tenant_access::TenantAccess;
-    use rtdb_trust::capability::{Coverage, LabelCoverage};
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
-    let issue = route_feed_chains(&fixture, store).await;
-    let open = fixture.bind_with_birth_access("open", 91, Some(TenantAccess::Open)).await;
-    let closed = fixture.bind_with_birth_access("closed", 92, Some(TenantAccess::Hidden)).await;
-    let cell = Cell::new(fixture.heads.access.cell());
-    let forked = async |n: u128, parent: Db, reserved: bool| {
-        let child = Db(Uuid::from_u128(n));
-        let cut = rtdb_value::coord::TerminalCut { position: 0, time_micros: None };
-        let birth = NamedRecord {
-            fork_source: Some(ForkSource { parent, cut }), fork_reservation_pool: reserved.then(|| Pool::new("pool")),
-            ..NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))
-        };
-        fixture.registers.control_records().create_named(&cell, child, &birth).await.unwrap();
-        child
-    };
-    // This node opens no filter, so an admitted caller gets past the check and hears that.
-    let (waits, of_closed, closed_fork) = (forked(93, open, true).await, forked(94, closed, true).await, forked(95, open, false).await);
-    for (db, admitted) in [(open, true), (closed, false), (waits, true), (of_closed, false), (closed_fork, false)] {
-        let named = Coverage::Database { id: db.0.into_bytes(), birth_key: db.0.as_bytes().to_vec(), labels: LabelCoverage::All };
-        for coverage in [named, Coverage::Cell] {
-            let bound = Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(Right::Read)), None);
-            let expected = if admitted { Reason::Unavailable(Empty {}) } else { Reason::Forbidden(Empty {}) };
-            assert_eq!(bound.fork_filter_opening(DatabaseId::from(db.0)).await.map(|_| ()), Err(expected), "{db}");
-        }
-    }
-}
 
 fn end_asked(db: Uuid, birth_key: &[u8]) -> DecodedDatabaseEnd {
     DecodedDatabaseEnd { database: DatabaseId::from(db), birth_key: birth_key.to_vec(), challenge: [5; 32] }
@@ -2142,7 +1917,6 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let fork = ForkedBirth::new(child.0.into(), ForkOrigin::Branch {
         from: ForkPoint {
             cut: TimedCut { basis: Cut::new(parent.0.into_bytes(), 1), system_time: Timestamp(5) },
-            filter: None,
         },
     }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     writer.send(at, vec![evidence_record_at(writer.segment().id, b"birth", Some(Birth::Forked(fork)), line)]).unwrap().await.unwrap();
@@ -2179,7 +1953,7 @@ async fn imported(fixture: &Fixture, name: &str, n: u128) -> Db {
     let cold = log.head().await.unwrap();
     let writer = log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts().1.unwrap();
     let lost = [0xee; 16];
-    let point = ForkPoint { cut: TimedCut { basis: Cut::new(lost, 4), system_time: Timestamp(5) }, filter: None };
+    let point = ForkPoint { cut: TimedCut { basis: Cut::new(lost, 4), system_time: Timestamp(5) } };
     let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
     let birth = ForkedBirth::imported(db.0.into(), DatabaseId(lost), point, [3; 32], terms).unwrap();
     let coordinates = FrameCoordinates::aligned_at(Lsn(0), Version(4)).unwrap();
@@ -2365,7 +2139,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     let cold = log.head().await.unwrap();
     let (hot, writer) = log.seal(cold.version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
-    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) };
+    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) };
     writer.send(Lsn(1), vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(created))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
     let asked = rtdb_head_look::AskedHead::new("cell", placed().pool.domain.as_str(), DatabaseId::from(db.0)).unwrap();
@@ -2447,7 +2221,6 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
         lost: lost.0.into(),
         start: LossStart::At(ForkPoint {
             cut: TimedCut { basis: Cut::new(lost.0.into_bytes(), 1), system_time: Timestamp(5) },
-            filter: None,
         }),
     }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     let (succ_hot, succ_writer) = Seat::seal_hot(&successor_log, &cold, Some(Continued {
@@ -2798,230 +2571,15 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
 }
 
 #[tokio::test]
-async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unauthorized_for_uncovered() {
-    use proto::{
-        table_storage_totals_entry::Outcome as TotalsOutcome,
-        refusal::{Effect, Gone, GoneCause, Rescope},
-        retained_footprint_entry::Outcome as FootprintOutcome,
-    };
-    use rtdb_cell_registers::grant_roots::GrantRoots;
-    use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
-    use rtdb_identity::NodeKey;
-    use rtdb_trust::{
-        capability::{DatabaseToken, Coverage, DUE_TICKET_MICROS, LabelCoverage, DatabaseClaims, PoolCeiling, RootCeiling, RootRef},
-        rights::{Right, RightSet},
-    };
-    use rtdb_value::{key_range::KeyRange};
-    use rtdb_domain::{names::{CellName, RootId}};
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
-    let moved = fixture.bind("moved", 101).await;
-    let other = fixture.bind("other", 102).await;
-    let born_in_dest = Db(Uuid::from_u128(103));
-    let cell = Cell::new("cell");
-    let source_pool = Pool::new("pool");
-    let dest_pool = Pool::new("dest");
-    let dest_logs = fixture.add_destination(&dest_pool);
-    let dest_born = dest_logs.database(born_in_dest.0);
-    fixture.registers.control_records().create_named(&cell, born_in_dest, &NamedRecord {
-        birth_access: Some(rtdb_history::attachment::tenant_access::TenantAccess::Open), ..NamedRecord::new("born-dest", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
-    }).await.unwrap();
-    fixture.registers.control_records().claim_route(&cell, "born-dest", &dest_pool, born_in_dest, true).await.unwrap();
-    fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
-    let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    dest_born.heads().birth(&dest_born.log_ref(), logkeeper_contract::Birth::empty(log_address::log_id(dest_born.db.db), root_digest(&image.root))).await.unwrap();
-
-    for db in [moved, other] {
-        let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-        fixture.born(db, &image.root).await.unwrap();
-    }
-    let source = fixture.logs.of(&source_pool).await.unwrap().database(moved.0);
-    let destination = dest_logs.database(moved.0);
-    let cold = source.observe_head().await.unwrap();
-    let expected_version = cold.head.version.0;
-    let move_id = Uuid::from_u128(104);
-    source.fence_parked_for_move(&cold, move_id, Bytes::from_static(b"covered route fixture move")).await.unwrap();
-    destination.adopt_move_at(&source.observe_head().await.unwrap(), move_id).await.unwrap();
-
-    // The route, not the source head, names where the database lives: rebind it to the destination pool first.
-    let prior_route = fixture.registers.control_records().read_named_route(&cell, "moved").await.unwrap().unwrap();
-    fixture.registers.control_records().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
-    fixture.registers.control_records().move_route(&cell, "moved", &source_pool, &dest_pool, moved).await.unwrap();
-    destination.finish_move(&destination.observe_head().await.unwrap(), move_id, Bytes::new()).await.unwrap();
-
-    let expected_moved_refusal = proto::Refusal::new(
-        Reason::Moved(proto::refusal::Moved { pool: "dest".into(), route_generation: prior_route.value.generation.0 + 1 }),
-        crate::protocol::RefusalEffect::NotApplied,
-    );
-    assert_eq!(expected_moved_refusal.effect(), Effect::NotApplied);
-    let expected_unauth_refusal = proto::Refusal::new(
-        Reason::Unauthorized(Default::default()),
-        crate::protocol::RefusalEffect::NotApplied,
-    );
-
-    let route = fixture.heads.clone();
-    let request = DatabaseId(moved.0.into_bytes());
-    let configured = route.bind(reader(&["moved"]).await, None);
-    let covered_heads = configured.heads(DecodedHeadsRequest::unchallenged(vec![request.into()])).await.into_parts().0;
-    let observed = destination.head().await.unwrap();
-    let cut = observed.value.cut().expect("a parked destination");
-    assert!(matches!(&covered_heads[0].head, Some(Kind::Parked(parked))
-        if parked.through == cut.through.0 && parked.opaque_root_digest.as_ref() == cut.opaque_root_digest.as_slice()));
-    assert_eq!(configured.database_route(request).await.unwrap(), proto::DatabaseRoute {
-        pool: "dest".into(), route_generation: prior_route.value.generation.0 + 1,
-    });
-    let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId(moved.0.into_bytes()).into()])).await.into_parts().0;
-    assert_eq!(uncovered_heads[0].head, Some(Kind::Refusal(expected_unauth_refusal.clone())));
-
-
-    let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
-    let roots = GrantRoots::new(store, Cell::new("cell"));
-    roots.install_test_epoch().await.unwrap();
-    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
-    let rights = RightSet::only(Right::ReadFootprint).with(Right::Read);
-    roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
-    let watch = fixture.heads.pool_watch.as_ref().unwrap();
-    watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
-    let wall_now = watch.wall.now();
-    let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
-    let auth = Authenticator::open(
-        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
-    ).await.unwrap();
-    let cell_name = CellName::try_from("cell".to_owned()).unwrap();
-    let issue_within = |pool_ceiling: PoolCeiling, coverage: Coverage| {
-        let leaf = DatabaseClaims {
-            pool_ceiling,
-            cell: cell_name.clone(),
-            root: RootRef::Operator(root_id.clone()),
-            root_version: 1,
-            issued_at: rtdb_value::timestamp::Timestamp(now.0),
-            subject_key: KeyDigest::from([7; 32]),
-            coverage,
-            rights,
-            expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
-            access: None,
-        };
-        let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
-        let chain = DatabaseToken::from_signed(signed).unwrap();
-        auth.admit_test_token(
-            &chain.encode_cbor(),
-            rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-            rtdb_auth::TokenSubject::KeyOnly,
-            &watch.roots,
-            wall_now,
-        ).unwrap()
-    };
-    let issue = |coverage: Coverage| issue_within(PoolCeiling::CellWide, coverage);
-
-    let moved_key = rtdb_log::feed_key::at_birth(&[], moved.0);
-    let mut moved_key_end = moved_key.clone();
-    moved_key_end.push(0);
-    let covered_by_db = issue(Coverage::Database { id: *moved.0.as_bytes(), birth_key: moved_key.clone(), labels: LabelCoverage::All });
-    let covered_by_feed = issue(Coverage::KeyRanges { ranges: vec![KeyRange::bounded(moved_key, moved_key_end).unwrap()] });
-    let covered_by_cell = issue(Coverage::Cell);
-    let uncovered_by_db = issue(Coverage::Database { id: *other.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], other.0), labels: LabelCoverage::All });
-    let uncovered_by_feed = issue(Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![0xff; 16], vec![0xff; 17]).unwrap()] });
-
-    let totals_query = |db| TotalsQuery {
-        database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
-        expected_head_version: std::num::NonZeroU64::new(expected_version),
-    };
-    let footprint = configured.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
-    assert_eq!(footprint[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
-    let totals = configured.table_storage_totals(vec![totals_query(moved)]).await.into_parts().0;
-    assert_eq!(totals[0].outcome, Some(proto::table_storage_totals_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
-    let moved_id = DatabaseId(moved.0.into_bytes());
-
-    // A child without an Attach route still belongs to the preparation pool.
-    // Discovery checks the exact source, the parent's read grant and the ceiling.
-    let child = Db(Uuid::from_u128(105));
-    let cut = rtdb_value::coord::TerminalCut { position: 7, time_micros: Some(19) };
-    let outside = Db(Uuid::from_u128(106));
-    for (db, pool) in [(child, source_pool.clone()), (outside, dest_pool.clone())] {
-        fixture.registers.control_records().create_named(&cell, db, &NamedRecord {
-            fork_source: Some(rtdb_cell_registers::records::ForkSource { parent: moved, cut }),
-            fork_reservation_pool: Some(pool), feed_key: vec![9],
-            ..NamedRecord::at_birth(None, None)
-        }).await.unwrap();
-    }
-    let reservation = |child: Db, position, key: u8| crate::protocol::decode::cell::DecodedRoute::try_from(proto::RouteRequest {
-        database_id: Bytes::copy_from_slice(moved.0.as_bytes()),
-        fork_reservation: Some(proto::ForkReservationQuery {
-            child_database_id: Bytes::copy_from_slice(child.0.as_bytes()), feed_key: vec![key].into(),
-            parent_cut: Some(proto::Cut {
-                database_id: Bytes::copy_from_slice(moved.0.as_bytes()), position: Some(position), time_micros: cut.time_micros,
-            }),
-        }),
-    }).unwrap();
-    let directory = route.bind(Arc::clone(&covered_by_db), None);
-    assert!(matches!(directory.route(reservation(child, 7, 9)).await,
-        Ok(proto::route_reply::Outcome::ForkReservation(found)) if found.pool == "pool"));
-    for wrong in [reservation(child, 8, 9), reservation(child, 7, 10)] {
-        assert!(matches!(directory.route(wrong).await, Ok(proto::route_reply::Outcome::Route(found)) if found.pool == "dest"));
-    }
-    let uncovered = route.bind(Arc::clone(&uncovered_by_db), None);
-    assert!(matches!(uncovered.route(reservation(child, 7, 9)).await, Err(Reason::Unauthorized(_))));
-    assert_eq!(configured.retained_floor(moved_id).await.err(), Some(Reason::Unauthorized(Default::default())));
-    assert_eq!(configured.restorable_floors(moved_id).await.err(), Some(Reason::Unauthorized(Default::default())));
-
-    for principal in [&covered_by_db, &covered_by_feed, &covered_by_cell] {
-        let backend = route.bind(Arc::clone(principal), None);
-        let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
-        assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_moved_refusal.clone())));
-        let totals = backend.table_storage_totals(vec![totals_query(moved)]).await.into_parts().0;
-        assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(expected_moved_refusal.clone())));
-    }
-    let outside_audience = proto::Refusal::new(
-        Reason::Unauthorized(proto::refusal::Unauthorized { outside_footprint_audience: true, ..Default::default() }),
-        crate::protocol::RefusalEffect::NotApplied,
-    );
-    for principal in [&uncovered_by_db, &uncovered_by_feed] {
-        let backend = route.bind(Arc::clone(principal), None);
-        let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
-        assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_audience.clone())));
-        let totals = backend.table_storage_totals(vec![totals_query(moved)]).await.into_parts().0;
-        assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(outside_audience.clone())));
-    }
-    // A chain of one pool that may read the database learns that a wider ceiling helps, and not where the database is.
-    let outside_ceiling = Reason::Unauthorized(proto::refusal::Unauthorized { outside_pool_ceiling: true, ..Default::default() });
-    let here = PoolCeiling::only(rtdb_domain::names::PoolName::try_from("pool".to_owned()).unwrap());
-    let one_pool = route.bind(issue_within(here, Coverage::Cell), None);
-    assert_eq!(one_pool.database_route(moved_id).await.err(), Some(outside_ceiling.clone()));
-    assert_eq!(one_pool.route(reservation(outside, 7, 9)).await.err(), Some(outside_ceiling.clone()));
-    let outside_ceiling = proto::Refusal::new(outside_ceiling, crate::protocol::RefusalEffect::NotApplied);
-    let fp = one_pool.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
-    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_ceiling.clone())));
-    let totals = one_pool.table_storage_totals(vec![totals_query(moved)]).await.into_parts().0;
-    assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(outside_ceiling)));
-    // A credential covering a database born in another pool is sent to the route's pool and generation; one that does
-    // not cover it learns nothing.
-    let born_moved_refusal = proto::Refusal::new(
-        Reason::Moved(proto::refusal::Moved { pool: "dest".into(), route_generation: rtdb_cell_registers::records::RouteGeneration::FIRST.0 }),
-        crate::protocol::RefusalEffect::NotApplied,
-    );
-    let cell_backend = route.bind(covered_by_cell, None);
-    let fp = cell_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.into_parts().0;
-    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(born_moved_refusal.clone())));
-    let totals = cell_backend.table_storage_totals(vec![totals_query(born_in_dest)]).await.into_parts().0;
-    assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(born_moved_refusal)));
-    let uncovered_backend = route.bind(uncovered_by_db, None);
-    let fp = uncovered_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.into_parts().0;
-    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_audience.clone())));
-    let totals = uncovered_backend.table_storage_totals(vec![totals_query(born_in_dest)]).await.into_parts().0;
-    assert_eq!(totals[0].outcome, Some(TotalsOutcome::Refusal(outside_audience)));
-}
-
-#[tokio::test]
 async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_root_of_the_chain() {
     use proto::{table_storage_totals_entry::Outcome as TotalsOutcome, retained_footprint_entry::Outcome as FootprintOutcome};
     use rtdb_history::attachment::tenant_access::TenantAccess;
-    use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
+    use rtdb_domain::{names::CellName, tenant::{PrincipalIdentity, DatabaseAudience}};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
     let outside = Reason::Unauthorized(proto::refusal::Unauthorized { outside_footprint_audience: true, ..Default::default() });
     let refusal = proto::Refusal::new(outside.clone(), crate::protocol::RefusalEffect::NotApplied);
-    let of = |key: u8| Some(TenantAccess::restricted(TenantSelectors::try_from(BTreeSet::from([TenantSelector::CapabilityKey {
+    let of = |key: u8| Some(TenantAccess::restricted(DatabaseAudience::try_from(BTreeSet::from([PrincipalIdentity::CapabilityKey {
         cell: CellName::try_from("cell".to_owned()).unwrap(), key_digest: [key; 32],
     }])).unwrap(), Default::default()));
     for assigned in [false, true] {

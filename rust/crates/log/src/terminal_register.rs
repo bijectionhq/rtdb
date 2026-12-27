@@ -32,13 +32,6 @@ pub fn fixture_decisions(store: &RegisterStore) -> RemovableRegister<ScopedTermi
     store.removable(rtdb_store::removable_family!(TERMINAL))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TerminalSource {
-    pub database: Db,
-    pub cut: TerminalCut,
-}
-
 /// One `seal_terminal` request, as the decision it asks for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,7 +46,6 @@ pub struct TerminalDecision {
 #[serde(deny_unknown_fields)]
 pub enum TerminalCause {
     Successor(Db),
-    Split { children: Vec<(Db, [u8; 32])>, source: Option<TerminalSource> },
 }
 
 impl TerminalDecision {
@@ -65,7 +57,6 @@ impl TerminalDecision {
     pub fn memo(&self) -> Option<TerminalMemo> {
         let next = match &self.cause {
             TerminalCause::Successor(db) => Some(db.0),
-            TerminalCause::Split { .. } => None,
         };
         step::memo_parts(next, self.capture_digest).map(|(successor, capture_digest)| TerminalMemo { successor, capture_digest })
     }
@@ -78,9 +69,6 @@ impl TerminalDecision {
         match (&self.cause, end) {
             (TerminalCause::Successor(_), HeadEnd::Decided(memo)) =>
                 cut.through.0 == self.expected.position && self.memo() == Some(memo),
-            (TerminalCause::Split { children, .. }, HeadEnd::Split { children: ended }) =>
-                ended.len() == children.len() && ended.iter().zip(children).all(|(child, (asked, asked_digest))|
-                    child.successor.db == asked.0 && child.filter == *asked_digest),
             _ => false,
         }
     }
@@ -215,32 +203,6 @@ mod tests {
             "rtdb.directory/format-unsupported");
     }
 
-    #[test]
-    fn the_terminal_register_refuses_the_plain_split_filter_format() {
-        let old = serde_json::json!({"format": 3, "value": {
-            "pool": "p", "name": "orders",
-            "record": {"Sealed": {
-                "cause": {"Split": {"children": [[uuid::Uuid::from_u128(2), {"Prefix": [97]}]]}},
-                "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
-            }},
-        }}).to_string();
-        assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
-            "rtdb.directory/format-unsupported");
-    }
-
-    #[test]
-    fn the_terminal_register_refuses_format_four_without_a_split_source() {
-        let old = serde_json::json!({"format": 4, "value": {
-            "pool": "p", "name": "orders",
-            "record": {"Sealed": {
-                "cause": {"Split": {"children": [[uuid::Uuid::from_u128(2), vec![5; 32]]]}},
-                "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
-            }},
-        }}).to_string();
-        assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
-            "rtdb.directory/format-unsupported");
-    }
-
     fn decision(successor: u128) -> TerminalDecision {
         TerminalDecision::successor(Db(uuid::Uuid::from_u128(successor)), TerminalCut { position: 4, time_micros: Some(40) }, [7; 32])
     }
@@ -256,36 +218,6 @@ mod tests {
         }}).to_string();
         assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
-    }
-
-    #[test]
-    fn only_a_successor_ends_at_the_position_that_its_order_expects() {
-        use crate::ended::fixtures::{closed_at, lost, split_at};
-
-        let successor = decision(2);
-        let memo = successor.memo().unwrap().encode();
-        assert!(successor.matches_head(&closed_at(4, memo.bytes())));
-        assert!(!successor.matches_head(&closed_at(5, memo.bytes())));
-        assert!(!decision(3).matches_head(&closed_at(4, memo.bytes())));
-        assert!(!successor.matches_head(&closed_at(4, b"")), "a drop is no decision");
-
-        let split = |children: &[(u128, [u8; 32])]| TerminalDecision {
-            cause: TerminalCause::Split {
-                children: children.iter().map(|(db, digest)| (Db(uuid::Uuid::from_u128(*db)), *digest)).collect(), source: None,
-            },
-            ..decision(1)
-        };
-        let named = [(2, [5; 32]), (3, [6; 32])];
-        assert!(split(&named).matches_head(&split_at(4, &named)));
-        assert!(split(&named).matches_head(&split_at(9, &named)), "the parent parked past the version its children fork");
-        for other in [[(2, [5; 32]), (3, [5; 32])], [(2, [5; 32]), (4, [6; 32])]] {
-            assert!(!split(&other).matches_head(&split_at(4, &named)));
-        }
-        assert!(!successor.matches_head(&split_at(4, &named)));
-        assert!(!successor.matches_head(&lost(Some(2))));
-        let mut damaged = split_at(4, &named);
-        damaged.annex = bytes::Bytes::new();
-        assert!(!split(&named).matches_head(&damaged));
     }
 
     #[test]
@@ -307,16 +239,6 @@ mod tests {
             TerminalRecord::Refused { decision: decision(1), refusal: TerminalRefusal::HeadMoved { position: 5 } },
             TerminalRecord::Sealed(decision(1)),
             TerminalRecord::Dropped(decision(1)),
-            TerminalRecord::Sealed(TerminalDecision {
-                cause: TerminalCause::Split {
-                    children: vec![(Db(uuid::Uuid::from_u128(2)), [5; 32])],
-                    source: Some(TerminalSource {
-                        database: Db(uuid::Uuid::from_u128(3)),
-                        cut: TerminalCut { position: 2, time_micros: Some(20) },
-                    }),
-                },
-                ..decision(1)
-            }),
         ] {
             let scoped = ScopedTerminalRecord { pool: Pool::new("p"), name: "orders".into(), record, retain_until: None };
             let bytes = encode_envelope(TERMINAL_REGISTER_FORMAT, &scoped).unwrap();

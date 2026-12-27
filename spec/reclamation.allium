@@ -219,7 +219,6 @@ value DisposalSweepCheck {
     tombstone_observed: Boolean
     stored_coverage_known: Boolean
     ending_skips_coverage: Boolean
-    has_fork_staging_writers: Boolean
     has_lineage_holds: Boolean
     roots_cleared: Boolean
     -- All owned object and claim, progress and ledger prefixes are empty, including unsettled admissions.
@@ -914,7 +913,6 @@ rule CollectUnreachableObjects {
     -- A deleted checkpoint cannot be reconstructed by taking the highest stored object.
     -- A changed checkpoint invalidates a prior root-object ranking before deletion.
     -- Generation certification, the checked recovery basis, witnessed holds and the signed archive floor remain independent obligations.
-    -- Ordinary retirement waits for fork staging writers to drain and defers claimed candidates to upload collection.
     -- Earlier owner roots stall retirement and equal or later owner roots participate in the ordinary membership probe.
     -- The parked audit observes physical bytes once per distinct ordinary retired or claimed key, excluding same-record additions from retirement.
     -- More than 256 candidates, overflow or unreadable size leaves the total unknown.
@@ -991,7 +989,7 @@ rule CollectUnreachableObjects {
     -- Before a checkpoint dependency, root descriptor or erase closure can ship, its admission register names the exact recovery bucket.
     -- Multiple readers and roots share that physical obligation.
     -- A failed or unanswered transfer leaves the same destination in the open and closed register.
-    -- Each unsealed root create, including a fork-staged publication, reserves a send on the transfer gate before provider work.
+    -- Each unsealed root create, reserves a send on the transfer gate before provider work.
     -- A strict create sends once and compares occupied bytes without replaying an unknown attempt.
     -- Interrupted or unknown sends of a ledger or progress unit block its close through reopen and independent retries.
     -- Rank, orphan, final and disposed sweeps sample the gate before rechecking protections.
@@ -1220,7 +1218,7 @@ rule DestroyDisposedGenerationSeries {
     -- The retry requires stored coverage or the checked exemption and names the parent without retiring roots again.
     -- The sweeper reads the individual names afresh before deletion.
     -- The sweep must clear its stored roots, upload claims, owned objects, progress records, and erase ledger.
-    -- The collector also checks stored generation coverage, fork staging writers, and lineage holds before destruction.
+    -- The collector also checks stored generation coverage, and lineage holds before destruction.
     -- Before admission a Drop that ended from Hot over a held batch requires the published winning Drop record and checked End.
     -- A discarded fork publishes no Drop record, so its selected End alone admits the walk.
     -- A Drop from Hot over an empty last segment has no batch to walk and requires stored coverage through its End.
@@ -1273,7 +1271,6 @@ rule DestroyDisposedGenerationSeries {
     -- After every drain visit, including a failed visit, reread the identified attempt before processing discard or closing its edge.
     -- Only logical closure permits that work and only Finished permits subsequent conditional deletion of that observed write.
     -- Absence ends this invitation without certifying a payment or authorizing another transfer.
-    -- A repeated inventory cursor keeps fork staging pending and cannot establish the absence of writers.
     -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.
     -- An unreadable key home supplies no new observation and cannot erase a previous live observation.
     -- Collection follows page successors and samples recorded names from the key home's primary alone, since the secondary can lack a successor whose patch is live.
@@ -1298,14 +1295,12 @@ rule DestroyDisposedGenerationSeries {
     -- Collection conditionally replaces that exact revision with a seed-free retirement marker, or creates the marker only at an absent ring with no recorded seal.
     -- A concurrent registration or creation invalidates the decision and retains the claims for a new pass.
     -- A marker blocks all opening and publication and survives a crash until the key home settles its permanent tombstone in both regions.
-    -- A fork-staging refusal keeps its original anomaly and outcome, and immutable length and ordinal mismatches are decided immutable conflicts.
     -- An erase ledger's closure publication covers its entry and page units through the same transition before the ledger advances its masking mark (`UnitStore::publish_erase_closure`): one rule names a unit on the keyring its seal names, refusing a retired keyring or an ordinal that already names another object.
     -- A publication keyring names only units it sealed: an adopting publication leaves the adopted unit to its original keyring, so the adopter's keyring is retired once its own units are gone, while the original keyring stays live as long as the adopted unit is stored.
     when: GenerationSeriesDestroyed(state, check)
     requires: state.disposed and state.live_pins.is_empty and state.active_fork_edges.is_empty
         and check.tombstone_observed
         and (check.stored_coverage_known or check.ending_skips_coverage)
-        and not check.has_fork_staging_writers
         and not check.has_lineage_holds
         and check.roots_cleared
         and check.inventory_empty

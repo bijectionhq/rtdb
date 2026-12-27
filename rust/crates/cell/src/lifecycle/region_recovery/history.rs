@@ -19,7 +19,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_cell_registers::records::{ControlRecords, NamedRecord, Pool, PoolReference};
-use rtdb_history::lineage::LineagePolicy;
 use rtdb_identity::NodeIdentity;
 use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_recovery_proof::{
@@ -99,7 +98,7 @@ impl BornReplacement {
     pub(super) fn named(&self, replacement: Uuid) -> NamedRecord {
         NamedRecord {
             feed_key: replacement.as_bytes().to_vec(),
-            custody: self.custody, lineage_policy: LineagePolicy::Mutable, birth_access: self.access.clone(), succeeds: Some(Db(self.source)),
+            custody: self.custody, birth_access: self.access.clone(), succeeds: Some(Db(self.source)),
             audience_seed: Some(self.audience_seed),
             ..NamedRecord::at_birth(None, Some(self.statement))
         }

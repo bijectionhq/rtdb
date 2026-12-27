@@ -6,7 +6,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admin_step;
 mod messages;
-pub mod assignment;
 
 use std::{future::Future, sync::Arc, time::Duration};
 
@@ -160,8 +159,6 @@ pub struct RestoreDatabase {
     pub to: Standing,
     /// The head that the caller judged. A database that committed since is left as it is. `None` undoes every later commit.
     pub expected_head: Option<Standing>,
-    /// Keeps the undone head as a fork under this name. `None` discards it.
-    pub keep_undone_as: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -169,7 +166,6 @@ pub struct Restored {
     pub serving: Serving,
     /// `None` for a restore to the head, which undoes nothing.
     pub rewind: Option<Rewind>,
-    pub kept: Option<DatabaseId>,
 }
 
 /// What a restore undid. Feeds that cross it are told of it.
@@ -212,9 +208,6 @@ pub struct DeleteDatabase {
     pub writer_epoch: u64,
     /// Gives up the owner counters that the database still owes. The order is refused without it while one is owed.
     pub owed_counters_abandoned: bool,
-    /// Also ends every database that was forked from this one, their forks included, under the same statement.
-    /// Each fork gives up the owner counters that it owes. One write decides about the whole tree.
-    pub cascade_forks: bool,
 }
 
 /// RTDB's record of the end of a database. It is not a signature.

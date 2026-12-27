@@ -11,7 +11,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_cell::lifecycle::fork_list_step::ForkGrowth;
 
 /// How a database stands that has not ended.
 #[derive(Clone, Copy)]
@@ -106,28 +105,3 @@ pub(super) fn scope_answer(asked: u64, current: u64, retired_through: u64, stand
     }
 }
 
-/// What a page of forks says of forks that it does not name.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum MoreForks {
-    Never,
-    /// None while the suspension of the receipt stands.
-    WhileSuspended,
-    Open,
-}
-
-/// `receipt` is whether the page has the receipt of the suspension that it was asked for. Without one the caller could not
-/// tell which suspension keeps the list complete, so the page says that a fork can begin.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Never == (growth is Never),
-        out is WhileSuspended == (growth is Paused && receipt),
-))]
-pub(super) fn more_forks(growth: ForkGrowth, receipt: bool) -> MoreForks {
-    match growth {
-        ForkGrowth::Never => MoreForks::Never,
-        ForkGrowth::Paused => if receipt { MoreForks::WhileSuspended } else { MoreForks::Open },
-        ForkGrowth::Open => MoreForks::Open,
-    }
-}

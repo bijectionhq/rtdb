@@ -1,393 +1,12 @@
 use rtdb_cell_registers::standing::ReceiptKey;
 use rtdb_value::error::{BusyKind, Kind, OutcomeEffect, Retry};
-use rtdb_domain::tenant::TenantSelectors;
+use rtdb_domain::tenant::DatabaseAudience;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use uuid::Uuid;
 const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
-
-#[tokio::test]
-async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_without_its_client() {
-    struct ForkDispatcher {
-        records: ControlRecords,
-        cell: Cell,
-        source: Pool,
-        destination: Pool,
-        calls: parking_lot::Mutex<Vec<&'static str>>,
-        stopped: std::sync::atomic::AtomicBool,
-    }
-
-    #[async_trait]
-    impl ActDispatcher for ForkDispatcher {
-        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-            panic!("unexpected read {read:?}");
-        }
-
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
-            let db = act.db().unwrap();
-            if !matches!(&act, LifecycleAct::MarkMoved { .. }) {
-                if !matches!(&act, LifecycleAct::Attach { .. }) { assert!(self.records.read_route(&self.cell, db).await?.is_none()); }
-                assert_eq!(self.records.birth_pool(&self.cell, db).await?.as_ref(), Some(&self.destination));
-            }
-            match act {
-                LifecycleAct::MovePool { to_pool, .. } => {
-                    assert_eq!(pool, &self.source);
-                    assert_eq!(to_pool, self.destination);
-                    self.calls.lock().push("seal source");
-                    Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 8 })
-                }
-                LifecycleAct::Adopt { name: None, from_pool, .. } => {
-                    assert_eq!(from_pool, self.source);
-                    assert_eq!(pool, &self.destination);
-                    self.calls.lock().push("adopt destination");
-                    Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 8 })
-                }
-                LifecycleAct::Attach { name: None, .. } => {
-                    assert_eq!(pool, &self.destination);
-                    self.calls.lock().push("publish");
-                    self.records.publish_unnamed_route(&self.cell, pool, db).await?;
-                    Ok(LifecycleOutcome::Created {
-                        database: db, writer_epoch: 2, pool: pool.clone(), birth_bytes: Vec::new(),
-                    })
-                }
-                LifecycleAct::MarkMoved { name: None, to_pool, .. } => {
-                    assert_eq!(pool, &self.source);
-                    assert_eq!(to_pool, self.destination);
-                    assert_eq!(self.records.read_route(&self.cell, db).await?.unwrap().value.pool, self.destination);
-                    if !self.stopped.swap(true, Ordering::SeqCst) {
-                        self.calls.lock().push("the client stops");
-                        return Err(Anomaly::from_code(UNAVAILABLE, "the control process stopped before the mark"));
-                    }
-                    self.calls.lock().push("retire source dues");
-                    Ok(LifecycleOutcome::MoveMarked { database: db, to_pool })
-                }
-                other => panic!("unexpected act {other:?}"),
-            }
-        }
-        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
-        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
-    }
-
-    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    let cell = Cell::new("c1");
-    let (source, destination) = (Pool::new("source"), Pool::new("destination"));
-    let class = rtdb_cell_registers::pool_class::PoolClass::parse("data").unwrap();
-    let domain = rtdb_identity::issuer_records::StorageBinding::in_memory("one");
-    for pool in [&source, &destination] {
-        records.bind_pool_domain(pool, &domain).await.unwrap();
-        records.bind_pool_class(pool, &class).await.unwrap();
-    }
-    let child = Db(Uuid::from_u128(2));
-    let birth_bytes = vec![2, 4, 6];
-    let owner = ReceiptKey { issued_at_millis: 1_000, principal: "admin".into(), key: "prepare".into() };
-    records.begin_receipt(&source, &owner, &ReceiptRecord {
-        request_fingerprint: [0; 32],
-        planned: Some(child),
-        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
-        outcome: Some(LifecycleOutcome::Forked {
-            child, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: source.clone(), birth_bytes: birth_bytes.clone(),
-        }),
-        issued_at_millis: owner.issued_at_millis,
-    }).await.unwrap().unwrap();
-    let dispatcher = Arc::new(ForkDispatcher {
-        records: records.clone(), cell: cell.clone(), source: source.clone(), destination: destination.clone(),
-        calls: parking_lot::Mutex::default(), stopped: std::sync::atomic::AtomicBool::new(false),
-    });
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let caller = CallerScope::Control { principal: owner.principal.clone() };
-    let parent = Db(Uuid::from_u128(1));
-    records.create_named(&cell, parent, &rtdb_cell_registers::records::NamedRecord {
-        birth_access: Some(TenantAccess::Open),
-        ..rtdb_cell_registers::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
-    }).await.unwrap();
-    let admin = TenantAccess::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap();
-    records.create_named(&cell, child, &rtdb_cell_registers::records::NamedRecord {
-        fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
-        fork_reservation_pool: Some(source.clone()),
-        preparation: Some(rtdb_cell_registers::records::ForkPreparation { retry_digest: [1; 32], reservation: [3; 32], filtered: false, audience: admin.audience().digest() }),
-        ..rtdb_cell_registers::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
-    }).await.unwrap();
-    let request = LifecycleRequest::Attach {
-        source: ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }, feed_key: Vec::new(),
-        child, name: None, pool: source.clone(), placement: destination.clone(), reservation_receipt: owner.clone(),
-        audience: rtdb_domain::tenant::TenantSelectors::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(), ceilings: Default::default(),
-    };
-    let retry = ReceiptKey { key: "attach".into(), ..owner };
-    assert_eq!(desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap_err().code, UNAVAILABLE);
-    let open = records.open_attaches_page(&source, None).await.unwrap().attaching;
-    assert_eq!(open.iter().map(|(db, claim)| (*db, &claim.placement)).collect::<Vec<_>>(), [(child, &destination)]);
-    let budget = DispatchBudget::standard(&rtdb_effects::system::monotonic());
-    let AttachEnd::Published(recovered) = desk.complete_attach(&source, child, &budget).await.unwrap() else { panic!("the attach goes on") };
-    assert!(records.open_attaches_page(&source, None).await.unwrap().attaching.is_empty());
-    let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();
-    assert_eq!(outcome, recovered, "a client that comes back reads what the recovery finished");
-    assert_eq!(outcome, LifecycleOutcome::Created { database: child, writer_epoch: 2, pool: destination.clone(), birth_bytes });
-    assert_eq!(desk.admit(&caller, &retry, 1_002, request.clone()).await.unwrap(), outcome);
-    let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
-    assert_eq!((route.pool, route.generation), (destination, RouteGeneration::FIRST));
-
-    records.end_fork_attach(&cell, &source, child).await.unwrap();
-    for now in [0, rtdb_cell_registers::records::ENDED_ATTACH_KEPT_MILLIS] {
-        records.forget_ended_attach(&cell, &source, child, now).await.unwrap();
-    }
-    crate::lifecycle::seed_receipt_watermark(&records, &source, retry.issued_at_millis).await.unwrap();
-    let attach = ReceiptKey { issued_at_millis: 1_003, key: "recover-attach".into(), ..retry };
-    assert_indeterminate_expiry(&desk.admit(&caller, &attach, 1_003, request).await.unwrap_err());
-    assert_eq!(*dispatcher.calls.lock(), [
-        "seal source", "adopt destination", "publish", "the client stops", "publish", "retire source dues",
-    ]);
-}
-
-/// What the source does when the head of a prepared fork is asked to move.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ForkSourceDoes { Moves, EndsFork, Refuses }
-
-/// The nodes of a prepared fork's two pools.
-struct ForkNodes {
-    records: ControlRecords,
-    cell: Cell,
-    source_does: ForkSourceDoes,
-}
-
-#[async_trait]
-impl ActDispatcher for ForkNodes {
-    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-        panic!("unexpected read {read:?}");
-    }
-
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
-        let db = act.db().unwrap();
-        match act {
-            LifecycleAct::MovePool { .. } if self.source_does == ForkSourceDoes::Refuses =>
-                Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "the source has no room")),
-            LifecycleAct::MovePool { .. } if self.source_does == ForkSourceDoes::EndsFork => {
-                self.records.end_fork_attach(&self.cell, pool, db).await?;
-                // Another process that carries the same attach reserved for it before it read the end.
-                self.records.reserve_birth_pool(&self.cell, &Pool::new("destination"), db).await?;
-                Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_CONFLICT, "the fork ended"))
-            }
-            LifecycleAct::MovePool { to_pool, .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 8 }),
-            LifecycleAct::Adopt { .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 8 }),
-            LifecycleAct::Attach { name: Some(name), .. } => {
-                self.records.bind_name(&self.cell, pool, name.as_str(), db, rtdb_cell_registers::records::RouteClaim::Claim).await?;
-                Ok(LifecycleOutcome::Created { database: db, writer_epoch: 2, pool: pool.clone(), birth_bytes: Vec::new() })
-            }
-            LifecycleAct::MarkMoved { to_pool, .. } => Ok(LifecycleOutcome::MoveMarked { database: db, to_pool }),
-            other => panic!("unexpected act {other:?}"),
-        }
-    }
-    async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
-    async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
-}
-
-/// A desk with a fork of `db 1` that is prepared in `source`, and the attach of it under a name.
-async fn prepared_fork(source_does: ForkSourceDoes) -> (LifecycleDesk, ControlRecords, impl Fn(&str) -> LifecycleRequest) {
-    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    let cell = Cell::new("c1");
-    let (source, destination) = (Pool::new("source"), Pool::new("destination"));
-    let class = rtdb_cell_registers::pool_class::PoolClass::parse("data").unwrap();
-    let domain = rtdb_identity::issuer_records::StorageBinding::in_memory("one");
-    for pool in [&source, &destination] {
-        records.bind_pool_domain(pool, &domain).await.unwrap();
-        records.bind_pool_class(pool, &class).await.unwrap();
-    }
-    let (parent, child) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
-    let owner = ReceiptKey { issued_at_millis: 1_000, principal: "admin".into(), key: "prepare".into() };
-    records.begin_receipt(&source, &owner, &ReceiptRecord {
-        request_fingerprint: [0; 32],
-        planned: Some(child),
-        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
-        outcome: Some(LifecycleOutcome::Forked { child, parent, writer_epoch: 1, pool: source.clone(), birth_bytes: Vec::new() }),
-        issued_at_millis: owner.issued_at_millis,
-    }).await.unwrap().unwrap();
-    let statement = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
-    records.create_named(&cell, parent, &rtdb_cell_registers::records::NamedRecord {
-        birth_access: Some(TenantAccess::Open),
-        ..rtdb_cell_registers::records::NamedRecord::new("parent", statement)
-    }).await.unwrap();
-    let account = rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]);
-    let admin = TenantAccess::for_local("c1".to_owned().try_into().unwrap(), "admin", account).unwrap();
-    records.create_named(&cell, child, &rtdb_cell_registers::records::NamedRecord {
-        fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
-        fork_reservation_pool: Some(source.clone()),
-        preparation: Some(rtdb_cell_registers::records::ForkPreparation { retry_digest: [1; 32], reservation: [3; 32], filtered: false, audience: admin.audience().digest() }),
-        ..rtdb_cell_registers::records::NamedRecord::new("child", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
-    }).await.unwrap();
-    let nodes = Arc::new(ForkNodes { records: records.clone(), cell: cell.clone(), source_does });
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), HistoryPolicy::default(), 30_000,
-        nodes, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let attach = move |name: &str| LifecycleRequest::Attach {
-        source: ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }, feed_key: Vec::new(),
-        child, name: Some(DatabaseName::parse(name).unwrap()), pool: source.clone(), placement: destination.clone(),
-        reservation_receipt: owner.clone(),
-        audience: rtdb_domain::tenant::TenantSelectors::for_local(
-            "c1".to_owned().try_into().unwrap(), "admin", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
-        ).unwrap(),
-        ceilings: Default::default(),
-    };
-    (desk, records, attach)
-}
-
-/// The control process makes one receipt key from the fork's reservation, so every attach of the fork comes under it.
-fn attach_order() -> (CallerScope, ReceiptKey) {
-    (CallerScope::Control { principal: "admin".into() },
-     ReceiptKey { issued_at_millis: 1_000, principal: "admin".into(), key: "attach-prepare".into() })
-}
-
-#[tokio::test]
-async fn a_fork_whose_name_was_taken_attaches_under_another_one_with_the_same_reservation() {
-    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
-    let (caller, order) = attach_order();
-    records.reserve_create_name(desk.cell(), &Pool::new("destination"), "taken", Db(Uuid::from_u128(9))).await.unwrap();
-    for first in [true, false] {
-        let refused = desk.admit(&caller, &order, 1_001, attach("taken")).await.unwrap_err();
-        assert_eq!((refused.code.clone(), refused.effect(), refused.is_without_effect()),
-            (rtdb_cell_registers::errors::NAME_TAKEN, OutcomeEffect::NotApplied, first), "the claim went with the name");
-    }
-    let created = desk.admit(&caller, &order, 1_002, attach("free")).await.unwrap();
-    assert!(matches!(&created, LifecycleOutcome::Created { pool, .. } if *pool == Pool::new("destination")));
-    assert_eq!(desk.admit(&caller, &order, 1_003, attach("free")).await.unwrap(), created);
-    assert_eq!(desk.admit(&caller, &order, 1_004, attach("other")).await.unwrap_err().code, rtdb_cell_registers::errors::RETRY_CONFLICT);
-}
-
-/// (Unrun.) The claim stands and Control goes on with it, so the first caller may not hear that nothing was recorded.
-#[tokio::test]
-async fn an_attach_that_fails_behind_its_claim_is_open_and_one_without_a_claim_is_not() {
-    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Refuses).await;
-    let (caller, order) = attach_order();
-    let source = Pool::new("source");
-    let refused = desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err();
-    assert_eq!((refused.effect(), refused.is_without_effect()), (OutcomeEffect::MayHaveApplied, false));
-    assert_eq!(records.open_attaches_page(&source, None).await.unwrap().attaching.len(), 1);
-
-    // The receipt went and the process stopped. The claim says that the attach goes on.
-    let key = records.receipt_key(&source, &order).unwrap();
-    let receipt = records.receipts().read(&key).await.unwrap().unwrap().value;
-    records.delete_unfinished_receipt(&source, &order, receipt.request_fingerprint).await.unwrap();
-    assert!(!desk.admit(&caller, &order, 1_002, attach("fork")).await.unwrap_err().is_without_effect());
-}
-
-/// (Unrun.) The order is done when its receipt turns out to be another request's.
-#[tokio::test]
-async fn an_order_that_is_done_is_never_told_as_not_applied() {
-    use super::admission::ReceiptClaim;
-
-    let pool = Pool::new("p1");
-    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "caller".into(), key: "done".into() };
-    let refused = desk.with_receipt(&pool, &key, 1_000, [7; 32], ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |_, _| async {
-        records.delete_unfinished_receipt(&pool, &key, [7; 32]).await?;
-        records.begin_receipt(&pool, &key, &ReceiptRecord {
-            request_fingerprint: [8; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
-            outcome: None, issued_at_millis: key.issued_at_millis,
-        }).await?.unwrap();
-        Ok(LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_registers::records::RoutePosition(1) })
-    }).await.unwrap_err();
-    assert_eq!((refused.code.clone(), refused.effect(), refused.is_without_effect()),
-        (rtdb_cell_registers::errors::RETRY_CONFLICT, OutcomeEffect::MayHaveApplied, false));
-}
-
-/// (Unrun.) Two sends of one order run at once. The first is refused for certain, but the second may do it.
-#[tokio::test]
-async fn an_attempt_speaks_for_its_key_only_while_it_is_alone() {
-    use super::admission::ReceiptClaim;
-
-    let pool = Pool::new("p1");
-    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let busy = || Err(Anomaly::from_code(rtdb_cell_registers::errors::RETRY_CONFLICT, "refused before any write"));
-    for (name, beside) in [("alone", false), ("beside", true)] {
-        let key = ReceiptKey { issued_at_millis: 1_000, principal: "caller".into(), key: name.into() };
-        let refused = desk.with_receipt(&pool, &key, 1_000, [7; 32], ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |_, _| async {
-            if beside {
-                let second = desk.with_receipt(&pool, &key, 1_000, [7; 32], ReceiptHome::Pool, ReceiptClaim::Ordinary(None),
-                    |_, _| async { busy() }).await.unwrap_err();
-                assert!(!second.is_without_effect());
-            }
-            busy()
-        }).await.unwrap_err();
-        assert_eq!(refused.is_without_effect(), !beside, "{name}");
-    }
-}
-
-#[tokio::test]
-async fn an_attach_whose_fork_ended_leaves_no_reservation() {
-    let (desk, records, attach) = prepared_fork(ForkSourceDoes::EndsFork).await;
-    let (caller, order) = attach_order();
-    let child = Db(Uuid::from_u128(2));
-    for _ in 0..2 {
-        let refused = desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err();
-        assert_eq!((refused.code.clone(), refused.is_without_effect()), (rtdb_cell_registers::errors::FORK_DISCARD_SELECTED, false),
-            "the recovery can have published the fork before it ended");
-        assert!(records.birth_pool(desk.cell(), child).await.unwrap().is_none());
-    }
-    records.reserve_create_name(desk.cell(), &Pool::new("destination"), "fork", Db(Uuid::from_u128(9))).await.unwrap();
-}
-
-
-#[tokio::test]
-async fn an_attach_of_a_fork_that_expired_did_nothing_on_every_repeat() {
-    use rtdb_cell_registers::errors::{FORK_DISCARD_SELECTED, FORK_RESERVATION_MISSING};
-
-    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
-    let (caller, order) = attach_order();
-    let (source, child) = (Pool::new("source"), Db(Uuid::from_u128(2)));
-    records.reserve_create_name(desk.cell(), &Pool::new("destination"), "taken", Db(Uuid::from_u128(9))).await.unwrap();
-    desk.admit(&caller, &order, 1_001, attach("taken")).await.unwrap_err();
-    records.put_fork_disposition(&source, child, None, &ForkDisposition::Expired).await.unwrap();
-    for _ in 0..2 {
-        let refused = desk.admit(&caller, &order, 1_002, attach("taken")).await.unwrap_err();
-        assert_eq!((refused.code.clone(), refused.is_without_effect()), (FORK_DISCARD_SELECTED, true));
-    }
-
-    let unknown = ReceiptKey { key: "attach-unknown".into(), ..order };
-    let refused = desk.admit(&caller, &unknown, 1_003, under("unknown", attach("fork"))).await.unwrap_err();
-    assert_eq!(refused.code, FORK_RESERVATION_MISSING, "another reservation hears nothing of the end");
-}
-
-#[tokio::test]
-async fn an_attach_of_a_fork_that_is_not_prepared_waits_for_its_expiry_and_not_for_its_key() {
-    use rtdb_cell_registers::errors::{FORK_BIRTH_PENDING, FORK_DISCARD_SELECTED};
-
-    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
-    let (caller, order) = attach_order();
-    let (source, child) = (Pool::new("source"), Db(Uuid::from_u128(2)));
-    let reservation = ReceiptKey { key: "late".into(), ..order.clone() };
-    records.begin_receipt(&source, &reservation, &ReceiptRecord {
-        request_fingerprint: [0; 32], planned: Some(child), fork_expires_at: Some(9_000), drop_plan: None, loss_plan: None,
-        brought_by: None, ordered_again: false, outcome: None, issued_at_millis: reservation.issued_at_millis,
-    }).await.unwrap().unwrap();
-    let order = ReceiptKey { key: "attach-late".into(), ..order };
-    let ask = async || desk.admit(&caller, &order, 1_001, under("late", attach("fork"))).await.unwrap_err();
-
-    assert_eq!(ask().await.code, FORK_BIRTH_PENDING);
-    assert!(records.fork_disposition(&source, child).await.unwrap().is_none(), "nothing was claimed");
-    records.put_fork_disposition(&source, child, None, &ForkDisposition::Expired).await.unwrap();
-    let refused = ask().await;
-    assert_eq!((refused.code.clone(), refused.is_without_effect()), (FORK_DISCARD_SELECTED, true));
-}
-
-#[tokio::test]
-async fn an_attach_whose_forked_child_was_disposed_of_claims_nothing() {
-    let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
-    let (caller, order) = attach_order();
-    let child = Db(Uuid::from_u128(2));
-    records.forget_named(desk.cell(), child).await.unwrap();
-    assert_eq!(desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err().code, rtdb_cell_registers::errors::FORK_DISCARD_SELECTED);
-    assert!(records.fork_disposition(&Pool::new("source"), child).await.unwrap().is_none());
-}
-
-/// `request` under the reservation `key`.
-fn under(key: &str, mut request: LifecycleRequest) -> LifecycleRequest {
-    let LifecycleRequest::Attach { reservation_receipt, .. } = &mut request else { panic!("no attach") };
-    reservation_receipt.key = key.into();
-    request
-}
 
 struct CountingDispatcher(AtomicUsize);
 #[async_trait]
@@ -482,7 +101,7 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     let pool = Pool::new("p1");
     let name = DatabaseName::parse("genesis.cell.indexer").unwrap();
     let db = Db(Uuid::from_u128(12));
-    let database = GenesisDatabase { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_account("rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT), stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default() };
+    let database = GenesisDatabase { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_account("rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT), stale_work_bound_micros: None };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
@@ -529,13 +148,12 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
     let db = Db(Uuid::from_u128(12));
     let database = GenesisDatabase {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_account("alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])), stale_work_bound_micros: None, tenant_grants: None,
-        explicit_ceilings: Default::default(),
+        name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_account("alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])), stale_work_bound_micros: None,
     };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     records.create_named(&cell, db, &rtdb_cell_registers::records::NamedRecord {
-        birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::TenantSelectors::provision(
-            rtdb_domain::tenant::TenantSelector::Local {
+        birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::DatabaseAudience::provision(
+            rtdb_domain::tenant::PrincipalIdentity::Local {
                 realm: rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), subject: "bob".to_owned(),
                 incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
             }, None,
@@ -607,13 +225,13 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
     let request = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: Some(30), id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(12)),
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: Default::default(),
     };
     desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
@@ -649,13 +267,13 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
     let request = |provision: &Provisioned| LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Reserved(provision.clone()),
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
         planned: db,
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: Default::default(),
     };
     let key = |principal: &str, key: &str| ReceiptKey { issued_at_millis: 1_000, principal: principal.into(), key: key.into() };
@@ -700,13 +318,13 @@ async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_af
     let request = |name: &str| LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: true },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse(name).unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
         planned: db,
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: Default::default(),
     };
     let asked = async |principal: &str, key: &str, name: &str| {
@@ -790,13 +408,13 @@ async fn a_chosen_id_is_continued_by_its_caller_and_a_planned_one_by_nobody() {
     let request = |name: &str, planned: u128, id_chosen: bool| LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse(name).unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(planned)),
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: Default::default(),
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: key.into() };
@@ -837,13 +455,13 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     let req = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(7200)),
         planned: db,
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: Default::default(),
     };
 
@@ -860,32 +478,32 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     let conflict = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("billing").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(11)),
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: Default::default(),
     };
     assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
 
     // An explicit ceiling must name a capability key of the restricted audience, refused before dispatch.
-    let key_selector = |key_digest| rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: "c1".to_owned().try_into().unwrap(), key_digest };
-    let outside = rtdb_domain::tenant::ExplicitCeilings::try_from(vec![rtdb_domain::tenant::ExplicitCeiling {
+    let key_selector = |key_digest| rtdb_domain::tenant::PrincipalIdentity::CapabilityKey { cell: "c1".to_owned().try_into().unwrap(), key_digest };
+    let outside = rtdb_domain::tenant::KeyGrants::try_from(vec![rtdb_domain::tenant::KeyGrant {
         identity: key_selector([4; 32]), rights: rtdb_domain::tenant::ExtendedRights { erase: true, export: false },
     }]).unwrap();
     let outside_ceiling = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("erasable").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(12)),
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: outside,
     };
     let other_key = ReceiptKey { key: "req-ceiling".into(), ..key.clone() };
@@ -897,13 +515,13 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     let bad_window = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("big").unwrap(),
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(90_000)),
         planned: Db(Uuid::from_u128(12)),
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: Default::default(),
     };
     let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
@@ -970,13 +588,13 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
     let req = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
         planned: db,
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: Default::default(),
     };
 
@@ -1027,13 +645,13 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
     let req = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        audience: DatabaseAudience::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: pool.clone(),
         history_window: None,
         planned: Db(Uuid::from_u128(99)),
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+        custody: rtdb_history::disposal::Custody::Standalone, 
         ceilings: Default::default(),
     };
 
@@ -1168,7 +786,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         if start == Start::Selected {
             records.begin_receipt(&source, &key, &ReceiptRecord {
                 request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-                fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
+                drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
                 outcome: None, issued_at_millis: key.issued_at_millis,
             }).await.unwrap().unwrap();
             let reservation = records.reserve_route_move(
@@ -1243,7 +861,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     };
     records.begin_receipt(&source, &retry, &ReceiptRecord {
         request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
+        drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: None, issued_at_millis: retry.issued_at_millis,
     }).await.unwrap().unwrap();
     let winning_intent = Relocation::Balance(Uuid::from_u128(13));
@@ -1290,16 +908,15 @@ fn the_request_fingerprint_binds_every_field_that_changes_the_act() {
         parent: DatabaseName::parse("orders").unwrap(),
         parent_db: Db(Uuid::from_u128(1)),
         cut_position: rtdb_value::coord::Version(10),
-        filter: None,
         child: DatabaseName::parse("orders-copy").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(2)),
     };
-    let LifecycleRequest::Fork { parent, parent_db, filter, child, pool, history_window, planned, .. } = base.clone() else {
+    let LifecycleRequest::Fork { parent, parent_db, child, pool, history_window, planned, .. } = base.clone() else {
         unreachable!()
     };
-    let moved_cut = LifecycleRequest::Fork { custody_edep: None, parent, parent_db, cut_position: rtdb_value::coord::Version(11), filter, child, pool, history_window, planned };
+    let moved_cut = LifecycleRequest::Fork { custody_edep: None, parent, parent_db, cut_position: rtdb_value::coord::Version(11), child, pool, history_window, planned };
     assert_ne!(base.fingerprint().unwrap(), moved_cut.fingerprint().unwrap());
     assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
 }
@@ -1314,90 +931,6 @@ fn a_quarantine_acceptance_fingerprint_binds_the_held_seal_it_accepts() {
     };
     assert_ne!(accept(b"held-a").fingerprint().unwrap(), accept(b"held-b").fingerprint().unwrap());
     assert_eq!(accept(b"held-a").fingerprint().unwrap(), accept(b"held-a").fingerprint().unwrap());
-}
-
-#[test]
-fn a_create_fingerprint_binds_its_lineage_policy() {
-    let data = LifecycleRequest::Create {
-        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
-        name: DatabaseName::parse("orders").unwrap(),
-        pool: Pool::new("p1"),
-        history_window: None,
-        planned: Db(Uuid::from_u128(1)),
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
-        ceilings: Default::default(),
-    };
-    let LifecycleRequest::Create { name, pool, history_window, planned, .. } = data.clone() else {
-        unreachable!()
-    };
-    let ledger = LifecycleRequest::Create {
-        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
-        name: name.clone(),
-        pool: pool.clone(),
-        history_window,
-        planned,
-        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Immutable,
-        ceilings: Default::default(),
-    };
-    assert_ne!(data.fingerprint().unwrap(), ledger.fingerprint().unwrap());
-    let mut managed = data.clone();
-    let LifecycleRequest::Create { custody, .. } = &mut managed else { unreachable!() };
-    *custody = rtdb_history::disposal::Custody::Managed;
-    assert_ne!(data.fingerprint().unwrap(), managed.fingerprint().unwrap());
-}
-
-#[tokio::test]
-async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_an_immutable_lineage_before_any_receipt_or_dispatch() {
-    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    let cell = Cell::new("c1");
-    let ledger = Db(Uuid::from_u128(80));
-    let named = rtdb_cell_registers::records::NamedRecord { lineage_policy: LineagePolicy::Immutable, ..rtdb_cell_registers::records::NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
-    records.create_named(&cell, ledger, &named).await.unwrap();
-    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-    let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), policy, 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
-    let journal = DatabaseName::parse("journal").unwrap();
-
-    let fork = LifecycleRequest::Fork {
-        custody_edep: None,
-        parent: journal.clone(),
-        parent_db: ledger,
-        cut_position: rtdb_value::coord::Version(10),
-        filter: None,
-        child: DatabaseName::parse("journal-copy").unwrap(),
-        pool: Pool::new("p1"),
-        history_window: None,
-        planned: Db(Uuid::from_u128(81)),
-    };
-    let restore = LifecycleRequest::Restore {
-        custody_edep: None,
-        name: Some(journal.clone()),
-        pool: Pool::new("p1"),
-        db: ledger,
-        target: TerminalCut { position: 4, time_micros: None },
-        statement: standalone(ledger), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
-        keep_as: None,
-        history_window: None,
-    };
-    for (index, request) in [fork, restore].into_iter().enumerate() {
-        let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("ledger-{index}") };
-        let refused = desk.admit(&caller, &key, 1_000, request).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_registers::errors::IMMUTABLE_LINEAGE);
-        assert!(records.receipts().read(&records.receipt_key(&Pool::new("p1"), &key).unwrap()).await.unwrap().is_none());
-    }
-    let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
-    let lost = LossDeclaration { name: journal, evidence: complete_evidence(), custody_edep: None };
-    let refused = desk.declare_loss(&operator, &loss_key(1), 1_000, lost, async { Ok(Some((Pool::new("p1"), ledger))) },
-        &DispatchBudget::standard(rtdb_effects::system::effects().monotonic())).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_registers::errors::IMMUTABLE_LINEAGE);
-    assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
 }
 
 struct ReadDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleRead)>>);
@@ -1680,7 +1213,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     let db = Db(Uuid::from_u128(72));
     let order = |pool: &str, time_micros| LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new(pool), db, target: TerminalCut { position: 15, time_micros },
-        statement: standalone(db), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
+        statement: standalone(db), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"), 
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: key.into() };
     let first = order("p1", None).restore_digest(&key("first")).unwrap();
@@ -1690,94 +1223,9 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     assert_ne!(order("p1", None).fingerprint().unwrap(), order("p1", Some(5)).fingerprint().unwrap());
     let elsewhere = LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new("p1"), db, target: TerminalCut { position: 15, time_micros: None },
-        statement: standalone(Db(Uuid::from_u128(73))), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
+        statement: standalone(Db(Uuid::from_u128(73))), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"), 
     };
     assert_ne!(order("p1", None).fingerprint().unwrap(), elsewhere.fingerprint().unwrap());
-}
-
-#[tokio::test]
-async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_dispatch() {
-    #[derive(Default)]
-    struct Plans {
-        restores: parking_lot::Mutex<Vec<Db>>,
-        forks: parking_lot::Mutex<Vec<i64>>,
-        clock_reads: AtomicUsize,
-    }
-
-    #[async_trait]
-    impl ActDispatcher for Plans {
-        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-            assert!(matches!(read, LifecycleRead::ForkTime { .. }));
-            let lo_micros = 10_000 + 20_000 * self.clock_reads.fetch_add(1, Ordering::SeqCst) as i64;
-            Ok(LifecycleReadAnswer::ForkTime {
-                lo_micros,
-                hi_micros: lo_micros + 100,
-                policy_floor: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
-                effective_bounds: rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT,
-            })
-        }
-
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
-            match act {
-                LifecycleAct::Restore { db, keep_as: Some((_, child)), window, .. } => {
-                    assert_eq!(window, None, "the copy a restore keeps takes the window of the restored database");
-                    let mut restores = self.restores.lock();
-                    restores.push(child);
-                    if restores.len() == 1 { return Err(Anomaly::from_code(UNAVAILABLE, "restore reply lost")); }
-                    Ok(LifecycleOutcome::Restored { database: db, writer_epoch: 7, kept: Some(child), marker_position: 20, receipt: None })
-                }
-                LifecycleAct::PrepareFork { parent, child, expires_at, window, .. } => {
-                    assert_eq!(window, None, "a hosted fork takes its parent's window");
-                    let mut forks = self.forks.lock();
-                    forks.push(expires_at);
-                    if forks.len() == 1 { return Err(Anomaly::from_code(UNAVAILABLE, "fork reply lost")); }
-                    Ok(LifecycleOutcome::Forked { parent, child, writer_epoch: 1, pool: pool.clone(), birth_bytes: vec![1] })
-                }
-                other => panic!("unexpected dispatch {other:?}"),
-            }
-        }
-        async fn arm_birth(&self, _: &Pool, _: Db, _: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<()> { Ok(()) }
-        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { Ok(false) }
-    }
-
-    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    let dispatcher = Arc::new(Plans::default());
-    let pool = Pool::new("p1");
-    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
-    let desk = LifecycleDesk::new(
-        &rtdb_effects::system::effects(),
-        Cell::new("c1"), records.clone(), HistoryPolicy::default(), 60_000,
-        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
-    );
-    let parent = Db(Uuid::from_u128(70));
-    let restore = LifecycleRequest::Restore {
-        custody_edep: None, name: None, pool: pool.clone(), db: parent, target: TerminalCut { position: 15, time_micros: None },
-        statement: standalone(parent), sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
-        keep_as: Some(DatabaseName::parse("before-restore").unwrap()), history_window: None,
-    };
-    let restore_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "restore".into() };
-    assert!(desk.admit(&caller, &restore_key, 10, restore.clone()).await.is_err());
-    let selected = records.receipts().read(&records.receipt_key(&pool, &restore_key).unwrap()).await.unwrap().unwrap().value.planned.unwrap();
-    assert!(matches!(desk.admit(&caller, &restore_key, 30, restore).await.unwrap(), LifecycleOutcome::Restored { kept: Some(child), .. } if child == selected));
-    assert_eq!(*dispatcher.restores.lock(), [selected, selected]);
-
-    let child = Db(Uuid::from_u128(71));
-    records.create_named(&Cell::new("c1"), parent, &rtdb_cell_registers::records::NamedRecord::new("parent", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
-    records.publish_unnamed_route(&Cell::new("c1"), &pool, parent).await.unwrap();
-    let fork = LifecycleRequest::PrepareFork {
-        reservation: [3; 32],
-        purpose: rtdb_history::lineage::ForkPurpose::Branch, custody_edep: None, statement: None, audience: None, parent: None, parent_db: parent, child, pool: pool.clone(),
-        cut: TerminalCut { position: 15, time_micros: None },
-        evidence: vec![2], filter: None, feed_key: vec![3],
-        history_window: None,
-    };
-    let fork_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "prepare".into() };
-    assert!(desk.admit(&caller, &fork_key, 10, fork.clone()).await.is_err());
-    let expiry = records.receipts().read(&records.receipt_key(&pool, &fork_key).unwrap()).await.unwrap().unwrap().value.fork_expires_at.unwrap();
-    assert!(desk.admit(&caller, &fork_key, 30, fork.clone()).await.unwrap().admits_fork(child));
-    assert!(desk.admit(&caller, &fork_key, 50, fork).await.unwrap().admits_fork(child));
-    assert_eq!(*dispatcher.forks.lock(), [expiry, expiry]);
-    assert_eq!(dispatcher.clock_reads.load(Ordering::SeqCst), 1);
 }
 
 fn refused() -> LifecycleOutcome {

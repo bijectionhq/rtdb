@@ -507,7 +507,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
 
     let db = Db(Uuid::from_u128(43));
     let (from_db, to_db) = (from_log.database(db.0), to_log.database(db.0));
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
     from_db.create(birth.root).await.unwrap();
 
@@ -529,7 +529,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
         fingerprint: [2; 32], retry_key: vec![1; 16],
     };
     registers.control_records().begin_receipt(&from, &resume_order.key, &rtdb_cell_registers::records::ReceiptRecord {
-        request_fingerprint: resume_order.fingerprint, planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
+        request_fingerprint: resume_order.fingerprint, planned: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: None, issued_at_millis: 1,
     }).await.unwrap().unwrap();
     assert!(matches!(source.resume(db, &rtdb_cell_registers::standing::ResumeTarget {
@@ -601,7 +601,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
 
     let empty_db = Db(Uuid::from_u128(44));
     let (empty_from_db, empty_to_db) = (from_log.database(empty_db.0), to_log.database(empty_db.0));
-    let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
+    let empty_birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     put_birth_root(objects.as_ref(), empty_db.0, &empty_birth, None).await.unwrap();
     empty_from_db.create(empty_birth.root).await.unwrap();
     let (empty_parked, _, empty_scope) = suspension_fixture(&empty_from_db, &[6; 16]).await;

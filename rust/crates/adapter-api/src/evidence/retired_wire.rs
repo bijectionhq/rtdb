@@ -238,7 +238,6 @@ mod tests {
             assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(InvalidRequest { unread: Some(UnreadField { number, .. }), .. }))
                 if number == tag), "{} {tag}", M::NAME);
         }
-        refused::<cell::AttachRequest>(4, &[]);
         refused::<data::ReadRequest>(4, &[3, 27]);
 
         // It asked only for evidence beside the same rows.
@@ -318,7 +317,6 @@ mod placed_wire_tests {
         for tag in [12, 13] { rejected::<cell::PoolWatchHead>(tag); }
         for tag in [14, 15] { rejected::<cell::HeadEvidence>(tag); }
         rejected::<cell::ForkBirthEvidence>(3);
-        rejected::<cell::ForkRequest>(14);
         for tag in 7..=11 { rejected::<cell::RestoreDone>(tag); }
     }
 }

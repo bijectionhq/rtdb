@@ -393,7 +393,7 @@ fn records_over_an_older_checkpoint_leave_the_erase_pending_until_a_reclaim() {
 #[test]
 fn an_erase_of_the_family_between_decision_and_install_leaves_the_key_free() {
     let mut parent = seated();
-    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch).unwrap();
     let request = Submit {
         database_id: LogId::of(DatabaseId([2; 16])).bytes(), ..submission(vec![seat(2, "bob", b"unit/new")])
     };

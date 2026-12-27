@@ -144,9 +144,8 @@ fn a_fork_retires_its_journal_payloads_and_keys_while_the_issuer_still_holds_key
     let mut families = Families::default();
     families.register_root(&root, None).unwrap();
     let mut branch = families.fork(
-        &root, root.head, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Branch(None),
+        &root, root.head, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Branch,
     ).unwrap();
-    families.attach_fork(&branch).unwrap();
     let Mutation::Put { table, mut row } = put(2, "childsecret", unit.as_bytes()) else { unreachable!() };
     row.id = child_key.as_bytes().to_vec();
     apply(&mut branch, 3, vec![Mutation::Put { table, row }]);

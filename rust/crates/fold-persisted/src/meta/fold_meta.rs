@@ -437,25 +437,9 @@ impl DbHead {
     /// events that kept totals settled, and the edits and erase marks of the instant series.
     pub(crate) fn compact_below(&self, floor: Timestamp) -> Result<Self> {
         let mut next = self.compact_expiry_carries(floor);
-        next.census_mut().forget_below(floor);
         next.index_mut().erasure.compact_settlements(floor);
         if let Some(series) = next.instant_series().compact_below(floor)? { next.index_mut().instant_series = series; }
         Ok(next)
-    }
-
-    pub fn filtered_birth_census(&self) -> Option<&crate::census::FilteredBirthCensus> {
-        self.census().filtered_birth()
-    }
-
-    /// Marks this fold a filtered birth. It carries none of its parent's receipts, so it inherits no undone interval, and its
-    /// writer signs every version after that of the root it is born on, where its head stands.
-    pub fn with_filtered_birth_census(mut self, census: crate::census::FilteredBirthCensus) -> Self {
-        let index = self.index_mut();
-        index.lineage.inherited_undone.clear();
-        // A line with no version left to sign keeps no start, which the opening of its root refuses.
-        index.row_addresses = index.row_addresses.born(index.cut.basis.version()).unwrap_or_default();
-        self.census_mut().filtered_birth = Some(Arc::new(census));
-        self
     }
 
     /// This fold, marked as the successor of `lost`'s declared loss.
@@ -825,26 +809,6 @@ impl DbHead {
             cap.valid_time = None;
         }
         Some(cap)
-    }
-
-    #[cfg(test)]
-    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.index.lineage.kept_name(child) }
-
-    pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.index.lineage.restore_coverage(floor) }
-
-    /// Whether an in-place restore, of this database or of the history it was born from, undid the `rtdb$receipts` row
-    /// recorded at `position`.
-    pub fn receipt_undone(&self, position: u64) -> bool { self.index.lineage.receipt_undone(position) }
-
-    /// Whether a restore in place, of this database or of the history it was born from, undid any version.
-    pub fn undid_versions(&self) -> bool { self.index.lineage.undid_versions() }
-
-    /// The marker of the newest such restore.
-    pub fn last_undo(&self) -> Option<Version> { self.index.lineage.last_undo().map(Version) }
-
-    /// Whether a file whose rows lie between `first` and `through` can hold a version that such a restore undid.
-    pub fn may_hold_undone(&self, first: Version, through: Version) -> bool {
-        self.index.lineage.may_hold_undone(first.0, through.0)
     }
 
     /// The latest restore marker at the cut, or birth for the first incarnation.

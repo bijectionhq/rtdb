@@ -2,7 +2,6 @@ syntax = "proto3";
 package rtdb.admin.v1;
 
 import public "admin/messages.proto";
-import "cell/lifecycle.proto";
 import "data/erasure_and_retention.proto";
 
 // A tonic gRPC service (Pass N §3.3): the whole lifecycle of a named database, on the pool's one HTTP/2 listener beside
@@ -18,9 +17,6 @@ service Admin {
   // Requires control authority or an assignment with the floor right on this exact database.
   rpc AdvanceRetentionFloor(rtdb.data.v1.AdvanceRetentionFloorRequest) returns (rtdb.data.v1.AdvanceRetentionFloorReply);
 
-  // Tenant orders under a TLS-bound assignment grant, with explicit birth, copy and publication evidence.
-  // The host's named database grant cannot stand in for the tenant.
-  rpc ApplyAssignment(rtdb.cell.v1.AssignmentRequest) returns (rtdb.cell.v1.AssignmentReply);
   // Idempotent: the same name and database id answer the same NamedDatabase, from the first call's retry record or
   // from the name already binding that id. Refused when the name binds another database, or the id names
   // a database under another name or one that ended. An interrupted call with a database id is repeated as it was, for
@@ -28,12 +24,10 @@ service Admin {
   rpc CreateDatabase(CreateDatabaseRequest) returns (NamedDatabase);
   // Afterwards the name serves nothing, and disposal deletes what no live root reaches. A retry answers the same
   // ErasureProof for 24 hours; after that, a deleted database is refused NOT_FOUND. Only a principal the host's
-  // database administration grant admits may delete, including a database they created. With `cascade_forks` it deletes
-  // the database and its whole fork tree.
+  // database administration grant admits may delete. Independent forks retain their snapshots.
   rpc DeleteDatabase(DeleteDatabaseRequest) returns (ErasureProof);
   // Branches a database at one of its versions, under a name and an id of its own. The child inherits every row, the
   // audience and the birth statement of its parent. The parent goes on unchanged.
-  // The parent's place, a filtered fork and a fork for another audience are orders of its tenant, not of an administrator.
   rpc ForkDatabase(ForkDatabaseRequest) returns (NamedDatabase);
   // Takes a database that serves back to one of its own versions, in one call. The database keeps its id and its name.
   // RTDB stops the writer, compares the head with expected_head, undoes what lies behind `to`, and lets the database serve

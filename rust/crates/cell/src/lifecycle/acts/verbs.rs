@@ -18,11 +18,11 @@ use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
-use super::{ActDispatch, LifecycleActs, PostSealRecord, PreparedFork, TerminalSeal};
+use super::{ActDispatch, LifecycleActs, PostSealRecord, TerminalSeal};
 use rtdb_fold_persisted::obligations::Disposition;
 use rtdb_history::attachment::due::DueSet;
 use crate::lifecycle::desk::LifecycleAct;
-use rtdb_cell_registers::records::{ForkSource, LifecycleOutcome};
+use rtdb_cell_registers::records::{LifecycleOutcome};
 use crate::residency::{Tenancy, TenancyState};
 use rtdb_cell_registers::standing::{Standing, TerminalDecision, quarantined};
 
@@ -45,7 +45,6 @@ fn terminal_kind(decision: &TerminalDecision) -> End {
         TerminalDecision::Lost { .. } => End::Lost,
         TerminalDecision::Dropped { .. } => End::Dropped,
         TerminalDecision::Sealed { .. } => End::Sealed,
-        TerminalDecision::Split { .. } => End::Split,
     }
 }
 
@@ -98,26 +97,15 @@ impl LifecycleActs {
             LifecycleAct::RetirePool { .. } => {
                 Err(Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
-            LifecycleAct::Create { name, db, window, custody, lineage_policy, access, statement, claim, custody_edep } => {
-                self.create(db, &name, super::Created { window, custody, lineage_policy, access, statement, claim, custody_edep }).await
+            LifecycleAct::Create { name, db, window, custody, access, statement, claim, custody_edep } => {
+                self.create(db, &name, super::Created { window, custody, access, statement, claim, custody_edep }).await
             }
-            LifecycleAct::Fork { child, db, parent, cut_position, filter, window, custody_edep } => {
-                self.fork(parent, db, &child, cut_position, filter, window, custody_edep).await
+            LifecycleAct::Fork { child, db, parent, cut_position, window, custody_edep } => {
+                self.fork(parent, db, &child, cut_position, window, custody_edep).await
             }
-            LifecycleAct::PrepareFork { retry_digest, reservation, parent, child, cut, evidence, filter, feed_key, window, expires_at, custody_edep, statement, audience, purpose } => {
-                let (admitted, seed) = match self.fork_terms(parent, child, statement, audience).await {
-                    Ok(terms) => terms,
-                    Err(refused) => return Err(self.refused_fork(child, ForkSource { parent, cut }, refused).await),
-                };
-                self.prepare_fork(child, PreparedFork {
-                    retry_digest, reservation, parent, cut, evidence, filter, feed_key, window, expires_at, custody_edep, admitted, seed, purpose,
-                }).await
-            }
-            LifecycleAct::Attach { name, db } => self.attach(db, name.as_ref()).await,
-            LifecycleAct::DiscardFork { child, order, target } => self.discard_fork(child, order, target).await,
             LifecycleAct::Drop { name, db, record, scope, lost } => self.drop_database(db, &name, record, scope, lost).await,
-            LifecycleAct::Restore { db, target, statement, sender, keep_as, window, retry_digest, custody_edep } => {
-                self.restore(db, super::RestoreOrder { target, statement, sender, keep_as, window, retry_digest, custody_edep }).await
+            LifecycleAct::Restore { db, target, statement, sender, retry_digest, custody_edep } => {
+                self.restore(db, super::RestoreOrder { target, statement, sender, retry_digest, custody_edep }).await
             }
             LifecycleAct::Suspend { db, identity } => self.suspend(db, identity).await,
             LifecycleAct::Resume { db, suspension, expected_cut, order } => self.resume(db, &suspension, expected_cut, order).await,

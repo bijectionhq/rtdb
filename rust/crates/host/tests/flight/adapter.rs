@@ -1231,7 +1231,7 @@ mod pool_desk {
                     stale_work_bound_micros: request.stale_work_bound_micros, id_chosen: false,
                 },
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
-                planned: request.database, custody: request.custody, lineage_policy: request.lineage_policy, census: request.census, custody_edep: request.custody_edep,
+                planned: request.database, custody: request.custody, custody_edep: request.custody_edep,
                 audience: request.audience, ceilings: Default::default(),
             }).await
         }
@@ -1245,11 +1245,6 @@ mod pool_desk {
             request.admit(&self.0, pool, rtdb_store::register::NodeId::new("n"), order, now).await
         }
 
-        async fn attach(
-            &self, _: rtdb_cell::lifecycle::placement::PlacedAttach,
-        ) -> std::result::Result<LifecycleOutcome, rtdb_cell::lifecycle::desk::OrderRefused> {
-            panic!("unexpected fork attachment in the create/drop fixture")
-        }
     }
 
     fn desk() -> (Arc<LifecycleDesk>, Arc<AnsweringPool>) {
@@ -1273,11 +1268,11 @@ mod pool_desk {
     #[tokio::test]
     async fn control_create_refuses_a_receipt_for_another_actor() {
         use rtdb_cell::lifecycle::placement::DatabaseCreate;
-        use rtdb_domain::tenant::TenantSelector;
+        use rtdb_domain::tenant::PrincipalIdentity;
 
         let (desk, pool) = desk();
         let now = rtdb_effects::system::wall().now().as_millis();
-        let actor = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
+        let actor = |issuer: &str| PrincipalIdentity::Oidc { issuer: issuer.into(), subject: "operator".into() };
         let request = DatabaseCreate {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             name: DatabaseName::parse("ledger").unwrap(), database: Db(uuid::Uuid::from_u128(8)), id_chosen: true, actor: actor("https://one.example"),
@@ -1319,7 +1314,7 @@ mod pool_desk {
             header: FrameHeader::Genesis { segment: genesis.id(),
                 coordinates: Default::default(),
                 digest: [3; 32],
-                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
+                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
             },
             record_leaf: [5; 32],
         };
@@ -1334,8 +1329,8 @@ mod pool_desk {
 struct Administrators;
 
 impl rtdb_adapter_services::admin::database::DatabaseAdminAuthority for Administrators {
-    fn authorize(&self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_services::admin::database::DatabaseAdminAction<'_>) -> rtdb_value::error::Result<()> {
-        assert!(matches!(actor, rtdb_domain::tenant::TenantSelector::Local { realm, subject, incarnation }
+    fn authorize(&self, actor: &rtdb_domain::tenant::PrincipalIdentity, action: rtdb_adapter_services::admin::database::DatabaseAdminAction<'_>) -> rtdb_value::error::Result<()> {
+        assert!(matches!(actor, rtdb_domain::tenant::PrincipalIdentity::Local { realm, subject, incarnation }
             if realm.as_str() == "c" && subject == "rtdb" && *incarnation == rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])));
         assert!(matches!(action,
             rtdb_adapter_services::admin::database::DatabaseAdminAction::Create { name: "ledger" }
@@ -1352,7 +1347,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     use rtdb_adapter_services::admin::AdminRoutes;
 
     let (lifecycle, pool) = pool_desk::lifecycle();
-    let admin_routes = AdminRoutes { retention: None, assignments: None, lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
+    let admin_routes = AdminRoutes { retention: None, lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
     let auth = rtdb_auth::AuthConfig::UserList {
         users: [("rtdb".into(), rtdb_auth::LocalAccount::new(rtdb_auth::PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
@@ -1371,7 +1366,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     let create = admin::CreateDatabaseRequest { name: "ledger".into(), database_id: Some(TENANT.0.to_vec()), statement: vec![0x5a; 32] };
     let created = client.create_database(cell.request(create.clone())).await.unwrap().into_inner();
     let control = pool.creates_at_control.lock().unwrap().clone();
-    let actor = rtdb_domain::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
+    let actor = rtdb_domain::tenant::PrincipalIdentity::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
     assert!(matches!(control.as_slice(), [request] if request.name.as_str() == "ledger" && request.database.0.as_bytes() == &TENANT.0 && request.actor == actor));
     assert_eq!(created, admin::NamedDatabase {
         name: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),
@@ -1394,7 +1389,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     let unnamed = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), ..Default::default() }))
         .await.unwrap_err();
     assert_eq!(unnamed.code(), tonic::Code::InvalidArgument, "a drop names the writer it suspended");
-    let deleted = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), writer_epoch: 1, owed_counters_abandoned: true, cascade_forks: false, statement: Some(rtdb_wire::disposal::v1::DropStatement { dropped_database_id: TENANT.0.to_vec(), listed_database_id: TENANT.0.to_vec(), hidden_restore_id: None, coverage: Some(rtdb_wire::disposal::v1::drop_statement::Coverage::TargetOnly(Default::default())) }) }))
+    let deleted = client.delete_database(cell.request(admin::DeleteDatabaseRequest { name: "ledger".into(), writer_epoch: 1, owed_counters_abandoned: true, statement: Some(rtdb_wire::disposal::v1::DropStatement { dropped_database_id: TENANT.0.to_vec(), listed_database_id: TENANT.0.to_vec(), hidden_restore_id: None, coverage: Some(rtdb_wire::disposal::v1::drop_statement::Coverage::TargetOnly(Default::default())) }) }))
         .await.unwrap().into_inner();
     assert_eq!(deleted.name, "ledger");
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
@@ -1421,40 +1416,6 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
 }
 
 #[tokio::test]
-async fn an_account_without_an_assignment_cannot_order_a_tenant_birth() {
-    use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
-
-    let (lifecycle, pool) = pool_desk::lifecycle();
-    let auth = AuthConfig::UserList {
-        users: [("reader".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
-        rules: vec![MethodRule::any(Method::Password)],
-        grants: [("reader".into(), [("*".into(), PolicyGrant::rights(RightSet::only(Right::Read)))].into())].into(),
-    };
-    let running = Running::start_with_grpc(
-        None, FlightTransport::default(), FlightPorts::default(),
-        Grpc {
-            admin: Some(rtdb_adapter_services::admin::AdminRoutes { assignments: Some(lifecycle), ..Default::default() }),
-            auth: Some(auth),
-            ..Grpc::default()
-        },
-        &["tenant"],
-    ).await;
-    let create = proto::CreateRequest {
-        name: "ledger".into(), pool_class: "data".into(), retry_key: vec![7; 16].into(),
-        database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), lineage_policy: proto::LineagePolicy::Mutable.into(), ..Default::default()
-    };
-    for credentials in [Some("reader:secret"), None] {
-        let caller = Cell::connect(&running.server, credentials).await;
-        let mut client = rtdb_adapter_api::AdminClient::new(running.server.channel().await);
-        let request = proto::AssignmentRequest { order: Some(proto::assignment_request::Order::Create(create.clone())) };
-        let refusal = client.apply_assignment(caller.request(request)).await.unwrap_err();
-        assert_eq!(refusal.code(), Code::Unauthenticated);
-    }
-    assert!(pool.acts.lock().unwrap().is_empty());
-    running.stop().await;
-}
-
-#[tokio::test]
 async fn database_administration_without_a_grant_is_unimplemented_and_is_not_served_on_flight_sql() {
     use rtdb_adapter_api::AdminClient;
     use rtdb_adapter_services::admin::AdminRoutes;
@@ -1472,24 +1433,6 @@ async fn database_administration_without_a_grant_is_unimplemented_and_is_not_ser
     let mut flight = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
     let refused = flight.action("rtdb.admin.v1.CreateDatabase", create.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
-    running.stop().await;
-}
-
-#[tokio::test]
-async fn an_assignment_is_unimplemented_where_no_lifecycle_route_is_served() {
-    let running = Running::start_with_grpc(
-        Some("secret"),
-        FlightTransport::default(),
-        FlightPorts::default(),
-        Grpc { admin: Some(Default::default()), ..Grpc::default() },
-        &["tenant"],
-    )
-    .await;
-    let caller = Cell::connect(&running.server, Some("rtdb:secret")).await;
-    let mut admin = rtdb_adapter_api::AdminClient::new(running.server.channel().await);
-    let refused = admin.apply_assignment(caller.request(proto::AssignmentRequest::default())).await.unwrap_err();
-    assert_eq!(refused.code(), Code::Unimplemented);
-    assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");
     running.stop().await;
 }
 
@@ -1833,16 +1776,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
             bound: Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {})),
         });
         client.client.read_lookup(request).await.unwrap().into_inner().outcome.unwrap()
-    }
-
-    /// Wakes the parked database and serves it as `tenant`.
-    async fn attach(running: &Running, cell: &HostedCell) -> Seat {
-        let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)));
-        let epoch = serving.placed().local_writer_epoch().await.unwrap();
-        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: epoch }, permit).await.unwrap();
-        seat
     }
 
     /// How many rows of `app.notes` read at `at`, the head when `None`.

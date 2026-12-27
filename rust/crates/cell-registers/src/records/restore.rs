@@ -59,8 +59,8 @@ pub enum RestoreBasis {
 
 impl RestoreStatement {
     /// Whether an order with this statement, refused with `refusal`, is given up under its key.
-    pub fn refused_for_good(&self, keeps_undone: bool, refusal: RestoreRefusal) -> bool {
-        refused_for_good(matches!(self.basis, RestoreBasis::Suspension { .. }), keeps_undone, refusal)
+    pub fn refused_for_good(&self, refusal: RestoreRefusal) -> bool {
+        refused_for_good(matches!(self.basis, RestoreBasis::Suspension { .. }), refusal)
     }
 
     /// Admits the order over the head that `current` wrote, its `standing` and its `last_commit`, or refuses it before anything

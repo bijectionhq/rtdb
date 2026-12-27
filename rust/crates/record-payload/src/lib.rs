@@ -7,9 +7,6 @@
 use bytes::Bytes;
 #[cfg(test)]
 use rtdb_keys::keyrings::Keyring;
-use rtdb_value::error::{Anomaly, Result};
-use rtdb_history::lineage::{ForkBirthProof, fork_filter_digest, fork_filter_salt};
-use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_frame_evidence::frame_header::{FrameAddress, FrameHeader, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_digest, restore_open_salt};
 use rtdb_keys::names::UnitSeal;
 use rtdb_value::page_layout::{Chunk, ChunkOf, PageLayout};
@@ -68,14 +65,6 @@ impl RecordPayload {
         let salt = self.restore_open_salt();
         debug_assert_ne!(salt, *self.salt());
         Ok(RestoredRecordOpening { fields, salt })
-    }
-
-    pub fn fork_filter_salt(&self) -> [u8; 32] {
-        fork_filter_salt(self.salt())
-    }
-
-    pub fn fork_filter_digest(&self, filter: &ForkScopeFilter) -> Result<[u8; 32]> {
-        fork_filter_digest(&fork_filter_salt(self.salt()), filter)
     }
 
     pub fn leaf(&self) -> [u8; 32] {
@@ -175,10 +164,6 @@ pub fn record_object(database: uuid::Uuid, address: FrameAddress) -> Result<Obje
     Ok(ObjectKey::new(format!("log-records/{}/{stream:08x}/{:016x}/{ordinal:08x}", database.simple(), version.0))?)
 }
 
-struct StagedForkFilter {
-    salt: [u8; 32],
-    filter: ForkScopeFilter,
-}
 
 // Keep each long-lived record writer's ordinal index bounded.
 const RECORDS_PER_KEYRING: u16 = 4096;
@@ -250,45 +235,6 @@ impl RecordKeys {
             active.keys = self.fresh_publication();
             active.assignments = 0;
         }
-    }
-
-    pub async fn stage_fork_filter(&self, address: FrameAddress, filter: &ForkScopeFilter) -> Result<([u8; 32], Bytes)> {
-        let payload = self.payload(&filter.split_bytes()?)?;
-        Ok((payload.fork_filter_digest(filter)?, self.seal(address, &payload).await?))
-    }
-
-    pub async fn open_staged_fork_filter(&self, address: FrameAddress, sealed: &[u8]) -> Result<Option<ForkBirthProof>> {
-        let name = record_object(self.database, address)?;
-        let seal = self.unit_seal(&name, sealed)?;
-        let keys = self.keys.fresh_assignment(&name, seal).await?;
-        Self::open_staged(&keys, &name, sealed)
-    }
-
-    /// The staged selection and committed birth share a leaf so record puncture erases both ciphertexts.
-    pub async fn seal_fork_birth(
-        &self, address: FrameAddress, filter: &ForkScopeFilter, staged: &[u8], plain: &[u8],
-    ) -> Result<(RecordPayload, Bytes)> {
-        let name = record_object(self.database, address)?;
-        let seal = self.unit_seal(&name, staged)?;
-        let assigned = self.keys.fresh_assignment(&name, seal).await?;
-        let opening = Self::open_staged_raw(&assigned, &name, staged)?.ok_or_else(invalid_payload)?;
-        if &opening.filter != filter { return Err(invalid_payload()); }
-        let payload = RecordPayload::with_salt(&opening.salt, plain);
-        let sealed = payload.seal(&assigned, seal, &name)?;
-        Ok((payload, sealed))
-    }
-
-    fn open_staged_raw(keys: &impl SealingKeyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<StagedForkFilter>> {
-        let Some(payload) = RecordPayload::unseal(keys, name, sealed)? else { return Ok(None); };
-        Ok(Some(StagedForkFilter {
-            salt: *payload.salt(),
-            filter: ForkScopeFilter::from_split_bytes(payload.plaintext())?,
-        }))
-    }
-
-    fn open_staged(keys: &impl SealingKeyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<ForkBirthProof>> {
-        let Some(staged) = Self::open_staged_raw(keys, name, sealed)? else { return Ok(None); };
-        Ok(Some(ForkBirthProof::new(staged.filter, fork_filter_salt(&staged.salt))))
     }
 
     /// Opens an unpunctured payload after the caller has checked the commitment against the signed batch.

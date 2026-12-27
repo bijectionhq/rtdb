@@ -272,7 +272,7 @@ impl DomainFloor for ParkedFloor {
 
 async fn parked_image(roots: &StoredRoots<'_>, log: &DatabaseLog, head: &Versioned<Head>) -> Result<ColdImage> {
     let image = match rtdb_log::ended::head_end(head).map_err(log_error)? {
-        Some(end) => Err(step::end_refusal(matches!(end, rtdb_log::ended::HeadEnd::Split { .. }))),
+        Some(end) => Err(step::end_refusal(false),
         None => step::cold_image(roots.image_of_head(&log.db, head).await?),
     };
     image.map_err(|reason| match reason {

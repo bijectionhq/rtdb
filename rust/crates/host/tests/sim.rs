@@ -637,8 +637,6 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
         database_id: Db(uuid::Uuid::from_u128(BASE)),
         pool: Pool::new("pool-a"),
         stale_work_bound_micros: None,
-        tenant_grants: None,
-        explicit_ceilings: Default::default(),
     }).clone();
     database.database_id = Db(uuid::Uuid::from_u128(BASE + u128::from(seed)));
     ProcessSpec {

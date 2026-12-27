@@ -14,8 +14,6 @@ use super::{phase_step::{Act, Count, counted, phase_after, pool_takes}, *};
 pub(super) enum RouteWrite {
     Claim { incarnation: Uuid },
     ReserveBirth,
-    /// Reserves a prepared fork's own pool, which may drain already.
-    KeepBirth,
     PublishBirth,
     Replace { database: Db },
     Reserve { to: Pool, relocation: Relocation },
@@ -30,7 +28,7 @@ impl RouteWrite {
     fn act(&self, before: &RouteState) -> Act {
         match self {
             Self::Claim { .. } => transition_step::claim(),
-            Self::ReserveBirth | Self::KeepBirth => self.reserve_birth_act(),
+            Self::ReserveBirth => Act::ReserveBirth,
             Self::PublishBirth => transition_step::publish_birth(),
             Self::Replace { .. } | Self::Vacate => self.leave_route_act(),
             Self::Reserve { .. } => transition_step::reserve_move(),
@@ -38,10 +36,6 @@ impl RouteWrite {
             Self::AbortAdmitted | Self::Cancel => self.withdraw_act(),
             Self::Finish => Self::finish_act(before),
         }
-    }
-
-    fn reserve_birth_act(&self) -> Act {
-        transition_step::reserve_birth(matches!(self, Self::KeepBirth))
     }
 
     fn leave_route_act(&self) -> Act {
@@ -62,7 +56,7 @@ impl<T> RouteStep<T> {
     fn asked(&self) -> Option<Asked> {
         Some(match self {
             Self::Done(_) => return None,
-            Self::Claim { .. } | Self::ReserveBirth { .. } | Self::KeepBirth { .. } => Asked::Birth,
+            Self::Claim { .. } | Self::ReserveBirth { .. } => Asked::Birth,
             Self::PublishBirth => Asked::PublishBirth,
             Self::Replace { .. } | Self::Reserve { .. } => Asked::Leave,
             Self::Admit => Asked::Admit,
@@ -128,12 +122,6 @@ impl ControlRecords {
                 self.require_open_route_pool(cell, &pool).await?;
                 (pool, RouteWrite::ReserveBirth)
             }
-            (RouteStep::KeepBirth { pool }, RouteState::Vacant) => {
-                if self.route_pool_retired(cell, &pool).await?.is_some() {
-                    return Err(Anomaly::from_code(crate::errors::POOL_CLOSED, format!("Pool {pool} is retired")));
-                }
-                (pool, RouteWrite::KeepBirth)
-            }
             (RouteStep::PublishBirth, RouteState::BirthReserved(reference)) => {
                 (reference.pool.clone(), RouteWrite::PublishBirth)
             }
@@ -164,7 +152,6 @@ impl ControlRecords {
         if !transition_w33_step::has_next(route.generation.0, route.generation.next().0) {
             return Err(unavailable("Route generations exhausted"));
         }
-        self.require_no_open_attach(cell, database).await?;
         let Some(name) = name else { return Ok(()) };
         let born = self.name_birth_generation(cell, name, database).await?.is_some();
         let serves = born && self.name(&route.pool, name).await?.and_then(|bound| bound.value.serving()) == Some(database);
@@ -242,26 +229,25 @@ impl ControlRecords {
         &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>,
         intents: Vec<(Db, Uuid)>,
     ) -> Result<()> {
-        let (closed, retired) = self.route_pool_ended(cell, pool).await?;
-        let entries = self.confirmed_entries(cell, pool, observed, intents, closed, retired).await?;
+        let closed = self.route_pool_ended(cell, pool).await?;
+        let entries = self.confirmed_entries(cell, pool, observed, intents, closed).await?;
         self.append_entries(cell, pool, observed, tenure, entries).await
     }
 
-    /// Whether the pool is closed, and whether it is retired too.
-    async fn route_pool_ended(&self, cell: &Cell, pool: &Pool) -> Result<(bool, bool)> {
+    /// Whether the pool is closed to new births and moves.
+    async fn route_pool_ended(&self, cell: &Cell, pool: &Pool) -> Result<bool> {
         let closed = match self.require_open_route_pool(cell, pool).await {
             Ok(()) => false,
             Err(error) if error.code == crate::errors::POOL_CLOSED => true,
             Err(error) => return Err(error),
         };
-        let retired = closed && self.route_pool_retired(cell, pool).await?.is_some();
-        Ok((closed, retired))
+        Ok(closed)
     }
 
     /// The entries of the intents that still stand in their slots. One that the pool no longer takes is cleared instead.
     async fn confirmed_entries(
         &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, intents: Vec<(Db, Uuid)>,
-        closed: bool, retired: bool,
+        closed: bool,
     ) -> Result<Vec<RouteEntry>> {
         let mut entries = Vec::new();
         let mut confirmed = std::collections::BTreeSet::new();
@@ -276,7 +262,7 @@ impl ControlRecords {
             if !phase_step::confirms(intent.nonce == nonce, intent.pool == *pool) || !confirmed.insert(nonce) {
                 continue;
             }
-            if !pool_takes(intent.write.act(&slot.value.state), closed, retired) {
+            if !pool_takes(intent.write.act(&slot.value.state), closed) {
                 self.clear_route_intent(&slot, slot.value.state.clone()).await?;
                 continue;
             }
@@ -330,7 +316,7 @@ impl RouteIntent {
         &self, database: Db, before: &RouteState, position: RoutePosition, generation: RouteGeneration,
     ) -> Result<(RouteEvent, RouteState)> {
         match &self.write {
-            RouteWrite::ReserveBirth | RouteWrite::KeepBirth => self.reservation_effect(before),
+            RouteWrite::ReserveBirth => self.reservation_effect(before),
             RouteWrite::Claim { .. } | RouteWrite::PublishBirth => self.claim_effect(database, before, position, generation),
             RouteWrite::Replace { .. } | RouteWrite::Vacate => self.departure_effect(database, before, generation),
             RouteWrite::Reserve { .. } | RouteWrite::Admit => self.admission_effect(database, before, generation),

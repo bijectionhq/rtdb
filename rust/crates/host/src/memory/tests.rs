@@ -106,13 +106,13 @@ async fn hosted_channel(
 #[test]
 fn lifecycle_receipt_owners_select_distinct_register_keys_for_the_same_retry() {
     use rtdb_cell_registers::{records::ControlRecords, standing::ReceiptKey};
-    use rtdb_domain::{names::CellName, tenant::TenantSelector};
+    use rtdb_domain::{names::CellName, tenant::PrincipalIdentity};
     use rtdb_store::register::{Pool, RegisterStore};
     use rtdb_trust::actor::{administrator_principal, lifecycle_principal, retirement_principal};
 
     let records = ControlRecords::on(RegisterStore::in_memory());
     let pool = Pool::new("pool-a");
-    let actor = TenantSelector::CapabilityKey {
+    let actor = PrincipalIdentity::CapabilityKey {
         cell: CellName::try_from(MEMORY_CELL.to_owned()).unwrap(), key_digest: [7; 32],
     };
     let address = |principal| records.receipt_key(&pool, &ReceiptKey {
@@ -161,8 +161,6 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
                 database_id: target_database,
                 pool: Pool::new("pool-a"),
                 stale_work_bound_micros: None,
-                tenant_grants: None,
-                explicit_ceilings: Default::default(),
             }],
             clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
@@ -222,7 +220,6 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     control.shutdown();
     control_run.await.unwrap().unwrap();
 }
-
 
 #[tokio::test]
 async fn a_node_assembled_over_memory_media_serves_its_local_listener_and_drains_on_shutdown() {
@@ -418,21 +415,6 @@ async fn process_probe_is_announced_served_and_stopped_with_its_ingress() {
 }
 
 #[tokio::test]
-async fn a_client_of_the_cell_ingress_is_refused_a_descendant_binding_probe() {
-    use rtdb_adapter_api::data::v1 as data;
-    use super::family_ingress::{FamilyIngress, with_family_ingress};
-
-    with_family_ingress(async |FamilyIngress { authorization, channel, writer, .. }| {
-        let mut client = rtdb_adapter_api::FamilyClient::new(channel);
-        let mut call = with_chain(data::DescendantBindingProbeRequest::default(), &writer);
-        call.metadata_mut().insert("authorization", authorization.parse().unwrap());
-        rtdb_wire::grpc::pool::target(&mut call, &"pool-a".to_owned().try_into().unwrap());
-        let refused = client.descendant_binding_probe(call).await.unwrap_err();
-        assert_eq!(refused.code(), tonic::Code::PermissionDenied, "only a node of the pool asks about a family member");
-    }).await;
-}
-
-#[tokio::test]
 async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_refuses_non_control_pool() {
     let media = media();
     let providers = media.control_providers().await.unwrap();
@@ -532,52 +514,6 @@ async fn a_failover_reaches_control_without_a_writer_and_no_order_of_it_runs_whi
 
 
 #[tokio::test]
-async fn operator_reservation_limits_require_a_routed_dedicated_birth_and_the_current_revision() {
-    use rtdb_adapter_api::{OperatorClient, operator::v1::{ReservationLimits, SetReservationLimitsRequest}};
-    use rtdb_cell_registers::records::{ControlRecords, NamedRecord};
-    use rtdb_store::register::{Db, Pool};
-    use rtdb_cell_registers::records::{ReservationLimits, StockLimits};
-    use rtdb_cell_registers::records::DatabaseOrdering;
-
-    let media = media();
-    let (control, driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
-    let run = tokio::spawn(driver.run());
-    let endpoint = control.lifecycle().serving().await.unwrap().operator.unwrap();
-    let (dialer, _) = operator_dialer(&media, "tester");
-    let channel = rtdb_adapter_services::admin::root_admin::connect_operator(&dialer, &endpoint.to_string()).await.unwrap();
-    let mut client = OperatorClient::new(channel);
-    let records = ControlRecords::new(media.registers.clone());
-    let cell = Cell::new(MEMORY_CELL);
-    let database = Db(uuid::Uuid::from_u128(12));
-    let mut birth = NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
-    birth.ordering = DatabaseOrdering::DedicatedFifo(ReservationLimits {
-        attempt_lease_micros: 10.try_into().unwrap(),
-        stock: StockLimits { count: 3.try_into().unwrap(), lease_micros: 100.try_into().unwrap() },
-    });
-    records.create_named(&cell, database, &birth).await.unwrap().applied().unwrap();
-    let edit = |expected_revision, count: Option<u32>| SetReservationLimitsRequest {
-        database_id: database.0.as_bytes().to_vec(), expected_revision,
-        limits: count.map(|count| ReservationLimits { count, attempt_lease_micros: 10, lease_micros: 100 }),
-    };
-    assert!(client.set_reservation_limits(edit(0, Some(2))).await.is_err());
-    records.publish_unnamed_route(&cell, &Pool::new("orders"), database).await.unwrap();
-    assert!(client.set_reservation_limits(edit(0, Some(4))).await.is_err());
-    let first = client.set_reservation_limits(edit(0, Some(2))).await.unwrap().into_inner();
-    assert!(first.recorded);
-    assert_eq!(first.revision, 1);
-    assert_eq!(first.limits, edit(0, Some(2)).limits);
-    assert_eq!(client.set_reservation_limits(edit(0, Some(2))).await.unwrap().into_inner(), first);
-    let conflict = client.set_reservation_limits(edit(0, None)).await.unwrap().into_inner();
-    assert!(!conflict.recorded);
-    assert_eq!(conflict.limits, first.limits);
-    let disabled = client.set_reservation_limits(edit(1, None)).await.unwrap().into_inner();
-    assert!(disabled.recorded);
-    assert_eq!((disabled.revision, disabled.limits), (2, None));
-    drop(client);
-    control.shutdown();
-    run.await.unwrap().unwrap();
-}
-
 
 #[tokio::test]
 async fn a_control_operator_records_the_accounts_of_the_cell() {
@@ -693,13 +629,6 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
                 database_id,
                 pool: pool.clone(),
                 stale_work_bound_micros: Some(initial_bound),
-                tenant_grants: Some(rtdb_domain::tenant::TenantSelectors::try_from(std::collections::BTreeSet::from([
-                    rtdb_domain::tenant::TenantSelector::CapabilityKey {
-                        cell: rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
-                        key_digest: [11; 32],
-                    },
-                ])).unwrap()),
-                explicit_ceilings: Default::default(),
             }],
             clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
@@ -771,151 +700,6 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert!(records.founder_authority(&cell, other).await.is_err());
     node_handle.shutdown();
     node_run.await.unwrap().unwrap();
-}
-
-#[tokio::test]
-async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() {
-    use rtdb_adapter_api::data::v1::read_reply::Outcome;
-    use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
-    use rtdb_cell::{admin::{Reply, Request}, peer};
-    use rtdb_cell_registers::records::ControlRecords;
-    use rtdb_store::register::Pool;
-    use rtdb_domain::tenant::TenantMember;
-
-    let media = media();
-    let records = ControlRecords::new(media.registers.clone());
-    let cell = Cell::new(MEMORY_CELL);
-    let pool = Pool::new("pool-a");
-    let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected)).with_control().unwrap();
-    let auth = AuthConfig::UserList {
-        users: [("kernel".to_owned(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("kernel-secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
-        rules: vec![MethodRule::any(Method::Password)],
-        grants: [("kernel".to_owned(), [("ledger".to_owned(), grant.clone()), ("other".to_owned(), grant)].into())].into(),
-    };
-    let mut control_spec = media.embedded_control_spec();
-    let Role::Control(control_sections) = &mut control_spec.role else { unreachable!() };
-    control_sections.configured_access = auth.clone();
-    let (control, control_driver) = assemble(control_spec, media.control_providers().await.unwrap()).await.unwrap();
-    let control_run = tokio::spawn(control_driver.run());
-    let cache = tempfile::tempdir().unwrap();
-    let mut node = hosted_node_spec(&media, cache.path(), "cell");
-    let Role::Node(sections) = &mut node.role else { unreachable!() };
-    sections.configuration.auth = auth;
-    let (node, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();
-    let node_run = tokio::spawn(node_driver.run());
-    let address = tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap();
-    let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
-    let address = peer::advertised(&address.operator.unwrap(), None).unwrap();
-    let (operator, _) = operator_dialer(&media, "tester");
-
-    let request = serde_json::from_str(r#"{
-        "operation":"create","name":"ledger","pool":"pool-a",
-        "statement":"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
-        "stale_work_bound_micros":30,
-        "tenant_grants":[{"kind":"local","realm":"memory","subject":"kernel","incarnation":"01010101-0101-0101-0101-010101010101"}]
-    }"#).unwrap();
-    let Reply::Created { db: ledger, .. } = operator.request_admin(&address, request).await.unwrap()
-        else { panic!("expected the commissioned database") };
-    assert!(records.binding(&cell, ledger).await.unwrap().unwrap().access.admits(Some(TenantMember::Local { subject: "kernel", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
-    assert!(!records.binding(&cell, ledger).await.unwrap().unwrap().access
-        .admits(Some(TenantMember::Local { subject: "kernel", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([2; 16]) })),
-        "a reassigned name is not the audience the operator granted");
-
-    let revision = std::num::NonZeroU64::MIN;
-    let read = Request::ReadStaleWorkBound { founder: ledger };
-    assert_eq!(operator.request_admin(&address, read.clone()).await.unwrap(),
-        Reply::StaleWorkBound { founder: ledger, revision, bound_micros: Some(30) });
-    let now = media.effects.wall().now().as_millis();
-    let mut retry_key = [1; 32];
-    retry_key[..8].copy_from_slice(&now.to_be_bytes());
-    let raise = Request::RaiseStaleWorkBound {
-        founder: ledger, expected_revision: revision, bound_micros: 40, retry_key,
-    };
-    let first = Reply::StaleWorkBound { founder: ledger, revision: revision.checked_add(1).unwrap(), bound_micros: Some(40) };
-    assert_eq!(operator.request_admin(&address, raise.clone()).await.unwrap(), first);
-    let (other_operator, _) = operator_dialer(&media, "other");
-    let foreign = other_operator.request_admin(&address, raise.clone()).await.unwrap_err();
-    assert!(foreign.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::OptimisticConflict)));
-    assert_eq!(operator.request_admin(&address, raise).await.unwrap(), first);
-    assert_eq!(operator.request_admin(&address, read).await.unwrap(), first);
-
-    retry_key[31] = 2;
-    let lowered = Request::RaiseStaleWorkBound {
-        founder: ledger, expected_revision: revision.checked_add(1).unwrap(), bound_micros: 39, retry_key,
-    };
-    let refusal = operator.request_admin(&address, lowered).await.unwrap_err();
-    assert_eq!(refusal.code.detail, Some(public::STALE_WORK_BOUND_LOWERED));
-
-    let request = serde_json::from_str(r#"{"operation":"create","name":"other","pool":"pool-a","statement":"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"}"#).unwrap();
-    let Reply::Created { db, .. } = operator.request_admin(&address, request).await.unwrap()
-        else { panic!("expected the other database") };
-    assert!(!records.binding(&cell, db).await.unwrap().unwrap().access.admits(Some(TenantMember::Local { subject: "kernel", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
-    assert_eq!(operator.request_admin(&address, Request::ReadStaleWorkBound { founder: db }).await.unwrap(),
-        Reply::StaleWorkBound { founder: db, revision, bound_micros: None });
-
-    let Reply::MemberPools { cell: listed, pools } = operator.request_admin(&address, Request::Members { pool: None }).await.unwrap()
-        else { panic!("expected the Cell's pools") };
-    assert_eq!((listed.as_str(), pools), (MEMORY_CELL, vec![Pool::new(rtdb_identity::CONTROL_POOL), pool.clone()]));
-    let Reply::Members(members) = operator.request_admin(&address, Request::Members { pool: Some(pool.clone()) }).await.unwrap()
-        else { panic!("expected the pool's members") };
-    assert!(members.complete && members.unread.is_empty());
-    let serving_node = members.members.iter()
-        .find(|member| member.role == rtdb_cell_membership::membership::AdvertisedRole::Node).expect("the serving node");
-    let settle = |instance| Request::SettleMember {
-        pool: pool.clone(), node: serving_node.node.clone(), instance, because: "its host was terminated".into(),
-    };
-    for instance in [serving_node.instance, uuid::Uuid::from_u128(1)] {
-        assert_eq!(operator.request_admin(&address, settle(instance)).await.unwrap_err().kind,
-            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict),
-            "a serving member, or an instance nobody recorded, has no end to state");
-    }
-
-    let client_address = serving.client.as_ref().unwrap();
-    let (_, _, tls) = hosted_admin_client(&media, client_address, pool.as_str()).await;
-    let mut client = rtdb_adapter_api::DataClient::new(hosted_channel(&media, client_address, pool.as_str(), tls).await);
-    let read = |name: &str, id: rtdb_store::register::Db| {
-        let mut request = tonic::Request::new(rtdb_adapter_api::data::v1::ReadRequest {
-            database: name.to_owned(),
-            identity: Some(rtdb_adapter_api::data::v1::read_request::Identity::DatabaseId(id.0.as_bytes().to_vec().into())),
-            selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)),
-            wait_millis: 10_000,
-            ..Default::default()
-        });
-        request.metadata_mut().insert("authorization", "Basic a2VybmVsOmtlcm5lbC1zZWNyZXQ=".parse().unwrap());
-        request
-    };
-    let reply = client.read(read("ledger", ledger)).await.unwrap().into_inner().message().await.unwrap().unwrap();
-    let page = match reply.outcome {
-        Some(Outcome::Page(page)) => page,
-        outcome => panic!("expected the kernel's read page: {outcome:?}"),
-    };
-    assert_eq!(page.cut.unwrap().database_id.as_ref(), ledger.0.as_bytes());
-    assert!(client.read(read("other", db)).await.is_err());
-
-    use rtdb_adapter_api::operator::v1::{FinishBlockRequest, NodeTarget};
-    let channel = rtdb_adapter_services::admin::root_admin::connect_operator(&operator, &address).await.unwrap();
-    let mut maintenance = rtdb_adapter_api::OperatorClient::new(channel);
-    let target = NodeTarget { pool: pool.to_string(), node: serving.node.unwrap() };
-    let ledger_hold = node.attach("ledger").await.unwrap();
-    let other_hold = node.attach("other").await.unwrap();
-    let flush = |name: &str| FinishBlockRequest { target: Some(target.clone()), database: name.into() };
-    assert!(maintenance.finish_block(flush("ledger")).await.is_err());
-    for name in ["other", "ledger"] {
-        let mut request = tonic::Request::new(flush(name));
-        request.metadata_mut().insert("authorization", "Basic a2VybmVsOmtlcm5lbC1zZWNyZXQ=".parse().unwrap());
-        let reply = maintenance.finish_block(request).await;
-        assert_eq!(reply.is_ok(), name == "ledger", "{reply:?}");
-    }
-    drop((ledger_hold, other_hold));
-    drop(maintenance);
-    drop(client);
-    assert!(operator.drain(&address, &target.pool, "not-a-node").await.is_err());
-    operator.move_database(&address, &target.pool, &target.node, rtdb_value::coord::DatabaseId::from(ledger.0), None).await.unwrap();
-    operator.drain(&address, &target.pool, &target.node).await.unwrap();
-    assert_eq!(node.lifecycle().stopped().await, HostExit::Drained);
-    node_run.await.unwrap().unwrap();
-    control.shutdown();
-    control_run.await.unwrap().unwrap();
 }
 
 /// A node dies after it created the successor and before Control recorded that. The order stands from before, so the

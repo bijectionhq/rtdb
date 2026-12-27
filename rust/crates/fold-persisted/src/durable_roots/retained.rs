@@ -258,14 +258,14 @@ impl RegisteredForkBirth {
             ends_in_loss: path.terminal == lineage::Birth::DeclaredLoss,
             ends_as_stated: stated,
             exact: fork.cut.exact().is_some(),
-            filtered: fork.filtered.as_ref().map(|image| step::reads_as_of(path.terminal.as_of(), image.time.0)),
+            filtered: None,
             catalog_owner: fork.catalog_owner().as_u128(),
         }
     }
 
     /// The exact parent catalog held by this child's registered, unprojected birth.
     pub(crate) fn inherited_parent_root(&self) -> Result<Option<RegisteredRetainedRoot>> {
-        let projected = step::is_projected(self.fork.filtered.is_some(), self.fork.shared.is_some());
+        let projected = self.fork.shared.is_some();
         let basis = self.image.basis.parent();
         match step::inherited(projected, self.fork.parent.as_u128(), self.database.as_u128(), basis.is_some()) {
             Inherited::Nothing => return Ok(None),

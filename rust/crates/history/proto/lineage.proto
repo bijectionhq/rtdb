@@ -19,11 +19,6 @@ message ForkMaterialized {
   optional uint64 at = 1;
 }
 
-message KeptFork {
-  optional bytes child = 1;
-  optional string name = 2;
-}
-
 message RestoredCutSeal {
   optional bytes frame_digest = 1;
   optional bytes sealed = 2;
@@ -49,7 +44,6 @@ message RestoreScopeChange {
     bytes fork_birth = 10;
     RestoreLoss declared_loss = 11;
   }
-  optional bytes kept_database = 12;
 }
 
 // Restores a database in place to `position` at system time `cap`.
@@ -58,7 +52,6 @@ message Restored {
   optional uint64 position = 2;
   optional uint64 at = 3;
   optional bytes root = 4;
-  optional KeptFork kept = 5;
   optional RestoreScopeChange scope_change = 6;
   optional uint64 previous_marker = 7;
   optional sint64 marker_commit_micros = 8;

@@ -57,7 +57,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use super::{Projection, Selection, WriterCore, sealed_step::{PublishedEnd, masked_through, published_end}};
+use super::{Projection, WriterCore, sealed_step::{PublishedEnd, masked_through, published_end}};
 use crate::pipeline::{AppendAuthority, erasure::HotTenure, flush::DROP_ATTEMPTS};
 
 impl WriterCore {
@@ -244,7 +244,7 @@ impl WriterCore {
 
         let tag = UploadTag::writer_leased(Arc::clone(&self.store), self.options.database, WriterEpoch(epoch), upload_expires);
         let projection = Projection { buffers: &self.buffers, memory: &self.catalogs.memory, units: &self.options.units, tag: &tag };
-        let rebuilt = projection.rebuild(&applied, Selection::Whole, version, cut).await?;
+        let rebuilt = projection.rebuild(&applied, version, cut).await?;
         let through = RootLsn(end.0);
         let frontier = rebuilt.frontier();
         // The sealed erase was finished before this root was derived.

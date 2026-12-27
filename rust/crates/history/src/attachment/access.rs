@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{ExplicitCeilings, TenantMember, TenantSelectors}};
+use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{KeyGrants, TenantMember, DatabaseAudience}};
 use crate::lineage::Audience;
 
 use crate::attachment::tenant_access::TenantAccess;
@@ -16,7 +16,7 @@ use crate::attachment::tenant_access::TenantAccess;
 pub enum AttachmentAccess {
     Open,
     Closed,
-    Restricted { realm: CellName, identities: TenantSelectors, ceilings: ExplicitCeilings },
+    Restricted { realm: CellName, identities: DatabaseAudience, ceilings: KeyGrants },
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -61,7 +61,7 @@ impl AttachmentAccess {
         AttachmentAccess::Closed => !out,
         AttachmentAccess::Restricted { identities, .. } => out == identities.holds_all(*audience),
     }))]
-    pub fn contains_audience(&self, audience: &TenantSelectors) -> bool {
+    pub fn contains_audience(&self, audience: &DatabaseAudience) -> bool {
         match self {
             Self::Open => true,
             Self::Restricted { identities, .. } => identities.contains_audience(audience),

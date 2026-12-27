@@ -11,8 +11,7 @@ use logkeeper_contract::{Head, Refusal, Versioned};
 use logkeeper_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::{HeadEnd, LogEnded};
-use rtdb_fork_staging::staging::{ForkStaging, ForkStagingPhase, staging_pending};
-use rtdb_store::register::{Cell, Db, Identified, Millis, Pool};
+use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Code, Kind, Result};
 use uuid::Uuid;
 
@@ -30,7 +29,7 @@ use crate::maintenance::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::awaited_births::AwaitedBirths;
 use crate::lifecycle::acts::{DropEvidence, ImportEnd, LifecycleActs, UnboundEnd, WakeBasis};
-use crate::lifecycle::{desk::ActDispatcher, family::Families};
+use crate::lifecycle::desk::ActDispatcher;
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
 use crate::maintenance::due_store::DueStore;
@@ -160,65 +159,6 @@ pub trait PoolDueWork: Send + Sync {
     /// Until when the family of `db` can be imported, for a `db` that recorded its birth as an import from a lost region and
     /// was never admitted to disposal. `None` for any other database.
     async fn import_window(&self, db: Db) -> Result<Option<rtdb_reclaim::ImportWindow>>;
-    /// Drains and settles an abandoned fork staging attempt (T9a). Returns [`FireOutcome::NotYet`]
-    /// when logical closure completed while unfenced provider handles still retain durable physical
-    /// reclamation obligations, or [`FireOutcome::Done`] once the attempt is physically settled.
-    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome>;
-
-    /// Whether the follow-up `after` of an erase of `issuer` is still owed by its owner, read from the erase's ledger
-    /// entry and progress records alone, waking no database (SHARD-v2 R52, R53): `false` once the owner's witness is
-    /// recorded, so a due fired again does nothing. Refused retryably while the erase has not reached what it waits on.
-    async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool>;
-    /// Runs the follow-up `after` of an erase of `issuer` on the writer of `issuer` this node holds, and records what it
-    /// witnessed among the erase's progress records (SHARD-v2 R52, R53). Refused retryably where no writer is held here,
-    /// and while the owner's witness is not recorded. Route a remote owner through its current seat.
-    async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
-    /// Reviews whether `member`'s log frames at or before the erase at `position` of `issuer`, and its stored images and
-    /// uploads from before it, are destroyed, and near the erase's deadline drives the drops and collection still owed.
-    /// `Done` only once the erase records the destruction of both.
-    async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<FireOutcome>;
-    /// Witnessed lower bound for judging when the next scope visit is due.
-    async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp>;
-    /// Closes the issuer's legal-hold fences at its currently held writer.
-    async fn hold_fence_close(&self, issuer: HoldFenceClose) -> Result<HoldCloseOutcome>;
-    /// Runs an application-contributed [`AppDue`] entry.
-    async fn run_app_due(&self, db: Db, app: &AppDue) -> Result<FireOutcome>;
-    /// Gives the writer of `db` that a due seated here its serving region, or parks it where none can serve.
-    async fn serve_woken(&self, db: Db);
-}
-
-/// What the awake timer does with a `Open` head.
-#[derive(Debug, PartialEq, Eq)]
-enum AwakeAct {
-    /// Ask the live writer for what the due was armed for.
-    Ask,
-    /// Wake under this basis.
-    Wake(WakeBasis),
-    /// Seat over the exact `Open` revision whose segment a certified quorum fence confirmed.
-    Recover(ConfirmedSegmentFence),
-}
-
-/// What the exact standing read of another node's bound writer settles before any quorum-fence round.
-#[derive(Debug, PartialEq, Eq)]
-enum AwakeStanding {
-    /// The standing alone decides: a writer live at read start is asked, and a settled absence fences.
-    Act(AwakeAct),
-    /// Neither live nor settled absent: only a certified quorum fence of the head's own segment recovers it.
-    ProveFence,
-}
-
-/// The awake step the exact standing of the head's bound writer decides. A writer whose own advertisement lease was
-/// live at read start is asked to end the wait itself, without any quorum round. A settled absence fences over the exact
-/// predecessor it names. Anything else leaves recovery to a certified quorum fence.
-fn awake_standing(standing: NamedWriter) -> AwakeStanding {
-    match standing {
-        NamedWriter::Live => AwakeStanding::Act(AwakeAct::Ask),
-        NamedWriter::Absent(absence) => {
-            absence.trace_nomination();
-            AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Absent(absence)))
-        }
-        NamedWriter::Unknown => AwakeStanding::ProveFence,
-    }
 }
 
 /// What the wake of an awake due leaves to do. `None`: this node writes the database now, and its writer is asked like a
@@ -946,79 +886,6 @@ impl PoolDueWork for NodePoolDueWork {
         Ok(birth_records::replaced_regions(store, db.0).await?.images_end().map(rtdb_reclaim::ImportWindow::until))
     }
 
-    async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome> {
-        let stages = self.databases.collection().fork_staging(child)?;
-        let Some(mut observed) = stages.observe_identified(attempt).await? else {
-            return Ok(FireOutcome::Done);
-        };
-        if let ForkStagingPhase::Preparing { deadline } = observed.value {
-            // The timer can fire early. Until its deadline has passed for the keepers, the attempt can still start.
-            let time = KeeperTime::new(&self.log.database(child.0)).witness().await?;
-            if !node_dues_step::staging_preparing_lapsed(time.lower().0.div_euclid(1_000), deadline) {
-                return Ok(FireOutcome::NotYet);
-            }
-            stages.settle_identified(&observed).await?;
-            return Ok(FireOutcome::Done);
-        }
-        if !matches!(observed.value, ForkStagingPhase::Finished) {
-            let Some(settled) = self.drain_staging(child, attempt, &stages, &observed.value).await? else {
-                return Ok(FireOutcome::Done);
-            };
-            observed = settled;
-        }
-        self.finish_staging(child, &stages, observed).await
-    }
-}
-
-impl NodePoolDueWork {
-    async fn drain_staging(
-        &self, child: Db, attempt: Uuid, stages: &ForkStaging, phase: &ForkStagingPhase,
-    ) -> Result<Option<Identified<ForkStagingPhase>>> {
-        if phase.deadline().is_some() {
-            let log = self.log.database(child.0);
-            let time = KeeperTime::new(&log).witness().await?;
-            stages.close_expired(attempt, time.lower().0.div_euclid(1_000)).await?;
-        }
-        let visit = stages.drain(attempt, self.databases.opener().store().as_ref()).await;
-        let Some(settled) = stages.observe_identified(attempt).await? else { return Ok(None) };
-        let closed = settled.value.is_logically_closed();
-        let (settled, deferred) = node_dues_step::drained_stage(settled, closed, visit.err())
-            .map_err(|error| error.unwrap_or_else(staging_pending))?;
-        if let Some(error) = deferred {
-            tracing::warn!(%child, %attempt, code = %error.code.name, "Fork settlement deferred after durable closure");
-        }
-        Ok(Some(settled))
-    }
-
-    async fn finish_staging(
-        &self, child: Db, stages: &ForkStaging, observed: Identified<ForkStagingPhase>,
-    ) -> Result<FireOutcome> {
-        // A claimed discard must finish under its own order, including birth verification.
-        // Attached children and attempts without a disposition confer no head-drop authority.
-        if let Some(rtdb_cell_registers::records::ForkDisposition::Discarding { order, target }) =
-            self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value)
-        {
-            self.acts.discard_fork(child, order, target).await?;
-        }
-        if let Some(named) = self.registers.control_records().named(&self.cell, child).await?.map(|s| s.value)
-            && let Some(source) = named.fork_source
-            && matches!(
-                self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value),
-                Some(rtdb_cell_registers::records::ForkDisposition::Discarded { .. })
-            )
-        {
-            self.close_fork_edge(source.parent, child).await?;
-        }
-        if observed.value.has_physical_obligations() {
-            // Logical closure and discard/edge progression succeeded while unfenced provider
-            // handles still owe physical discharge: leave the staging register intact and re-time
-            // the due item cleanly via `FireOutcome::NotYet` (`now + escalation_ceiling`) so this
-            // child cannot starve other due children and stays rediscoverable across restarts.
-            return Ok(FireOutcome::NotYet);
-        }
-        stages.settle_identified(&observed).await?;
-        Ok(FireOutcome::Done)
-    }
 }
 
 /// Construction parts for [`NodeDueExecutor`].
@@ -1097,7 +964,7 @@ impl NodeDueExecutor {
             Standing::Ended(TerminalDecision::Dropped { .. }) => StandingKind::EndedDropped,
             Standing::Ended(
                 TerminalDecision::Sealed { .. }
-                | TerminalDecision::Split { .. }
+               
                 | TerminalDecision::Lost { .. },
             ) => StandingKind::EndedOther,
             Standing::Live { service: Service::Suspended { .. } | Service::Suspending { .. }, .. } => {
@@ -1342,7 +1209,7 @@ impl NodeDueExecutor {
 
     async fn dispose_head(&self, db: Db, head: Versioned<Head>, since: Millis) -> Result<FireOutcome> {
         match crate::head_evidence::feed_end(&head)? {
-            Some(HeadEnd::Dropped | HeadEnd::Decided(_) | HeadEnd::Split { .. }) => {
+            Some(HeadEnd::Dropped | HeadEnd::Decided(_)) => {
                 self.dispose_terminal(db, head).await
             }
             None => self.look_at_unended(db, since).await,
@@ -1351,7 +1218,6 @@ impl NodeDueExecutor {
     }
 
     async fn dispose_terminal(&self, db: Db, head: Versioned<Head>) -> Result<FireOutcome> {
-        self.end_family(db).await?;
         match LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head).await {
             Ok(ended) => match self.work.dispose(ended).await? {
                 None => Ok(FireOutcome::Done),
@@ -1365,20 +1231,6 @@ impl NodeDueExecutor {
             }
             Err(error) => Err(error),
         }
-    }
-
-    /// Carries out what the drop of `db` decided about its forks, if its caller did not. The disposal of `db` waits for them
-    /// anyway, since it frees no database that a fork is linked to.
-    async fn end_family(&self, db: Db) -> Result<()> {
-        let Some(view) = self.acts.heads().head_view(db).await? else { return Ok(()) };
-        if !matches!(view.standing, Standing::Ended(TerminalDecision::Dropped { .. })) { return Ok(()); }
-        let (DropEvidence::Named { record, .. } | DropEvidence::Unbound { record }) = self.acts.heads().selected_drop(db, view.version).await?
-            else { return Ok(()) };
-        let records = self.registers.control_records();
-        let families = Families {
-            cell: &self.cell, pool: &self.pool, records: &records, acts: self.pool_acts.as_ref(),
-        };
-        families.end(db, &record, &DispatchBudget::standard(&self.monotonic)).await
     }
 
     async fn look_at_unended(&self, db: Db, since: Millis) -> Result<FireOutcome> {
@@ -1480,14 +1332,6 @@ impl NodeDueExecutor {
         })
     }
 
-    async fn fire_fork(&self, db: Db, at_micros: i64) -> Result<FireOutcome> {
-        let lower = self.acts.heads().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
-        if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
-            return Ok(FireOutcome::NotYet);
-        }
-        Ok(if self.acts.expire_fork(db).await? { FireOutcome::Done } else { FireOutcome::Superseded })
-    }
-
     async fn fire_fork_edge(&self, db: Db, parent: Uuid, attempt: Uuid, at_micros: i64) -> Result<FireOutcome> {
         let lower = self.acts.heads().fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
         if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
@@ -1584,13 +1428,8 @@ impl NodeDueExecutor {
             DuePurpose::PinExpiry { at_micros } => self.fire_pin_expiry(db, *at_micros).await,
             DuePurpose::Dispose { at_micros } => self.run_dispose(db, crate::maintenance::pacing::pacing_millis(*at_micros)).await,
             DuePurpose::Unbound { at_micros } => self.fire_unbound(db, *at_micros).await,
-            DuePurpose::Fork { at_micros } => self.fire_fork(db, *at_micros).await,
             DuePurpose::ForkEdge { parent, attempt, at_micros } => self.fire_fork_edge(db, *parent, *attempt, *at_micros).await,
             DuePurpose::LateBirth { at_micros, import, .. } => self.fire_late_birth(db, *at_micros, *import).await,
-            DuePurpose::ForkStaging { attempt, .. } => {
-                let attempt_id = Uuid::parse_str(attempt).map_err(|_| staging_pending())?;
-                self.work.collect_fork_staging(db, attempt_id).await
-            }
             _ => self.run_maintenance_purpose(db, purpose).await,
         }
     }

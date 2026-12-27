@@ -115,18 +115,12 @@ pub(super) fn proof_fits(version: u64, sealed: bool, framed: bool) -> bool {
     if version > 0 { sealed && framed } else { !sealed && !framed }
 }
 
-/// An erase can advance the head during suspension. A kept fork needs a distinct database.
+/// An erase can advance the head during suspension.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> suspended <= predecessor && same_place
-        && (if keeps { retained == Some((16usize, false)) } else { retained is None }),
+    out <==> suspended <= predecessor && same_place,
 ))]
-pub(super) fn restore_scope(
-    suspended: u64, predecessor: u64, same_place: bool, keeps: bool, retained: Option<(usize, bool)>,
-) -> bool {
-    predecessor >= suspended && same_place && match (keeps, retained) {
-        (true, Some((16, false))) | (false, None) => true,
-        _ => false,
-    }
+pub(super) fn restore_scope(suspended: u64, predecessor: u64, same_place: bool) -> bool {
+    predecessor >= suspended && same_place
 }
 
 /// A specified time binds the target. An omitted time leaves the version binding intact.
@@ -220,15 +214,11 @@ mod tests {
     }
 
     #[test]
-    fn restore_keeps_a_distinct_child_only_when_asked() {
-        assert!(restore_scope(5, 6, true, true, Some((16, false))));
-        assert!(restore_scope(5, 5, true, false, None));
-        assert!(!restore_scope(6, 5, true, false, None));
-        assert!(!restore_scope(5, 5, false, false, None));
-        assert!(!restore_scope(5, 6, true, false, Some((16, false))));
-        for kept in [None, Some((16, true)), Some((15, false)), Some((17, false))] {
-            assert!(!restore_scope(5, 6, true, true, kept));
-        }
+    fn restore_requires_the_same_placement_and_a_current_epoch() {
+        assert!(restore_scope(5, 6, true));
+        assert!(restore_scope(5, 5, true));
+        assert!(!restore_scope(6, 5, true));
+        assert!(!restore_scope(5, 5, false));
     }
 
     #[test]

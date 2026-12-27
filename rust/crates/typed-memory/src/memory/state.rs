@@ -14,70 +14,7 @@ pub(super) struct LedgerChange<'a> {
     valid: ValidTime,
 }
 
-fn inherited_table(name: &TableName, table: &Table, filter: &ForkScopeFilter) -> Table {
-    let table_ref = name.table_ref();
-    let mut next = table.clone();
-    let mut rows = RowMap::default();
-    let mut place_directory = imbl::OrdMap::new();
-    let mut version_keys = imbl::OrdMap::new();
-    for (key, events) in table.rows.iter() {
-        if filter.contains(&table_ref, key) {
-            if let Some((place, _)) = rtdb_value::place::split_key(key) {
-                place_directory.entry(rtdb_typed_model::seek::places_key(place))
-                    .or_insert_with(|| place.to_vec());
-            }
-            for (index, event) in events.iter().enumerate() {
-                version_keys.insert(event.version, (key.clone(), index));
-            }
-            rows.insert(key.clone(), events.clone());
-        }
-    }
-    next.rows = rows;
-    next.place_directory = place_directory;
-    next.version_keys = version_keys;
-    next.unit_keys = table.unit_keys.iter()
-        .filter(|entry| rtdb_typed_model::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)))
-        .cloned()
-        .collect();
-    next.stats = stats::TableStats::rebuild(&next, &BTreeSet::new());
-    next
-}
-
 impl State {
-    pub(super) fn inherit(&mut self, filter: &ForkScopeFilter) -> Result<()> {
-        let mut tables = imbl::OrdMap::new();
-        for (name, table) in self.tables.iter() {
-            let next = inherited_table(name, table, filter);
-            tables.insert(name.clone(), Arc::new(next));
-        }
-        self.tables = tables;
-        self.instant_series = self.instant_series.iter()
-            .filter(|((table, place, id), _)| filter.admits(&table.table_ref(), place, id))
-            .map(|(key, timeline)| (key.clone(), Arc::clone(timeline))).collect();
-        let versions: BTreeSet<_> = self.events().map(|event| event.version).collect();
-        self.sections = self.sections.iter().filter_map(|(key, section)| {
-            let kept = section.retaining(|entry| versions.contains(&entry.version));
-            let empty = kept.is_empty();
-            state_step::keep_bucket(key, kept, empty).map(|(key, bucket)| (key.clone(), bucket))
-        }).collect();
-        self.inherit_expiries(filter);
-        Arc::make_mut(&mut self.carries).inherit(filter)
-    }
-
-    fn inherit_expiries(&mut self, filter: &ForkScopeFilter) {
-        self.expiries = self.expiries.iter().filter(|(_, table, key)| filter.contains(&table.table_ref(), key)).cloned().collect();
-        self.expiries_by_table = self.expiries_by_table.iter().filter_map(|(table, entries)| {
-            let table_ref = table.table_ref();
-            let mut kept = TableExpiries::default();
-            for entry in entries.by_time.iter().filter(|(_, key)| filter.contains(&table_ref, key)) {
-                kept.insert(entry.clone());
-            }
-            let empty = kept.is_empty();
-            state_step::keep_bucket(table, kept, empty).map(|(key, bucket)| (key.clone(), bucket))
-        }).collect();
-    }
-
-    /// Takes each table that survives a restore from the head. Receipts lie outside the state.
     pub(super) fn keep_surviving(&mut self, head: &State) {
         use rtdb_value::id::survives_restore;
 

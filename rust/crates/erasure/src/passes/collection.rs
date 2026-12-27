@@ -1723,7 +1723,7 @@ async fn read_birth_image(store: &UnitStore, member: Uuid, cut: &RootSet) -> Res
             // The first publication lets the birth object go, so the two readings can miss both.
             if !read_cut(store, member).await?.published.is_empty() { return Ok(None); }
             // It can also have ended since `disposed` was read.
-            let word = if records.fork_staging_closed(member).await? { Word::Ended } else { Word::Rootless };
+            let word = if records.disposal_started(member).await? { Word::Ended } else { Word::Rootless };
             return Ok(Some((None, word)));
         }
     };
@@ -2174,9 +2174,6 @@ impl Reclamation<'_> {
             records.write_tombstone(plan.database, parent, final_record.ending).await?;
             return Ok(self.dispose_pass(db, log).await?.0);
         }
-        if matches!(verdict, DisposalVerdict::Await(rtdb_reclaim::AwaitReason::ForkStagingActive)) {
-            return Ok(Collected { deleted: 0, pending: 1, revisit: None });
-        }
         self.delete_root_register_with_leases(db).await?;
         self.collect_undisposed(db, head, log).await
     }
@@ -2226,11 +2223,6 @@ impl Reclamation<'_> {
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        // A fork can still be writing the very objects a failed attempt retired.
-        // Leave both the records and their claims intact until staging drains.
-        if self.fork_uploads_in_flight(db).await? {
-            return Ok(Collected { deleted: 0, pending: 1, revisit: None });
-        }
         if self.awaits_lost_cut(db).await? {
             return Ok(Collected { deleted: 0, pending: 1, revisit: None });
         }
@@ -2280,10 +2272,6 @@ impl Reclamation<'_> {
             }
         }
         Ok(deleted)
-    }
-
-    pub(in crate::passes) async fn fork_uploads_in_flight(&self, db: Uuid) -> Result<bool> {
-        self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await
     }
 
     async fn retire_one_lost_payload(
@@ -3825,9 +3813,7 @@ impl Reclamation<'_> {
                 return Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::LineageHoldsRemain));
             }
         }
-        if !self.fork_uploads_in_flight(database).await? {
-            self.delete_root_register_with_leases(database).await?;
-        }
+        self.delete_root_register_with_leases(database).await?;
         Ok(())
     }
 

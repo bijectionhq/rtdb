@@ -6,40 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::fork_step::Phase;
-
-/// Whether a disposition goes on with the claim that stands. `same` says that both name one binding, or one order and target.
-/// `first_look` says that the end was not seen before and is now, which starts the time for which it is kept.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out ==> same,
-    out && next is Attaching ==> held is Claimed,
-    out && next is Attached ==> held is Attaching,
-    out && next is Discarded ==> held is Discarding,
-    out && next is Ended ==> held is Claimed || held is Attaching || held is Attached || (held is Ended && first_look),
-    out ==> !(next is Claimed) && !(next is Expired) && !(next is Discarding),
-    same && held is Claimed && next is Attaching ==> out,
-    same && held is Attaching && next is Attached ==> out,
-    same && held is Discarding && next is Discarded ==> out,
-    same && (held is Claimed || held is Attaching || held is Attached) && next is Ended ==> out,
-    same && held is Ended && next is Ended && first_look ==> out,
-))]
-pub(crate) fn goes_on(held: Phase, next: Phase, same: bool, first_look: bool) -> bool {
-    same && match (held, next) {
-        (Phase::Claimed, Phase::Attaching) => true,
-        (Phase::Attaching, Phase::Attached) => true,
-        (Phase::Claimed | Phase::Attaching | Phase::Attached, Phase::Ended) => true,
-        (Phase::Ended, Phase::Ended) => first_look,
-        (Phase::Discarding, Phase::Discarded) => true,
-        _ => false,
-    }
-}
-
-/// Whether a record that was first seen ended at `seen` was kept for `kept` milliseconds.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> now - seen >= kept))]
-pub(crate) fn kept_long_enough(seen: i64, now: i64, kept: i64) -> bool {
-    now as i128 - seen as i128 >= kept as i128
-}
-
 /// Whether a drop says which writer stopped before its holds were read. A drop that nobody ordered decided about no holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (ordered ==> (scope_epoch matches Some(epoch) && epoch > 0)),

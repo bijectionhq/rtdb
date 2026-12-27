@@ -28,7 +28,7 @@ use rtdb_catalog::CatalogEvent;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_fold_persisted::history::{KeptFork, Restore};
+use rtdb_fold_persisted::history::{Restore};
 use rtdb_log::physical::Lsn;
 use rtdb_log::{ends::FreshEnd, SegmentLogError};
 use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
@@ -1246,7 +1246,7 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
                 let first = state.stream.version(first_lsn)?;
                 state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;
-                let point = ForkPoint { cut, filter: fork.filtered_child(fork.parent, database).map(|image| image.filter_digest.into()) };
+                let point = ForkPoint { cut };
                 let origin = match fork.cut {
                     rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
                         ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
@@ -2037,7 +2037,7 @@ impl Committed {
         &self, head: &HeadState, version: Version, restore: rtdb_history::lineage::Restored,
         snapshot: Option<&rtdb_fold_persisted::sections::CensusSnapshot>,
     ) -> Result<CensusTransition> {
-        let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = restore;
+        let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = restore;
         match replay_step::restore_marker_order(marker_commit_micros, head.cut().system_time.0, head.meta.census_fold().moment_time().0) {
             replay_step::RestoreMarkerOrder::TimeNotAdvanced => return Err(invalid("A restore marker must advance the ordered Home time")),
             replay_step::RestoreMarkerOrder::MomentRegressed => {
@@ -2050,7 +2050,6 @@ impl Committed {
         }
         let restore = Restore {
             position: position.0, cap: Timestamp(cap), marker_commit: Some(Timestamp(marker_commit_micros)), at: version.0, through: at.0, root,
-            kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
             scope_change, previous_marker: previous_marker.map(|marker| marker.0),
         };
         Ok(CensusTransition::Census(head.restored(restore.clone())?.load_restore_census(&restore, snapshot.ok_or_else(missing_census_snapshot)?).await?))
@@ -2366,7 +2365,7 @@ impl Committed {
                     }
                 }
                 SectionFamily::Restored => {
-                    let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
+                    let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = section.decode()?;
                     if !self.rooted(frame_version) {
                         if marker_commit_micros <= self.transactions.head().cut().system_time.0 {
                             return Err(invalid("A restore marker must advance the ordered Home time"));
@@ -2394,7 +2393,6 @@ impl Committed {
                         }
                         let restore = Restore {
                             position: position.0, cap: Timestamp(cap), marker_commit: Some(Timestamp(marker_commit_micros)), at: frame_version.0, through: at.0, root,
-                            kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
                             scope_change,
                             previous_marker: previous_marker.map(|marker| marker.0),
                         };
@@ -3592,7 +3590,7 @@ mod stream_index_tests {
         let child = Uuid::from_u128(1);
         let source = Uuid::from_u128(2);
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), 40), system_time: Timestamp(100) };
-        let birth = ForkedBirth::imported(child.into(), source.into(), ForkPoint { cut, filter: None }, [8; 32], rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
+        let birth = ForkedBirth::imported(child.into(), source.into(), ForkPoint { cut }, [8; 32], rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
         let origin = birth.import_cut().unwrap();
         let image = birth::Image {
             at: 0, digest: Some([8; 32]), child: child.into_bytes(), lost: Some(source.into_bytes()),
@@ -3851,7 +3849,7 @@ mod stream_index_tests {
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, frontier: parent_version, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
-            filtered: None, shared: None,
+            shared: None,
             owed: Vec::new(), custody_edep: None, witnessed_floor: None,
         });
         let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint) }).unwrap();
@@ -3869,8 +3867,8 @@ mod stream_index_tests {
             .map(rtdb_history::Entry::single).transpose().unwrap().unwrap_or_default();
         let entries = |version: Version, system_time: Timestamp| {
             let cut = TimedCut { basis: Cut::new(parent.into_bytes(), version.0), system_time };
-            let origin = ForkedBirth::new(child.into(), ForkOrigin::Branch { from: ForkPoint { cut, filter: None } }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-            let (genesis, _) = ForkGenesis::encode(origin, ForkCatalog { through: root_lsn, root: root.digest, cap_time: None }, None).unwrap();
+            let origin = ForkedBirth::new(child.into(), ForkOrigin::Branch { from: ForkPoint { cut } }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
+            let (genesis, _) = ForkGenesis::encode(origin, ForkCatalog { through: root_lsn, root: root.digest, cap_time: None }).unwrap();
             Entry { epoch: WriterEpoch(2), witnessed: Vec::new(), fork: Some(genesis), coordinates, record: Record::Beacon, sections: sections.clone() }
         };
 
@@ -3912,10 +3910,10 @@ mod stream_index_tests {
         let marker = |root_lsn| Entry {
             epoch: WriterEpoch(2), witnessed: Vec::new(), fork: None, coordinates, record: Record::Beacon,
             sections: rtdb_history::Entry::single(&Restored {
-                cap: i64::MIN, marker_commit_micros: 101, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None,
+                cap: i64::MIN, marker_commit_micros: 101, position: Version(0), at: root_lsn, root: [0; 32], previous_marker: None,
                 scope_change: Some(RestoreScopeChange {
                     database: *database.as_bytes(), retry_digest: [0; 32], predecessor_epoch: 1, successor_epoch: 2,
-                    pool: "pool".into(), cell: "cell".into(), cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), kept_database: None,
+                    pool: "pool".into(), cell: "cell".into(), cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), 
                 }),
             }).unwrap(),
         };

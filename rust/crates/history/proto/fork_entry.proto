@@ -9,8 +9,3 @@ message ForkCatalog {
   optional sint64 cap_time = 3;
 }
 
-// The derived salt and canonical bytes opening the digest on a signed fork point.
-message ForkFilterOpening {
-  optional bytes salt = 1;
-  optional bytes filter = 2;
-}

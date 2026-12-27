@@ -97,7 +97,6 @@ impl<'a> Stopped<'a> {
             custody_edep: None,
             scope,
             target: self.order.target,
-            keep_name: self.order.keep_name.clone(),
             retry_key: self.order.retry_key.clone(),
             statement: RestoreStatement {
                 restored: scope.database_id,
@@ -121,7 +120,7 @@ impl<'a> Stopped<'a> {
     /// What the caller hears of a refused restore, once the suspension is lifted.
     async fn refused(&self, orders: &dyn Orders, refused: Refused) -> Ordered<Refused> {
         let resumed = matches!(self.lift(orders).await?, Lifted::Resumed(_));
-        Ok(if in_place_w40_step::is_settled(resumed, self.order.keep_name.is_some()) {
+        Ok(if resumed {
             Refused::settled(refused.reason().clone())
         } else {
             refused
@@ -184,7 +183,6 @@ fn step_key(order: &DecodedDatabaseRestore, step: &[u8], head: Option<TerminalCu
     field(b"rtdb/restore-in-place/v1");
     field(step);
     field(&order.retry_key);
-    field(order.keep_name.as_ref().map_or(&[][..], |name| name.as_str().as_bytes()));
     for cut in [Some(order.target), order.expected_head, head] {
         field(&cut.map_or_else(Vec::new, |cut| cut.position.to_be_bytes().to_vec()));
         field(&cut.and_then(|cut| cut.time_micros).map_or_else(Vec::new, |time| time.to_be_bytes().to_vec()));
@@ -231,7 +229,7 @@ mod tests {
 
     fn order() -> DecodedDatabaseRestore {
         DecodedDatabaseRestore {
-            scope: ScopeRef { database_id: DB, writer_epoch: 3 }, target: at(4), expected_head: None, keep_name: None,
+            scope: ScopeRef { database_id: DB, writer_epoch: 3 }, target: at(4), expected_head: None,
             retry_key: Bytes::from([1u64.to_be_bytes(), [2; 8]].concat()),
         }
     }
@@ -280,18 +278,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_restore_leaves_no_suspension() {
-        let retired = || Err(Refused::open(Reason::CutRetired(Default::default())));
-        assert_eq!(run(&order(), [suspended(12), retired(), resumed()]).await.0, Err(Refused::settled(Reason::CutRetired(Default::default()))));
-        let keeps = DecodedDatabaseRestore { keep_name: Some(DatabaseName::parse("undone").unwrap()), ..order() };
-        assert_eq!(run(&keeps, [suspended(12), retired(), resumed()]).await.0, Err(Refused::open(Reason::CutRetired(Default::default()))));
-        // The restore ended the suspension and its answer was lost, so the order stays open.
-        let lost = || Err(Refused::open(unavailable()));
-        let gone = Err(Refused::settled(Reason::Gone(Default::default())));
-        assert_eq!(run(&order(), [suspended(12), lost(), gone]).await.0, Err(Refused::open(unavailable())));
-    }
-
-    #[tokio::test]
     async fn a_restore_to_the_head_serves_again_and_follows_the_erases_until_then() {
         let (told, steps) = run(&order(), [suspended(4), restored(false), head_moved(5), resumed()]).await;
         assert_eq!(told.unwrap().successor, Some(scope(4)));
@@ -318,7 +304,6 @@ mod tests {
         assert_eq!((first.len(), &first[..8]), (40, &1u64.to_be_bytes()[..]));
         let others = [
             DecodedDatabaseRestore { target: at(5), ..order() }, DecodedDatabaseRestore { expected_head: Some(at(4)), ..order() },
-            DecodedDatabaseRestore { keep_name: Some(DatabaseName::parse("undone").unwrap()), ..order() },
             DecodedDatabaseRestore { target: TerminalCut { position: 4, time_micros: None }, ..order() },
         ];
         for other in &others { assert_ne!(key(other), first); }

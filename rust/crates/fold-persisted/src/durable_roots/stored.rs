@@ -24,16 +24,10 @@ pub struct Terms {
 pub struct EmptyBirth {
     pub window: u64,
     pub terms: Terms,
-    pub lineage_policy: EmptyLineage,
+    pub lost: Option<[u8; 16]>,
 }
 
 /// An immutable lineage succeeds no lost one.
-#[derive(CanonicalCodec)]
-pub enum EmptyLineage {
-    Mutable,
-    Successor { lost: [u8; 16] },
-    Immutable,
-}
 
 /// An imported root, before the family erases it owes.
 #[derive(CanonicalCodec)]
@@ -107,7 +101,6 @@ pub enum BirthImage {
     #[codec(tag = 0)]
     Parent,
     #[codec(tag = 1)]
-    Filtered { owner: [u8; 16], digest: [u8; 32], position: u64, time: i64, filter_digest: [u8; 32], filter_len: u32 },
     #[codec(tag = 2)]
     Shared { owner: [u8; 16], digest: [u8; 32], time: i64 },
 }

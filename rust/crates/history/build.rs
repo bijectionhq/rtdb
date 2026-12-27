@@ -13,7 +13,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("ADMISSION", "admission.proto", "SchemaAdmitted"),
         ("BIRTH", "birth.proto", "Birth"),
         ("FORK_CATALOG", "fork_entry.proto", "ForkCatalog"),
-        ("FORK_FILTER_OPENING", "fork_entry.proto", "ForkFilterOpening"),
         ("FORK_PINNED", "lineage.proto", "ForkPinned"),
         ("FORK_RELEASED", "lineage.proto", "ForkReleased"),
         ("FORK_MATERIALIZED", "lineage.proto", "ForkMaterialized"),

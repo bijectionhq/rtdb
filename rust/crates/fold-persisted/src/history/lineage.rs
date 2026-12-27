@@ -44,8 +44,6 @@ pub(crate) struct Lineage {
     pub(crate) restores: Vec<Restore>,
     /// Compact restore links outliving their feed records, oldest first.
     pub(crate) evicted_restore: Vec<EvictedRestore>,
-    /// The name each kept restore's fork is bound to, by the fork.
-    pub(crate) kept_names: Map<[u8; 16], String>,
     /// The undone intervals of the restores this database's inherited history passed through before its birth: those of
     /// the parent, source or lost database it continues. They judge inherited `rtdb$receipts` rows
     /// ([`Self::receipt_undone`]) and the positions a reader names ([`Self::undone_before_birth`]). Every other inherited row
@@ -68,7 +66,7 @@ impl Lineage {
     pub(crate) fn genesis(database_id: [u8; 16]) -> Self {
         Self {
             id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Caps::default(),
-            fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: Vec::new(), kept_names: Map::new(),
+            fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: Vec::new(),
             inherited_undone: Vec::new(), inherited_restore: None,
         }
     }

@@ -10,26 +10,6 @@ use crate::outcome::{OutcomeEffect, Retry};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub enum ReservationStock {
-    Count,
-    LeaseTime,
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub struct ReservationStockExhaustion {
-    pub stock: ReservationStock,
-}
-
 /// The top level of `Kind`: a view derived by `Kind::category()`, never stored in an `Anomaly` and never an input to
 /// building one.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
@@ -193,8 +173,6 @@ pub enum ConflictKind {
     Erased { unit: Vec<u8> },
     /// The operation needs an erase ledger entry that has retired. Re-plan at a current basis.
     EraseRetired,
-    /// A reservation exceeded the holder-label or database tier stock.
-    ReservationStockExhausted(ReservationStockExhaustion),
     IncarnationChanged,
 }
 
@@ -404,7 +382,6 @@ impl Kind {
                 | ConflictKind::BirthPoolUncovered
                 | ConflictKind::Erased { .. }
                 | ConflictKind::EraseRetired
-                | ConflictKind::ReservationStockExhausted(_)
                 | ConflictKind::IncarnationChanged,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
@@ -458,7 +435,6 @@ impl Kind {
                 | ConflictKind::Fenced
                 | ConflictKind::Erased { .. }
                 | ConflictKind::EraseRetired
-                | ConflictKind::ReservationStockExhausted(_)
                 | ConflictKind::IncarnationChanged,
             ) => OutcomeEffect::NotApplied,
             // An equivocated append's own batch may be held: Logkeeper's definite form stored nothing of it, but its

@@ -22,7 +22,6 @@ mod drop_judge_step;
 mod drop_park_step;
 mod end_run;
 pub mod equivocation;
-pub mod family;
 mod incident;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_answer;
@@ -40,8 +39,6 @@ pub mod pool_heads;
 mod pool_heads_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod quarantine_bound;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod fork_list_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod receipt_step;
 pub mod region_recovery;
@@ -77,7 +74,7 @@ pub(crate) fn dispatch_unavailable() -> rtdb_value::error::Anomaly {
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
-    /// Unbound and unattached fork reservations expire after this window.
+    /// Unpublished database births expire after this window.
     pub bind: Duration,
     /// An `awake` cover fires this long after a wake; its writer refreshes while live.
     pub awake: Duration,

@@ -15,7 +15,7 @@ use rtdb_value::error::{
 };
 
 use crate::error::v1::{
-    Error, ErrorDiagnostics, Moved as WireMoved, Remedy as WireRemedy, ReservationStockExhausted, RouteRefusal as WireRoute,
+    Error, ErrorDiagnostics, Moved as WireMoved, Remedy as WireRemedy, RouteRefusal as WireRoute,
     StagingRelease, route_refusal::Refusal as WireRouteOneof,
 };
 
@@ -55,7 +55,6 @@ fn kind_form(wire: &Error) -> KindForm {
         number: wire.kind,
         limit: wire.diagnostics.as_ref().and_then(|diagnostics| diagnostics.limit),
         overload: wire.overload,
-        stock: wire.reservation_stock_exhausted.as_ref().map(|exhausted| exhausted.stock),
         move_cause: wire.publication_moved_cause,
         receipt_position: wire.receipt_position,
         release: wire.staging_release.as_ref().map(|&StagingRelease { position, cap, released_bytes }| Release { position, cap, released_bytes }),
@@ -119,7 +118,6 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
         root_version: root.map(|root| root.version),
         current_root_version: root.and_then(|root| root.current_version),
         root_pool: root.and_then(|root| root.pool).map(str::to_owned),
-        reservation_stock_exhausted: form.stock.map(|stock| ReservationStockExhausted { stock }),
         busy_code: native.busy_code().map(str::to_owned),
         receipt_position: form.receipt_position,
         staging_release: form.release.map(|Release { position, cap, released_bytes }| StagingRelease { position, cap, released_bytes }),
@@ -211,10 +209,9 @@ pub fn foreign_kind(number: i32) -> Kind {
 mod tests {
     use super::*;
     use crate::error::v1::{ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect, OverloadDimension, PublicationMovedCause,
-        remedy::Cause, reservation_stock_exhausted::Stock};
+        remedy::Cause};
     use rtdb_value::error::{
-        Code, LimitKind as NativeLimit, OutcomeEffect as NativeEffect, Overload, PublicationMoveCause, ReservationStock,
-        ReservationStockExhaustion, RouteRefusal as NativeRoute,
+        RouteRefusal as NativeRoute,
     };
 
     #[test]
@@ -249,7 +246,6 @@ mod tests {
             ErrorKind::Unavailable => "UnavailableUnavailable".to_owned(),
             ErrorKind::IncorrectLimitExceeded => "Limit".to_owned(),
             ErrorKind::BusyOverloaded => "Overload".to_owned(),
-            ErrorKind::ConflictReservationStockExhausted => "Stock".to_owned(),
             ErrorKind::ConflictPublicationMoved => "MoveCause".to_owned(),
             ErrorKind::ConflictRetryUnverifiable => "Receipt".to_owned(),
             ErrorKind::ConflictPublicationAbandoned => "Abandoned".to_owned(),
@@ -280,7 +276,6 @@ mod tests {
             }
             same!(table::limit_of, WireLimit);
             same!(table::overload_of, OverloadDimension);
-            same!(table::stock_of, Stock);
             same!(table::move_cause_of, PublicationMovedCause);
             let form = RemedyForm {
                 repeat: 1, cause: number, earliest_until_micros: Some(1), greatest_position: Some(1), least_position: Some(1),
@@ -636,14 +631,10 @@ mod tests {
             (public::NO_BIRTH_POOL.code(), ErrorKind::BusyNoBirthPool),
             (public::FENCE_CENSUS_UNSETTLED.code(), ErrorKind::BusyFenceCensusUnsettled),
             (public::FENCE_ENROLLED_CELL_MOVE.code(), ErrorKind::ForbiddenFenceEnrolledCellMove),
-            (public::IMMUTABLE_LINEAGE.code(), ErrorKind::ForbiddenImmutableLineage),
             (Kind::Conflict(ConflictKind::Fenced).code(), ErrorKind::ConflictFenced),
             (public::WRITER_EPOCH_STALE.code(), ErrorKind::ConflictWriterEpochStale),
             (public::QUARANTINED.code(), ErrorKind::ConflictQuarantined),
             (public::NAME_TAKEN.code(), ErrorKind::ConflictNameTaken),
-            (public::FORK_RESERVATION_MISSING.code(), ErrorKind::ConflictForkReservationMissing),
-            (public::FORK_ATTACH_SELECTED.code(), ErrorKind::ConflictForkAttachSelected),
-            (public::FORK_DISCARD_SELECTED.code(), ErrorKind::ConflictForkDiscardSelected),
             (public::FORK_ID_SPENT.code(), ErrorKind::ConflictForkIdSpent),
             (public::BIRTH_ENDED_UNBORN.code(), ErrorKind::ConflictBirthEndedUnborn),
             (Kind::Conflict(ConflictKind::BirthPoolUncovered).code(), ErrorKind::ConflictBirthPoolUncovered),
@@ -721,17 +712,6 @@ mod tests {
             let decoded = decode_error_bytes(&encode_error_bytes(&Anomaly::from_code(Code { name: "rtdb.test/leaf", ..kind.clone() }, "leaf"))).unwrap();
             assert_eq!(decoded.code, kind);
             assert_eq!(decoded.limit(), kind.kind.limit());
-        }
-    }
-
-    #[test]
-    fn reservation_stock_preserves_count_and_lease_time_and_requires_a_known_stock() {
-        for stock in [ReservationStock::Count, ReservationStock::LeaseTime] {
-            let kind = Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock }));
-            let wire = encode_anomaly(&Anomaly::from_code(kind.code(), "Reservation stock exhausted"));
-            assert_eq!(wire.kind, i32::from(ErrorKind::ConflictReservationStockExhausted));
-            assert_eq!(decode_anomaly(&wire).kind, kind);
-            assert_eq!(decode_anomaly(&Error { reservation_stock_exhausted: None, ..wire }).kind, Kind::Fault(FaultKind::Internal));
         }
     }
 

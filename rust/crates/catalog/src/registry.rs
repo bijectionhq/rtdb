@@ -189,7 +189,7 @@ pub enum DefinitionEvent {
 }
 
 impl TableCatalog {
-    pub fn for_filtered_fork(&self) -> Self {
+    pub fn without_row_statistics(&self) -> Self {
         let mut next = self.clone();
         for stats in next.tables.values_mut() {
             stats.hlls.clear();
@@ -198,7 +198,7 @@ impl TableCatalog {
         next
     }
 
-    pub fn with_fork_row_count(&self, table: &TableRef, row_count: i64) -> Self {
+    pub fn with_rebuilt_row_count(&self, table: &TableRef, row_count: i64) -> Self {
         let mut next = self.clone();
         next.tables.entry(table.clone()).or_default().row_count = row_count;
         next
@@ -829,7 +829,7 @@ mod tests {
         let shop = second.schema_oid("shop").unwrap();
         assert!(shop > app && shop < second.next_oid().unwrap());
         assert!(second.entries().all(|entry| entry.oid != app && entry.oid != shop));
-        assert_eq!(second.for_filtered_fork().schema_oid("app"), Some(app));
+        assert_eq!(second.without_row_statistics().schema_oid("app"), Some(app));
         assert_eq!(first.with_allocations_of(&second).unwrap().schema_oid("shop"), Some(shop));
 
         let page = |schemas: Vec<(String, u32)>| TableCatalog::from_schema(second.entries().cloned(), BTreeMap::new()).unwrap()

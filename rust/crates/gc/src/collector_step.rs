@@ -22,7 +22,7 @@ pub enum WaitTold {
     /// The one that was found.
     Found,
     /// A staging that is not finished. Nothing else keeps a range that was accounted for.
-    ForkStaging,
+    PendingBirth,
     Unknown,
 }
 
@@ -72,12 +72,12 @@ pub fn is_admitted_incident(found: Found, admitted: u128, database: u128) -> boo
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Found <==> found is Wait,
-        out is ForkStaging <==> is_staged(found, awaits),
+        out is PendingBirth <==> is_staged(found, awaits),
 ))]
 pub fn wait_told(found: Found, awaits: bool) -> WaitTold {
     match found {
         Found::Wait => WaitTold::Found,
-        Found::Incident => if awaits { WaitTold::ForkStaging } else { WaitTold::Unknown },
+        Found::Incident => if awaits { WaitTold::PendingBirth } else { WaitTold::Unknown },
         Found::Nothing => WaitTold::Unknown,
     }
 }

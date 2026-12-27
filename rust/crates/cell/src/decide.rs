@@ -331,7 +331,7 @@ fn loss_head_facts(
     let (is_lost_end, has_named, succ_eq) = match head_end(head).map_err(log_error)? {
         Some(HeadEnd::Lost { successor: Some(named) }) => (true, true, named.db == successor.0),
         Some(HeadEnd::Lost { successor: None }) => (true, false, false),
-        Some(HeadEnd::Dropped | HeadEnd::Decided(_) | HeadEnd::Split { .. }) | None => (false, false, false),
+        Some(HeadEnd::Dropped | HeadEnd::Decided(_)) | None => (false, false, false),
     };
     Ok((covered, onward, decide_step::loss_successor_matches(is_lost_end, has_named, succ_eq)))
 }

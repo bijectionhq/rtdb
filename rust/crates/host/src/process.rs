@@ -501,7 +501,6 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
         Some(self)
     }
 
-    fn family_member_routing(&self) -> Option<&dyn rtdb_adapter_services::data::adapter::FamilyMemberRouting> { Some(self) }
 
     async fn recheck_certified_read(
         &self, name: &str, database: rtdb_value::coord::DatabaseId, principal: &rtdb_auth::Principal,
@@ -592,59 +591,6 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
             AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new((hold, qos_lease)) },
             AdapterWriter::Peer(stream) => WriterTarget::Peer(stream),
         })
-    }
-}
-
-#[cfg(feature = "servers")]
-#[async_trait::async_trait]
-impl rtdb_adapter_services::data::adapter::FamilyMemberRouting for PoolAdapter {
-    async fn member_read_skew(&self, member: rtdb_value::coord::DatabaseId) -> Result<Option<std::time::Duration>> {
-        self.agent()?.residency().reads().member_read_skew(member).await
-    }
-
-    fn member_history(&self, member: rtdb_value::coord::DatabaseId) -> Result<rtdb_database::serving::MemberHistory> {
-        Ok(self.agent()?.residency().reads().member_history(member))
-    }
-
-    async fn family_member_pool(
-        &self, member: rtdb_value::coord::DatabaseId,
-    ) -> Result<rtdb_domain::names::PoolName> {
-        let pool = self.agent()?.residency().reads().family_member_pool(member).await?;
-        rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
-    }
-
-    async fn admit_family_member(
-        &self, member: rtdb_value::coord::DatabaseId, account: Option<rtdb_domain::tenant::TenantMember<'_>>, coverage: &rtdb_auth::Coverage,
-    ) -> Result<()> {
-        self.agent()?.residency().reads().admit_family_member(member, account, coverage).await
-    }
-
-    async fn family_member_target(
-        &self, member: rtdb_value::coord::DatabaseId, origin: rtdb_grpc::origin::RequestOrigin,
-    ) -> Result<rtdb_adapter_services::data::adapter::FamilyMemberTarget> {
-        use rtdb_adapter_services::data::adapter::{FamilyMemberTarget, WriterTarget};
-        use rtdb_cell::pool_reads::FamilyMember;
-
-        let agent = self.agent()?;
-        let reads = agent.residency().reads();
-        match reads.family_member(member).await? {
-            FamilyMember::Dormant(view) => {
-                let access = reads.attachment_access(rtdb_store::register::Db(member.uuid())).await?;
-                let (database, hold) = view.into_hosted(Arc::clone(&self.memory));
-                Ok(FamilyMemberTarget::Dormant { database: database.with_attachment_access(access), hold: Box::new(hold) })
-            }
-            FamilyMember::Hot => {
-                let origin = if origin.relayed { AdapterOrigin::Relay }
-                    else { AdapterOrigin::Client { proof: origin.proof, remote: origin.remote } };
-                let writer = agent.mover().adapter_writer(member, origin, None).await
-                    .map_err(|_| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A hot family member's serving writer is unavailable"))?;
-                let target = match writer {
-                    AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },
-                    AdapterWriter::Peer(peer) => WriterTarget::Peer(peer),
-                };
-                Ok(FamilyMemberTarget::Writer(target))
-            }
-        }
     }
 }
 
@@ -1053,7 +999,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 #[cfg(feature = "servers")]
                 let footprint_inventory = rtdb_cell::head_access::FootprintInventory::new(opener.clone());
                 #[cfg(feature = "servers")]
-                let fork_filter_reader = rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone());
                 let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
                 // The node's one cut-view opener: retained-history reads, family member reads and every other one-off read
                 // share its floor, mask admission and `views-full` bound (`CutView` CV0, CV4).
@@ -1074,7 +1019,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                             pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
                         )),
                         seal_history: Some(seal_history),
-                        fork_filter_reader: Some(fork_filter_reader),
                         sealed_changes_reader: Some(reader),
                         footprint_inventory: Some(footprint_inventory),
                         incidents: Some(incidents),

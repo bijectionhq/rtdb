@@ -43,15 +43,6 @@ pub(crate) struct MoveFence {
 pub(crate) fn move_id(database: Db, authority: &MoveAuthority) -> Result<Uuid> {
     match authority {
         MoveAuthority::Route(proof) => Ok(proof.destination()),
-        MoveAuthority::PreparedFork(receipt) => {
-            let key = serde_json::to_vec(receipt).map_err(codec)?;
-            let mut digest = Sha256::new();
-            digest.update(b"rtdb/fork-move/v1\0");
-            digest.update(database.0.as_bytes());
-            digest.update(key);
-            let bytes: [u8; 32] = digest.finalize().into();
-            Ok(Uuid::from_bytes(move_fence_step::id_bytes(&bytes)))
-        }
     }
 }
 
@@ -136,19 +127,4 @@ mod tests {
 
     use super::*;
 
-    /// A standing goes along with its move. The key of a prepared fork is the longer of the two authorities.
-    #[test]
-    fn the_longest_move_fits_in_the_room_that_an_annex_has_for_it() {
-        for standing in [longest::suspended(), longest::resuming(), longest::resumed()] {
-            let fence = MoveFence {
-                database: Db(Uuid::from_u128(u128::MAX)), source: longest::pool(), destination: longest::pool(),
-                authority: MoveAuthority::PreparedFork(longest::receipt_key()), predecessor_head_version: u64::MAX,
-                cut: longest::parked(), standing, original_digest: Some([255; 32]),
-            };
-            let body = fence.encode().unwrap();
-            assert_eq!(serde_json::from_slice::<MoveFence>(&body).unwrap(), fence);
-            let Control::Move(control) = Control::moving(fence.id().unwrap(), &body) else { unreachable!() };
-            assert!(control.len() <= CONTROL_ROOM, "{}", control.len());
-        }
-    }
 }

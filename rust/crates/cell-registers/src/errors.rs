@@ -19,7 +19,7 @@ pub const CLAIMED_ID_BOUND: Code = public::ID_TAKEN.named("rtdb.multi/claimed-id
 /// reaches the database of that birth.
 pub const CLAIMED_ID_TAKEN: Code = public::ID_TAKEN.named("rtdb.multi/claimed-id-taken");
 pub const STATEMENT_UNRECORDED: Code = Code::new("rtdb.multi/statement-unrecorded", Kind::Fault(FaultKind::Internal));
-pub const LINEAGE_POLICY_UNRECORDED: Code = Code::new("rtdb.multi/lineage-policy-unrecorded", Kind::Fault(FaultKind::Internal));
+pub const BIRTH_UNRECORDED: Code = Code::new("rtdb.multi/birth-unrecorded", Kind::Fault(FaultKind::Internal));
 pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
@@ -57,10 +57,7 @@ pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::In
 pub const LOSS_DURABLE_PENDING: Code = Code::new("rtdb.multi/loss-durable-pending", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK: Code = Code::new("rtdb.multi/fork", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_AT: Code = Code::new("rtdb.cell-logs/fork-at", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FORK_ATTACH_SELECTED: Code = public::FORK_ATTACH_SELECTED.named("rtdb.multi/fork-attach-selected");
 pub const FORK_BIRTH_PENDING: Code = Code::new("rtdb.multi/fork-birth-pending", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const FORK_DISCARD_SELECTED: Code = public::FORK_DISCARD_SELECTED.named("rtdb.multi/fork-discard-selected");
-pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-moved", Kind::Busy(BusyKind::Busy));
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 /// The child id of a fork is spent: no fork exists under it and none ever will. An id that is known to belong to a birth of
 /// another origin is refused with [`CLAIMED_ID_TAKEN`].
@@ -73,10 +70,7 @@ pub const BIRTH_ENDED_UNBORN: Code = public::BIRTH_ENDED_UNBORN.named("rtdb.mult
 pub const BIRTH_POOL_UNCOVERED: Code = Code::new("rtdb.multi/birth-pool-uncovered", Kind::Conflict(ConflictKind::BirthPoolUncovered));
 /// No pool that the caller's grant covers can take the database now. It is the same answer whatever keeps the pools from it.
 pub const NO_BIRTH_POOL: Code = public::NO_BIRTH_POOL.named("rtdb.multi/no-birth-pool");
-pub const FORK_RESERVATION_MISSING: Code = public::FORK_RESERVATION_MISSING.named("rtdb.multi/fork-reservation-missing");
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
-/// An Attach whose audience and explicit ceilings have another digest than the one the fork's birth signed.
-pub const FORK_AUDIENCE: Code = Code::new("rtdb.multi/fork-audience", Kind::Incorrect(IncorrectKind::Invalid));
 /// A fork whose audience and birth statement do not go together: its source's audience under another statement than the
 /// source's, or another audience without a statement.
 pub const FORK_STATEMENT: Code = Code::new("rtdb.multi/fork-statement", Kind::Incorrect(IncorrectKind::Invalid));
@@ -86,8 +80,6 @@ pub const GRANT_ROOTS: Code = Code::new("rtdb.directory/grant-roots", Kind::Inco
 pub const GRANT_ROOT_WRITE: Code = Code::new("rtdb.cell/grant-root-write", Kind::Busy(BusyKind::Busy));
 pub const HEAD_CHANGING: Code = Code::new("rtdb.census/head-changing", Kind::Busy(BusyKind::Busy));
 pub const IO: Code = Code::new("rtdb.peer/io", Kind::Unavailable(UnavailableKind::Unavailable));
-/// The code a node refuses a fork, restore, rewind or declared loss of an immutable lineage with.
-pub const IMMUTABLE_LINEAGE: Code = public::IMMUTABLE_LINEAGE.named("rtdb.multi/immutable-lineage");
 pub const LIFECYCLE_CONFLICT: Code = Code::new("rtdb.multi/lifecycle-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const LOSS_DURABLE: Code = Code::new("rtdb.multi/loss-durable", Kind::Fault(FaultKind::Internal));
 pub const LOSS_EVIDENCE: Code = Code::new("rtdb.multi/loss-evidence", Kind::Incorrect(IncorrectKind::Invalid));
@@ -199,16 +191,12 @@ pub const MEMBER_EVIDENCE: Code = Code::new("rtdb.cell/member-evidence", Kind::I
 pub const MEMBER_INSTANCE: Code = Code::new("rtdb.cell/member-instance", Kind::Conflict(ConflictKind::Conflict));
 pub const SEAL: Code = Code::new("rtdb.multi/seal", Kind::Fault(FaultKind::Internal));
 pub const SEAL_TERMINAL: Code = Code::new("rtdb.multi/seal-terminal", Kind::Incorrect(IncorrectKind::Invalid));
-pub const SEAL_TERMINAL_SPLIT: Code = Code::new("rtdb.multi/seal-terminal-split", Kind::Fault(FaultKind::Internal));
 pub const SEAT: Code = Code::new("rtdb.multi/seat", Kind::Fault(FaultKind::Internal));
 /// A seat whose seal landed below the epoch the act retires through: the writer could serve nothing.
 pub const SEAT_EPOCH: Code = Code::new("rtdb.multi/seat-epoch", Kind::Fault(FaultKind::Internal));
 /// A seat refused because the database's `Standing` admits no writer of that kind.
 pub const SEAT_REFUSED: Code = Code::new("rtdb.multi/seat-refused", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_GENERATION: Code = Code::new("rtdb.directory/shard-generation", Kind::Fault(FaultKind::Internal));
-pub const SPLIT_CHILD_NOT_RESERVED: Code = Code::new("rtdb.multi/split-child-not-reserved", Kind::Conflict(ConflictKind::Conflict));
-pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-cut", Kind::Conflict(ConflictKind::Conflict));
-pub const SPLIT_CHILD_WRONG_FILTER: Code = Code::new("rtdb.multi/split-child-wrong-filter", Kind::Conflict(ConflictKind::Conflict));
 pub const STANDING_STEP: Code = Code::new("rtdb.multi/standing-step", Kind::Fault(FaultKind::Internal));
 pub const STORAGE_UNAVAILABLE: Code = Code::new("rtdb.census/storage-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TAKEOVER: Code = Code::new("rtdb.multi/takeover", Kind::Unavailable(UnavailableKind::Unavailable));

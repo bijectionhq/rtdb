@@ -98,14 +98,10 @@ enum ErrorKind {
   ERROR_KIND_NOT_FOUND_CUT_UNSEALABLE = 56;
   ERROR_KIND_NOT_FOUND_INCOMPLETE_HISTORY = 57;
   ERROR_KIND_FORBIDDEN_OUT_OF_SCOPE = 58;
-  ERROR_KIND_FORBIDDEN_IMMUTABLE_LINEAGE = 59;
   ERROR_KIND_CONFLICT_FENCED = 60;
   ERROR_KIND_CONFLICT_WRITER_EPOCH_STALE = 61;
   ERROR_KIND_CONFLICT_QUARANTINED = 62;
   ERROR_KIND_CONFLICT_NAME_TAKEN = 63;
-  ERROR_KIND_CONFLICT_FORK_RESERVATION_MISSING = 64;
-  ERROR_KIND_CONFLICT_FORK_ATTACH_SELECTED = 65;
-  ERROR_KIND_CONFLICT_FORK_DISCARD_SELECTED = 66;
   reserved 67;
   reserved "ERROR_KIND_CONFLICT_SOURCE_STALE";
   ERROR_KIND_FAULT_KEY_LOST = 68;
@@ -174,7 +170,6 @@ enum ErrorKind {
   ERROR_KIND_CONFLICT_UNIT_ERASED_SINCE_DECISION = 137;
   ERROR_KIND_BUSY_ERASURE_BEHIND = 138;
   ERROR_KIND_BUSY_ERASE_STAGING_HELD = 139;
-  ERROR_KIND_CONFLICT_RESERVATION_STOCK_EXHAUSTED = 140;
   reserved 141;
   reserved "ERROR_KIND_INCORRECT_INVALID_RESERVATION_DESCRIPTOR";
   ERROR_KIND_CONFLICT_GENERATION_BELOW_FLOOR = 142;
@@ -315,14 +310,6 @@ message RouteRefusal {
   }
 }
 
-message ReservationStockExhausted {
-  enum Stock {
-    STOCK_UNSPECIFIED = 0;
-    STOCK_COUNT = 1;
-    STOCK_LEASE_TIME = 2;
-  }
-  Stock stock = 1;
-  reserved 2;
   reserved "limit";
 }
 
@@ -441,8 +428,6 @@ message Error {
   optional uint64 current_root_version = 12;
   // Present for a pool signer and identifies the pool named by the rejected chain.
   optional string root_pool = 13;
-  // Present exactly for ERROR_KIND_CONFLICT_RESERVATION_STOCK_EXHAUSTED.
-  ReservationStockExhausted reservation_stock_exhausted = 14;
   // For a non-overload Busy kind, the originating RTDB code copied through relays.
   optional string busy_code = 15;
   optional PublicationMovedCause publication_moved_cause = 16;

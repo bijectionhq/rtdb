@@ -9,21 +9,20 @@ use commitment_step::Representation;
 use crate::sealed_frame::{FrameProof, SealedFrame};
 use crate::{log_address, writer_seal::WriterSeal};
 use logkeeper_contract::{AcceptedPage, BatchSeal, Lsn, PlainBatch, Predecessor, Record, Replication, SegmentRef};
-use {rtdb_history::{fork_scope::ForkScopeFilter, lineage::FilterDigest}, rtdb_frame_evidence::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameAddress, RestoredControlFields}};
+use {rtdb_frame_evidence::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameAddress, RestoredControlFields}};
 use rtdb_frame_evidence::frame_facts::VerifiedOpening;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
 use uuid::Uuid;
 use super::{charge, frame_step, nomination_step::{Gap, Told, told}, packet};
 
 type EncodeContinuing<'a> = &'a (dyn Fn([u8; 32]) -> Result<FrameHeader> + Sync);
-type EncodeGenesis<'a> = &'a (dyn Fn([u8; 32], Option<FilterDigest>) -> Result<FrameHeader> + Sync);
+type EncodeGenesis<'a> = &'a (dyn Fn([u8; 32]) -> Result<FrameHeader> + Sync);
 type EncodeRestored<'a> = &'a (dyn Fn([u8; 32], [u8; 32]) -> Result<FrameHeader> + Sync);
 
 /// One append's header builder, supplied by the appender and invoked with commitments from the sealed payload.
 pub enum SealHeader<'a> {
     Continuing(EncodeContinuing<'a>),
     Genesis {
-        filter: Option<(&'a ForkScopeFilter, &'a [u8])>,
         encode: EncodeGenesis<'a>,
     },
     Restored {
@@ -256,39 +255,6 @@ impl crate::DatabaseLog {
         let Some((first, _)) = self.first_segment(head).await? else { return Ok(None) };
         let birth = crate::sealed_frame::SealedBirth::from_batch(self.frame_batch(&first, first.genesis.base).await?)?;
         Ok(birth.is_forked().then_some(birth))
-    }
-
-    pub async fn fork_birth_ciphertext(&self) -> Result<Option<(crate::sealed_frame::SealedBirth, Bytes)>> {
-        let Some(registers) = self.scoped_heads() else { return Ok(None); };
-        let Some(birth) = registers.fork_birth(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None); };
-        if !birth.frame.opening.header.birth().is_some_and(|birth| birth.filter_digest().is_some()) {
-            return Ok(None);
-        }
-        let segment = SegmentRef::new(birth.witness.genesis.clone());
-        let at = segment.genesis.base;
-        let page = match self.segments().read(&segment, at, 1).await {
-            Ok(page) => page,
-            Err(refusal) => {
-                // The birth segment may be the active hot segment or a fenced older segment.
-                let segment_end = match self.head().await {
-                    Ok(head) if head.value.segment().is_some_and(|hot| hot.id == segment.id) => None,
-                    Ok(_) => Some(at),
-                    Err(error) => return Err(crate::log_anomaly(error)),
-                };
-                return self.classify_segment_read_refusal::<(crate::sealed_frame::SealedBirth, Bytes)>(&segment, at, segment_end, refusal)
-                    .await
-                    .map_err(crate::log_anomaly)?
-                    .into_option_or_loss();
-            }
-        };
-        if !frame_step::birth_page(page.segment.0, page.from.0, segment.id.0, at.0) { return Err(invalid()); }
-        if page.committed < at { return Err(crate::log_anomaly(logkeeper_contract::Refusal::Busy)); }
-        let (_, record) = page.records.first().ok_or_else(invalid)?;
-        let frame = StoredFrame::decode(&record.bytes)?;
-        if frame.opening != birth.frame.opening || record.plain_commit != birth.frame.opening.commitment()? {
-            return Err(invalid());
-        }
-        Ok(Some((birth, record.bytes.slice_ref(frame.ciphertext))))
     }
 
     pub async fn frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<crate::sealed_frame::SealedFrames> {
@@ -542,7 +508,7 @@ impl crate::DatabaseLog {
 mod tests {
     use super::*;
     use rtdb_history::{
-        lineage::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LossStart},
+        lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart},
     };
     use rtdb_value::{
         coord::{Cut, DatabaseId, TimedCut},
@@ -616,84 +582,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn stored_and_opened_frames_fit_their_genesis_and_continuing_overhead_bounds() {
-        let point = ForkPoint {
-            cut: TimedCut { basis: Cut::new([1; 16], u64::MAX), system_time: Timestamp(i64::MAX) },
-            filter: Some(FilterDigest([2; 32])),
-        };
-        let birth = Birth::Forked(ForkedBirth::new(
-            DatabaseId([3; 16]),
-            ForkOrigin::SucceedsLoss { lost: DatabaseId([4; 16]), start: LossStart::At(point) }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
-        ).unwrap());
-        let genesis = FrameHeader::Genesis {
-            segment: logkeeper_contract::SegmentId(0), birth, coordinates: FrameCoordinates::aligned(1), digest: [5; 32],
-        };
-        let mut extension = vec![10, 0x81];
-        extension.extend(0_u128.to_be_bytes());
-        extension.extend([6; 32]);
-        extension.push(0x71);
-        extension.extend(1_i64.to_be_bytes());
-        extension.extend(1_u64.to_be_bytes());
-        extension.extend(1_u32.to_be_bytes());
-        extension.extend(1_u64.to_be_bytes());
-        extension.extend(1_u64.to_be_bytes());
-        extension.extend(1_u32.to_be_bytes());
-        extension.push(0x23);
-        extension.extend([7; 32]);
-        let continuing = FrameHeader::decode(&extension).unwrap();
-
-        assert!(FRAME_OVERHEAD_MAX > CONTINUING_FRAME_OVERHEAD_MAX);
-        for (header, expected, max_overhead) in [
-            (genesis, FRAME_OVERHEAD_MAX - 24, FRAME_OVERHEAD_MAX),
-            (continuing, CONTINUING_FRAME_OVERHEAD_MAX, CONTINUING_FRAME_OVERHEAD_MAX),
-        ] {
-            let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [8; 32] }, ciphertext: b"payload" };
-            let stored = frame.encode().unwrap();
-            let opened = frame.reopen(&stored, frame.ciphertext).unwrap();
-
-            assert_eq!(stored.len() - frame.ciphertext.len(), expected - 4);
-            assert_eq!(opened.len() - frame.ciphertext.len(), expected);
-            assert!(opened.len() - frame.ciphertext.len() <= max_overhead);
-            assert_eq!(StoredFrame::decode(&stored).unwrap().opening, frame.opening);
-            let (reopened, retained) = StoredFrame::opened(&opened).unwrap();
-            assert_eq!(reopened.opening, frame.opening);
-            assert_eq!(retained, stored.len() as u64);
-            assert!(StoredFrame::opened(&stored).is_err());
-            assert!(StoredFrame::decode(&opened).is_err());
-            assert_eq!(frame.encode_pair(frame.ciphertext).unwrap(), (stored.clone(), opened));
-
-            let (sealed, accepted) = frame.encode_pair(b"clear").unwrap();
-            assert_eq!(sealed, stored);
-            let (read, charge) = StoredFrame::opened(&accepted).unwrap();
-            assert_eq!(read.opening, frame.opening);
-            assert_eq!(read.ciphertext, b"clear");
-            assert_eq!(charge, sealed.len() as u64);
-            assert_ne!(charge, accepted.len() as u64);
-            assert!(StoredFrame::opened(&accepted[..19]).is_err());
-            let mut short = stored.to_vec();
-            short[12..16].copy_from_slice(&u32::MAX.to_be_bytes());
-            assert!(StoredFrame::decode(&short).is_err());
-            assert_eq!(accepted, frame.reopen(&sealed, b"clear").unwrap());
-            let mut foreign = sealed.to_vec();
-            foreign[16] ^= 1;
-            assert!(frame.reopen(&foreign, b"clear").is_err());
-            assert!(frame.reopen(&accepted, b"clear").is_err());
-            assert!(frame.reopen(&short, b"clear").is_err());
-            for size in [0, 1, 2, u32::MAX as usize] {
-                let opened = frame.encode_as(&charge::prefix(size).unwrap()).unwrap();
-                let (reopened, retained) = StoredFrame::opened(&opened).unwrap();
-                assert_eq!(reopened.opening, frame.opening);
-                assert_eq!(retained, size.max(1) as u64);
-                assert!(StoredFrame::opened(&opened[..15]).is_err());
-                assert!(StoredFrame::opened(&opened[..16]).is_err());
-                let mut wrong = opened.to_vec();
-                wrong[11] ^= 1;
-                assert!(StoredFrame::opened(&wrong).is_err());
-            }
-            if let Some(too_large) = (u32::MAX as usize).checked_add(1) {
-                assert!(charge::prefix(too_large).is_none());
-            }
-        }
-    }
 }

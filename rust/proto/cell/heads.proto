@@ -94,35 +94,6 @@ message BirthEvidence {
   }
 }
 
-// ForkFilterOpening. Send to a node serving the child's pool.
-// Requires a feed grant covering the child's immutable feed key or current read access to the child.
-
-message ForkFilterOpeningRequest {
-  bytes child_database_id = 1;
-  // The writer epoch the read is bound to; absent under the database's own authority.
-  optional uint64 writer_epoch = 2;
-}
-
-message ForkFilterOpening {
-  // Canonical ForkScopeFilter::split_bytes: compact JSON, byte strings as arrays of unsigned integers,
-  // {"entries":[{"table":{"schema":"app","table":"rows"},"selector":{"places":[[...],...]},"ids":{"start":[...],"end":[...]}},
-  //             {"table":{...},"selector":{"family":[...]},"ids":null}]}.
-  // Entries are 1 to 64, strictly ascending by (table schema, table name, selector, ids), where places sort before a
-  // family, a selector's places ascend, and an absent id range sorts first; an unbounded id range has "end":null.
-  bytes canonical_filter = 1;
-  // The derived 32-byte fork-filter sub-salt salt_f = SHA-256("rtdb/fork-filter-salt/v1\0" || record_salt).
-  // Verify the signed birth header, then check its filter digest against
-  // SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter). Never the birth record's salt.
-  bytes salt = 2;
-}
-
-message ForkFilterOpeningReply {
-  oneof outcome {
-    ForkFilterOpening opening = 1;
-    // CutUnsealable if the child has no readable filtered birth, including after erasure.
-    rtdb.data.v1.Refusal refusal = 2;
-  }
-}
 
 message SealsAfterPage {
   // Writer-signed batches in chain order with inline genesis.

@@ -8,7 +8,7 @@ use rtdb_adapter_services::admin::{
 use rtdb_adapter_services::cell::lifecycle::DatabaseLifecycle;
 use rtdb_adapter_services::protocol::decode::{admin::{DecodedDatabaseFork, DecodedDatabaseRestore}, cell::{DecodedResume, DecodedSuspend}};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result}};
-use rtdb_domain::{names::CellName, tenant::TenantSelector};
+use rtdb_domain::{names::CellName, tenant::PrincipalIdentity};
 use rtdb_wire::admin::v1 as proto;
 
 use super::*;
@@ -41,9 +41,9 @@ impl DatabaseWork {
 struct DatabaseGrant(Arc<DatabaseWork>);
 
 impl DatabaseAdminAuthority for DatabaseGrant {
-    fn authorize(&self, actor: &TenantSelector, _: DatabaseAdminAction<'_>) -> Result<()> {
+    fn authorize(&self, actor: &PrincipalIdentity, _: DatabaseAdminAction<'_>) -> Result<()> {
         self.0.admission.fetch_add(1, Ordering::Relaxed);
-        if !matches!(actor, TenantSelector::Local { realm, subject, .. } if realm.as_str() == "cell" && subject == OWNER) {
+        if !matches!(actor, PrincipalIdentity::Local { realm, subject, .. } if realm.as_str() == "cell" && subject == OWNER) {
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                 "Database administration is unavailable to this account"));
         }
@@ -60,14 +60,14 @@ struct AdministeredDatabase {
 impl DatabaseLifecycle for AdministeredDatabase {
     fn realm(&self) -> Result<CellName> { CellName::try_from("cell".to_owned()) }
 
-    async fn create_database(&self, request: proto::CreateDatabaseRequest, _: &TenantSelector) -> Result<proto::NamedDatabase> {
+    async fn create_database(&self, request: proto::CreateDatabaseRequest, _: &PrincipalIdentity) -> Result<proto::NamedDatabase> {
         self.work.lookup.fetch_add(1, Ordering::Relaxed);
         self.work.effect.fetch_add(1, Ordering::Relaxed);
         Ok(proto::NamedDatabase { name: request.name, ..Default::default() })
     }
 
-    async fn delete_database(&self, request: proto::DeleteDatabaseRequest, actor: &TenantSelector) -> Result<proto::ErasureProof> {
-        assert!(matches!(actor, TenantSelector::Local { realm, subject, .. } if realm.as_str() == "cell" && subject == OWNER));
+    async fn delete_database(&self, request: proto::DeleteDatabaseRequest, actor: &PrincipalIdentity) -> Result<proto::ErasureProof> {
+        assert!(matches!(actor, PrincipalIdentity::Local { realm, subject, .. } if realm.as_str() == "cell" && subject == OWNER));
         self.work.lookup.fetch_add(1, Ordering::Relaxed);
         if !self.present {
             return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::Database).code(), "The database is absent"));
@@ -76,19 +76,19 @@ impl DatabaseLifecycle for AdministeredDatabase {
         Ok(proto::ErasureProof { name: request.name, ..Default::default() })
     }
 
-    async fn fork_database(&self, _: DecodedDatabaseFork, _: &TenantSelector) -> Result<proto::NamedDatabase> {
+    async fn fork_database(&self, _: DecodedDatabaseFork, _: &PrincipalIdentity) -> Result<proto::NamedDatabase> {
         self.answer(proto::NamedDatabase::default())
     }
 
-    async fn restore_database(&self, _: DecodedDatabaseRestore, _: &TenantSelector) -> Result<proto::RestoredDatabase> {
+    async fn restore_database(&self, _: DecodedDatabaseRestore, _: &PrincipalIdentity) -> Result<proto::RestoredDatabase> {
         self.answer(proto::RestoredDatabase::default())
     }
 
-    async fn suspend_database(&self, _: DecodedSuspend, _: &TenantSelector) -> Result<proto::Suspension> {
+    async fn suspend_database(&self, _: DecodedSuspend, _: &PrincipalIdentity) -> Result<proto::Suspension> {
         self.answer(proto::Suspension::default())
     }
 
-    async fn resume_database(&self, _: DecodedResume, _: &TenantSelector) -> Result<proto::ResumedDatabase> {
+    async fn resume_database(&self, _: DecodedResume, _: &PrincipalIdentity) -> Result<proto::ResumedDatabase> {
         self.answer(proto::ResumedDatabase::default())
     }
 }
@@ -110,7 +110,6 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
         let work = Arc::new(DatabaseWork::default());
         let routes = AdminRoutes {
             retention: None,
-            assignments: None,
             lifecycle: Some(Arc::new(AdministeredDatabase { present, work: Arc::clone(&work) })),
             authority: Some(Arc::new(DatabaseGrant(Arc::clone(&work)))),
         };
@@ -122,10 +121,10 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
         let channel = running.server.channel().await;
         let mut client = AdminClient::new(channel);
         let create = proto::CreateDatabaseRequest { name: TENANT.into(), statement: vec![0x5a; 32], ..Default::default() };
-        let delete = proto::DeleteDatabaseRequest { name: TENANT.into(), statement: None, writer_epoch: 1, owed_counters_abandoned: false, cascade_forks: false };
+        let delete = proto::DeleteDatabaseRequest { name: TENANT.into(), statement: None, writer_epoch: 1, owed_counters_abandoned: false };
         let denied_create = client.create_database(authenticated(READER, create)).await.unwrap_err();
         let denied_delete = client.delete_database(authenticated(READER, delete.clone())).await.unwrap_err();
-        let write_only = proto::DeleteDatabaseRequest { name: MAIN.into(), statement: None, writer_epoch: 1, owed_counters_abandoned: false, cascade_forks: false };
+        let write_only = proto::DeleteDatabaseRequest { name: MAIN.into(), statement: None, writer_epoch: 1, owed_counters_abandoned: false };
         let missing_erase = client.delete_database(authenticated(OWNER, write_only)).await.unwrap_err();
         assert_eq!(denied_create.code(), tonic::Code::PermissionDenied);
         assert_eq!(denied_delete.code(), tonic::Code::PermissionDenied);

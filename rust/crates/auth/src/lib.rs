@@ -266,12 +266,12 @@ impl AuthConfig {
         grants: &BTreeMap<String, BTreeMap<String, PolicyGrant>>,
         ids: &mut Vec<[u8; 32]>,
     ) -> Result<()> {
-        use rtdb_domain::tenant::TenantSelector;
+        use rtdb_domain::tenant::PrincipalIdentity;
 
         for (user, grants) in grants {
             let account = users.get(user).ok_or_else(|| Anomaly::from_code(rtdb_trust::principal::errors::USER_NAME,
                 format!("The grants name '{user}', which is no listed local account")))?;
-            let actor = TenantSelector::Local { realm: realm.clone(), subject: user.clone(), incarnation: account.incarnation };
+            let actor = PrincipalIdentity::Local { realm: realm.clone(), subject: user.clone(), incarnation: account.incarnation };
             ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&actor));
         }
         ids.extend(users.iter().map(|(user, account)| local_incarnation_id(realm, user, account.incarnation)));
@@ -279,10 +279,10 @@ impl AuthConfig {
     }
 
     fn collect_oidc_policy_ids(config: &OidcConfig, ids: &mut Vec<[u8; 32]>) {
-        use rtdb_domain::tenant::TenantSelector;
+        use rtdb_domain::tenant::PrincipalIdentity;
 
         for (subject, grants) in &config.grants {
-            let actor = TenantSelector::Oidc { issuer: config.issuer_url.clone(), subject: subject.clone() };
+            let actor = PrincipalIdentity::Oidc { issuer: config.issuer_url.clone(), subject: subject.clone() };
             ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&actor));
         }
     }
@@ -294,13 +294,13 @@ impl AuthConfig {
     /// recorded revision. A grant to a local name the configuration does not list is refused: it would belong to whoever
     /// next holds the name.
     pub fn policy_digest(&self, realm: &rtdb_domain::names::CellName) -> Result<[u8; 32]> {
-        use rtdb_domain::tenant::TenantSelector;
+        use rtdb_domain::tenant::PrincipalIdentity;
 
         let mut ids = Vec::new();
         match (auth_step::policy_digest_route(self.mode_kind()), self) {
             (auth_step::PolicyDigestRoute::Empty, _) => {}
             (auth_step::PolicyDigestRoute::Superuser, _) => {
-                let root = TenantSelector::Local { realm: realm.clone(), subject: ROOT_USERNAME.to_owned(), incarnation: AccountIncarnation::ROOT };
+                let root = PrincipalIdentity::Local { realm: realm.clone(), subject: ROOT_USERNAME.to_owned(), incarnation: AccountIncarnation::ROOT };
                 ids.extend(AccessPolicy::superuser()?.grant_ids(&root));
             }
             (auth_step::PolicyDigestRoute::UserList, Self::UserList { users, grants, .. }) => {
@@ -810,7 +810,7 @@ mod tests {
     #[test]
     fn a_configured_grant_id_names_the_deciding_entry() {
         let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let alice = rtdb_domain::tenant::TenantSelector::Local { realm, subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
+        let alice = rtdb_domain::tenant::PrincipalIdentity::Local { realm, subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
         let read = PolicyGrant::rights(RightSet::only(Right::Read));
         let policy = AccessPolicy::with_labels(read.clone(), [("orders".to_owned(), read.clone().with_control().unwrap())].into());
         let default = policy.grant_id_on(&alice, "other");
@@ -1038,7 +1038,7 @@ mod tests {
     /// bindings, survive a password change and never pass to the next holder of the name.
     #[tokio::test]
     async fn a_reassigned_local_name_is_another_actor_and_a_password_change_is_not() {
-        use rtdb_domain::tenant::TenantSelectors;
+        use rtdb_domain::tenant::DatabaseAudience;
 
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let first = verified_incarnation("alice", 1, "one", BTreeMap::new()).await;
@@ -1046,7 +1046,7 @@ mod tests {
         let reassigned = verified_incarnation("alice", 2, "one", BTreeMap::new()).await;
         assert_eq!(first.stable_actor(&cell), rotated.stable_actor(&cell));
         assert_ne!(first.stable_actor(&cell), reassigned.stable_actor(&cell));
-        let audience = TenantSelectors::provision(first.stable_actor(&cell).unwrap(), None).unwrap();
+        let audience = DatabaseAudience::provision(first.stable_actor(&cell).unwrap(), None).unwrap();
         assert!(audience.admits(&cell, rotated.tenant_member().unwrap()));
         assert!(!audience.admits(&cell, reassigned.tenant_member().unwrap()));
     }

@@ -4,7 +4,7 @@ use logkeeper_contract::{BoxFuture, FenceCertificate, KeeperId, LossCertificate,
 use rtdb_domain::placement::DbRef;
 use rtdb_log::{
     EvidenceDigest, RootBasis, head_annex::{Control, HeadAnnex}, log_address, memory::named,
-    proven_root::{RootReadBack, RootedCheckpoint, StoredRoot}, succession::{SplitChild, Succession, Successor},
+    proven_root::{RootReadBack, RootedCheckpoint, StoredRoot}, succession::{Succession, Successor},
 };
 
 fn key(n: u8) -> KeyDigest { [n; 32] }
@@ -129,21 +129,6 @@ fn a_withdrawn_writer_is_dropped_rather_than_resealed() {
     assert_eq!(reseal(false, true), Reseal::Keep);
     assert_eq!(reseal(true, true), Reseal::Drop);
     assert_eq!(reseal(true, false), Reseal::Reseal);
-}
-
-#[test]
-fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
-    let refused = |head: Versioned<Head>| match loss("a", db(1), &head, db(2), &evidence(), Replication::Standard) {
-        Loss::Refused(anomaly) => anomaly.code.name,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(refused(cold(1)), rtdb_cell_registers::errors::LOSS_REFUTED.name);
-    assert_eq!(refused(dropped()), "rtdb.multi/loss-not-hot");
-    assert_eq!(loss("a", db(1), &lost_to(Some(successor(2))), db(2), &evidence(), Replication::Standard), Loss::Declared);
-    assert_eq!(refused(lost_to(Some(successor(3)))), "rtdb.multi/loss-not-hot", "lost to another successor");
-    let children = [2, 3].map(|child| SplitChild { successor: successor(child), filter: [5; 32] }).to_vec();
-    let damaged = ended_by(closed(Bytes::new()), Some(Succession::Split { children }));
-    assert_eq!(refused(damaged), log_error(Refusal::Corrupted).code.name, "the annex names children that the end does not have");
 }
 
 #[test]

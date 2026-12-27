@@ -393,7 +393,7 @@ impl Runner for Memory {
 
     async fn fork(&mut self, at: u64) -> Result<()> {
         if self.directory.is_some() { return Err("standalone fork".into()); }
-        self.fork = Some(self.parent.fork([2; 16], at, [8; 32], ForkShare::Branch(None))?);
+        self.fork = Some(self.parent.fork([2; 16], at, [8; 32], ForkShare::Branch)?);
         Ok(())
     }
 }

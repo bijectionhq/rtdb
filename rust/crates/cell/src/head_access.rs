@@ -13,7 +13,7 @@ use rtdb_history::attachment::access::AttachmentAccess;
 use crate::maintenance::due_store::DueStore;
 use rtdb_cell_membership::pool_envelope::{PoolEnvelope, PoolEnvelopeSource};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
-use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::ForkBirthProof};
+use {rtdb_frame_evidence::frame_header::FrameCoordinates};
 use rtdb_writer::DatabaseOpener;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -36,12 +36,10 @@ use crate::seal_history::StoredSealHistory;
 mod audience;
 pub use audience::{AdmittedDatabase, FootprintAudience, ForkOpening};
 pub mod ended;
-mod fork_reservation;
 use ended::{OwnHead, ReadThrough};
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod filter_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_access_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -99,17 +97,6 @@ pub struct HeadAccess {
     /// The databases this node follows, which the judgement of listed deadlines shares. Absent in a process with none.
     pool_reads: std::sync::OnceLock<std::sync::Weak<crate::pool_reads::PoolReads>>,
     pool_envelope: Option<PoolEnvelopeSource>,
-}
-
-pub struct ForkFilterReader {
-    pool: Pool,
-    opener: DatabaseOpener,
-}
-
-impl ForkFilterReader {
-    pub fn new(pool: Pool, opener: DatabaseOpener) -> Self {
-        Self { pool, opener }
-    }
 }
 
 /// The retained-history reads of one pool: sealed changes, owner archives and row deadlines. Each opens its seat
@@ -340,7 +327,7 @@ impl HeadAccess {
         };
         let pool = match records.read_route(&self.cell, db).await? {
             Some(route) => Some(route.value.pool),
-            None => birth.fork_reservation_pool.or(birth.provisioned.map(|reserved| reserved.pool)),
+            None => birth.provisioned.map(|reserved| reserved.pool),
         };
         let Some(pool) = pool else { return Ok(told) };
         self.judged_head_refusal(&records, db, &pool, told).await
@@ -570,7 +557,7 @@ impl HeadAccess {
                 return Err(SealedChangesError::Gone(gone));
             }
             Some(HeadEnd::Dropped) => return Err(SealedChangesError::Gone(NameGone::Dropped)),
-            Some(HeadEnd::Decided(_) | HeadEnd::Split { .. }) => {}
+            Some(HeadEnd::Decided(_)) => {}
         }
         if head.value.cut().is_none_or(|cut| cut.opaque_root_digest == NO_ROOT) { return Err(SealedChangesError::Disposed); }
         Ok(())
@@ -769,27 +756,6 @@ impl HeadAccess {
         }
     }
 
-    pub async fn open_fork_filter(
-        &self, reader: &ForkFilterReader, pool: &str, child: ForkOpening, writer_epoch: Option<u64>,
-    ) -> Result<Option<ForkBirthProof>> {
-        let database = child.uuid();
-        if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
-        let db = Db(database);
-        self.require_unquarantined(&reader.pool, db).await?;
-        let pool = self.logs.of(&reader.pool).await?;
-        let opening = reader.opener.record_keys().open_fork_filter(&pool.database(database)).await?;
-        let current = head_evidence::observe(&pool, db).await?;
-        match filter_step::filter_head(matches!(current.head.value, Head::Ended { .. }), pool.database(database).holds_pool(&current.head)) {
-            filter_step::FilterHead::Opens => {}
-            filter_step::FilterHead::Ended => return Err(Anomaly::ended()),
-            filter_step::FilterHead::Elsewhere => return Err(keeper_refusal(Refusal::NotInScope)),
-        }
-        if let Some(epoch) = writer_epoch {
-            head_evidence::require_scope(&pool, db, &current, epoch).await?;
-        }
-        Ok(opening)
-    }
-
     pub async fn serving_epoch(&self, pool: &str, database: AdmittedDatabase) -> Result<ServingEpoch> {
         self.served(pool, database, |_, observed, _| Ok(observed.writer_epoch.0)).await
     }
@@ -849,11 +815,6 @@ impl HeadAccess {
         })
     }
 
-    /// The lineage policy recorded with the database's birth.
-    pub async fn lineage_policy(&self, database: AdmittedDatabase) -> Result<rtdb_history::lineage::LineagePolicy> {
-        self.registers.control_records().lineage_policy(&self.cell, Db(database.uuid())).await
-    }
-
     /// The database's recorded lineage policy and audience, with its published signed birth.
     /// A birth that signs another lineage policy, statement, audience or database is refused.
     pub async fn signed_binding(
@@ -862,7 +823,7 @@ impl HeadAccess {
         let database = database.uuid();
         let db = Db(database);
         let binding = self.registers.control_records().binding(&self.cell, db).await?.ok_or_else(|| Anomaly::from_code(
-            rtdb_cell_registers::errors::LINEAGE_POLICY_UNRECORDED, format!("{db} has no birth record"),
+            rtdb_cell_registers::errors::BIRTH_UNRECORDED, format!("{db} has no birth record"),
         ))?;
         let terms = binding.terms(db)?.signed(binding.birth.seed(db)?.salt());
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
@@ -874,7 +835,7 @@ impl HeadAccess {
             let opened = signed.opened_birth(&rtdb_frame_evidence::frame_facts::AlignedFacts)?;
             let writer_ok = signed.witness.genesis.verify_kept_writer_binding(log.verifier.as_ref());
             if !head_access_step::signed_binding_terms_valid(
-                opened.lineage_policy() == binding.birth.lineage_policy,
+                opened.database() == database.into(),
                 opened.terms() == terms,
                 writer_ok,
             ) {
@@ -983,17 +944,6 @@ impl HeadAccess {
         let binding = self.registers.control_records().binding(&self.cell, Db(database)).await?;
         Ok(binding.filter(|binding| binding.access.admits(member))
             .map(|binding| (AdmittedDatabase::admitted(database), rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database))))
-    }
-
-    /// The birth key of the child `database`, for a caller that opens its fork filter. The audience of the child decides. A
-    /// fork that is not attached has none yet, so there the audience of its parent does, whose rows the filter selects.
-    pub async fn fork_opening_birth_feed_key(
-        &self, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
-    ) -> Result<Option<(ForkOpening, Vec<u8>)>> {
-        let records = self.registers.control_records();
-        let Some(child) = records.binding(&self.cell, Db(database)).await? else { return Ok(None) };
-        let admitted = self.fork_admits(&records, &child.access, &child.birth, member).await?;
-        Ok(admitted.then(|| (ForkOpening::admitted(database), rtdb_log::feed_key::at_birth(&child.birth.feed_key, database))))
     }
 
     /// Reopens the current live keeper head after directory coverage has been checked. An ended head answers how it ended.
@@ -1148,7 +1098,7 @@ mod tests {
     #[tokio::test]
     async fn after_disposal_the_birth_key_alone_tells_no_other_tenant_and_no_other_pool_of_the_end() {
         use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
-        use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector, TenantSelectors}};
+        use rtdb_domain::{names::CellName, tenant::{TenantMember, PrincipalIdentity, DatabaseAudience}};
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));
         let scope = CellLogs::scope();
@@ -1157,7 +1107,7 @@ mod tests {
         let records = registers.control_records();
         let realm = CellName::try_from(cell.to_string()).unwrap();
         let tenant = |cell, byte| TenantMember::CapabilityKey { cell, key_digest: [byte; 32] };
-        let audience = TenantSelectors::provision(TenantSelector::from_member(&realm, tenant(&realm, 1)).unwrap(), None).unwrap();
+        let audience = DatabaseAudience::provision(PrincipalIdentity::from_member(&realm, tenant(&realm, 1)).unwrap(), None).unwrap();
         let (db, old) = (Db(Uuid::from_u128(47)), Db(Uuid::from_u128(48)));
         let birth = NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
         let admitted = AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(audience, Default::default()));

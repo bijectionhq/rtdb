@@ -13,7 +13,7 @@ use rtdb_client_api::evidence::{
     PastRestore, ErasureCertificate, ErasureProof, ErasureStatus, Recovered, Recovery, RecoveryCertificate, RecoveryEnd, UndoneFloor, VerifiedDatabaseEnd,
     VerifiedFloorInventory, VerifiedLineage, VerifiedRecoveryCertificate,
 };
-use {rtdb_frame_evidence::{certificate::Invalid, frame_header::RestoredControlFields}, rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, LineagePolicy, LossStart}};
+use {rtdb_frame_evidence::{certificate::Invalid, frame_header::RestoredControlFields}, rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, LossStart}};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timestamp};
 use rtdb_wire::admin::v1::{self as admin, failed_over_database::Outcome as TakenOver};
 
@@ -157,7 +157,7 @@ impl EvidenceVerifier {
         Ok(VerifiedLineage::new(Lineage {
             database,
             ancestry: ancestry(shown.birth),
-            immutable: shown.birth.lineage_policy() == LineagePolicy::Immutable,
+            immutable: false,
             born_at: shown.born_at,
             birth: shown.birth_digest,
             restores: shown.restores.iter().map(past_restore).collect::<Result<_, _>>()?,
@@ -262,7 +262,7 @@ fn ancestry(birth: Birth) -> Ancestry {
 fn inherited(from: ForkPoint) -> Inherited {
     Inherited {
         database: DatabaseId(from.cut.basis.database_id()), version: from.cut.basis.version(),
-        time: from.time_micros().map(Timestamp), filtered: from.filter.is_some(),
+        time: from.time_micros().map(Timestamp), filtered: false,
     }
 }
 

@@ -16,7 +16,6 @@
 //! It NEVER reads or seals a database head.
 
 use rtdb_cell_registers::extension::ExtensionPayload;
-use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use std::sync::Arc;
 use std::time::Duration;
@@ -43,11 +42,10 @@ use desk_step::{self as step, Order, Plan};
 pub use genesis::{GenesisCreator, GenesisDatabase};
 use rtdb_cell_registers::standing::{KeptSeal, ReceiptKey};
 use rtdb_cell_registers::records::{
-    ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
+    ControlRecords, DropRecord, ForkSource,
     HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RestoreStatement, RouteGeneration,
     TerminalSealEvidenceRecord,
 };
-use rtdb_history::fork_scope::ForkScopeFilter;
 use crate::decide::LossEvidence;
 use super::drop_park_step::{OrderedScope, ordered_scope};
 use rtdb_cell_registers::standing::{ResumeTarget, SuspensionId, SuspensionParty};
@@ -162,12 +160,11 @@ pub enum LifecycleRequest {
         planned: Db,
         /// The lineage policy the database is born with, fixed for its life.
         custody: rtdb_history::disposal::Custody,
-        lineage_policy: LineagePolicy,
         /// Signed in the birth and kept for the database's life. RTDB never interprets it.
         statement: rtdb_history::lineage::BirthStatement,
-        audience: rtdb_domain::tenant::TenantSelectors,
+        audience: rtdb_domain::tenant::DatabaseAudience,
         /// Explicit Erase and Export extensions, each naming a stable assigned key of `audience`.
-        ceilings: rtdb_domain::tenant::ExplicitCeilings,
+        ceilings: rtdb_domain::tenant::KeyGrants,
     },
     Fork {
         custody_edep: Option<u64>,
@@ -175,54 +172,10 @@ pub enum LifecycleRequest {
         parent_db: Db,
         /// The last version of the parent that the child takes over.
         cut_position: Version,
-        filter: Option<ForkScopeFilter>,
         child: DatabaseName,
         pool: Pool,
         history_window: Option<Duration>,
         planned: Db,
-    },
-    /// First phase of a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut evidence
-    /// and cut time, arms reservation expiry, and prepares the unborn child without binding a pool name yet.
-    PrepareFork {
-        /// The discard reservation derived from the fork's original wire key, independent of the issuing principal.
-        reservation: [u8; 32],
-        custody_edep: Option<u64>,
-        parent: Option<DatabaseName>,
-        parent_db: Db,
-        child: Db,
-        pool: Pool,
-        cut: TerminalCut,
-        evidence: Vec<u8>,
-        filter: Option<ForkScopeFilter>,
-        feed_key: Vec<u8>,
-        history_window: Option<Duration>,
-        /// What the child's birth states. `None` repeats the parent's.
-        statement: Option<rtdb_history::lineage::BirthStatement>,
-        /// The digest of the audience and explicit ceilings Attach will bind. `None` is for the parent's.
-        audience: Option<rtdb_history::lineage::AdmittedDigest>,
-        purpose: rtdb_history::lineage::ForkPurpose,
-    },
-    /// Second phase of a two-phase fork: binds `name` to a prepared `child` once its `reservation_receipt`
-    /// admits attaching it, claiming `ForkDisposition::Claimed -> Attaching -> Attached`.
-    Attach {
-        child: Db,
-        source: ForkSource,
-        /// The effective child key, including the default to its database id.
-        feed_key: Vec<u8>,
-        name: Option<DatabaseName>,
-        pool: Pool,
-        placement: Pool,
-        reservation_receipt: ReceiptKey,
-        audience: rtdb_domain::tenant::TenantSelectors,
-        /// A declaration cannot widen the source's ceilings.
-        ceilings: rtdb_domain::tenant::ExplicitCeilings,
-    },
-    DiscardFork {
-        child: DatabaseName,
-        pool: Pool,
-        db: Db,
-        order: ForkDiscard,
-        target: ForkDiscardTarget,
     },
     Drop {
         name: DatabaseName,
@@ -243,8 +196,6 @@ pub enum LifecycleRequest {
         statement: RestoreStatement,
         /// Who sends the order. The receipt key names the same caller, so a repeat needs no comparison of its own.
         sender: SuspensionParty,
-        keep_as: Option<DatabaseName>,
-        history_window: Option<Duration>,
     },
     Suspend {
         pool: Pool,
@@ -298,9 +249,8 @@ impl LifecycleRequest {
             | Self::ClearQuarantine { name, .. }
             | Self::Extension { name, .. } => Some(name),
             Self::Suspend { .. } | Self::Resume { .. } | Self::SealTerminal { .. } => None,
-            Self::PrepareFork { parent, .. } => parent.as_ref(),
-            Self::Fork { child, .. } | Self::DiscardFork { child, .. } => Some(child),
-            Self::Attach { name, .. } | Self::Restore { name, .. } | Self::MovePool { name, .. } => name.as_ref(),
+            Self::Fork { child, .. } => Some(child),
+            Self::Restore { name, .. } | Self::MovePool { name, .. } => name.as_ref(),
         }
     }
 
@@ -308,9 +258,6 @@ impl LifecycleRequest {
         match self {
             Self::Create { pool, .. }
             | Self::Fork { pool, .. }
-            | Self::PrepareFork { pool, .. }
-            | Self::Attach { pool, .. }
-            | Self::DiscardFork { pool, .. }
             | Self::Drop { pool, .. }
             | Self::Restore { pool, .. }
             | Self::Suspend { pool, .. }
@@ -327,10 +274,8 @@ impl LifecycleRequest {
         match self {
             Self::Create { .. } => Order::Create,
             Self::Fork { .. } => Order::Fork,
-            Self::PrepareFork { .. } => Order::PrepareFork,
-            Self::Attach { .. } => Order::Attach,
             Self::Restore { .. } => Order::Restore,
-            Self::DiscardFork { .. } | Self::Drop { .. } | Self::Suspend { .. } | Self::Resume { .. } | Self::MovePool { .. }
+            Self::Drop { .. } | Self::Suspend { .. } | Self::Resume { .. } | Self::MovePool { .. }
             | Self::EditHistoryWindow { .. } | Self::ClearQuarantine { .. } | Self::SealTerminal { .. }
             | Self::Extension { .. } => Order::Other,
         }
@@ -340,9 +285,7 @@ impl LifecycleRequest {
     fn subject(&self) -> Db {
         match self {
             Self::Create { planned, .. } => *planned,
-            Self::Attach { child, .. } => *child,
-            Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => *parent_db,
-            Self::DiscardFork { target, .. } => target.parent,
+            Self::Fork { parent_db, .. } => *parent_db,
             Self::Drop { db, .. } | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
             | Self::MovePool { db, .. } | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. }
             | Self::SealTerminal { db, .. } | Self::Extension { db, .. } => *db,
@@ -353,7 +296,6 @@ impl LifecycleRequest {
     fn named_child(&self) -> Option<Db> {
         match self {
             Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
-            Self::PrepareFork { child, .. } | Self::Attach { child, .. } => Some(*child),
             _ => None,
         }
     }
@@ -366,11 +308,9 @@ impl LifecycleRequest {
     /// The database whose state the request would re-create from an earlier cut: a fork's parent or a restore's subject.
     fn base_rebuilds(&self) -> Option<Db> { step::rebuilds_base(self.order()).then(|| self.subject()) }
 
-    fn plan_receipt(&self, entropy: &dyn logkeeper_effects::Entropy) -> Result<Option<Db>> {
-        let keeps = matches!(self, Self::Restore { keep_as: Some(_), .. });
-        Ok(match step::plan(self.order(), keeps) {
+    fn plan_receipt(&self) -> Result<Option<Db>> {
+        Ok(match step::plan(self.order()) {
             Plan::Named => self.named_child(),
-            Plan::Fresh => Some(Db(crate::fresh_uuid(entropy)?)),
             Plan::Nothing => None,
         })
     }
@@ -399,12 +339,9 @@ impl LifecycleRequest {
             Self::MovePool { .. } => 7,
             Self::EditHistoryWindow { .. } => 8,
             Self::ClearQuarantine { .. } => 9,
-            Self::DiscardFork { .. } => 10,
             Self::SealTerminal { .. } => 11,
             // 12 was retired with the operator's retry key for a declared loss, whose statement has its own digest.
             // 13 was retired with the operator edit of a census declaration.
-            Self::PrepareFork { .. } => 16,
-            Self::Attach { .. } => 17,
             // Retired placed orders: 18 (split), 19 (merge), 21 (owner loss).
             // 20 was retired with the operator switch to scoped erasure.
             Self::Extension { .. } => 22,
@@ -417,11 +354,11 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { founder, history_window, planned, custody, lineage_policy, statement, audience, ceilings, .. } => {
+            Self::Create { founder, history_window, planned, custody, statement, audience, ceilings, .. } => {
                 h.update(planned.0.as_bytes());
                 h.update(statement.bytes());
                 window(&mut h, *history_window);
-                h.update([step::lineage_policy_tag(matches!(lineage_policy, LineagePolicy::Immutable)), u8::from(*custody == rtdb_history::disposal::Custody::Standalone)]);
+                h.update([u8::from(*custody == rtdb_history::disposal::Custody::Standalone)]);
                 json(&mut h, audience)?;
                 // A birth without extensions keeps its original fingerprint.
                 if !ceilings.is_empty() {
@@ -438,26 +375,19 @@ impl LifecycleRequest {
                     }
                 }
             }
-            Self::Fork { parent, parent_db, cut_position, filter, history_window, planned, .. } => {
+            Self::Fork { parent, parent_db, cut_position, history_window, planned, .. } => {
                 h.update(parent.as_str().as_bytes());
                 h.update([0]);
                 h.update(parent_db.0.as_bytes());
                 h.update(cut_position.0.to_be_bytes());
-                json(&mut h, filter)?;
                 h.update(planned.0.as_bytes());
                 window(&mut h, *history_window);
-            }
-            Self::DiscardFork { db, order, target, .. } => {
-                h.update(db.0.as_bytes());
-                json(&mut h, order)?;
-                json(&mut h, target)?;
             }
             // The statement stays out: a retry may carry a later one, and the receipt keeps the first.
             Self::Drop { db, record, scope, lost, .. } => {
                 h.update(db.0.as_bytes());
                 json(&mut h, &record.origin.caller_label)?;
                 json(&mut h, &record.origin.scope_epoch)?;
-                json(&mut h, &record.origin.cascade_forks)?;
                 json(&mut h, &record.counters.abandoned)?;
                 json(&mut h, scope)?;
                 json(&mut h, lost)?;
@@ -467,18 +397,10 @@ impl LifecycleRequest {
                 h.update((seal.len() as u64).to_be_bytes());
                 h.update(seal);
             }
-            Self::Restore { db, target, statement, keep_as, history_window, .. } => {
+            Self::Restore { db, target, statement, .. } => {
                 h.update(db.0.as_bytes());
                 json(&mut h, target)?;
                 json(&mut h, statement)?;
-                if let Some(keep_name) = keep_as {
-                    h.update([1]);
-                    h.update(keep_name.as_str().as_bytes());
-                    h.update([0]);
-                } else {
-                    h.update([0]);
-                }
-                window(&mut h, *history_window);
             }
             Self::Suspend { db, identity, .. } => {
                 h.update(db.0.as_bytes());
@@ -520,37 +442,10 @@ impl LifecycleRequest {
                     h.update(bytes);
                 }
             }
-            Self::PrepareFork { reservation, parent_db, child, cut, evidence, filter, feed_key, history_window, statement, audience, purpose, .. } => {
-                h.update(reservation);
-                h.update(parent_db.0.as_bytes());
-                h.update(child.0.as_bytes());
-                json(&mut h, cut)?;
-                let seal = evidence;
-                h.update((seal.len() as u64).to_be_bytes());
-                h.update(seal);
-                json(&mut h, filter)?;
-                h.update((feed_key.len() as u64).to_be_bytes());
-                h.update(feed_key);
-                window(&mut h, *history_window);
-                json(&mut h, statement)?;
-                json(&mut h, audience)?;
-                json(&mut h, purpose)?;
-            }
-            Self::Attach { child, source, feed_key, reservation_receipt, audience, ceilings, .. } => {
-                h.update(child.0.as_bytes());
-                json(&mut h, source)?;
-                h.update((feed_key.len() as u64).to_be_bytes());
-                h.update(feed_key);
-                json(&mut h, reservation_receipt)?;
-                json(&mut h, audience)?;
-                if !ceilings.is_empty() {
-                    json(&mut h, ceilings)?;
-                }
-            }
         }
         let custody_edep = match self {
             Self::Create { custody_edep, .. } | Self::Fork { custody_edep, .. } |
-            Self::PrepareFork { custody_edep, .. } | Self::Restore { custody_edep, .. } => custody_edep,
+            Self::Restore { custody_edep, .. } => custody_edep,
             _ => &None,
         };
         if let Some(cover) = custody_edep {
@@ -564,10 +459,10 @@ impl LifecycleRequest {
     /// for the same cut and each is a restore of its own. It leaves the pool out, so a repeat after a pool move finds its
     /// record. Refused for any other request.
     pub(super) fn restore_digest(&self, key: &ReceiptKey) -> Result<[u8; 32]> {
-        let Self::Restore { db, target, statement, keep_as, history_window, custody_edep, name: _, pool: _, sender: _ } = self else {
+        let Self::Restore { db, target, statement, custody_edep, name: _, pool: _, sender: _ } = self else {
             return Err(rtdb_cell_registers::extension::unsupported());
         };
-        let order = serde_json::to_vec(&(key, db, target, statement, keep_as, history_window, custody_edep))
+        let order = serde_json::to_vec(&(key, db, target, statement, custody_edep))
             .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::REQUEST_FINGERPRINT, error.to_string()))?;
         Ok(Sha256::new_with_prefix(b"rtdb.restore-order/v1\0").chain_update(order).finalize().into())
     }
@@ -607,7 +502,6 @@ pub enum LifecycleAct {
         db: Db,
         window: Duration,
         custody: rtdb_history::disposal::Custody,
-        lineage_policy: LineagePolicy,
         access: TenantAccess,
         statement: rtdb_history::lineage::BirthStatement,
         claim: IdClaim,
@@ -615,31 +509,9 @@ pub enum LifecycleAct {
     Fork {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
-        child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkScopeFilter>,
+        child: DatabaseName, db: Db, parent: Db, cut_position: u64,
         /// `None` keeps the parent's window, which the act reads with the image.
         window: Option<Duration> },
-    PrepareFork {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        custody_edep: Option<u64>,
-        parent: Db,
-        child: Db,
-        cut: TerminalCut,
-        evidence: Vec<u8>,
-        filter: Option<ForkScopeFilter>,
-        feed_key: Vec<u8>,
-        /// `None` keeps the parent's window.
-        window: Option<Duration>,
-        expires_at: Millis,
-        retry_digest: [u8; 32],
-        reservation: [u8; 32],
-        /// As the request sent them. The act reads the parent's, so that a parent whose birth record is gone is refused
-        /// where the refusal can be made final.
-        statement: Option<rtdb_history::lineage::BirthStatement>,
-        audience: Option<rtdb_history::lineage::AdmittedDigest>,
-        purpose: rtdb_history::lineage::ForkPurpose,
-    },
-    Attach { name: Option<DatabaseName>, db: Db },
-    DiscardFork { child: Db, order: ForkDiscard, target: ForkDiscardTarget },
     Drop {
         name: DatabaseName,
         db: Db,
@@ -655,9 +527,6 @@ pub enum LifecycleAct {
         target: TerminalCut,
         statement: RestoreStatement,
         sender: SuspensionParty,
-        keep_as: Option<(DatabaseName, Db)>,
-        /// The kept fork's. `None` keeps the window of the restored database.
-        window: Option<Duration>,
         retry_digest: [u8; 32],
     },
     Suspend { db: Db, identity: SuspensionId },
@@ -690,8 +559,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, custody, lineage_policy, custody_edep, access, statement, .. } => {
-                Self::Create { name, db, window, custody, lineage_policy, custody_edep, access, statement, claim: IdClaim::Again }
+            Self::Create { name, db, window, custody, custody_edep, access, statement, .. } => {
+                Self::Create { name, db, window, custody, custody_edep, access, statement, claim: IdClaim::Again }
             }
             other => other,
         }
@@ -700,14 +569,13 @@ impl LifecycleAct {
     /// The database the act seals, by whose id the dispatcher ranks the pool's nodes: the writer usually first.
     pub const fn db(&self) -> Option<Db> {
         match self {
-            Self::Create { db, .. } | Self::Fork { db, .. } | Self::Attach { db, .. } | Self::Drop { db, .. }
+            Self::Create { db, .. } | Self::Fork { db, .. } | Self::Drop { db, .. }
             | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
             | Self::RefuseMove { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
             | Self::DeclareLost { db, .. }
             | Self::Extension { db, .. } => Some(*db),
-            Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => Some(*child),
             Self::RetirePool { .. } => None,
         }
     }
@@ -721,7 +589,7 @@ impl LifecycleAct {
             Self::RetirePool { .. } | Self::Create { .. } | Self::ClearQuarantine { .. } | Self::DeclareLost { .. }
             | Self::Drop { scope: DropScope::Quarantined { .. }, .. } | Self::MovePool { .. }
             | Self::Adopt { .. } | Self::MarkMoved { .. } | Self::RefuseMove { .. } => false,
-            Self::Fork { .. } | Self::PrepareFork { .. } | Self::Attach { .. } | Self::DiscardFork { .. }
+            Self::Fork { .. }
             | Self::Drop { scope: DropScope::Ordinary, .. } | Self::Restore { .. } | Self::Suspend { .. } | Self::Resume { .. }
             | Self::EditHistoryWindow { .. } | Self::SealTerminal { .. }
             | Self::Extension { .. } => true,
@@ -731,7 +599,7 @@ impl LifecycleAct {
 
 /// A lifecycle read the holding node answers from the committed head or its writer (Pass C §3.2:
 /// the desk keeps receipts only for acts, and a read is answered fresh). A read never carries out an order of its caller.
-/// `Suspension`, `Forks` and `ReplayRestore` may end a restore that was left pending.
+/// `Suspension` and `ReplayRestore` may end a restore that was left pending.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum LifecycleRead {
@@ -765,9 +633,6 @@ pub enum LifecycleRead {
     Suspension { db: Db },
     /// The erases of dropped relatives that `db` never got.
     LostErases { db: Db },
-    /// The databases born of `db` with an id above `after`, once a restore that hides its head is settled. A suspended or an
-    /// ended database answers too, and nothing is woken.
-    Forks { db: Db, after: Option<Db> },
 }
 
 /// What [`LifecycleRead::ReplayTerminal`] answers for a database.
@@ -778,8 +643,6 @@ pub enum TerminalReplay {
     NoDecision,
     /// A single-successor terminal seal stands with its verified evidence record.
     Sealed { decision: rtdb_cell_registers::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
-    /// A multi-child split terminal seal stands with its verified evidence record.
-    Split { decision: rtdb_cell_registers::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
     /// The database ended otherwise (dropped, moved, or declared lost).
     Ended(rtdb_cell_registers::standing::TerminalDecision),
     /// No head exists for the database.
@@ -796,7 +659,7 @@ impl LifecycleRead {
         match self {
             Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. } | Self::ForkPoint { db }
             | Self::ReplayTerminal { db } | Self::ReplayRestore { db, .. } | Self::Suspension { db } | Self::LostErases { db }
-            | Self::Forks { db, .. } => Some(db),
+                => Some(db),
             Self::ForkBirth { child, .. } => Some(child),
             Self::ForkTime { .. } => None,
         }
@@ -813,43 +676,6 @@ pub struct LostErases {
     pub unread: Vec<rtdb_lineage::lineage::unread::DisposedUnread>,
 }
 
-/// What a [`LifecycleRead::Forks`] answers.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForksView {
-    /// The parent as it stood before its register was read.
-    pub head: SealedView,
-    pub growth: crate::lifecycle::fork_list_step::ForkGrowth,
-    /// By id.
-    pub forks: Vec<ForkEntry>,
-    /// The last id of this page, when others follow.
-    pub next: Option<Db>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForkEntry {
-    pub child: Db,
-    /// How it was born, or `None` while only an attempt stands.
-    pub birth: Option<rtdb_lineage::lineage::Parent>,
-    pub state: ForkState,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub enum ForkState {
-    /// It has no head yet. It may get one, or its attempt ends without it.
-    BirthUnderWay,
-    Living,
-    /// A Drop, a terminal seal or a split ended it. Its disposal takes it off the list.
-    Ended,
-    /// It was declared lost, and `successor` continues it, or will once it is born.
-    Lost { successor: Db },
-    /// The pool that was asked cannot tell.
-    Unread,
-}
-
-/// The committed head of a database as a [`LifecycleRead::Head`] answers it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeadView {
@@ -913,15 +739,6 @@ impl From<SealedView> for SealedParts {
     fn from(SealedView { view, fence_seal }: SealedView) -> Self { Self { view, fence_seal } }
 }
 
-/// A read-only answer about one complete preparation order. Only the two
-/// final cases exclude an earlier publication by Attach.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ForkResolution {
-    Replay(LifecycleReadAnswer),
-    NeverAdmitted,
-    NeverAttached,
-}
-
 /// What a [`LifecycleRead`] answers, variant for variant.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -952,8 +769,6 @@ pub enum LifecycleReadAnswer {
     /// `None` when no head shows a restore by that order.
     Restore(Option<Box<LifecycleOutcome>>),
     LostErases(LostErases),
-    /// `None` before the database's birth.
-    Forks(Option<ForksView>),
 }
 
 impl LifecycleReadAnswer {
@@ -1077,7 +892,6 @@ impl LifecycleDesk {
 }
 
 mod admission;
-mod attach_run;
 mod loss;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod move_order;
@@ -1085,9 +899,7 @@ mod operations;
 mod reads;
 mod refused;
 pub use admission::OwnOrder;
-pub(super) use admission::another_reservation;
 pub use reads::DeskReads;
-pub(crate) use operations::AttachEnd;
 pub use refused::OrderRefused;
 use refused::ReceiptHome;
 pub(crate) use loss::LossDeclaration;

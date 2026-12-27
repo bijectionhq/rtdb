@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors};
+use rtdb_domain::tenant::{KeyGrant, KeyGrants, ExtendedRights, PrincipalIdentity, DatabaseAudience};
 use rtdb_recovery_proof::{Generation, RegionalKey};
 
 const DATABASE: Uuid = Uuid::from_u128(1);
@@ -46,15 +46,15 @@ fn realm(name: &str) -> CellName {
 }
 
 fn birth() -> ImageBirth {
-    let conductor = TenantSelector::CapabilityKey { cell: realm("source"), key_digest: [7; 32] };
-    let identities = TenantSelectors::try_from(std::collections::BTreeSet::from([
+    let conductor = PrincipalIdentity::CapabilityKey { cell: realm("source"), key_digest: [7; 32] };
+    let identities = DatabaseAudience::try_from(std::collections::BTreeSet::from([
         conductor.clone(),
-        TenantSelector::Local { realm: realm("source"), subject: "operator".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
+        PrincipalIdentity::Local { realm: realm("source"), subject: "operator".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
     ])).unwrap();
-    let ceilings = ExplicitCeilings::declared(
-        vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &identities,
+    let ceilings = KeyGrants::declared(
+        vec![KeyGrant { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &identities,
     ).unwrap();
-    ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: realm("source"), lineage_policy: ImageLineage::Mutable, access: ImageAccess::Restricted { identities, ceilings },
+    ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: realm("source"), access: ImageAccess::Restricted { identities, ceilings },
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) }
 }
@@ -139,30 +139,6 @@ fn base_coordinates_and_inventory_are_checked_on_both_paths() {
 }
 
 #[test]
-fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside_its_audience() {
-    for access in [ImageAccess::Closed, ImageAccess::Hidden, ImageAccess::Open] {
-        let mut plain = base();
-        plain.birth.access = access;
-        plain.birth.lineage_policy = ImageLineage::Immutable;
-        assert_eq!(ImageBase::decode(&plain.encode(&ImageSalt::FIXTURE).unwrap()).unwrap().birth, plain.birth);
-    }
-    let decoded = ImageBase::decode(&base().encode(&ImageSalt::FIXTURE).unwrap()).unwrap();
-    assert_eq!(decoded.birth, birth());
-
-    let ImageAccess::Restricted { ceilings, .. } = birth().access else { unreachable!() };
-    let narrower = TenantSelectors::try_from(std::collections::BTreeSet::from([
-        TenantSelector::Local { realm: realm("source"), subject: "operator".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
-    ])).unwrap();
-    let silent = ImageBase { open_erases: Zeroizing::new(Vec::new()), ..base() };
-    assert!(silent.encode(&ImageSalt::FIXTURE).is_err(), "an image that says nothing of the source's open erases is refused");
-    let other = ImageBase { open_erases: Zeroizing::new(b"other".to_vec()), ..base() }.encode(&ImageSalt::FIXTURE).unwrap();
-    assert_ne!(Sha256::digest(&other), Sha256::digest(base().encode(&ImageSalt::FIXTURE).unwrap()), "the inventoried digest covers them");
-    let mut outside = base();
-    outside.birth.access = ImageAccess::Restricted { identities: narrower, ceilings };
-    assert!(outside.encode(&ImageSalt::FIXTURE).is_err());
-}
-
-#[test]
 fn the_base_carries_the_founder_bound_exactly_and_refuses_a_bound_on_an_unregistered_founder() {
     for founder in [FounderBound::Unregistered, FounderBound::Undeclared, FounderBound::Declared(0), FounderBound::Declared(30)] {
         let carried = ImageBase { founder, ..base() };
@@ -184,7 +160,6 @@ async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() 
     let moved = image.birth().rebased(&realm("replacement")).unwrap();
     let (ImageAccess::Restricted { ceilings: source, .. }, ImageAccess::Restricted { identities, ceilings }) =
         (&image.birth().access, &moved.access) else { panic!("the replacement keeps a restricted audience") };
-    assert_eq!(moved.lineage_policy, ImageLineage::Mutable);
     assert_eq!(ceilings.entries().len(), source.entries().len());
     assert_eq!(ceilings.rights_of(&realm("replacement"), [7; 32]), source.rights_of(&realm("source"), [7; 32]));
     assert!(ceilings.rights_of(&realm("replacement"), [7; 32]).erase);

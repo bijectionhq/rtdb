@@ -129,10 +129,6 @@ fn same_conflict(left: &ConflictKind, right: &ConflictKind) -> bool {
             _ => false,
         },
         ConflictKind::EraseRetired => matches!(right, ConflictKind::EraseRetired),
-        ConflictKind::ReservationStockExhausted(a) => match right {
-            ConflictKind::ReservationStockExhausted(b) => *a == *b,
-            _ => false,
-        },
         ConflictKind::IncarnationChanged => matches!(right, ConflictKind::IncarnationChanged),
     }
 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_domain::principal_revocation::PrincipalRevocations;
 use rtdb_store::register::{Cell, Db};
-use rtdb_typed_model::reservation::{ChargingLimits, StockLimit};
+use rtdb_typed_model::reservation::{Limits};
 use rtdb_value::error::Result;
 use rtdb_writer::{CensusFenceReader, PrincipalRevocationReader, ReservationLimitsReader};
 
@@ -32,12 +32,8 @@ impl PrincipalRevocationReader for WriterPorts {
 
 #[async_trait::async_trait]
 impl ReservationLimitsReader for WriterPorts {
-    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<ChargingLimits>> {
-        Ok(self.0.effective_reservation_limits(cell, db).await?.map(|limits| {
-            step::charging(limits.attempt_lease_micros, limits.stock.count, limits.stock.lease_micros)
-        }))
+    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<Limits>> {
+        Ok(self.0.named(cell, db).await?.and_then(|birth| birth.value.ordering.dedicated())
+            .map(|lease| Limits { attempt_lease_micros: lease.attempt_lease_micros }))
     }
 }
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod step;

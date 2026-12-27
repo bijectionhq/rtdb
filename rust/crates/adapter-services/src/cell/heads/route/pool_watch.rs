@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_domain::{names::PoolName, placement::DbRef};
 use rtdb_log::{
-    ended::HeadEnd, log_address, succession::{SplitChild, Successor},
+    ended::HeadEnd, log_address, succession::{Successor},
     physical::{
         BatchSeal, CheckpointEvidence, DurablePoint, EMPTY_CHAIN, EndCause, Head, HeadVersion, Lsn, NO_ROOT, SealedCut,
         SegmentGenesis, Versioned,
@@ -567,7 +567,6 @@ fn ended_kind(end: &HeadEnd) -> proto::pool_watch_lifecycle::Kind {
         HeadEnd::Lost { .. } => Kind::Lost,
         HeadEnd::Dropped => Kind::Dropped,
         HeadEnd::Decided(_) => Kind::Continued,
-        HeadEnd::Split { .. } => Kind::Split,
     }
 }
 
@@ -597,7 +596,7 @@ fn fence_evidence(observed: &HeadProjection, cut: &SealedCut, proof: &DurablePoi
 fn ended_cause<'a>(
     cause: &'a EndCause, end: &HeadEnd,
 ) -> Reply<(&'a DurablePoint, proto::pool_watch_ended::Cause)> {
-    use proto::pool_watch_ended::{Cause, Destination, Loss, Split, Terminal, split};
+    use proto::pool_watch_ended::{Cause, Destination, Loss, Terminal};
     let destination = |to: &Successor| Destination {
         pool: to.pool.name.as_str().into(), database_id: Bytes::copy_from_slice(to.db.as_bytes()),
     };
@@ -606,16 +605,6 @@ fn ended_cause<'a>(
             (durable, Cause::Lost(Loss { successor: successor.as_ref().map(destination) })),
         (EndCause::Closed { proof, last, held, .. }, HeadEnd::Dropped | HeadEnd::Decided(_)) =>
             (proof, Cause::Terminal(Terminal { last_segment: last_segment(last.as_deref(), held.as_deref())? })),
-        (EndCause::Closed { proof, last, held, .. }, HeadEnd::Split { children }) => (proof, Cause::Split(Split {
-            successors: children.iter().map(|SplitChild { successor, filter }| split::Successor {
-                pool: successor.pool.name.as_str().into(),
-                child: Some(proto::SplitChild {
-                    database_id: Bytes::copy_from_slice(successor.db.as_bytes()),
-                    filter_digest: Bytes::copy_from_slice(filter),
-                }),
-            }).collect(),
-            last_segment: last_segment(last.as_deref(), held.as_deref())?,
-        })),
         (EndCause::Lost { .. }, _) | (EndCause::Closed { .. }, HeadEnd::Lost { .. }) => return Err(incomplete()),
     })
 }
@@ -894,10 +883,6 @@ fn ended_head(verifier: &PoolFeedVerifier, db: &DbRef, ended: &proto::PoolWatchE
             return Ok(None);
         }
         Cause::Terminal(terminal) => &terminal.last_segment,
-        Cause::Split(split) => {
-            split_into(db, split)?;
-            &split.last_segment
-        }
     };
     let (last, held) = terminal_segment(verifier, db, last_segment.as_ref())?;
     Ok(Some(Head::Ended { cut, cause: EndCause::Closed { proof, last, held, memo: Bytes::new() } }))
@@ -927,22 +912,6 @@ fn terminal_segment(
 fn destination(pool: &str, id: &[u8]) -> Reply<(PoolName, uuid::Uuid)> {
     let pool = PoolName::try_from(pool.to_owned()).map_err(|_| incomplete())?;
     Ok((pool, uuid::Uuid::from_bytes(pool_watch_step::database_bytes(id).ok_or_else(incomplete)?)))
-}
-
-/// Refuses a split that names no children, too many, one of them twice, or the parent.
-fn split_into(db: &DbRef, split: &proto::pool_watch_ended::Split) -> Reply<()> {
-    if !pool_watch_step::split_extent(split.successors.len(), rtdb_log::succession::MAX_SPLIT_SUCCESSORS) {
-        return Err(incomplete());
-    }
-    let children = split.successors.iter().map(|successor| {
-        let child = successor.child.as_ref().ok_or_else(incomplete)?;
-        if child.filter_digest.len() != size_of::<[u8; 32]>() { return Err(incomplete()); }
-        destination(&successor.pool, &child.database_id).map(|(_, child)| child)
-    }).collect::<Reply<BTreeSet<_>>>()?;
-    if !pool_watch_step::split_children(children.contains(&db.db), children.len(), split.successors.len()) {
-        return Err(incomplete());
-    }
-    Ok(())
 }
 
 /// Whether `proof` is of `db`'s log at the cut that its declared loss states. A loss before the first durable record states none.
@@ -1093,21 +1062,6 @@ mod page_changes_tests {
     fn a_malformed_keeper_request_is_an_internal_refusal() {
         let error = FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed);
         assert_eq!(feed_poll_refusal(error), Reason::Internal(Empty {}));
-    }
-
-    #[test]
-    fn an_end_is_told_by_its_kind_and_carries_no_detail() {
-        use proto::pool_watch_lifecycle::Kind;
-        for (end, kind) in [
-            (HeadEnd::Decided(rtdb_log::terminal_memo::TerminalMemo { successor: uuid::Uuid::from_u128(1), capture_digest: [2; 32] }), Kind::Continued),
-            (HeadEnd::Dropped, Kind::Dropped),
-            (HeadEnd::Split { children: Vec::new() }, Kind::Split),
-            (HeadEnd::Lost { successor: None }, Kind::Lost),
-        ] {
-            let event = wire_event(&FeedChangeKind::Ended(end), proto::PoolWatchHead::default(), None);
-            let sent = proto::PoolWatchLifecycle::decode(event.encode_to_vec().as_slice()).unwrap();
-            assert_eq!((sent.kind(), sent.detail), (kind, None));
-        }
     }
 
     #[test]

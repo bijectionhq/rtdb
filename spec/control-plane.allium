@@ -34,28 +34,15 @@
 -- A due runner reviews ranges and reaps completed tenures before consuming new notices.
 -- A held route returns an empty page when the deadline and a page notification become ready together.
 -- The node polls its joined services in declaration order, and a membership probe polls authority before the direct read on each turn.
--- For a Copy leaf without cell coverage, preparation, replay and discard require full Read and Export at the requested parent birth in the serving pool.
--- Once disposal has deleted the birth record or the route of that parent, only a repeat of the caller's own order is answered, from its receipt. A repeat whose receipt may be gone is refused KeyExpired, and any other order Forbidden.
--- A register that cannot be read refuses the order with its own error and never as Forbidden.
--- A confined replay also requires the named child to record the requested parent and cut.
--- Fresh Attach resolves the parent from the prepared child and rechecks the signed leaf against that exact birth in its current pool.
--- Inherited Attach requires lifecycle access over the cell, or over the parent that the prepared child records. It requires no Read. Control checks it again by the caller's chain.
 -- Fork and loss-successor adoption read the exact root bytes and basis from the current registered fork birth.
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
 -- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
 -- NodeDueExecutor, MembershipAgent and the published PoolView's three-valued lookups, the pool membership log, restore with writer epoch handoff,
--- fork filters (MAX_FORK_FILTER_ENTRIES = 64), suspension, LKVIEW-v1 pool feed,
+-- suspension, LKVIEW-v1 pool feed,
 -- and due-queue ownership: only the current queue partition holder reconciles and fires its invitations under claims.
 -- Heads decodes up to 1024 distinct database identities and answers in request order.
--- A fork-filter opening is addressed by the child database's identity.
--- It is told only to a member of the child's audience, or of its parent's audience while the child is reserved for an attach and not attached.
--- A fork that has no audience and waits for no attach is told to nobody, whoever its parent admits.
 -- Each birth carries an immutable Shared or DedicatedFifo ordering provision for that exact database.
--- The DedicatedFifo provision supplies immutable positive ceilings for attempt lease, live count and live lease-time.
--- A routed dedicated database initially admits new grants up to those ceilings.
--- Control can lower or restore each limit within those ceilings by revision CAS, or disable new grants without repricing existing turns.
--- The same edit at its expected or immediately succeeding revision answers the same record.
--- Other stale revisions return the current record without writing.
+-- A DedicatedFifo grant expires within its per-attempt lease.
 -- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
 -- Control writes the signed founder entry before dispatching any fresh hosted Create, including genesis commissioning, and starts its entry revision at one.
 -- Lifecycle receipt owners occupy one register key component each.
@@ -231,7 +218,6 @@
 --- The refusals of one database on one node are one series over all wakes and reasons, until this node writes it or nobody tries for two hours.
 --- A database that ended, moved to another pool, is suspended or is quarantined is due no writer, and a damaged root is an incident of its own: neither is told as a refused open.
 --- A declared loss that is refused because a part of the log is missing or another build wrote it is told in the same way. Every other refusal of it answers only its caller.
--- Before forgetting a fork reservation, its reserving pool records the id in UnbornBirth on proof of its permanent head fence.
 
 -- An E2 regional loss is declared by Control and binds a source Cell, a replacement Cell in the partner region, a certified manifest digest, and the expected Cell writer generation.
 -- The surviving operator listener authorizes a failover using a same-cell operator certificate and a live permit.
@@ -319,16 +305,6 @@ enum DatabaseCustody {
     standalone
 }
 
-enum LineagePolicy {
-    -- Fixed at birth in the database's name-binding record and never changed.
-    -- The signed birth binds the policy, so a caller that reopens the database can refuse a wrong one from the reply alone.
-    -- An immutable database is never forked, restored, rewound or succeeded from surviving history.
-    -- Capability admission never reads the policy: a grant covering the database, or its route, admits reads and writes of an immutable database as of any other database.
-    -- An immutable database's synchronous replicas lie apart from the mutable ones' (log.allium ImmutableReplicasApartFromMutable).
-    mutable
-    immutable
-}
-
 enum RegisterClass {
     create_only_node
     tagged_cas
@@ -369,24 +345,6 @@ enum SuspensionPartyKind {
     control
 }
 
-value IdRange {
-    -- Half-open over the row id in unsigned lexicographic byte order; an absent end is unbounded.
-    start_inclusive: Bytes
-    end_exclusive: Bytes?
-}
-
-value ForkFilterEntry {
-    -- The rows of one table at the places the selector admits, with ids in the optional range.
-    -- There is no raw key-range entry: a row is matched by its table, its place and its id, never by key bytes.
-    table: String
-    selector: reclamation/PlaceSelector
-    ids: IdRange?
-}
-
-value ForkFilter {
-    -- Canonical form: entries strictly ascending; entries of one table select disjoint, non-adjacent rows.
-    -- The birth commits SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical typed form).
-    entries: List<ForkFilterEntry>
 }
 
 value RangeCursor {
@@ -428,11 +386,8 @@ entity GenesisDeclaration {
 
 entity ControlDatabase {
     database: history/DatabaseId
-    lineage_policy: LineagePolicy
     custody: DatabaseCustody
     inherited_custody: DatabaseCustody?
-    -- The lineage policy of the database this one was forked from, or whose declared loss it succeeds; absent for a created database.
-    rebuilt_from_policy: LineagePolicy?
     restored_in_place: Boolean
     pool: trust/PoolId
     -- RTDB's route generation for the database's name (`route/<cell>/`): 1 at the route's claim, one more at every change of its pool.
@@ -444,7 +399,6 @@ entity ControlDatabase {
     has_idle_seat: Boolean
     suspension: SuspensionId?
     restorable_floor: history/Version
-    fork_filter: ForkFilter?
     -- Sharded due queue:
     -- A quiet seated writer does not poll for maintenance.
     -- A collection audit runs for the database named by a collection invitation, on the same visit as the owed work.
@@ -458,25 +412,8 @@ entity ControlDatabase {
         standing == suspended implies not has_idle_seat
     }
 
-    invariant ForkFilterBoundedTo64Entries {
-        -- Amendment 6: control-plane owns MAX_FORK_FILTER_ENTRIES = 64.
-        -- The embedded database applies the same table, place and id selection to the stored child snapshot before exposure.
-        -- It keeps the original database and position of admitted versions and removes excluded contributions from derived sections and row-addressed indexes.
-        -- The hosted child carries the registry definitions for the selected typed tables.
-        -- A payload-free place carry can follow a selection of the whole place.
-        fork_filter != null implies fork_filter.entries.length <= 64
-    }
-
     invariant DerivedBirthRetainsCustody {
-        -- A prepared fork, kept copy, loss successor and regional replacement all derive the same custody.
-        -- An in-place restore keeps the immutable name binding.
-        (rebuilt_from_policy != null implies inherited_custody != null)
-        and (inherited_custody != null implies custody == inherited_custody)
-    }
-
-    invariant ImmutableNeverRebuilt {
-        -- No database is forked from an immutable one or succeeds a lost immutable one, and no immutable database is restored or rewound in place.
-        rebuilt_from_policy != immutable and (lineage_policy == immutable implies not restored_in_place)
+        inherited_custody != null implies custody == inherited_custody
     }
 
     invariant EndedDatabaseAcceptsNoTransitions {
@@ -1093,7 +1030,7 @@ entity PoolFeed {
     -- Only a sampled prefix may be skipped, and activation reopens the search at any earlier successor.
     -- Pending merges do not take turns, and each new page starts without samples.
     -- Exhausting the budget reports More even on the last range.
-    -- The feed classifies ended heads for lifecycle notifications and carries the keeper's head details, including split child digests.
+    -- The feed classifies ended heads for lifecycle notifications and carries the keeper's head details.
     -- Terminal replay verifies the selected terminal evidence.
     -- A selected advance with malformed standing data fails the feed read.
     position: FeedPosition
@@ -1272,7 +1209,6 @@ rule CellIngressDispatchesEachAuthorizedRpc {
     -- SNI selects the client DNS endpoint and provides a routing hint for choosing a member.
     -- The edge checks the requested pool, or the one that it found, against the live certificate before contacting any node.
     -- A client names a different authorized pool only for Changes.
-    -- The descendant binding probe is private to the nodes of one pool: the ingress refuses it to its clients before it looks for a pool, and makes no such call itself.
     -- The ingress requires changes.owner-relay for an owner feed.
     -- The edge forwards to a registered member of the target pool in the ingress's own cell and installs any relayed answer cutoff before passing the response to the client socket.
     when: CellIngressRpcDispatched(target_named, pool_authorized, member_authenticated, same_cell, via_home, scoped_rpc, relay_required)
@@ -1334,7 +1270,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A refusal before routing a call has NotApplied.
 -- Losing a routed exchange preserves the transport status and carries NotApplied for a read or MayHaveApplied for a mutation.
 -- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
--- Admin.SuspendDatabase and the terminal seal order of Admin.ApplyAssignment enter through ordinary call admission before lifecycle dispatch.
+-- Admin.SuspendDatabase enters through ordinary call admission before lifecycle dispatch.
 -- The admitted Route, ServingScope and ConfirmScopes calls decode database identities before the directory reads them.
 -- WriterContinuation answers from one head observation whether the serving writer continues the epoch that the caller knew, in the incarnation that the named restore opened: current, continued, or broken because the epoch was retired or because another restore opened the live incarnation.
 -- Hosted and embedded callers apply the same history rule, including when a restore changes the opening without advancing the epoch.
@@ -1609,7 +1545,6 @@ rule CommissionGenesisDatabase {
 rule AdmitLifecycleReceipt {
     -- LifecycleDesk admits each ReceiptKey at most once above the single per-pool expired_through watermark.
     -- If expiry prevents fresh admission or hides an outcome, the refusal leaves prior use indeterminate.
-    -- An expired fork reservation cannot establish that the fork was never admitted.
     -- The first admission of a Create receipt dispatches IdClaim.first so Seats checks that no head, disposal tombstone, or birth root ever claimed the id.
     -- A retry of an existing receipt dispatches IdClaim.again so it finishes what its earlier attempt started.
     when: LifecycleAdmitted(desk, key, now_micros)
@@ -1629,18 +1564,6 @@ rule LifecycleReadWritesNoReceipt {
         desk.receipts == desk.receipts
 }
 
-rule ListTheForksOfADatabase {
-    -- The list holds every database born of this one and every attempt that may still bear one, whatever restore the database had since. A child leaves it only by its certified disposal, or because its birth was refused for good.
-    -- The parent's committed standing is read before its lineage register. A fork opens its edge in that register before the parent is judged for the last time, so a fork that is missing from the list is refused while that standing lasts.
-    -- A suspension pauses further forks while it stands. A Drop, a declared loss and the closing of the register by the disposal end them for good. A sealed or a split parent can be forked while its cut is retained.
-    -- The fork that a Restore keeps under the suspension is the one birth that may follow. It is refused once the parent is dropped, as is the successor of a loss that was not yet recorded.
-    -- A hosted caller is told only how many forks belong to another audience.
-    when: ForksListed(desk, database)
-
-    ensures:
-        desk.receipts == desk.receipts
-}
-
 rule FinishLifecycleReceipt {
     -- A confirmed LifecycleAct writes its exact due report before returning its LifecycleOutcome, so the exact report lands before the receipt is finalized.
     -- A missing receipt at completion cannot establish non-application even when the watermark has passed the key.
@@ -1651,29 +1574,18 @@ rule FinishLifecycleReceipt {
         desk.finished_receipts = desk.finished_receipts.add(key)
 }
 
-rule CreateRecordsClass {
-    -- A create names its class (data when unset), and the create-only birth binding records it in the name-binding register before the pool name binds the database.
-    -- An ordinary Create records the authenticated creator and the request's explicit restricted audience in the same immutable birth binding as the class.
-    -- Host pool selection reserves that same audience with the database id, and retry equality binds the audience.
-    -- Attach checks preparation ownership and requires the inherited audience and ceilings.
-    -- First publication records the exact admitted audience with the new binding, and a different audience conflicts on retry.
-    -- A fork remains hidden until first publication.
-    -- Explicit Open publication requires separate authority, so it refuses on this provisioning surface.
-    -- Its receipt belongs to the creator and a replay cannot replace the birth grant.
-    -- For a delegated key-only Create the audience records the chain's authenticated stable member.
-    -- It remains readable by that member using a fresh read leaf and proof of possession in the serving pool, including after a change of connection key.
-    -- A fork child, a restore's kept fork, and a declared loss's successor are mutable databases.
-    -- A retry of the create under the same key with another lineage policy is a key conflict.
-    when: DatabaseCreated(db, requested_policy)
+rule CreateRecordsCreator {
+    -- The retry key binds the database name and its authenticated creator.
+    when: DatabaseCreated(db, creator)
 
     ensures:
-        db.lineage_policy = requested_policy
+        db.audience.contains(creator)
 }
 
 rule BirthStatesItsStatement {
     -- Every signed birth carries 32 bytes that are not all zero, which RTDB never interprets, and a birth without them does not decode.
     -- A create must supply them; an absent, short, long or all-zero statement is refused, and a replay with another one is a key conflict.
-    -- A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's.
+    -- A fork, a declared loss's successor and a regional replacement keep their source's.
     -- Databases with different audiences may carry the same statement.
     when: DatabaseBorn(db, statement)
 
@@ -1691,17 +1603,16 @@ rule BirthSignsItsAudience {
         db.birth.audience = salted(db.audience_digest, db.audience_salt)
 }
 
-rule ForkStatesItsAudience {
-    -- A fork that sends no audience digest is for its parent's audience.
-    -- For that audience it keeps its parent's statement, sent or not; for another, its caller sends the statement.
-    -- PrepareFork refuses ForkStatement otherwise, before the fork is born.
-    when: ForkPrepared(source, child, sent_statement, sent_digest)
-    let digest = sent_digest ?? source.audience_digest
-    requires: if digest = source.audience_digest: sent_statement in {null, source.statement} else: sent_statement != null
+rule BranchCopiesTheWholeDatabase {
+    -- The child opens the complete parent snapshot at its signed cut.
+    -- Publication binds one new name and route under the original retry key.
+    -- Later writes and restores advance only the addressed database.
+    when: ForkBorn(source, child, asked_window)
 
     ensures:
-        child.audience_digest = digest
-        child.statement = sent_statement ?? source.statement
+        child.database != source.database
+        child.audience_digest = source.audience_digest
+        child.statement = source.statement
 }
 
 rule ForkKeepsItsParentsWindow {
@@ -1715,16 +1626,6 @@ rule ForkKeepsItsParentsWindow {
 
     ensures:
         child.history_window = asked_window ?? source.history_window
-}
-
-rule AttachBindsTheSignedAudience {
-    -- Attach refuses ForkAudience for an audience whose digest is not the one the fork's birth signed under its salt.
-    when: ForkAttached(source, child, audience, ceilings)
-    requires: digest(audience, ceilings) = child.audience_digest
-
-    ensures:
-        child.audience = audience
-        child.ceilings = ceilings
 }
 
 rule OpeningProvesTheAudience {
@@ -1747,27 +1648,13 @@ rule AudienceIsFixedAtBirth {
         db.audience == db.audience and db.statement == db.statement
 }
 
-rule RefuseImmutableRebuild {
-    -- A fork or prepared fork whose parent is immutable, a restore or rewind of an immutable database (with or without keep_undone), and a declared loss of one are refused ImmutableLineage before any effect.
-    -- LifecycleDesk refuses any request whose rebuilt database is immutable before writing a receipt or dispatching an act.
-    -- LifecycleActs checks the same rule itself on the pool node, so every fork, restore, and declared-loss path is refused identically.
-    -- A database without a birth record may be immutable, so the act refuses it LineagePolicyUnrecorded before any effect.
-    -- Disposal deletes the birth record, so LifecycleDesk leaves an absent one to the request's receipt, which can still replay a settled answer, and to the act.
-    -- No fork child, kept fork, or loss successor is ever made from an immutable database's state, and a lost one is never succeeded: an operator drops it.
-    when: RebuildRequested(db)
-    requires: db.lineage_policy == immutable
-
-    ensures:
-        db.restored_in_place = false
-}
-
 rule DropAndLossSelectOriginalEvidence {
     -- The lifecycle desk fixes the first authenticated Drop plan and retains the selected Drop record in the receipt.
     -- A scoped retry opens that plan before looking up the current name or keeper time.
     -- Another order for a dropped database, under another name or quarantine scope, is told that it has ended.
     -- The plan includes the label, original keeper-witnessed unreadability deadline, and original authority.
     -- The local writer can park for Drop across annex-only revisions that preserve its selected writer and Standing.
-    -- A Drop selects its immutable evidence in the exact End CAS, including when it disposes an occupied fork reservation.
+    -- A Drop selects its immutable evidence in the exact End CAS.
     -- A Drop parks a Hot head first, on the node that writes it.
     -- A Hot head with only its terminal reserve of two versions left admits no roll, wake or takeover, so an expired segment or a lost writer leaves it no Park.
     -- When such a head has no writer on this node, or its writer needs a roll that does not fit, the Drop fences the segment and seals End from Hot at the recovered end.
@@ -1801,7 +1688,6 @@ rule DropAndLossSelectOriginalEvidence {
 }
 
 rule TerminalSealWritesEvidenceBeforeEnd {
-    -- The terminal seal order of Admin.ApplyAssignment decodes the target head, cause, capture digest, retry key, and retention before lifecycle dispatch.
     -- Split decoding preserves child order and the explicit source cut used by the recorded decision.
     -- The cut of a split is a version, which its children fork. The parent is parked before it is judged, and it may end past the cut when it decided nothing after it (history.allium DecidedThrough). The End then stands at the parked position.
     -- The cut of a successor seal is a version too, the one of the head that stands.
@@ -1821,10 +1707,7 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- One of a suspended database is refused Suspended with the scope and the fence that stand.
     -- One with a single successor is refused as rtdb.multi/terminal-counters-pending while the head still owes an owner counter (transaction.allium R126). A successor is a fork, and a fork takes over no counter. A counter that a settlement retired or parked is owed no more.
     -- An ordered Drop is refused the same way only if the counters were read and one is owed, or if the read failed in a way that does not say that the history is lost or damaged. The order can give them up (DropRecord.counters.abandoned), and a suspension that carries the mark, a head that no writer can open and a history that nobody can read refuse nothing. The answer tells how many were lost where somebody could count them.
-    -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, and measures retain_until from keeper upper time when retain_for is positive.
-    -- Every selected child must have a published binding, route and live bound head. Pending reservations can expire or be discarded even when their signed birth exists.
     -- The signed direct branch of a sole successor must carry the whole predecessor at the closing cut. This native check grants no hosted authority to order single succession.
-    -- A split checks each signed branch against its source and filter in request order. SplitChildRejected carries the first failing child and cause (NotReserved, WrongCut or WrongFilter) across pool dispatch.
     -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.
     -- That predecessor must hold the full history on Home's log.
     -- LifecycleActs stores the terminal evidence create-only under its content digest beside the head, and brackets the exact-version End CAS with cover and exact due reports.
@@ -1947,7 +1830,7 @@ rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
     -- A copy of the bucket or of a keeper's disk made before is ciphertext, which nobody can read after that.
     -- Kept is not readable: no RTDB command reads the kept commits back. Whoever needs them saves them as readable data before the declaration.
     when: LossDeclared(db)
-    requires: db.standing != ended and db.lineage_policy != immutable
+    requires: db.standing != ended
 
     ensures:
         db.standing = ended
@@ -2091,20 +1974,19 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- The last commit of the head must be exactly that one, when the order is judged and again on the parked head that the restore replaces. Records that only maintain storage are no commits.
     -- A refusal leaves the suspension as it was. The write that shows the restored head ends it and retires every epoch through the head that it replaced.
     -- A restore to the head undoes nothing and leaves the suspension. With a custody dependency it is refused on a suspended database.
-    -- The kept fork of a suspended database is born only for the restore that this suspension admitted.
-    -- The retry digest covers the retry key, the cut, the decision and the kept name, and not the pool. Two orders for one cut are two restores.
+    -- The retry digest covers the retry key, the cut and the decision, and not the pool. Two orders for one cut are two restores.
     -- A repeat is answered from the record of its own order before it is judged. A record counts only while the head lists its restore. If a later restore to that cut or below dropped it from the list, the record still answers: it was written only after the restore was committed for good, so the head showed it before the later one began.
     -- A repeat that may start nothing (REPLAY_ONLY) finishes a committed record first, and answers NoDecision only when its receipt would still be kept in this pool and none is there.
     -- An order that began without a recorded outcome, or whose receipt can lie in another pool, is Unavailable. A key at or below the watermark is KeyExpired, because its receipt may be gone.
     -- The adapter checks the returned rewind evidence against the admitted scope and target.
     -- An in-place rewind retains the serving epoch and certifies the surviving version and the undone interval through the signed marker version.
     -- Its home LSN names the signed incarnation.
-    -- Cold restore compares the requested version with the selected head's logical frontier, and a kept fork uses that frontier.
+    -- Cold restore compares the requested version with the selected head's logical frontier.
     -- A restore at the current version returns the recorded home LSN without sealing a marker.
     -- A cold rewind opens the signed cap and marker versions and checks its singleton batch and source root on the physical home log.
     -- Restore cites log's segment fence over pass C's writer epoch and handoff.
     when: DatabaseRestored(db, cap_version, marker_version)
-    requires: db.standing != ended and db.lineage_policy != immutable and cap_version.value < marker_version.value
+    requires: db.standing != ended and cap_version.value < marker_version.value
 
     ensures:
         db.restored_in_place = true
@@ -2173,162 +2055,8 @@ rule RouteIsTheAuthorityForAPool {
         db.route_generation >= generation
 }
 
-rule AttachPublishesAReservedFork {
-    -- The fork and discard orders of Admin.ApplyAssignment decode the child, exact parent cut and its verified evidence, bounded filter, feed key, and retry key before lifecycle dispatch.
-    -- Fork and PrepareFork reopen an existing child birth before checking whether the parent is suspended.
-    -- A suspended or suspending parent refuses a fresh fork before staging a new child, while an existing reservation can still be attached under the child's identity.
-    -- A Drop of the parent ends none of its forks unless its order says so (cascade_forks). A living fork is read, written, suspended, resumed and dropped as before, and a prepared one is attached or discarded.
-    -- The disposal of the parent waits until each of them is gone, and so do the records of the parent that a hosted caller lists its forks by.
-    -- A parent cut uses an Exact batch seal checked at its authenticated physical position.
-    -- A retired certified parent cut is refused before fork dispatch.
-    -- Clients and the cell use a 24-hour lifecycle retry horizon from issuance and a five-minute reservation from preparation.
-    -- A visitor's due cut is a lower bound for asking. It cannot expire a key or shorten a live reservation.
-    -- The hosted pool uses its durable receipt watermark for an unseen order. An embedded writer with an exact clock
-    -- uses the witnessed lower bound and the same retry horizon. Only an observed preparation starts the reservation
-    -- timer, with the same millisecond deadline on both paths. Reopening or replaying never renews it.
-    -- A new Attach shares the issuance of the fork key. An expired key cannot start a publication even if a late
-    -- preparation is still waiting for its own timer. This refusal does not establish that the reservation ended.
-    -- An attachment that won before expiry remains published. Dropping it spends the id and forgets the filter
-    -- and its digest, retaining only enough evidence to reject a conflicting target or a repeated attachment.
-    -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
-    -- The preparation records its admitted audience together with a digest of the principal, retry identity and full order fingerprint before writing a child image.
-    -- Repeating the order or replaying a live birth requires that exact preparation, including the filter, feed key, custody dependency, seal, terms and purpose.
-    -- A retained receipt with another fingerprint conflicts. After collection the original order can still prove its birth from the preparation.
-    -- A live birth without its record remains unsettled. Another order cannot adopt the child or treat the conflict as absence.
-    -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
-    -- PeerPort.Route under Read on the parent returns the original preparation pool for the exact child, parent cut and effective feed key, within the grant ceiling.
-    -- Only a replay whose parent is established may disclose an ended child in ForkReply.ended_child.
-    -- A surviving prefix names the child and carries a time exactly when its position is nonzero.
-    -- Its successor can be known without a surviving cut. Gone in a refusal concerns the parent alone.
-    -- An unrelated unread birth or loss remains unsettled. A spent id discloses no lineage.
-    -- A reservation has no serving generation. A miss returns the ordinary parent route, never evidence that no fork stands.
-    -- Replay and discard require separate parent lifecycle authority in the selected pool. A conflicting recorded pool refuses both before receipt lookup or admission.
-    -- Both peers derive the discard reservation from the authenticated cell and reservation pool, child id, requested feed key and original fork retry key.
-    -- The preparation keeps that reservation digest and whether the fork has a filter in name-binding format 12.
-    -- Any principal authorized to discard the fork may supply that key.
-    -- Before taking the disposition, DiscardFork checks the reservation digest, parent, exact cut, feed key and filter presence against the preparation that won the birth record.
-    -- A mismatch leaves the disposition free for Attach, expiry or a correct discard.
-    -- If DiscardFork wins the birth record before any preparation it may still fence the unborn child.
-    -- The reply must match this identity, reservation and decision. An unborn retirement must also name them, with the effective birth feed key.
-    -- A DiscardFork that finds its fork ended by something else writes nothing. While the end is not finished it is refused as busy.
-    -- Then it is refused BirthEndedUnborn or Gone with the cause where the birth record or the signed birth names the parent, the cut and the birth key of the order, and as a conflict where they name another fork.
-    -- Where nothing names the fork any more it is refused ForkIdSpent, which is true of the id and says nothing of the fork. The end that disposal keeps holds the parent and a digest of the birth key and not the cut, so it alone never shows that the fork is the one.
-    -- Before the child seals a birth, DiscardFork binds the registered birth image to the checked head and compares the requested version with the ancestry opened from that image.
-    -- Its EndedBeforeBirthSeal fence requires the child's checked drop to end at position zero of the child's own log.
-    -- A child is born to continue its database or to branch from it, and the birth fixes which.
-    -- The fork request names the purpose. A request that names none is refused, a replay under another purpose does not reopen the birth, and a child that continues its parent takes no filter.
-    -- A named fork and the undone history a restore keeps are branches, and a loss successor continues.
-    -- A caller that asks for a continuing child stops the parent itself. RTDB does not check that it did.
-    -- One plan says for each way in which history goes on from a cut (a branch, a continuing fork, the successor of a loss, the replacement of a lost region, a restore) what becomes of each thing that the database owed there: taken over with its timer, named as lost, ended with a reason, or a refusal (rtdb_history::succession).
-    -- So each child, a branch too, arms the end of every prepared index that its cut defines, and a restore arms those that it brings back. A child that is still parked and can hold a row that expires is woken once, and its park then names the first one.
-    -- The attach order of Admin.ApplyAssignment decodes the reserved child, exact timed parent cut, effective child feed key, original fork retry key, optional name and grants before dispatch.
-    -- An empty feed key selects the child database id, as it does on Fork.
-    -- Control compares the requested cut and feed with the prepared birth before placement or receipt replay, even when the caller skipped reservation discovery.
-    -- Both the first claim and a request following a standing claim require the same source and child feed.
-    -- Mismatched coordinates admit no publication and cannot replay a successful receipt.
-    -- A successful reply must prove the fork birth of that child.
-    -- An Attach of a child that its fork retry key did not fork is refused as one of an unknown child, whatever the grant covers: ForkReservationMissing, or ReceiptExpired for a key at or below the watermark of the pool that was asked.
-    -- On Attach, ForkReservationMissing does not end the fork: the caller's own Fork under the same key can still prepare the child. Its effect is MAY_HAVE_APPLIED for an unknown child and for somebody else's alike, so it does not tell which one it is.
-    -- Registered members create forks and kept copies only through the family directory.
-    -- The directory owns the direct parent and timed cut for each living copy, including after the parent retires.
-    -- A copy kept by Restore inherits the head immediately before Restore, even when the selection rewinds that head.
-    -- It publishes directly and cannot answer a Fork order.
-    -- Capture and reopen compare that origin with the erasure ledger and the retained history.
-    -- The host reads that same origin for listing children, checking custody and selecting a successor.
-    -- Retirement keeps the birth kind, parent cut and feed identity with the identity fence.
-    -- A retained order may cite only that same birth after retirement.
-    -- The local list reports a sealed parent open exactly while its terminal hold admits a new fork.
-    -- A standalone freeze never admits a fork, even while the parent remains readable.
-    -- A local family persists the preparation instant with its hidden birth and rebuilds the ordered timer index on reopen.
-    -- One maintenance visit takes a due hidden birth under the same exclusive turn as Attach.
-    -- A lower bound at the preparation deadline ends the reservation even if the caller never retries.
-    -- The host publishes the disposition, membership retirement and release of the parent's lease together.
-    -- Logical fixtures rotate among independent parent clocks so one stationary parent cannot block another.
-    -- The number of pending births at entry bounds one rotation after logical time advances.
-    -- An attached child has no preparation timer, including after a checkpoint or clock rollback.
-    -- An Attach whose own Fork is not prepared yet is refused as unavailable. The birth record stands behind the reservation's timer, so the fork is prepared or expires.
-    -- An Attach of a fork that ended is refused ForkDiscardSelected, for good. It is NOT_APPLIED, also on a repeat, if the expiry or a discard took the fork, because no attach ever published such a fork (fork_step::never_attached).
-    -- Where the fork ended after an attach had claimed it, the caller hears the same reason with MAY_HAVE_APPLIED, because Control can have published the fork before it ended.
-    -- Once the claim of an attach stands, every failure of that attach is MAY_HAVE_APPLIED: Control takes the claim to its end without its client.
-    -- A taken name and a pool that drains end the claim before anything else is written, so only the call that ended it hears NOT_APPLIED.
-    -- An attach that holds its name has no such bound. Control finishes it or the end of the fork does, and no answer before that is final.
-    -- The caller whose key forked the child hears Forbidden when its grant does not cover the parent.
-    -- ForkIdSpent says that no fork exists under the child id of the reply and that none ever will. It is final: every retry, under any key that has not expired, and every replay gets it again (RTDB.Erase.ForkRefusal.a_final_refusal_lasts).
-    -- A replay of a fork whose child was born and ended answers Gone with what its End says, and never that no fork was born: Dropped, Ended, or Lost with the successor (RTDB.Erase.ForkRefusal.a_child_that_was_born_is_never_told_as_never).
-    -- A hosted caller is told that end only where the birth record, the signed birth, the recorded end or its own receipt ties the child to the parent it asks about. Otherwise it gets ForkIdSpent, or Unavailable for a lost child or where the signed birth could not be read, and a child of another parent is refused.
-    -- A replay answers NoDecision only where nothing tells of the fork: no birth record in the cell, no disposition in the pool, and neither the parent's nor the child's lineage register, which keep it in whatever pool it is and outlast every receipt.
-    -- An unfinished receipt of the key makes the answer Unavailable until the key has expired and the reservation of the order is over. After that no Attach takes a child of the order, and its timer ends one that a delayed attempt still bears.
-    -- Only Fork accepts RESOLVE_FORK_EXPIRY. It replays the complete order without preparing, attaching or discarding a child.
-    -- NoDecision and elapsed wall time alone leave publication unresolved.
-    -- Only explicit resolution replies attest that a reservation never published.
-    -- A missing reservation on Attach or an unanswerable order followed by an empty replay grants no such evidence.
-    -- The NeverAdmitted reply on this read excludes any earlier or later Attach under the key.
-    -- The parent route must be settled in the requested pool, with the same incarnation, generation and departed pools before and after the read.
-    -- Read each serving and departed pool's watermark before its receipt, then the replay evidence and the child's route and end.
-    -- All watermarks must cover the key, all receipts must rule out a standing reservation, and no child or lineage evidence may stand.
-    -- Before a new preparation receipt and again before dispatch, the serving pool checks every departed pool's watermark.
-    -- A later move, including a directory move, cannot reopen a closed key in a pool whose watermark lags.
-    -- For a prepared fork, NeverAttached requires the exact preparation or its completed receipt and an Expired, Discarding or Discarded disposition.
-    -- Before preparation, NeverAttached requires a surviving unprepared birth record, a completed Discarded disposition and the authorized caller's own completed discard receipt under the original retry key.
-    -- The receipt must bind the same cell, reservation pool, child, parent cut, requested feed, filter presence and discard decision as the disposition and the same canonical unborn retirement under the effective feed.
-    -- A conflicting preparation receipt, any published access, any database end or loss, or a surviving route precludes this unborn answer.
-    -- A different principal's discard or a collected discard receipt alone cannot establish the caller's reservation.
-    -- A surviving route, a declared loss or a retained end other than a hidden drop of this child in the reservation pool precludes that answer.
-    -- It excludes any Attach even if the child was born. An end or spent id alone leaves prior publication open.
-    -- It is read from what lasts: the child's lineage register spent the id, or its create-only head slot holds an unborn fence or a drop. So a crash or a lost reply does not change it.
-    -- A fork whose parent opens no fork edge any more fences the child's head slot before it answers so, unless the child's birth image stands, which a retry adopts, or the id is planned for another birth.
-    -- An attempt that still runs competes for the same slot. If it won, the child is born and the reply is the refusal of the one attempt.
-    -- Until then the reply says only what refused that attempt, and the same request may still succeed. A dropped parent opens edges until its disposal closes it.
-    -- Fork disposition format 11 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
-    -- Expired bars publication while the expiry owner retires an unborn slot or drops an installed head.
-    -- Discarding and Discarded retain the exact order and target: the parent, the cut, the birth feed key and whether the fork has a filter.
-    -- They and the terminal envelope of a discarded fork never hold the filter or a digest of it, since no erase reaches them and a filter can name row ids.
-    -- A discard of a filtered fork may name another filter, but it must name one.
-    -- The v2 commitment binds the length-delimited cell and pool, exact parent database, position, time presence and value,
-    -- filter presence, child, requested feed before defaulting and original retry key. The v2 decision commits to that reservation.
-    -- Admission also opens the exact canonical unborn head receipt or validates the end against the authenticated birth.
-    -- A resolution excludes publication only for the same target, including filter presence, and only for NeverAdmitted or NeverAttached.
-    -- A staging or expiry due observing Discarding resumes the same discard under the child turn.
-    -- A generic unbound drop or an unrelated terminal head cannot supply the selected discard evidence.
-    -- Physical settlement of a staging attempt confers no disposition or head authority.
-    -- Attach claims the fork's original principal and retry key against discard.
-    -- The claim records the publication pool before the attach changes anything, and only a pool that is open and shares the preparation pool's class and storage domain is recorded. A retry that names another pool follows the recorded one.
-    -- If that pool closes before the attach reserved it, the fork is published in its preparation pool.
-    -- An attach is Claimed until it holds its name, and then Attaching. Nothing of the fork moves and no pool is reserved for it before that.
-    -- A name that another database holds ends the claim. The caller gets rtdb/name-taken, and the fork is prepared as before and expires.
-    -- A preparation pool that drains ends the claim too, with rtdb.cell/pool-closed. The same reservation can claim again under another name.
-    -- A Claimed attach is not discarded, and the fork's expiry ends it. An Attaching one neither expires nor is discarded.
-    -- Every control process lists the open attaches of each pool and finishes one that two scans in a row find, from the claim alone, so no selected move of a prepared fork waits for its client (RTDB.System.Multi.ForkPlacement).
-    -- No move is reserved for a fork while its attach is open. The route is published before the head lets go of the attach's own move, so a second move would never be admitted by the head.
-    -- A pool does not retire while a route names it, while the attach of a fork that was prepared in it is open or its end is not forgotten, while a timer is armed in it, or while a moved database's segments are left in it.
-    -- A page with a continuation cannot establish the absence of segment holds. The cleanup worker observes the hold's tag before its inventory and releases only that write after the final census.
-    -- The pool drains before the scan that lets it close. PrepareFork arms the fork's timer, and an attach writes its claim, before either asks whether the pool drains, so no retirement misses both (RTDB.System.Multi.PoolRetirement).
-    -- A retirement that is refused by its first scan changes nothing. One that is refused after the pool drained leaves it draining, for good.
-    -- No timer is excepted. A disposal that waits for a legal hold or for a living fork holds the pool as long.
-    -- An Attaching fork may reserve its own preparation pool while that drains, and not once it retired.
-    -- The disposal of the fork, and a declared loss of a fork whose attach is Attaching, write Ended over the attach and give its reservations up after that. Whoever reserved for the attach reads it again and gives the reservation back unless the attach is open.
-    -- The first control process that sees Ended writes the time into the record. An hour after that time any of them gives the reservations up once more and deletes the record. A process that stops for longer than that between its read and its reservation, and then stops for good, can still leave one.
-    -- An attach that fails for an hour raises an incident with the code of the last error, and one each hour after it. That is the end for a preparation pool without a live node: its node lets go of the head and takes the mark, and no other pool's node may write its registers.
-    -- A named fork records the effective tenant access of its parent as its birth access.
-    -- Preparation commits the child's signed Forked record under its reserved immutable feed key before answering.
-    -- The prepared child stays hidden until Attach publishes its route.
-    -- RTDB selects an Open publication pool in the preparation pool's class and storage domain.
-    -- The destination journal admits the birth before a relocation seals the prepared head.
-    -- An admitted birth holds the destination against retirement and can publish even if the destination begins draining.
-    -- A pool reservation event advances the journal cursor without revealing the child's database id.
-    -- Fork lineage and erase propagation use the storage domain across pool placement changes.
-    -- Publication applies one initial route for the child id and installs the supplied name binding, when present.
-    -- A replay with the same reservation, optional name and grants returns the same publication and original signed birth.
-    -- A capability admitting an unnamed database checks its exact id and immutable birth key.
-    when: ReservedForkAttached(child, belongs_to_caller, route_generation)
-    requires: belongs_to_caller and route_generation == 1
-
-    ensures:
-        child.route_generation = route_generation
-}
-
 rule CreateChoosesOnePoolInTheRequestedClass {
-    -- The create order of Admin.ApplyAssignment decodes the birth placement and retry key once after service admission.
+    -- Admin.CreateDatabase decodes the birth placement and retry key once after service admission.
     -- The first 8 bytes of a Create, Drop, Restore, SealTerminal, Suspend or Resume retry key are its issue time in Unix milliseconds, big-endian. A key whose first 8 bytes are no time after 1970 is refused RetryKeyTime before any record or act.
     -- An expired one is refused KeyExpired with prior use unknown.
     -- Malformed frames fail before dispatch.

@@ -38,7 +38,6 @@ impl ControlFamily {
         Self::Receipt,
         Self::ReceiptWatermark,
         Self::ReceiptSweep,
-        Self::ForkDisposition,
         Self::CensusFence,
         Self::ParkedSeal,
         Self::NameIndex,

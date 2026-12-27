@@ -17,8 +17,6 @@ pub struct Order {
     pub target: u64,
     /// The order carries a custody dependency, which needs a record of its own.
     pub custody: bool,
-    /// The state that is undone is kept as a fork.
-    pub keeps: bool,
 }
 
 pub enum Ask {
@@ -28,10 +26,6 @@ pub enum Ask {
     Recorded,
     /// Read the head, and admit the order over it.
     Judge,
-    /// Fork the state that is undone.
-    Keep,
-    /// Read the head again, which the fork of its state can have outlasted.
-    Again,
     /// Park the database, and let the writer restore it.
     Seal,
     /// Read the receipt that the writer stored.
@@ -63,8 +57,6 @@ pub enum Told<R, S, E> {
     Admitted { frontier: u64, ends_suspension: bool },
     /// The act was refused for a reason that can last. Nothing was undone.
     Refused(Reason, E),
-    /// Whether the head still stands where it was judged.
-    Same(bool),
     Sealed(S),
     /// Two writers signed different records, and the database is closed.
     Quarantined,
@@ -89,8 +81,6 @@ pub enum Refusal<E> {
     PastHead { greatest: u64, frontier: u64 },
     /// The order would end the suspension and undo nothing.
     Suspended,
-    /// The head moved while its state was forked.
-    Moved,
     Quarantined,
     /// An answer belongs to another step.
     Stray,
@@ -110,8 +100,6 @@ enum Stage<E> {
     Settling,
     Recorded,
     Judging,
-    Keeping { undoes: bool },
-    Again,
     Sealing,
     Weighing(Refusal<E>),
     GivingUp(Refusal<E>),
@@ -141,10 +129,6 @@ pub uninterp spec fn own<R>(receipt: R) -> bool;
 pub uninterp spec fn unrecorded() -> bool;
 /// The order names the last commit of the head, whose last version is `frontier`, or ends its suspension.
 pub uninterp spec fn admitted(frontier: u64, ends_suspension: bool) -> bool;
-/// The state that is undone is kept.
-pub uninterp spec fn kept() -> bool;
-/// The head stood after the fork where it was judged.
-pub uninterp spec fn same_head() -> bool;
 /// The writer restored the database as `sealed` says.
 pub uninterp spec fn restored<S>(sealed: S) -> bool;
 /// Every repeat of the order is refused.
@@ -178,8 +162,6 @@ pub open spec fn answered<R, S, E>(ask: Ask, told: Told<R, S, E>) -> bool {
         },
         (Ask::Judge, Told::Admitted { frontier, ends_suspension }) => admitted(frontier, ends_suspension),
         (Ask::Judge, Told::Refused(..)) => true,
-        (Ask::Keep, Told::Done) => kept(),
-        (Ask::Again, Told::Same(same)) => same ==> same_head(),
         (Ask::Seal, Told::Sealed(sealed)) => restored(sealed),
         (Ask::Seal, Told::Refused(..)) => true,
         (Ask::Seal, Told::Quarantined) => true,
@@ -200,11 +182,9 @@ impl<S, E> RestoreRun<S, E> {
             (Stage::Settling, Ask::Settle, None) => true,
             (Stage::Recorded, Ask::Recorded, None) => settled(),
             (Stage::Judging, Ask::Judge, None) => fresh,
-            (Stage::Keeping { undoes }, Ask::Keep, None) => fresh && self.order.keeps && goes(self.order, undoes),
-            (Stage::Again, Ask::Again, None) => fresh && self.order.keeps && kept() && goes(self.order, false),
-            (Stage::Sealing, Ask::Seal, None) => fresh && goes(self.order, true) && (self.order.keeps ==> kept()),
+            (Stage::Sealing, Ask::Seal, None) => fresh && goes(self.order, true),
             (Stage::Sealing, Ask::Reread, Some(sealed)) =>
-                fresh && goes(self.order, true) && restored(sealed) && (self.order.keeps ==> kept()),
+                fresh && goes(self.order, true) && restored(sealed),
             (Stage::Weighing(refusal), Ask::Weigh(_), None) => fresh && lasting(self.order, refusal),
             (Stage::GivingUp(refusal), Ask::GiveUp, None) => fresh && barred() && lasting(self.order, refusal),
             _ => false,
@@ -216,8 +196,6 @@ impl<S, E> RestoreRun<S, E> {
             Stage::Settling => 8,
             Stage::Recorded => 7,
             Stage::Judging => 6,
-            Stage::Keeping { .. } => 5,
-            Stage::Again => 4,
             Stage::Sealing => if self.sealed is None { 4 } else { 3 },
             Stage::Weighing(_) => 2,
             Stage::GivingUp(_) => 1,
@@ -239,12 +217,11 @@ pub open spec fn lasting<E>(order: Order, refusal: Refusal<E>) -> bool {
 pub open spec fn true_of<R, S, E>(order: Order, end: End<R, S, E>) -> bool {
     match end {
         Ok(Answer::Recorded(receipt)) => own(receipt),
-        Ok(Answer::Unchanged) => unrecorded() && goes(order, false) && (order.keeps ==> kept() && same_head()),
+        Ok(Answer::Unchanged) => unrecorded() && goes(order, false),
         Ok(Answer::Restored(sealed, receipt)) =>
-            unrecorded() && goes(order, true) && restored(sealed) && (order.keeps ==> kept())
+            unrecorded() && goes(order, true) && restored(sealed)
                 && (receipt matches Some(receipt) ==> own(receipt)),
         Err(Refusal::Failed(_)) | Err(Refusal::Quarantined) => true,
-        Err(Refusal::Moved) => order.keeps,
         Err(Refusal::Stray) => false,
         Err(refusal) => lasting(order, refusal),
     }
@@ -315,9 +292,7 @@ fn go<R, S, E>(order: Order, frontier: u64, ends_suspension: bool) -> Step<R, S,
             assert(goes(order, undoes));
         }
     }
-    if order.keeps {
-        Next::Ask(Ask::Keep, RestoreRun { order, stage: Stage::Keeping { undoes }, sealed: None })
-    } else if undoes {
+    if undoes {
         Next::Ask(Ask::Seal, RestoreRun { order, stage: Stage::Sealing, sealed: None })
     } else {
         Next::Done(Ok(Answer::Unchanged))
@@ -339,12 +314,6 @@ impl<R, S, E> Plan<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {
             (Stage::Judging, Told::Admitted { frontier, ends_suspension }, _) => go(order, frontier, ends_suspension),
             (Stage::Judging, Told::Refused(reason, why), _) | (Stage::Sealing, Told::Refused(reason, why), None) =>
                 Next::Ask(Ask::Weigh(reason), RestoreRun { order, stage: Stage::Weighing(Refusal::Refused(why)), sealed: None }),
-            (Stage::Keeping { undoes: true }, Told::Done, _) =>
-                Next::Ask(Ask::Seal, RestoreRun { order, stage: Stage::Sealing, sealed: None }),
-            (Stage::Keeping { undoes: false }, Told::Done, _) =>
-                Next::Ask(Ask::Again, RestoreRun { order, stage: Stage::Again, sealed: None }),
-            (Stage::Again, Told::Same(true), _) => Next::Done(Ok(Answer::Unchanged)),
-            (Stage::Again, Told::Same(false), _) => Next::Done(Err(Refusal::Moved)),
             (Stage::Sealing, Told::Sealed(sealed), None) =>
                 Next::Ask(Ask::Reread, RestoreRun { order, stage: Stage::Sealing, sealed: Some(sealed) }),
             (Stage::Sealing, Told::Quarantined, None) => Next::Done(Err(Refusal::Quarantined)),

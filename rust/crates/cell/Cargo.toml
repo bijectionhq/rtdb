@@ -15,7 +15,6 @@ test-support = ["rtdb-erasure/test-support", "rtdb-writer/test-support"]
 verus = [
     "rtdb-pool-feed/verus",
     "rtdb-dr-export/verus",
-    "rtdb-fork-staging/verus",
     "rtdb-cell-bridge/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
@@ -78,7 +77,6 @@ rtdb-observe.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-fork-staging.workspace = true
 rtdb-unit-store.workspace = true
 logkeeper-contract.workspace = true
 rtdb-writer.workspace = true

@@ -17,11 +17,11 @@ use {rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, timestam
 
 use super::invalid;
 use rtdb_journal::{CommitError, Expectation, JournalDirectory, Settlement};
-use crate::memory::family::{Preparation, transition::{Discard, ForkClosure, ForkOrder, ForkReservation, Retirement, SealError, SplitTarget, TerminalRetention}};
+use crate::memory::family::transition::{Retirement, SealError, TerminalRetention};
 use rtdb_domain::lapse::WitnessedLower;
 use crate::memory::{
     ForkShare, LocalClock, MemoryDatabase, StampRefusal, SubmitOrder,
-    family::{Birth, FamilySet, FamilyWriters, Registered, Standalone, KeptCopy, MemberRoute, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
+    family::{Birth, FamilySet, FamilyWriters, Registered, Standalone, KeptCopy, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -34,7 +34,6 @@ mod family_w32_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_w42_step;
 use family_step::{FamilyTurn, Moment, Roster};
-use family_w32_step::Discarding;
 
 const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v18\0");
 type Id = [u8; 16];
@@ -214,35 +213,13 @@ impl FamilyState<Standalone> {
         Ok(())
     }
 
-    /// Install and attach a kept copy in one standalone transaction.
-    pub fn fork(&mut self, parent: Id, at: u64, child: KeptCopy, share: ForkShare<'_>) -> io::Result<()> {
+    /// Publish a whole database copy in one standalone transaction.
+    pub fn fork(&mut self, parent: Id, at: u64, child: KeptCopy, share: ForkShare) -> io::Result<()> {
         let source = self.members.get(&parent).ok_or_else(|| invalid("missing fork parent"))?;
         let id = child.id;
         let copy = self.families.fork(source, at, child, share).map_err(io::Error::other)?;
-        let lower = LocalClock::Logical.witness(copy.family_cut().time).ok_or_else(|| invalid("missing birth stamp"))?;
-        self.families.attach_fork_at(&copy, lower).map_err(io::Error::other)?;
         self.members.insert(id, copy);
         Ok(())
-    }
-
-    /// Prepare without publishing a route. The child identity is never
-    /// reusable, even if the caller disappears before attachment.
-    pub fn prepare_fork(
-        &mut self, parent: Id, at: u64, child: KeptCopy, share: ForkShare<'_>, lower: WitnessedLower,
-    ) -> io::Result<()> {
-        let source = self.members.get(&parent).ok_or_else(|| invalid("missing fork parent"))?;
-        let id = child.id;
-        let preparation = Preparation { key: None, began_millis: lower.as_micros().div_euclid(1_000) };
-        let order = ForkOrder { child, feed_key: None, preparation };
-        let copy = self.families.fork_at_time(source, at, order, share, lower.as_timestamp())
-            .map_err(io::Error::other)?;
-        self.members.insert(id, copy);
-        Ok(())
-    }
-
-    pub fn attach(&mut self, child: Id, lower: WitnessedLower) -> io::Result<()> {
-        let copy = self.members.get(&child).ok_or_else(|| invalid("missing fork child"))?;
-        self.families.attach_fork_at(copy, lower).map_err(io::Error::other)
     }
 
     /// Record the successor and the timed hold in the parent's native seal.
@@ -256,75 +233,6 @@ impl FamilyState<Standalone> {
     }
 
     /// Obtain the commitment over the exact filter materialized at birth.
-    pub fn filter_digest(&self, child: Id) -> Option<Digest> { self.families.filter_digest(child) }
-
-    pub fn seal_split(
-        &mut self, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget], retention: TerminalRetention,
-    ) -> Result<TimedCut, SealError> {
-        let parent = self.members.get(&closing.database)
-            .ok_or_else(|| rtdb_value::error::Anomaly::gone("Missing split parent"))?;
-        self.families.seal_split(parent.standalone_writer(), closing, source, children, retention)
-    }
-
-    pub fn next_reservation(&self) -> Option<Timestamp> { self.families.next_reservation() }
-
-    /// A keyed embedding replays through its Families owner. This standalone
-    /// API uses the immutable child identity as the reservation identity.
-    pub fn fork_closure(&self, id: Id) -> Option<ForkClosure> {
-        self.families.fork_closure(id, None)
-    }
-
-    pub fn discard_fork(&mut self, id: Id) -> io::Result<Discard> {
-        if let Some(closed) = self.fork_closure(id) { return Ok(Discard::Closed(closed)); }
-        let route = self.families.route(id);
-        let child = self.members.get_mut(&id);
-        let found = family_w32_step::discarding(
-            child.is_some(), route == Some(MemberRoute::Reserved), route == Some(MemberRoute::Attached),
-        );
-        let reservation = match (found, child) {
-            (Discarding::Attached, _) => return Ok(Discard::AttachSelected),
-            (Discarding::Born, Some(child)) => ForkReservation::Born(child),
-            (Discarding::Born | Discarding::Unborn, _) => ForkReservation::Unborn,
-        };
-        let result = self.families.discard_fork(id, None, reservation).map_err(io::Error::other)?;
-        if family_w32_step::drops_copy(born(&result)) { self.members.remove(&id); }
-        Ok(result)
-    }
-
-    /// Drive this from a timer or an explicit advance of simulated time.
-    /// The transaction publishes removal and releases the parent pin together.
-    pub fn expire_reservations(&mut self, lower: WitnessedLower, limit: usize) -> io::Result<Vec<Id>> {
-        let mut retired = Vec::new();
-        while family_w29_step::expiry_has_room(retired.len(), limit) {
-            let Some((id, pending, _)) = self.families.due_reservation(LocalClock::External(lower), |_, _| None)
-                else { break };
-            let claim = pending
-                .key
-                .map(|key| {
-                    let source = self.families.fork_source(id).ok_or_else(|| invalid("missing fork source"))?;
-                    Ok::<_, io::Error>(rtdb_frame_evidence::fence_evidence::ForkClaim {
-                        key,
-                        feed_key: self.families.feed_key(id),
-                        source: rtdb_frame_evidence::fence_evidence::ForkSource {
-                            parent: source.database,
-                            filtered: self.families.filter_digest(id).is_some(),
-                            cut: rtdb_value::coord::TerminalCut {
-                                position: source.position,
-                                time_micros: source.time.map(|t| t.0),
-                            },
-                        },
-                    })
-                })
-                .transpose()?;
-            let child = self.members.get_mut(&id).ok_or_else(|| invalid("missing reserved child"))?;
-            let result = self.families.expire_fork(id, claim, ForkReservation::Born(child), lower).map_err(io::Error::other)?;
-            require!(family_w32_step::drops_copy(born(&result)), "reservation changed during maintenance");
-            self.members.remove(&id);
-            retired.push(id);
-        }
-        Ok(retired)
-    }
-
     pub fn retire(&mut self, id: Id) -> io::Result<()> {
         let db = self.members.get_mut(&id).ok_or_else(|| invalid("missing retiring member"))?;
         self.families.drop_member(db).map_err(io::Error::other)?;
@@ -341,14 +249,6 @@ impl FamilyState<Standalone> {
             timeline: self.timeline.clone(),
             identity: Arc::new(()),
         })
-    }
-}
-
-/// Whether the fork of a closed reservation had a copy. An open one says nothing.
-fn born(result: &Discard) -> Option<bool> {
-    match result {
-        Discard::Closed(closed) => Some(closed.birth.is_some()),
-        Discard::AttachSelected | Discard::Occupied | Discard::Spent => None,
     }
 }
 
@@ -395,8 +295,6 @@ pub struct FamilyJournal<A: FamilyWriters> {
 
 struct Member {
     opening: std::sync::Weak<()>,
-    route: MemberRoute,
-    admission: Option<crate::memory::family::ForkAdmission>,
     key: [u8; 32],
     origin: Birth,
     root: Id,
@@ -426,7 +324,6 @@ impl Published {
             let (id, key) = db.family_opening();
             let origin = families.live_birth(id).ok_or_else(|| invalid("missing family origin"))?;
             let root = families.root(id).ok_or_else(|| invalid("missing family root"))?;
-            let route = families.route(id).ok_or_else(|| invalid("missing family route"))?;
             let birth = families.birth(id).ok_or_else(|| invalid("missing family birth"))?;
             let cut = db.cut();
             require!(family_step::member_head(
@@ -435,8 +332,7 @@ impl Published {
             let erases = db.journal_erases();
             families.check_member(db).map_err(io::Error::other)?;
             let opening = db.publication.membership();
-            let admission = families.fork_admission(id);
-            require!(live.insert(id, Member { opening, route, admission, key, origin, root, birth, cut, erases }).is_none(), "repeated family member");
+            require!(live.insert(id, Member { opening, key, origin, root, birth, cut, erases }).is_none(), "repeated family member");
         }
         require!(family_step::roster_is_whole(members.len(), live.len(), families.len()), "incomplete family publication");
         Ok(Self { epoch: families.epoch(), live, retired: families.retirements().clone() })
@@ -461,19 +357,13 @@ impl Published {
     fn retires_payload(&self, before: &Self) -> io::Result<bool> {
         require!(before.retired.iter().all(|(id, root)| self.retired.get(id) == Some(root)),
             "family publication lost a retirement");
-        // An unborn reservation has no payload or member key to retire.
-        Ok(self.retired.iter().any(|(id, entry)| {
-            family_w29_step::retirement_replaces(entry.root().is_some(), before.retired.contains_key(id))
-        }))
+        Ok(self.retired.keys().any(|id| !before.retired.contains_key(id)))
     }
 
     /// A live member goes only by a retirement of its own birth and fork key.
     fn require_retirement(&self, id: &Id, prior: &Member) -> io::Result<()> {
         let entry = self.retired.get(id).ok_or_else(|| invalid("family publication omitted a live member"))?;
-        require!(family_w29_step::retirement_matches(
-            entry.root() == Some(prior.root), entry.birth() == Some(prior.origin),
-            entry.retry_key() == prior.admission.and_then(|a| a.preparation.key),
-        ), "family retirement changed its birth or fork key");
+        require!(entry.root == prior.root && entry.birth == prior.origin, "family retirement changed its birth");
         Ok(())
     }
 
@@ -493,14 +383,6 @@ impl Member {
             self.key == prior.key && self.origin == prior.origin,
             self.birth, prior.birth, self.root == prior.root,
         ), "family member changed identity");
-        require!(family_w29_step::route_follows(
-            self.route == prior.route, prior.route == MemberRoute::Reserved, self.route == MemberRoute::Attached,
-        ), "family member changed its publication");
-        let admissions = prior.admission.zip(self.admission).map(|(old, new)| {
-            (old.preparation == new.preparation, old.attached_at.is_none(), old.attached_at == new.attached_at)
-        });
-        require!(family_w29_step::admission_follows(prior.admission.is_some(), self.admission.is_some(), admissions),
-            "family publication rewrote a fork admission");
         require!(family_step::member_motion(
             prior.cut.basis.position(), self.cut.basis.position(), self.cut == prior.cut,
         ), "family member rewound its head");
@@ -899,24 +781,6 @@ impl LocalFamily {
 
     pub fn sequence(&self) -> u64 { self.owner.sequence() }
 
-    /// No transaction, copy or journal write for a stationary timer.
-    pub fn next_reservation(&self) -> io::Result<Option<Timestamp>> {
-        let _answer = self.owner.answer_guard()?;
-        Ok(self.state.next_reservation())
-    }
-
-    pub fn expire_reservations(
-        &mut self, now: impl FnOnce() -> Timestamp, lower: WitnessedLower, limit: usize,
-    ) -> Result<Vec<Id>, FamilyError> {
-        {
-            let _answer = self.owner.answer_guard()?;
-            if limit == 0 || !self.state.next_reservation().is_some_and(|at| rtdb_domain::lapse::lapsed(at, Some(lower))) {
-                return Ok(Vec::new());
-            }
-        }
-        self.transaction(now, |state| state.expire_reservations(lower, limit))
-    }
-
     pub fn settle(&self, expected: rtdb_journal::Expectation) -> io::Result<rtdb_journal::Settlement> {
         self.owner.settle(expected)
     }
@@ -1039,147 +903,6 @@ mod tests {
         assert!(Families::default().register_root(&db, None).is_err());
         assert!(Families::default().register_root(&db.fork_snapshot(), None).is_err());
         Ok(())
-    }
-
-    #[test]
-    fn successor_hold_survives_the_journal_and_checkpoint_and_ends_at_its_bound() -> io::Result<()> {
-        use crate::memory::family::transition::ForkCut;
-
-        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let (root, key, successor) = ([1; 16], [2; 32], [4; 16]);
-        let lower = |value| WitnessedLower::from_persisted_widened(Timestamp(value));
-        let copy = |n| KeptCopy { id: [n; 16], token_key: [n; 32] };
-        let hold = TerminalRetention::new(Timestamp(10), std::time::Duration::from_micros(20), 20).unwrap();
-        let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(0))?;
-        db.transaction(|| Timestamp(10), |state| {
-            state.create_root(root, [3; 32])?;
-            state.fork(root, 0, copy(4), ForkShare::Continue)?;
-            let closing = state.member(root).unwrap().family_cut();
-            state.seal_successor(closing, successor, hold).unwrap();
-            Ok(())
-        })?;
-        drop(db);
-        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(29))?;
-        db.transaction(|| Timestamp(29), |state| {
-            let parent = state.member(root).unwrap();
-            let seal = parent.terminal().unwrap();
-            assert!(matches!(&seal.route, crate::memory::family::transition::TerminalRoute::Successor { child, .. } if *child == successor));
-            assert_eq!(seal.retention(), Some(hold));
-            assert!(parent.observe_terminal(Timestamp(29)).unwrap().forkable());
-            assert!(parent.feed_span(Version(0), None, &rtdb_domain::scope::ScopeFilter::Unrestricted).is_err());
-            assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::Open);
-            assert!(state.fork(root, 0, copy(5), ForkShare::Branch(None)).is_err());
-            state.prepare_fork(root, 0, copy(5), ForkShare::Branch(None), lower(29))?;
-            state.attach([5; 16], lower(29))
-        })?;
-        db.checkpoint()?;
-        drop(db);
-        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(30))?;
-        db.transaction(|| Timestamp(30), |state| {
-            let parent = state.member(root).unwrap();
-            assert_eq!(parent.fork_cut(0, Timestamp(30)), ForkCut::HoldEnded);
-            let expired = parent.observe_terminal(Timestamp(29)).unwrap();
-            assert!(!expired.readable());
-            assert!(!expired.forkable());
-            assert!(!expired.newly_expired());
-            assert!(parent.feed_span(Version(0), None, &rtdb_domain::scope::ScopeFilter::Unrestricted).is_err());
-            assert!(state.prepare_fork(root, 0, copy(6), ForkShare::Branch(None), lower(30)).is_err());
-            assert!(state.member([5; 16]).is_some());
-            assert!(state.next_reservation().is_none());
-            Ok(())
-        })?;
-        drop(db);
-        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(29))?;
-        db.transaction(|| Timestamp(29), |state| {
-            let parent = state.member(root).unwrap();
-            assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::HoldEnded);
-            assert!(!parent.observe_terminal(Timestamp(29)).unwrap().readable());
-            assert!(state.prepare_fork(root, 0, copy(6), ForkShare::Branch(None), lower(29)).is_err());
-            Ok(())
-        })?;
-        drop(db);
-        fs::remove_dir_all(path)
-    }
-
-    #[test]
-    fn idle_preparations_expire_in_bounded_turns_after_reopen() -> io::Result<()> {
-        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let (root, key) = ([1; 16], [2; 32]);
-        let lower = |value| WitnessedLower::from_persisted_widened(Timestamp(value));
-        let due = rtdb_domain::birth::reservation_end(1) * 1_000;
-        let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(0))?;
-        db.transaction(|| Timestamp(1_000), |state| {
-            state.create_root(root, [3; 32])?;
-            for n in 4..=6 {
-                state.prepare_fork(root, 0, KeptCopy { id: [n; 16], token_key: [n; 32] },
-                    ForkShare::Branch(None), lower(1_000))?;
-            }
-            let closing = state.member(root).unwrap().family_cut();
-            let stale = FamilyCut { position: 1, time: Some(Timestamp(1)), ..closing };
-            assert!(matches!(state.seal_successor(stale, [8; 16], TerminalRetention::NONE),
-                Err(SealError::HeadMoved(actual)) if actual == closing));
-            assert!(matches!(state.seal_successor(closing, [8; 16], TerminalRetention::NONE),
-                Err(SealError::WrongParent(None))));
-            assert!(matches!(state.seal_successor(closing, [4; 16], TerminalRetention::NONE),
-                Err(SealError::WrongParent(Some(source))) if source == closing));
-            assert!(!state.member(root).unwrap().is_terminal());
-            state.attach([5; 16], lower(due - 1))?;
-            state.seal_successor(closing, [5; 16], TerminalRetention::NONE).unwrap();
-            Ok(())
-        })?;
-        db.checkpoint()?;
-        drop(db);
-        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(due - 1))?;
-        assert_eq!(db.next_reservation()?, Some(Timestamp(due)));
-        let sequence = db.sequence();
-        assert!(db.expire_reservations(|| Timestamp(due - 1), lower(due - 1), 2)?.is_empty());
-        assert_eq!(sequence, db.sequence());
-        assert!(db.transaction(|| Timestamp(due), |state| state.attach([4; 16], lower(due))).is_err());
-        assert_eq!(db.expire_reservations(|| Timestamp(due), lower(due), 1)?, vec![[4; 16]]);
-        drop(db);
-        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(due))?;
-        assert_eq!(db.expire_reservations(|| Timestamp(due), lower(due), 4)?, vec![[6; 16]]);
-        assert_eq!(db.next_reservation()?, None);
-        db.observe(|state| {
-            assert!(state.member([5; 16]).is_some());
-            assert!(matches!(state.member(root).unwrap().terminal().unwrap().route,
-                crate::memory::family::transition::TerminalRoute::Successor { child, .. } if child == [5; 16]));
-            for n in [4, 6] {
-                let closed = state.fork_closure([n; 16]).unwrap();
-                assert_eq!(closed.expired_at(), Some(Timestamp(due)));
-                assert_eq!(closed.birth.unwrap().first_frame, 1);
-                assert!(!closed.never_admitted());
-                assert!(state.families.retired_member([n; 16]));
-                assert!(!state.members.contains_key(&[n; 16]));
-            }
-        })?;
-        drop(db);
-        fs::remove_dir_all(path)
-    }
-
-    #[test]
-    fn discarded_reservation_survives_an_empty_family_journal_and_compaction() -> io::Result<()> {
-        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let (scope, key, child) = ([1; 16], [2; 32], [3; 16]);
-        let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(1))?;
-        db.transaction(|| Timestamp(2), |state| {
-            let Discard::Closed(closed) = state.discard_fork(child)? else { panic!("missing retirement") };
-            assert!(closed.birth.is_none() && closed.expired_at().is_none());
-            Ok(())
-        })?;
-        drop(db);
-        for compact in [true, false] {
-            let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(3))?;
-            let mut state = db.snapshot()?;
-            assert!(state.metadata.is_empty());
-            let closed = state.fork_closure(child).unwrap();
-            assert!(closed.birth.is_none() && closed.expired_at().is_none());
-            assert_eq!(state.discard_fork(child)?, Discard::Closed(closed));
-            assert!(state.families.retired_unborn(child));
-            assert!(state.create_root(child, [4; 32]).is_err());
-            if compact { db.checkpoint()?; }
-        }
-        fs::remove_dir_all(path)
     }
 
     #[test]
@@ -1425,9 +1148,8 @@ mod tests {
             let parent = MemoryDatabase::create(root, [5; 32]);
             state.families.register_root(&parent, None).map_err(io::Error::other)?;
             let branch = state.families.fork(
-                &parent, 0, KeptCopy { id: child, token_key: [6; 32] }, ForkShare::Branch(None),
+                &parent, 0, KeptCopy { id: child, token_key: [6; 32] }, ForkShare::Branch,
             ).map_err(io::Error::other)?;
-            state.families.attach_fork(&branch).map_err(io::Error::other)?;
             let cut = branch.cut();
             state.members.insert(root, parent);
             state.members.insert(child, branch);

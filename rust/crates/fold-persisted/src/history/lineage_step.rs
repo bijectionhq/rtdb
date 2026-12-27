@@ -1,4 +1,4 @@
-//! Restore evidence across the feed window, inherited history and filtered forks.
+//! Restore evidence across the feed window and inherited history.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -81,7 +81,7 @@ pub(crate) fn keeps_edge(depth: u32) -> bool {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
-fn filtered_forks_keep_evidence_but_neither_endpoint_is_undone() {
+fn forks_keep_evidence_but_neither_endpoint_is_undone() {
     assert!(any_restore(0, 0, 0, true));
     assert!(any_restore(1, 0, 0, false));
     let span = Some((4, 9));

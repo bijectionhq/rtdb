@@ -16,7 +16,7 @@ use rtdb_value::{
 };
 
 use super::{
-    birth::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LineagePolicy, LossStart},
+    birth::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart},
     statement::{AudienceDigest, BirthStatement, BirthTerms},
 };
 
@@ -37,7 +37,6 @@ pub struct PointRecord {
     pub database: [u8; 16],
     pub version: u64,
     pub time: i64,
-    pub filter: Option<[u8; 32]>,
 }
 
 /// `SucceedsLoss`. Without a point the lost database had no durable history.
@@ -54,12 +53,10 @@ pub enum OriginRecord {
     Loss(LossRecord),
 }
 
-/// `Created`. The lineage policy is its number in the enum `LineagePolicy`.
 #[derive(Clone, Copy)]
 pub struct CreatedRecord {
     pub database: [u8; 16],
     pub writer_epoch: u64,
-    pub lineage_policy: u64,
     pub statement: [u8; 32],
     pub audience: [u8; 32],
 }
@@ -83,7 +80,7 @@ pub enum BirthRecord {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub type PointFields = (Seq<u8>, u64, i64, Option<Seq<u8>>);
+pub type PointFields = (Seq<u8>, u64, i64);
 pub type LossFields = (Seq<u8>, Option<PointFields>, Option<Seq<u8>>);
 
 pub enum OriginFields {
@@ -92,7 +89,7 @@ pub enum OriginFields {
 }
 
 pub enum BirthFields {
-    Created { database: Seq<u8>, writer_epoch: u64, lineage_policy: u64, statement: Seq<u8>, audience: Seq<u8> },
+    Created { database: Seq<u8>, writer_epoch: u64, statement: Seq<u8>, audience: Seq<u8> },
     Forked { child: Seq<u8>, origin: OriginFields, statement: Seq<u8>, audience: Seq<u8> },
 }
 
@@ -124,11 +121,11 @@ pub open spec fn unset(bytes: Seq<u8>) -> bool { bytes == [0u8; 32usize]@ }
 
 impl PointRecord {
     pub open spec fn fields(self) -> PointFields {
-        (self.database@, self.version, self.time, digest_of(self.filter))
+        (self.database@, self.version, self.time)
     }
 
     pub open spec fn image(self) -> Seq<u8> {
-        bytes_spec(10, self.database@) + number_spec(16, self.version) + signed_spec(24, self.time) + digest_image(self.filter)
+        bytes_spec(10, self.database@) + number_spec(16, self.version) + signed_spec(24, self.time)
     }
 
     pub open spec fn parse(bytes: Seq<u8>) -> Option<PointFields> {
@@ -141,11 +138,7 @@ impl PointRecord {
                 match parse_signed(rest, 24) {
                     None => None,
                     Some((time, rest)) =>
-                    match maybe(rest, 34, parse_fixed(rest, 34, 32)) {
-                        None => None,
-                        Some((filter, rest)) =>
-                        if rest.len() == 0 { Some((database, version, time, filter)) } else { None },
-                    },
+                    if rest.len() == 0 { Some((database, version, time)) } else { None },
                 },
             },
         }
@@ -154,15 +147,13 @@ impl PointRecord {
     pub proof fn read_back(self)
         ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 92,
     {
-        let filter = digest_image(self.filter);
-        let after_version = signed_spec(24, self.time) + filter;
+        let after_version = signed_spec(24, self.time);
         let after_database = number_spec(16, self.version) + after_version;
         assert(self.image() =~= bytes_spec(10, self.database@) + after_database);
         assert(self.database@.len() == 16);
         lemma_fixed_read(10, self.database@, after_database);
         lemma_number_read(16, self.version, after_version);
-        lemma_signed_read(24, self.time, filter);
-        digest_reads(self.filter);
+        lemma_signed_read(24, self.time, Seq::empty());
         submessage::appended(10, self.database@, after_database);
         varint::width(self.version);
         varint::width(varint::encoded_signed(self.time));
@@ -356,13 +347,13 @@ proof fn terms_read(statement: Seq<u8>, audience: Seq<u8>)
 impl CreatedRecord {
     pub open spec fn fields(self) -> BirthFields {
         BirthFields::Created {
-            database: self.database@, writer_epoch: self.writer_epoch, lineage_policy: self.lineage_policy,
+            database: self.database@, writer_epoch: self.writer_epoch,
             statement: self.statement@, audience: self.audience@,
         }
     }
 
     pub open spec fn image(self) -> Seq<u8> {
-        bytes_spec(10, self.database@) + number_spec(16, self.writer_epoch) + number_spec(24, self.lineage_policy)
+        bytes_spec(10, self.database@) + number_spec(16, self.writer_epoch)
             + terms_image(self.statement@, self.audience@)
     }
 
@@ -373,15 +364,11 @@ impl CreatedRecord {
             match parse_number(rest, 16) {
                 None => None,
                 Some((writer_epoch, rest)) =>
-                match parse_number(rest, 24) {
-                    None => None,
-                    Some((lineage_policy, rest)) =>
                     match parse_terms(rest) {
                         None => None,
                         Some((statement, audience)) =>
-                            Some(BirthFields::Created { database, writer_epoch, lineage_policy, statement, audience }),
+                            Some(BirthFields::Created { database, writer_epoch, statement, audience }),
                     },
-                },
             },
         }
     }
@@ -390,17 +377,15 @@ impl CreatedRecord {
         ensures Self::parse(self.image()) == Some(self.fields()), self.image().len() <= 135,
     {
         let terms = terms_image(self.statement@, self.audience@);
-        let after_epoch = number_spec(24, self.lineage_policy) + terms;
+        let after_epoch = terms;
         let after_database = number_spec(16, self.writer_epoch) + after_epoch;
         assert(self.image() =~= bytes_spec(10, self.database@) + after_database);
         assert(self.database@.len() == 16 && self.statement@.len() == 32 && self.audience@.len() == 32);
         lemma_fixed_read(10, self.database@, after_database);
         lemma_number_read(16, self.writer_epoch, after_epoch);
-        lemma_number_read(24, self.lineage_policy, terms);
         terms_read(self.statement@, self.audience@);
         submessage::appended(10, self.database@, after_database);
         varint::width(self.writer_epoch);
-        varint::width(self.lineage_policy);
     }
 }
 
@@ -523,14 +508,14 @@ impl BirthFields {
     /// has one unfiltered predecessor at a nonempty cut of the database that was lost.
     pub open spec fn admitted(self) -> bool {
         match self {
-            Self::Created { lineage_policy, statement, .. } => lineage_policy <= 1 && !unset(statement),
+            Self::Created { statement, .. } => !unset(statement),
             Self::Forked { child, origin, statement, .. } => !unset(statement) && match origin {
                 OriginFields::Branch(point) => point.0 != child,
                 OriginFields::Loss((lost, None, None)) => lost != child,
                 OriginFields::Loss((_, None, Some(_))) => false,
                 OriginFields::Loss((lost, Some(point), None)) => lost != child && point.0 != child,
                 OriginFields::Loss((lost, Some(point), Some(root))) =>
-                    !unset(root) && point.3 is None && point.1 > 0 && point.0 == lost && lost != child,
+                    !unset(root) && point.1 > 0 && point.0 == lost && lost != child,
             },
         }
     }
@@ -540,7 +525,6 @@ pub open spec fn point_said(point: ForkPoint, fields: PointFields) -> bool {
     &&& point.cut.basis.database.0@ == fields.0
     &&& point.cut.basis.version.0 == fields.1
     &&& point.cut.system_time.0 == fields.2
-    &&& fields.3 == (match point.filter { Some(digest) => Some(digest.0@), None => None })
 }
 
 /// The origin that these fields name. The root of an import stands beside it.
@@ -573,11 +557,10 @@ pub open spec fn fork_said(fork: ForkedBirth, child: Seq<u8>, origin: OriginFiel
 /// These fields say all that the birth says, and nothing else.
 pub open spec fn said(birth: Birth, fields: BirthFields) -> bool {
     match (birth, fields) {
-        (Birth::Created { database, writer_epoch, lineage_policy, terms },
-            BirthFields::Created { database: named, writer_epoch: epoch, lineage_policy: number, statement, audience }) => {
+        (Birth::Created { database, writer_epoch, terms },
+            BirthFields::Created { database: named, writer_epoch: epoch, statement, audience }) => {
             &&& database.0@ == named
             &&& writer_epoch.0 == epoch
-            &&& number == (if lineage_policy is Immutable { 1u64 } else { 0u64 })
             &&& terms.statement.view() == statement
             &&& terms.audience.view() == audience
         },
@@ -620,7 +603,6 @@ impl PointRecord {
         put_bytes(&mut out, 10, &self.database);
         put_number(&mut out, 16, self.version);
         put_signed(&mut out, 24, self.time);
-        if let Some(digest) = &self.filter { put_bytes(&mut out, 34, digest); }
         #[cfg(verus_keep_ghost)]
         proof! { assert(out@ =~= self.image()); }
         out
@@ -634,14 +616,8 @@ impl PointRecord {
         let (database, rest) = take_fixed::<16>(bytes, 10)?;
         let (version, rest) = take_number(rest, 16)?;
         let (time, rest) = take_signed(rest, 24)?;
-        let (filter, rest) = if has(rest, 34) {
-            let (digest, rest) = take_fixed::<32>(rest, 34)?;
-            (Some(digest), rest)
-        } else {
-            (None, rest)
-        };
         end(rest)?;
-        let out = Self { database, version, time, filter };
+        let out = Self { database, version, time;
         #[cfg(verus_keep_ghost)]
         proof! { assert(out.image() =~= bytes@); }
         Ok(out)
@@ -651,7 +627,6 @@ impl PointRecord {
     fn of(point: ForkPoint) -> Self {
         Self {
             database: point.cut.basis.database.0, version: point.cut.basis.version.0, time: point.cut.system_time.0,
-            filter: match point.filter { Some(digest) => Some(digest.0), None => None },
         }
     }
 
@@ -659,7 +634,6 @@ impl PointRecord {
     fn point(self) -> ForkPoint {
         ForkPoint {
             cut: TimedCut { basis: Cut::new(self.database, self.version), system_time: Timestamp(self.time) },
-            filter: match self.filter { Some(digest) => Some(FilterDigest(digest)), None => None },
         }
     }
 }
@@ -722,7 +696,6 @@ impl CreatedRecord {
         let mut out = Vec::with_capacity(135);
         put_bytes(&mut out, 10, &self.database);
         put_number(&mut out, 16, self.writer_epoch);
-        put_number(&mut out, 24, self.lineage_policy);
         put_bytes(&mut out, 34, &self.statement);
         put_bytes(&mut out, 42, &self.audience);
         #[cfg(verus_keep_ghost)]
@@ -738,11 +711,10 @@ impl CreatedRecord {
     fn decode(bytes: &[u8]) -> std::result::Result<Self, FieldError> {
         let (database, rest) = take_fixed::<16>(bytes, 10)?;
         let (writer_epoch, rest) = take_number(rest, 16)?;
-        let (lineage_policy, rest) = take_number(rest, 24)?;
         let (statement, rest) = take_fixed::<32>(rest, 34)?;
         let (audience, rest) = take_fixed::<32>(rest, 42)?;
         end(rest)?;
-        let out = Self { database, writer_epoch, lineage_policy, statement, audience };
+        let out = Self { database, writer_epoch, statement, audience };
         #[cfg(verus_keep_ghost)]
         proof! { assert(out.image() =~= bytes@); }
         Ok(out)
@@ -880,9 +852,8 @@ impl BirthRecord {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures said(birth, out.fields())))]
     fn of(birth: Birth) -> Self {
         match birth {
-            Birth::Created { database, writer_epoch, lineage_policy, terms } => Self::Created(CreatedRecord {
+            Birth::Created { database, writer_epoch, terms } => Self::Created(CreatedRecord {
                 database: database.0, writer_epoch: writer_epoch.0,
-                lineage_policy: match lineage_policy { LineagePolicy::Mutable => 0, LineagePolicy::Immutable => 1 },
                 statement: terms.statement.bytes(), audience: terms.audience.bytes(),
             }),
             Birth::Forked(fork) => {
@@ -915,14 +886,9 @@ impl BirthRecord {
     fn birth(self) -> Result<Birth> {
         match self {
             Self::Created(created) => {
-                let lineage_policy = match created.lineage_policy {
-                    0 => LineagePolicy::Mutable,
-                    1 => LineagePolicy::Immutable,
-                    _ => return Err(super::unknown_lineage_policy()),
-                };
                 let Some(statement) = BirthStatement::new(created.statement) else { return Err(super::unset_statement()); };
                 Ok(Birth::Created {
-                    database: DatabaseId(created.database), writer_epoch: WriterEpoch(created.writer_epoch), lineage_policy,
+                    database: DatabaseId(created.database), writer_epoch: WriterEpoch(created.writer_epoch), 
                     terms: BirthTerms { statement, audience: AudienceDigest::new(created.audience) },
                 })
             }

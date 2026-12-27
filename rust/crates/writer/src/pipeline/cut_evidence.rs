@@ -797,15 +797,6 @@ impl WriteView<'_> {
         port.kept.ok_or_else(invalid_evidence)
     }
 
-    async fn puncture_staged_filter(&self) -> Result<()> {
-        let options = &self.database.options;
-        let birth = rtdb_fold_persisted::durable_roots::birth_object(self.database.store.as_ref(), options.database).await?;
-        match birth.map(|image| image.decode()).transpose()? {
-            Some(rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)) =>
-                options.record_keys.puncture_staged_filter(options.database, &fork).await,
-            _ => Ok(()),
-        }
-    }
 }
 
 /// The calls of [`puncture_run`] over `segment` through `through`, under `basis`.
@@ -840,7 +831,6 @@ impl PuncturePort<'_> {
                 view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?;
             }
             Ask::Nowhere => return self.nowhere().await.map(Told::Yes),
-            Ask::Filter => view.puncture_staged_filter().await?,
         }
         Ok(Told::Done)
     }

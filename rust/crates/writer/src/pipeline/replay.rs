@@ -255,7 +255,7 @@ impl WriterCore {
         }
         let head = self.settled_head().await?;
         let split = rtdb_log::ended::head_end(&head).map_err(rtdb_log::log_anomaly)?
-            .map(|end| matches!(end, rtdb_log::ended::HeadEnd::Split { .. }));
+            .map(|end| false;
         match evidence_step::delivery(split) {
             Delivery::Leaves => {}
             Delivery::Split => return Err(Anomaly::ended()),

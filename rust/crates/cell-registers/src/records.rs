@@ -9,7 +9,7 @@
 use crate::standing::ReceiptKey;
 use logkeeper_effects::Monotonic;
 use rtdb_history::attachment::tenant_access::TenantAccess;
-use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, LineagePolicy, UNBORN_HOLD_MICROS};
+use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, UNBORN_HOLD_MICROS};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_domain::retry_key::DEFAULT_MAX_RETRY_WINDOW;
 use std::collections::{BTreeSet, VecDeque};
@@ -83,9 +83,6 @@ mod drop;
 mod drop_row_run;
 use drop_row_run::Dropped;
 mod ended;
-mod fork;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod fork_step;
 mod founder_authority;
 pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -133,17 +130,14 @@ mod restore;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod restore_step;
 pub use restore_step::{AdmittedRestore, RestoreRefusal, SuspensionOrder};
-mod reservation_limits;
 mod ordering;
-pub use ordering::{DatabaseOrdering, ReservationLimits, StockLimits};
-pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
+pub use ordering::{DatabaseOrdering, ReservationLimits};
 mod pool_kek;
 pub use pool_kek::{OperatorRequest, PoolKekOrder};
 mod store_admission;
 pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
 pub use drop::{DropCounters, DropBasis, DropOrigin, DropRecord, FenceTold, DropCoverage, DropStatement, MAX_DROP_CALLER_LABEL_BYTES};
 pub use ended::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, UnbornBirth};
-pub use fork::{AttachName, DiscardedBirth, ENDED_ATTACH_KEPT_MILLIS, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, attach_start};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
 pub use restore::{RestoreBasis, RestoreReceipt, RestoreStatement, RestoredCut, later_commit};
@@ -159,7 +153,7 @@ pub use routes::{
 };
 pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAppendAuthority, RouteAppender, RouteAppends};
 pub use names::RoutePublication;
-pub use routes::{AttachRecoveryPage, MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
+pub use routes::{MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
 pub use rtdb_log::ScopeRef;
 
 
@@ -337,18 +331,6 @@ pub struct CensusFenceRecord {
     pub as_of_micros: i64,
 }
 
-/// The immutable order and audience of a two-phase fork. The digest binds the issuing principal, retry key and
-/// original request without retaining the request or the principal after the receipt is collected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForkPreparation {
-    pub retry_digest: [u8; 32],
-    /// What an authorized discard must name even if another principal orders it.
-    pub reservation: [u8; 32],
-    pub filtered: bool,
-    pub audience: AdmittedDigest,
-}
-
 /// Birth name and reservation (`ControlFamily::NameBinding`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -358,8 +340,6 @@ pub struct NamedRecord {
     pub ordering: DatabaseOrdering,
     pub name: Option<String>,
     pub feed_key: Vec<u8>,
-    /// The lineage policy the database was created with, fixed at birth. A record without one does not decode.
-    pub lineage_policy: LineagePolicy,
     /// What the database's signed birth states, fixed at birth. `None` only for an id discarded before any birth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statement: Option<BirthStatement>,
@@ -368,9 +348,6 @@ pub struct NamedRecord {
     /// founder entry, or of this record where it reserved the id before that entry stood.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audience_seed: Option<AudienceSeed>,
-    /// The reservation that owns this birth. Attach binds only its admitted audience.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preparation: Option<ForkPreparation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioned: Option<Provisioned>,
     /// Tenant access decided with an ordinary named birth.
@@ -378,9 +355,6 @@ pub struct NamedRecord {
     pub birth_access: Option<TenantAccess>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_source: Option<ForkSource>,
-    /// The pool that owns the two-phase fork's publication and discard decision.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fork_reservation_pool: Option<Pool>,
     /// For a loss successor, the database it succeeds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub succeeds: Option<Db>,
@@ -407,14 +381,11 @@ impl NamedRecord {
             ordering: DatabaseOrdering::Shared,
             name,
             feed_key: Vec::new(),
-            lineage_policy: LineagePolicy::Mutable,
             statement,
             audience_seed: None,
-            preparation: None,
             provisioned: None,
             birth_access: None,
             fork_source: None,
-            fork_reservation_pool: None,
             succeeds: None,
             succeeds_at: None,
         }
@@ -424,10 +395,7 @@ impl NamedRecord {
     /// A prepared fork stores no access yet, and signs the digest its caller sent.
     pub fn terms(&self, db: Db) -> Result<BirthTerms> {
         let statement = self.statement.ok_or_else(|| unrecorded_statement(db))?;
-        let admitted = match self.preparation {
-            Some(ForkPreparation { audience, .. }) => AdmittedTerms { statement, audience },
-            None => statement.admitting(TenantAccess::stored(self.birth_access.as_ref())),
-        };
+        let admitted = statement.admitting(TenantAccess::stored(self.birth_access.as_ref()));
         Ok(admitted.signed(self.seed(db)?.salt()))
     }
 
@@ -437,7 +405,7 @@ impl NamedRecord {
 
     pub fn inherits_founder(&self) -> bool {
         records_step::inherits_founder_lineage(
-            self.fork_source.is_some(), self.fork_reservation_pool.is_some(), self.succeeds.is_some(),
+            self.fork_source.is_some(), false, self.succeeds.is_some(),
         )
     }
 }
@@ -501,22 +469,6 @@ impl Provisioned {
     }
 }
 
-/// A reserved fork's first attachment, owned by its preparation receipt.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForkPublication {
-    pub name: Option<String>,
-    pub audience: rtdb_domain::tenant::TenantSelectors,
-    /// The publication's explicit Erase and Export extensions for stable assigned keys of `audience`.
-    #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
-    pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
-    pub owner: ReceiptKey,
-    /// The pool that the attach puts the fork in. It stands here before the attach changes anything, so whoever finds the
-    /// claim can finish it without the caller ([`ControlRecords::open_attaches_page`]).
-    pub placement: Pool,
-    pub birth_bytes: Vec<u8>,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ForkSource {
@@ -557,39 +509,6 @@ pub fn terminal_predecessor(end_version: u64) -> Result<u64> {
     })
 }
 
-/// The structured reason a split child was refused. Desk
-/// dispatch carries the anomaly kind and context across the pool boundary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub enum SplitChildRefusal {
-    NotReserved(Db),
-    WrongCut(Db),
-    WrongFilter(Db),
-}
-
-impl SplitChildRefusal {
-    const KEY: &'static str = "split-child";
-
-    pub fn refusal(self) -> Anomaly {
-        let code = match self {
-            Self::NotReserved(_) => crate::errors::SPLIT_CHILD_NOT_RESERVED,
-            Self::WrongCut(_) => crate::errors::SPLIT_CHILD_WRONG_CUT,
-            Self::WrongFilter(_) => crate::errors::SPLIT_CHILD_WRONG_FILTER,
-        };
-        let error = Anomaly::from_code(code, format!("Split child refused: {self:?}"));
-        match serde_json::to_value(self) {
-            Ok(reason) => error.with_context(Self::KEY, reason),
-            Err(_) => error,
-        }
-    }
-
-    pub fn from_anomaly(error: &Anomaly) -> Option<Self> {
-        use rtdb_value::error::{ConflictKind, Kind};
-        if !error.is(&Kind::Conflict(ConflictKind::Conflict)) { return None; }
-        serde_json::from_value(error.context.get(Self::KEY)?.clone()).ok()
-    }
-}
-
 /// Create-only terminal-seal evidence written before the `End{Terminal}` or `End{Split}` seal
 /// (`ControlFamily::TerminalSealEvidence`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -604,13 +523,6 @@ pub struct TerminalSealEvidenceRecord {
     /// The writer's exact seal of the batch that holds the cut, and the frame at the cut. The node that ends the database finds
     /// and records them. Only version zero has none.
     pub sealed_batch: Option<KeptSeal>,
-    /// Ordered `(child_db, filter_digest)` successors when this decision is a multi-child split;
-    /// empty for a single-successor terminal seal.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub split_children: Vec<(Db, [u8; 32])>,
-    /// Explicit split source when split children were forked from an ancestor rather than `database`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub split_source: Option<rtdb_log::terminal_register::TerminalSource>,
     /// Optional terminal retention hold duration in seconds.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub retain_for: u64,
@@ -620,53 +532,19 @@ pub struct TerminalSealEvidenceRecord {
 }
 
 impl TerminalSealEvidenceRecord {
-    /// True iff this terminal seal evidence describes a multi-child split.
-    pub fn is_split(&self) -> bool { !self.split_children.is_empty() }
-
-    /// Validates structural bounds of a split terminal seal (no-op for a single-successor seal).
-    pub fn validate_split(&self) -> Result<()> {
-        if !self.is_split() {
-            return Ok(());
-        }
-        let distinct = split_children_distinct(self.database, &self.split_children);
-        if !bounds_step::is_a_split(
-            self.cut_version.0, self.cut_time_micros.is_some(), distinct, self.split_source.is_some(),
-            self.split_children.len(), rtdb_log::succession::MAX_SPLIT_SUCCESSORS,
-        ) {
-            return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL, "A split requires a positive timed cut and bounded distinct filtered children"));
-        }
-        check_split_source(self.split_source)
-    }
-
     /// Digest of the order that a committed terminal End selected. It leaves out what the ending node adds, the exact seal
     /// and the retention deadline: a request names neither, and the seal proves itself under the genesis that it inlines.
     pub fn digest(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
-        hasher.update(b"rtdb/terminal-seal-evidence/v3\0");
+        hasher.update(b"rtdb/terminal-seal-evidence/v4\0");
         hasher.update(self.database.0.as_bytes());
         hasher.update(self.successor.as_bytes());
         hasher.update(self.cut_version.0.to_be_bytes());
         hash_opt_i64(&mut hasher, self.cut_time_micros);
         hasher.update(self.capture_digest);
-        if records_step::has_split_digest_extension(self.split_children.len(), self.split_source.is_some(), self.retain_for) {
-            hash_split_extension(&mut hasher, &self.split_children, self.split_source, self.retain_for);
-        }
+        hasher.update(self.retain_for.to_be_bytes());
         hasher.finalize().into()
     }
-}
-
-fn split_children_distinct(database: Db, children: &[(Db, [u8; 32])]) -> bool {
-    let mut ids = BTreeSet::new();
-    children.iter().all(|(child, _)| *child != database && !child.0.is_nil() && ids.insert(*child))
-}
-
-fn check_split_source(source: Option<rtdb_log::terminal_register::TerminalSource>) -> Result<()> {
-    if let Some(source) = source
-        && !records_step::split_source_valid(source.database.0.is_nil(), source.cut.position, source.cut.time_micros.is_some())
-    {
-        return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL, "A split source requires a database and a positive timed cut"));
-    }
-    Ok(())
 }
 
 fn hash_opt_i64(hasher: &mut Sha256, value: Option<i64>) {
@@ -677,30 +555,6 @@ fn hash_opt_i64(hasher: &mut Sha256, value: Option<i64>) {
         }
         None => hasher.update([0]),
     }
-}
-
-fn hash_split_extension(
-    hasher: &mut Sha256,
-    children: &[(Db, [u8; 32])],
-    source: Option<rtdb_log::terminal_register::TerminalSource>,
-    retain_for: u64,
-) {
-    hasher.update(b"\0split\0");
-    hasher.update((children.len() as u64).to_be_bytes());
-    for (child, filter_digest) in children {
-        hasher.update(child.0.as_bytes());
-        hasher.update(filter_digest);
-    }
-    match source {
-        Some(source) => {
-            hasher.update([1]);
-            hasher.update(source.database.0.as_bytes());
-            hasher.update(source.cut.position.to_be_bytes());
-            hash_opt_i64(hasher, source.cut.time_micros);
-        }
-        None => hasher.update([0]),
-    }
-    hasher.update(retain_for.to_be_bytes());
 }
 
 mod due_reports;
@@ -777,7 +631,7 @@ pub fn check_receipt_admission(key: &ReceiptKey, now_millis: i64, max_future_ske
 }
 
 mod receipts;
-pub use receipts::{RetryId, DropPlan, LifecycleOutcome, LossPlan, LossStated, ResumeEvidence, ForkRetryKey, ReceiptRecord};
+pub use receipts::{RetryId, DropPlan, LifecycleOutcome, LossPlan, LossStated, ResumeEvidence, ReceiptRecord};
 
 /// Passive typed facade over all `rtdb-cell` control-plane families.
 #[derive(Clone)]
@@ -802,8 +656,8 @@ fn unrecorded_statement(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::STATEMENT_UNRECORDED, format!("{db} has no recorded birth statement"))
 }
 
-fn unrecorded_lineage_policy(db: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::LINEAGE_POLICY_UNRECORDED, format!("{db} has no birth record, so its lineage policy is unknown"))
+fn unrecorded_birth(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::BIRTH_UNRECORDED, format!("{db} has no birth record, so it cannot supply a snapshot"))
 }
 
 /// Creates a record that is never replaced, or confirms that the one in its place is `value`. `other` refuses any other.
@@ -1054,59 +908,28 @@ impl ControlRecords {
         Ok(databases)
     }
 
-    /// The lineage policy `db` was created with. A database without a birth record has no known lineage policy, never the mutable one.
-    pub async fn lineage_policy(&self, cell: &Cell, db: Db) -> Result<LineagePolicy> {
-        self.named(cell, db).await?.map(|named| named.value.lineage_policy)
-            .ok_or_else(|| unrecorded_lineage_policy(db))
-    }
-
     /// A pre-birth fence or an absent record supplies no exemption.
     pub async fn custody(&self, cell: &Cell, db: Db) -> Result<rtdb_history::disposal::Custody> {
         self.named(cell, db).await?.filter(|named| named.value.statement.is_some())
-            .map(|named| named.value.custody).ok_or_else(|| unrecorded_lineage_policy(db))
+            .map(|named| named.value.custody).ok_or_else(|| unrecorded_birth(db))
     }
 
     /// What `db`'s signed birth binds ([`DatabaseBinding::terms`]) and its seed. A birth derived from `db` may repeat the terms.
     pub async fn birth_terms(&self, cell: &Cell, db: Db) -> Result<(AdmittedTerms, AudienceSeed)> {
-        let binding = self.binding(cell, db).await?.ok_or_else(|| unrecorded_lineage_policy(db))?;
+        let binding = self.binding(cell, db).await?.ok_or_else(|| unrecorded_birth(db))?;
         Ok((binding.terms(db)?, binding.birth.seed(db)?))
     }
 
-    /// Refuses [`crate::errors::IMMUTABLE_LINEAGE`] an act that would re-create `db`'s state from an earlier cut when its lineage is immutable.
-    /// A database without a birth record refuses [`crate::errors::LINEAGE_POLICY_UNRECORDED`]: it may be immutable.
     pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<Rebuildable> {
-        let lineage_policy = self.named(cell, db).await?.map(|named| named.value.lineage_policy);
-        rebuildable::rebuildable(db, lineage_policy).map_err(|refused| match refused {
-            rebuildable::Refusal::Immutable => Anomaly::from_code(crate::errors::IMMUTABLE_LINEAGE,
-                format!("{db} has an immutable lineage: it is never forked, restored, rewound or succeeded")),
-            rebuildable::Refusal::Unrecorded => unrecorded_lineage_policy(db),
-        })
-    }
-
-    /// The part of [`Self::require_rebuildable`] a request answers before its receipt is read. Disposal deletes a birth record,
-    /// so an absent one leaves the request to its receipt, which may hold a settled answer, and then to the act.
-    pub async fn refuse_immutable_rebuild(&self, cell: &Cell, db: Db) -> Result<()> {
-        match self.require_rebuildable(cell, db).await {
-            Err(error) if records_step::refuse_immutable_keeps_error(true, error.code == crate::errors::LINEAGE_POLICY_UNRECORDED) => Err(error),
-            _ => Ok(()),
-        }
+        self.named(cell, db).await?.map(|_| rebuildable::recorded(db)).ok_or_else(|| unrecorded_birth(db))
     }
 
     pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<DatabaseBinding>> {
-        let Some(mut named) = self.named(cell, db).await?.map(|named| named.value) else {
+        let Some(named) = self.named(cell, db).await?.map(|named| named.value) else {
             return Ok(None);
         };
-        let mut access = named.birth_access.clone();
-        if let Some(pool) = named.fork_reservation_pool.as_ref() {
-            match self.fork_disposition(pool, db).await?.map(|disposition| disposition.value) {
-                Some(ForkDisposition::Attached { binding, .. }) => {
-                    named.name = binding.name;
-                    access = Some(TenantAccess::restricted(binding.audience, binding.ceilings));
-                }
-                _ => access = Some(TenantAccess::Hidden),
-            }
-        }
         let realm = rtdb_domain::names::CellName::try_from(cell.to_string())?;
+        let access = named.birth_access.clone();
         let access = match access {
             Some(tenant) => rtdb_history::attachment::access::AttachmentAccess::from_birth(realm, tenant),
             None => rtdb_history::attachment::access::AttachmentAccess::Closed,
@@ -1114,18 +937,8 @@ impl ControlRecords {
         Ok(Some(DatabaseBinding { birth: named, access }))
     }
 
-    /// Whom `db` admitted by the time it ended. A disposal that ran before ended the attach of a fork, and the record of that
-    /// attach still names the audience. `None` where no birth record stands.
     pub async fn ended_audience(&self, cell: &Cell, db: Db) -> Result<Option<rtdb_history::attachment::access::AttachmentAccess>> {
-        let Some(DatabaseBinding { birth, access }) = self.binding(cell, db).await? else { return Ok(None) };
-        if let Some(pool) = birth.fork_reservation_pool.as_ref()
-            && let Some(ForkDisposition::Ended { binding, .. }) = self.fork_disposition(pool, db).await?.map(|disposition| disposition.value)
-        {
-            let realm = rtdb_domain::names::CellName::try_from(cell.to_string())?;
-            return Ok(Some(rtdb_history::attachment::access::AttachmentAccess::from_birth(
-                realm, TenantAccess::restricted(binding.audience, binding.ceilings))));
-        }
-        Ok(Some(access))
+        Ok(self.binding(cell, db).await?.map(|binding| binding.access))
     }
 
     /// Records the birth of `db`, create-only, before anything of it is in storage. An id that an import from a lost region holds
@@ -1170,18 +983,7 @@ impl ControlRecords {
     /// Whether the route of `db` is reserved for an import and not for the birth of `record`.
     async fn import_holds(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<bool> {
         let reserved = self.birth_reserved(cell, db).await?;
-        let attaches = if reserved { self.attaches(db, record).await? } else { false };
-        Ok(records_step::import_holds_birth(reserved, attaches))
-    }
-
-    /// Whether `record` is of a prepared fork that an attach claimed. The attach reserves the route as an import does, and it
-    /// claims the fork first. It may do so while a preparation that wrote `record` still looks.
-    pub(super) async fn attaches(&self, db: Db, record: &NamedRecord) -> Result<bool> {
-        let Some(pool) = &record.fork_reservation_pool else { return Ok(false) };
-        Ok(matches!(
-            self.fork_disposition(pool, db).await?.map(|disposition| disposition.value),
-            Some(ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. })
-        ))
+        Ok(reserved)
     }
 
     /// Records the birth of an import, whose route is still reserved as `enrolled` or already published from it. The import has
@@ -1894,13 +1696,6 @@ impl ControlRecords {
         self.write_receipt(pool, key, fingerprint, finishing, |receipt| receipt.outcome = Some(outcome.clone())).await
     }
 
-    /// Records when the reservation of a fork ends, on its unfinished receipt. The first deadline stays.
-    pub async fn reserve_fork_until(
-        &self, pool: &Pool, key: &ReceiptKey, fingerprint: [u8; 32], expires_at: Millis,
-    ) -> Result<UpdateOutcome<ReceiptRecord>> {
-        self.write_receipt(pool, key, fingerprint, reserving, |receipt| receipt.fork_expires_at = Some(expires_at)).await
-    }
-
     /// Marks that another attempt under `key` begins. The attempt that created the receipt reads the mark before it says that
     /// nothing was recorded. A receipt that is gone takes no mark, and its creator then finds it gone.
     pub async fn order_again(&self, pool: &Pool, key: &ReceiptKey, fingerprint: [u8; 32]) -> Result<UpdateOutcome<ReceiptRecord>> {
@@ -1916,7 +1711,7 @@ impl ControlRecords {
         self.receipts().exchange(&reg_key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
             let ruling = step(held.map(|receipt| HeldReceipt {
                 same_request: receipt.request_fingerprint == fingerprint, finished: receipt.outcome.is_some(),
-                reserved: receipt.fork_expires_at.is_some(), ordered_again: receipt.ordered_again,
+                reserved: false, ordered_again: receipt.ordered_again,
             }));
             match (ruling, held) {
                 (Ruling::Write(()), Some(receipt)) => {

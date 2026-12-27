@@ -8,13 +8,12 @@ use vstd::prelude::*;
 
 /// The calls that `rtdb.admin.v1.Admin` serves on the pool listener.
 #[derive(Clone, Copy)]
-pub(crate) enum Call { AdvanceRetentionFloor, Assignment, Create, Delete, Fork, Restore, Suspend, Resume }
+pub(crate) enum Call { AdvanceRetentionFloor, Create, Delete, Fork, Restore, Suspend, Resume }
 
 /// Which path a request names. At most one holds, because the paths differ.
 #[derive(Clone, Copy)]
 pub(crate) struct Paths {
     pub(crate) floor: bool,
-    pub(crate) assignment: bool,
     pub(crate) create: bool,
     pub(crate) delete: bool,
     pub(crate) fork: bool,
@@ -40,7 +39,6 @@ pub(super) fn configured_account<C, A>(capability: Option<C>, proved: Option<A>)
 verus! {
 pub(crate) open spec fn named(path: Paths) -> Option<Call> {
     if path.floor { Some(Call::AdvanceRetentionFloor) }
-    else if path.assignment { Some(Call::Assignment) }
     else if path.create { Some(Call::Create) }
     else if path.delete { Some(Call::Delete) }
     else if path.fork { Some(Call::Fork) }
@@ -57,8 +55,6 @@ pub(crate) open spec fn named(path: Paths) -> Option<Call> {
 pub(crate) fn call_named(path: Paths) -> Option<Call> {
     if path.floor {
         Some(Call::AdvanceRetentionFloor)
-    } else if path.assignment {
-        Some(Call::Assignment)
     } else if path.create {
         Some(Call::Create)
     } else if path.delete {

@@ -26,11 +26,11 @@ fn status(error: Option<ErrorKind>, reason: Reason) -> Status {
 fn incomplete_status_cannot_settle_an_exchange_or_a_fork() {
     let mut malformed = status(None, Reason::Unauthorized(Default::default()));
     malformed.metadata_mut().insert_bin(ERROR_HEADER, MetadataValue::from_bytes(&[0x80]));
-    let mut repeated = status(Some(ErrorKind::ConflictForkReservationMissing), Reason::ForkReservationMissing(Empty {}));
+    let mut repeated = status(Some(ErrorKind::ConflictForkIdSpent), Reason::ForkIdSpent(Empty {}));
     let second = repeated.metadata().get_bin(ERROR_HEADER).unwrap().clone();
     repeated.metadata_mut().append_bin(ERROR_HEADER, second);
     let mut unread = Status::with_details(Code::Unknown, "refused", vec![0x80].into());
-    *unread.metadata_mut() = status(Some(ErrorKind::ConflictForkReservationMissing), Reason::ForkReservationMissing(Empty {})).metadata().clone();
+    *unread.metadata_mut() = status(Some(ErrorKind::ConflictForkIdSpent), Reason::ForkIdSpent(Empty {})).metadata().clone();
     for invalid in [malformed, repeated, unread] {
         for operation in [Operation::Read, Operation::MayHaveApplied] {
             let evidence = admit(&invalid, operation);
@@ -92,7 +92,7 @@ fn only_complete_evidence_can_explain_the_exchange() {
     let deadline = status(Some(ErrorKind::InterruptedDeadlineExceeded), Reason::Unauthorized(Default::default()));
     assert!(admit(&deadline, Operation::MayHaveApplied).projection(Exchange::OnlySend).is_none());
     assert!(admit(&deadline, Operation::Read).projection(Exchange::GrantedFeed).is_none());
-    let fork = status(Some(ErrorKind::ConflictForkReservationMissing), Reason::ForkReservationMissing(Empty {}));
+    let fork = status(Some(ErrorKind::ConflictForkIdSpent), Reason::ForkIdSpent(Empty {}));
     assert!(matches!(admit(&fork, Operation::MayHaveApplied).decision(), Decision::Body(_)));
 }
 

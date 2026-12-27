@@ -14,7 +14,6 @@ verify = true
 test-fixtures = []
 verus = [
     "rtdb-cell-records/verus",
-    "rtdb-fork-staging/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
     "logkeeper-proto/verus",
@@ -69,7 +68,6 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
-rtdb-fork-staging.workspace = true
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tokio = { workspace = true, features = ["test-util"] }

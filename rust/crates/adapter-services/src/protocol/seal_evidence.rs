@@ -391,20 +391,6 @@ pub fn verify_birth(
     }
 }
 
-/// Verify that `opening` is the filter whose digest the signed birth of the fork holds.
-/// The server answers the birth and the opening apart, so a client must do this check: without it, it knows that the fork
-/// was filtered, and not which rows the filter left out.
-pub fn verify_fork_filter_opening(
-    evidence: &proto::ForkBirthEvidence, opening: &proto::ForkFilterOpening,
-) -> Result<rtdb_history::fork_scope::ForkScopeFilter, SealRefused> {
-    let birth = verify_fork_birth(evidence)?;
-    let digest = birth.point().and_then(|point| point.filter).ok_or(SealRefused::Malformed)?;
-    let salt = opening.salt.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
-    let proof = rtdb_history::lineage::ForkBirthProof::from_canonical(&opening.canonical_filter, salt).map_err(|_| SealRefused::Malformed)?;
-    if !proof.verifies(digest).map_err(|_| SealRefused::Malformed)? { return Err(SealRefused::BadSignature); }
-    Ok(proof.into_filter())
-}
-
 pub fn restored_record_opening(
     database_id: &Bytes,
     opening: &rtdb_frame_evidence::frame_header::RestoredRecordOpening,

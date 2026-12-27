@@ -16,7 +16,7 @@
 //! | drop | `→ Ended{Closed, memo: empty}` | `dispose` timer before; name `Dropped` after |
 //! | pool move | `Sealed`, owner A → owner B | A selects the move, B takes the head and binds the name; control updates the route |
 //! | fork | (parent's edge and root by storage) | `fork` timer before; child `Sealed` at position 0 of its own log, on its stored fork root; name; close the edge |
-//! | restore | hot: an append under the writer; cold: `Sealed{R} → Sealed{R′}` | `keep_as` forks first |
+//! | restore | hot: an append under the writer; cold: `Sealed{R} → Sealed{R′}` | same name and id |
 //! | split | `→ Ended{Closed}`, the children in the annex | every child is born on its stored root before the CAS |
 //! | declared loss | `Open → Ended{Lost}`, `D′` in the annex | operator evidence, `D′` as a `DeclaredLoss` fork before the CAS |
 //!

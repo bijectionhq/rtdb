@@ -222,7 +222,6 @@ message PoolWatchEnded {
     Moved moved = 5;
     Loss lost = 6;
     Terminal terminal = 7;
-    Split split = 8;
   }
   message Destination {
     string pool = 1;
@@ -238,17 +237,6 @@ message PoolWatchEnded {
   message Loss { Destination successor = 1; }
   // A drop or a terminal seal. PoolWatchLifecycle.kind says which.
   message Terminal { rtdb.data.v1.SealEvidence last_segment = 1; }
-  // The split head retains its final cut and its proof, and names each child at its birth pool.
-  message Split {
-    repeated Successor successors = 1;
-    // Present when the log was awake at its end, as in Terminal.
-    rtdb.data.v1.SealEvidence last_segment = 2;
-    message Successor {
-      string pool = 1;
-      SplitChild child = 2;
-    }
-  }
-  reserved 9 to 11;
 }
 
 // A new subscription ID must exceed all previously sent subscription IDs.

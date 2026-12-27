@@ -120,7 +120,7 @@ mod tests {
         let checkpoint = DbHead::restore(&head.snapshots()?, &inventory)?;
         let restored = checkpoint.restored(Restore {
             position: 1, cap: Timestamp(100), marker_commit: Some(Timestamp(100 + 1_000)), at: 3, through: 2, root: [4; 32],
-            kept: None, scope_change: None, previous_marker: None,
+            scope_change: None, previous_marker: None,
         })?;
         let fork = DbHead::fork_child(&checkpoint, parent, child, 2, Some(cut(1, 100)), ForkEdge {
             predecessor: rtdb_catalog::page_names::database_id(uuid::Uuid::from_bytes(parent)), through: rtdb_value::coord::Lsn(2), frontier: rtdb_value::coord::Version(2), evidence: [4; 32],

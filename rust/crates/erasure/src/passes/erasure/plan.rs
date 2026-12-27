@@ -979,7 +979,7 @@ impl<'a> ErasePlan<'a> {
     /// Whether `database`, whose register is `recorded`, was refused its birth, admitted to disposal or finally retired. An
     /// admission counts after its tombstone is gone too.
     async fn end_recorded(&self, database: Uuid, recorded: &lineage::Lineage) -> Result<bool> {
-        Ok(recorded.birth_refused() || CollectionRecords::new(self.storage.store().as_ref()).fork_staging_closed(database).await?)
+        Ok(recorded.birth_refused() || CollectionRecords::new(self.storage.store().as_ref()).disposal_started(database).await?)
     }
 
     pub(super) async fn member(&self, database: Uuid) -> Result<Option<Member>> {

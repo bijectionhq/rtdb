@@ -6,11 +6,11 @@
 
 use std::collections::{BTreeMap, btree_map};
 
-use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, timestamp::Timestamp};
+use rtdb_value::{hash::Digest, timestamp::Timestamp};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
-use super::{Footprint, stock::Limits};
+use super::{Footprint, Limits};
 
 /// An authenticated retry identity at the predecessor where it was refused.
 /// Different seals of the same refused attempt name the same redemption.
@@ -53,7 +53,6 @@ pub enum Refusal {
     Disabled,
     EmptyFootprint,
     InvalidFootprint,
-    StockExhausted(ReservationStockExhaustion),
     SequenceExhausted,
     InvalidTicket,
     Expired,
@@ -381,7 +380,6 @@ impl Book {
     }
 
     /// Grants the turn after every one issued, which lapses at the deadline or after the longest lease, whichever comes first.
-    /// The turns that lapsed by `now` end first, and the book then holds at most `limits.outstanding`.
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
         requires old(self).sound(),
         ensures
@@ -392,7 +390,6 @@ impl Book {
                 &&& grant.ticket.at() == old(self).issued() + 1 && final(self).issued() == grant.ticket.at()
                 &&& now.0 < grant.lapse.0 <= deadline.0 && grant.lease_micros == grant.lapse.0 - now.0
                 &&& grant.lease_micros <= limits.attempt_lease_micros@
-                &&& final(self).held().len() <= limits.outstanding@
                 &&& final(self).held().contains_key(grant.ticket.at())
                 &&& final(self).held()[grant.ticket.at()]
                     == (Reservation { principal: conflict.by(), footprint: conflict.over()->Ok_0, lapse: grant.lapse })
@@ -426,9 +423,6 @@ impl Book {
         let _ = self.lapse(now);
         #[cfg(all(verus_keep_ghost, typed_area))]
         proof! { sequences_are_ordered(); }
-        if self.entries.len() >= limits.outstanding.get() as usize {
-            return Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count }));
-        }
         if self.sequence == u64::MAX { return Err(Refusal::SequenceExhausted); }
         #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost standing = self.entries@; }

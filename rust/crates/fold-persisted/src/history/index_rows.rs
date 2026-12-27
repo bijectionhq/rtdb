@@ -1,8 +1,4 @@
-//! Whether a database's index tables hold an entry for every row it inherited (spec/history.allium
-//! `AFilteredBirthTakesTheIndexRowsOfItsRows`).
-//!
-//! An erase by unit finds its rows through the `units` entries alone. Over a child that was born without them it would find no
-//! inherited row and still report that it is done, so it asks here first.
+//! Check that erase by unit can reach every row inherited from a parent.
 
 use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
 
@@ -29,13 +25,7 @@ impl Schema for IndexRows {
 impl DbHead {
     /// Whether every inherited row has its index entries.
     pub fn index_rows_whole(&self) -> bool {
-        record::entries_complete(self.index().index_rows.0, self.filtered_birth_census().is_some())
-    }
-
-    /// This filtered birth, which took the index entries of its rows from a parent whose own were `whole`.
-    pub fn with_index_rows(mut self, whole: bool) -> Self {
-        self.index_mut().index_rows = IndexRows(Some(whole));
-        self
+        self.index().index_rows.0.unwrap_or(true)
     }
 
     /// Refuses an erase by unit where an inherited row can lack its `units` entry. The erase would miss that row and still
@@ -49,25 +39,12 @@ impl DbHead {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_history::Entry;
-    use rtdb_value::{coord::{Cut, TimedCut}, schema::Framed, timestamp::Timestamp};
-
     use super::*;
-    use crate::{catalog::roots::base_inventory, census::FilteredBirthCensus};
-
-    fn born() -> Result<DbHead> {
-        let head = DbHead::genesis([1; 16]).advance(TimedCut { basis: Cut::new([1; 16], 5), system_time: Timestamp(500) })?;
-        let aggregate = head.census_fold().aggregate().clone();
-        Ok(head.with_filtered_birth_census(FilteredBirthCensus { position: 5, time: Timestamp(500), aggregate }))
-    }
+    use crate::catalog::roots::base_inventory;
 
     #[test]
-    fn only_a_filtered_birth_that_says_so_has_its_index_rows() -> Result<()> {
+    fn a_fork_inherits_its_parents_index_coverage() -> Result<()> {
         assert!(DbHead::genesis([1; 16]).require_index_rows().is_ok());
-        assert_eq!(born()?.require_index_rows().unwrap_err().code, crate::errors::INDEX_ROWS_MISSING);
-        assert_eq!(born()?.with_index_rows(false).require_index_rows().unwrap_err().code, crate::errors::INDEX_ROWS_MISSING);
-        assert!(born()?.with_index_rows(true).require_index_rows().is_ok());
-
         assert_eq!(IndexRows::inherited(true), IndexRows::default());
         let mut fork = DbHead::genesis([2; 16]);
         fork.index_mut().index_rows = IndexRows::inherited(false);
@@ -77,15 +54,4 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_checkpoint_keeps_the_answer_and_a_filtered_birth_without_it_lacks_the_entries() -> Result<()> {
-        let snapshots = born()?.with_index_rows(true).snapshots()?;
-        assert!(DbHead::restore(&snapshots, &base_inventory())?.index_rows_whole());
-
-        let untold = Entry::new(snapshots.sections().iter()
-            .filter(|section| section.family() != IndexRows::NAME).cloned().collect())?;
-        assert!(!DbHead::restore(&untold, &base_inventory())?.index_rows_whole());
-        assert!(Framed::encode(&IndexRows::default()).is_err());
-        Ok(())
-    }
 }

@@ -1733,7 +1733,7 @@ fn catalog_root_refuses_the_page_format_without_census_moments() {
 }
 
 #[test]
-fn catalog_root_refuses_the_page_format_before_filtered_birth_census() {
+fn catalog_root_refuses_the_obsolete_page_format() {
     refuses_retired_page_format(13);
 }
 

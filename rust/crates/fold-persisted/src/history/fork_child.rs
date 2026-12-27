@@ -45,11 +45,9 @@ impl DbHead {
         step::immediate_parent(self.index.lineage.ancestors()).map(|parent| Version(parent.forked_at))
     }
 
-    /// The last version of this line that its birth took from the parent, zero for a line of its own. A filtered birth
-    /// holds its rows at the version of the root.
+    /// The last inherited version, or zero for a database with no parent.
     pub fn inherited_through(&self) -> Version {
         match self.birth_edge() {
-            Some(edge) if self.filtered_birth_census().is_some() => edge.frontier,
             Some(_) => self.inherited_birth_version().unwrap_or(Version(0)),
             None => Version(0),
         }
@@ -215,7 +213,6 @@ impl DbHead {
             index,
             rest: HostRegisters(
                 CensusHostRegister {
-                    filtered_birth: _, // (2)
                     persisted: _, // (2): the child's census pages are its own
                 },
                 _, // (2) the child begins with its own reservation journal
@@ -234,7 +231,6 @@ impl DbHead {
                 restores: _, // (2): the parent's restores are positions of the parent's feed
                 evicted_restore: _, // (2)
                 fork_pins: _, // (2)
-                kept_names: _, // (2)
                 inherited_undone: _, // (3): with the parent's own, they judge the receipt rows the child inherits
                 inherited_restore: _, // (3): the parent's own newest one that the cut reaches comes first
             },
@@ -446,10 +442,7 @@ mod tests {
         assert_eq!(child.head().basis, Basis::new(CHILD, 3), "the rows of version 3 are not hidden until its first commit");
         assert_eq!((child.is_forked(), child.birth_root_version()), (true, Some(Version(3))));
         assert_eq!(child.lineage().edge(), Some(offset(1, 3)));
-        let filtered = |child: DbHead| child.with_filtered_birth_census(crate::census::FilteredBirthCensus {
-            position: 3, time: Timestamp(300), aggregate: parent.census_fold().aggregate().clone(),
-        });
-        for child in [child.clone(), filtered(child), fork(Some(timed(1, 100)), offset(1, 3))?.materialized_through(3)] {
+        for child in [child, fork(Some(timed(1, 100)), offset(1, 3))?.materialized_through(3)] {
             assert_eq!(child.fork_line_start(Lsn(1))?, Version(4), "no version of the child names a row of its parent");
         }
         let earlier = fork(Some(timed(1, 100)), offset(1, 3))?;
@@ -522,14 +515,14 @@ mod tests {
 
     /// F5-6 (Phase 5 lane 08, unrun): a fork child, and through it a declared-loss successor, and a regional replacement
     /// judge the receipts they inherit by the restores of the history they continue; nested and inherited restores survive
-    /// another birth, and a filtered child, which inherits no receipt, keeps none.
+    /// another birth.
     #[test]
     fn every_birth_inherits_the_undone_intervals_of_its_history() -> Result<()> {
-        use crate::history::RestoreRecord;
+        use crate::history::Restore;
 
-        let restore = |position, at, previous_marker| RestoreRecord {
+        let restore = |position, at, previous_marker| Restore {
             position, cap: Timestamp(100 * position as i64), marker_commit: Some(Timestamp(100 * at as i64)), at, through: at - 1,
-            root: [9; 32], kept: None, scope_change: None, previous_marker,
+            root: [9; 32], scope_change: None, previous_marker,
         };
         let restored = parent()?.advance(timed(7, 700))?.restored(restore(5, 10, None))?
             .advance(timed(12, 1_200))?.restored(restore(3, 13, Some(10)))?.advance(timed(14, 1_400))?;
@@ -574,15 +567,9 @@ mod tests {
         assert_eq!(reopened.fork_line_start(Lsn(6))?, Version(14));
         assert_eq!(reopened.fork_line_start(Lsn(20))?, Version(20));
 
-        let filtered = child.with_filtered_birth_census(crate::census::FilteredBirthCensus {
-            position: 14, time: Timestamp(1_400), aggregate: restored.census_fold().aggregate().clone(),
-        });
-        assert_eq!(undone(&filtered), Vec::<u64>::new());
         let newest = Some(rtdb_history::basis::UndoneSpan { cap: 3, marker: 13 });
         assert_eq!(restored.inherited_restore(), None, "its own restores are not inherited");
-        let filtered = DbHead::restore(&filtered.snapshots()?, &crate::catalog::roots::base_inventory())?;
-        assert_eq!(filtered.inherited_restore(), newest, "a filtered child lacks what the restore undid as well");
-        let grandchild = DbHead::fork_child(&filtered, CHILD, [4; 16], 14, None, lineage(14), HeadLimits::default())?;
+        let grandchild = DbHead::fork_child(&child, CHILD, [4; 16], 14, None, lineage(14), HeadLimits::default())?;
         assert_eq!((imported.inherited_restore(), grandchild.inherited_restore()), (newest, newest));
         for (position, inherited) in [(3, newest), (2, None)] {
             let cut = timed(position, 100 * position as i64);
@@ -655,21 +642,6 @@ mod tests {
     }
 
     #[test]
-    fn a_filtered_fork_is_signed_from_the_first_commit_of_its_own() -> Result<()> {
-        let parent = signed(&parent()?, 14)?;
-        let root = BirthRoot { version: Version(14), time: Timestamp(1_400) };
-        let whole = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, None, None, offset(3, 14), HeadLimits::default())?;
-        assert_eq!(whole.index().addresses_signed_from(), Some(Version(15)));
-        let filtered = whole.with_filtered_birth_census(crate::census::FilteredBirthCensus {
-            position: 14, time: Timestamp(1_400), aggregate: parent.census_fold().aggregate().clone(),
-        });
-        assert_eq!(filtered.index().addresses_signed_from(), Some(Version(15)), "its line goes on from the version of its root");
-        assert_eq!(signatures(&filtered)?, (Some(15), vec![]));
-        assert_eq!(filtered.inherited_through(), Version(14));
-        Ok(())
-    }
-
-    #[test]
     fn a_replacement_keeps_what_its_source_signed_under_the_sources_id() -> Result<()> {
         const REPLACEMENT: [u8; 16] = [3; 16];
         const NEXT: [u8; 16] = [5; 16];
@@ -704,12 +676,12 @@ mod tests {
 
     #[test]
     fn a_restore_in_place_drops_undone_addresses_and_keeps_where_the_line_is_signed_from() -> Result<()> {
-        use crate::history::RestoreRecord;
+        use crate::history::Restore;
 
         let source = signed(&signed(&parent()?, 4)?, 5)?;
-        let restored = source.restored(RestoreRecord {
+        let restored = source.restored(Restore {
             position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(600)), at: 6, through: 5, root: [9; 32],
-            kept: None, scope_change: None, previous_marker: None,
+            scope_change: None, previous_marker: None,
         })?;
         assert_eq!(signatures(&restored)?, (Some(3), vec![(PARENT, 4)]));
         assert_eq!(signatures(&signed(&restored, 7)?)?, (Some(3), vec![(PARENT, 4), (PARENT, 7)]));
@@ -874,7 +846,7 @@ mod tests {
 
     #[test]
     fn a_drop_that_a_restore_undoes_or_a_fork_precedes_hides_no_row() -> Result<()> {
-        use crate::history::RestoreRecord;
+        use crate::history::Restore;
 
         let table = TableRef::new("public", "docs");
         let define = |head: DbHead, dropped| {
@@ -885,9 +857,9 @@ mod tests {
         assert_eq!(again.shown_from(&table, Version(6)), 5);
         for head in [dropped, again] {
             let at = head.head().basis.position();
-            let restored = head.restored(RestoreRecord {
+            let restored = head.restored(Restore {
                 position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(800)), at: 8, through: 7,
-                root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+                root: [9; 32], scope_change: None, previous_marker: None,
             })?.advance(timed(9, 900))?;
             assert_eq!(restored.shown_from(&table, Version(9)), 2, "the drop at 5 was undone");
             let child = DbHead::fork_child(&head, PARENT, CHILD, at, Some(timed(3, 300)), lineage(at), HeadLimits::default())?;

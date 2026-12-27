@@ -15,7 +15,6 @@ use rtdb_adapter_server::{streaming_route, unary_route};
 pub(crate) mod feed_codec;
 use feed_codec::{Delivery, peer_changes};
 mod recovery;
-mod family;
 pub(in crate::data) mod page_release;
 mod unary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -32,11 +31,7 @@ use index_step::{Asked, Named, Served, serve};
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
 use unary::{UnaryRequest, WriterRoute, relay_effect};
 use unary_step::UnaryBudget;
-mod member_probe;
 mod sealed;
-use family::family_peer;
-pub use family::FamilyService;
-use member_probe::MemberProbes;
 
 use rtdb_adapter_api::requirement::REQUIRE_HEADER;
 use rtdb_adapter_api::status::invalid_request_status;
@@ -146,7 +141,6 @@ struct Inner {
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     routes: DataRoutes,
-    member_probes: Option<MemberProbes>,
     /// Lane-isolated scan/read concurrency gate preserving interactive headroom under bulk/background saturation.
     scan_admission: Arc<LaneConcurrencyGate>,
     /// How long one read may take. It bounds a read whose caller states no deadline, or a later one.
@@ -261,17 +255,7 @@ impl DataService {
         scan_admission: Arc<LaneConcurrencyGate>,
         read_time: Duration,
     ) -> Self {
-        let member_probes = match (&routes, &bearers) {
-            (DataRoutes::Pool(pool), Some(bearers)) => Some(MemberProbes {
-                ingress: Arc::clone(&pool.ingress),
-                bearers: bearers.clone(),
-                catalog: Arc::clone(&catalog),
-                monotonic: Arc::clone(&monotonic),
-                wall: Arc::clone(&wall),
-            }),
-            _ => None,
-        };
-        Self(Arc::new(Inner { catalog, monotonic, wall, routes, member_probes, scan_admission, read_time }))
+        Self(Arc::new(Inner { catalog, monotonic, wall, routes, scan_admission, read_time }))
     }
 
     pub fn scan_admission(&self) -> &Arc<LaneConcurrencyGate> {
@@ -861,12 +845,8 @@ impl DataService {
         matches!(&self.0.routes, DataRoutes::Pool(routes) if routes.heads.supports_owner_feeds())
     }
 
-    fn family_member_routing(&self) -> Option<&dyn crate::data::adapter::FamilyMemberRouting> {
-        self.0.member_probes.as_ref().and_then(MemberProbes::routing)
-    }
-
     fn require_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
-        require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some())
+        require_features(metadata, self.supports_owner_feeds(), false)
     }
 
     pub(super) fn admit_controls(&self, admitted: &Admitted, metadata: &MetadataMap, acquire_scan_permit: bool) -> Result<RequestControls, Status> {
@@ -1820,7 +1800,6 @@ impl DataService {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => return Ok(self.relay_submit(admitted, peer, metadata, first, requests, deadline).await),
         };
-        let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let binding = run(&admitted, call.bind_submit_writer(), relay_effect(Verb::Submit)).await?.map_err(pre)?;
         let database = Arc::clone(call.database());
         let mut next = Some(verbs::SubmitSession::new(binding));
@@ -1828,9 +1807,9 @@ impl DataService {
         let replies: SubmitReplies = Box::pin(async_stream::try_stream! {
             let _held = held;
             // The submit read ahead to bind the session goes first.
-            let mut pending = Some((first_decoded, first_charge, first_digest));
+            let mut pending = Some((first_decoded, first_charge));
             while let Some(session) = next {
-                let (request, _charged, digest) = match pending.take() {
+                let (request, _charged) = match pending.take() {
                     Some(request) => request,
                     None => {
                         let Some(request) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await
@@ -1843,11 +1822,9 @@ impl DataService {
                         }
                         let wire_bytes = request.encoded_len();
                         let charged = charge(admitted.memory(), wire_bytes, 32).map_err(WriteStatus::unappended)?;
-                        let digest = rtdb_adapter_api::evidence::member_read::message_digest(&request);
-                        (DecodedSubmit::decode(&request, wire_bytes, admitted.memory()).map_err(WriteStatus::unappended)?, charged, digest)
+                        (DecodedSubmit::decode(&request, wire_bytes, admitted.memory()).map_err(WriteStatus::unappended)?, charged)
                     }
                 };
-                call.descendant_reader = service.member_probes().and_then(|probes| probes.descendant_reader(&admitted, &metadata, deadline, digest));
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
                 let submitted = session.submit(request, |writer, order| call.submit(writer, order, Box::new(move |place| drop(decided.send(place)))));
@@ -1931,7 +1908,7 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let _controls = self.admit_controls(&admitted, request.metadata(), false)?;
         let caller = rtdb_grpc::caller::effective_capabilities(admitted.principal()).map_err(pre)?;
-        let offered = advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some());
+        let offered = advertised_capabilities(self.supports_owner_feeds(), false);
         Ok(Response::new(proto::Capabilities { caller: Some(caller), ..offered }))
     }
 }
@@ -1975,7 +1952,6 @@ impl DataService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_wire::family_paths;
     use crate::protocol::status::unmet_requirement_status;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_grpc::deadline::GRPC_TIMEOUT_HEADER;
@@ -2437,8 +2413,6 @@ mod tests {
 
     #[test]
     fn the_unit_binding_features_need_a_listener_that_reaches_family_members() {
-        assert_eq!(FamilyService::route(family_paths::DESCENDANT_BINDING_PROBE), Some(Route::FamilyMember));
-        assert_eq!(DataService::route(family_paths::DESCENDANT_BINDING_PROBE), None);
         for feature in ["typed.unit-binding-adoption", "typed.unit-binding-lineage"] {
             let mut metadata = MetadataMap::new();
             metadata.append(REQUIRE_HEADER, feature.parse().unwrap());

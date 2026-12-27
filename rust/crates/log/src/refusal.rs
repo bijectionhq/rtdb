@@ -136,7 +136,7 @@ pub(crate) fn read_end(error: Refusal) -> Refusal {
 }
 
 /// Whether a split ended `head`, whose end was read ([`read_end`]).
-fn ended_by_split(head: &Versioned<Head>) -> bool { matches!(head_end(head), Ok(Some(HeadEnd::Split { .. }))) }
+fn ended_by_split(head: &Versioned<Head>) -> bool { false }
 
 /// The head register refused a seal because its predecessor is quarantined. It is final: the head waits for its resolution.
 pub fn refused_by_quarantine(error: &WriteError) -> bool {
@@ -539,21 +539,6 @@ mod tests {
         assert_eq!(told.code, FRAME_EXTENSION_UNSUPPORTED);
         assert_eq!(said(told.code.name), Word::NotKnown);
         assert_eq!(unread_evidence(Anomaly::from_code(FRAME_HEADER, "")), Refusal::Corrupted);
-    }
-
-    #[test]
-    fn an_ended_head_whose_split_cannot_be_read_is_told_as_damaged_and_never_as_an_end() {
-        use crate::ended::fixtures::split;
-
-        let ended = |current| Refusal::Ended { current: Box::new(current) };
-        assert_eq!(log_error(ended(split(&[2, 3]))), Anomaly::ended());
-        assert_eq!(log_anomaly(ended(split(&[2, 3]))), Anomaly::ended());
-        assert!(matches!(crate::segment_log::log_error(ended(split(&[2, 3]))), SegmentLogError::Ended { split: true, .. }));
-        for annex in [Bytes::new(), Bytes::from_static(b"damaged")] {
-            let refusal = || ended(Versioned { annex: annex.clone(), ..split(&[2, 3]) });
-            for told in [log_error(refusal()), log_anomaly(refusal())] { assert!(!told.is_gone() && told != Anomaly::ended()); }
-            assert!(matches!(crate::segment_log::log_error(refusal()), SegmentLogError::Corrupted));
-        }
     }
 
     #[test]

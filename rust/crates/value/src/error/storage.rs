@@ -157,9 +157,7 @@ impl super::Code {
             Some(public::CONFIGURATION_DRIFT) => Failed(Failure::Permanent),
             Some(public::KEY_CONFLICT | public::RETRY_BIRTH_REBOUND | public::RESTORE_GIVEN_UP) => Refused(KeyExhausted),
             Some(public::CAPACITY_EXCEEDED | public::STAGING_EXHAUSTED | public::FLUSH_PRESSURE | public::LOG_FULL) => Refused(QuotaExceeded),
-            Some(public::FORK_RESERVATION_MISSING) => Refused(NotFound),
             Some(public::SUSPENDED | public::QUARANTINED | public::STANDING_STATE | public::GENERATION_ENDED
-                | public::POOL_CLOSED | public::FORK_DISCARD_SELECTED | public::FORK_ID_SPENT | public::BIRTH_ENDED_UNBORN) => Refused(Closed),
             Some(public::BASIS_AHEAD) => Refused(BasisAhead),
             _ => self.kind.unapplied_class(),
         }
@@ -171,7 +169,6 @@ impl ConflictKind {
         Some(match self {
             Self::RetryUnverifiable { .. } | Self::RetryHistoryLost | Self::RetryAnotherPlace => StorageRefusal::KeyExhausted,
             Self::CutUndone | Self::EraseRetired => StorageRefusal::HistoryTrimmed,
-            Self::ReservationStockExhausted(_) => StorageRefusal::QuotaExceeded,
             Self::BirthPoolUncovered => StorageRefusal::ScopeDenied,
             Self::ReadExpired => return None,
             Self::Conflict | Self::OptimisticConflict | Self::SerializationFailure | Self::RankedContinuationStale

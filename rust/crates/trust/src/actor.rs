@@ -2,7 +2,7 @@
 
 use rtdb_value::{hash::Digest as ActorDigest};
 
-use rtdb_domain::{names::CellName, tenant::{ActorKey, TenantSelector}};
+use rtdb_domain::{names::CellName, tenant::{ActorKey, PrincipalIdentity}};
 use sha2::{Digest, Sha256};
 
 use crate::{capability::LabelCoverage, rights::RightSet};
@@ -33,7 +33,7 @@ pub enum Purpose {
 
 /// The caller obtains the selector from authenticated proof, or opens it from
 /// authenticated durable evidence. Encoding a selector supplies no authority.
-pub fn digest(purpose: Purpose, actor: &TenantSelector) -> ActorDigest {
+pub fn digest(purpose: Purpose, actor: &PrincipalIdentity) -> ActorDigest {
     let domain = match purpose {
         Purpose::ReceiptOwner => RECEIPT_OWNER,
         Purpose::ReceiptCandidate => RECEIPT_CANDIDATE,
@@ -49,7 +49,7 @@ pub fn terminal_revocation(actor: &ActorKey) -> ActorDigest { layout::of_actor(T
 /// It commits the account, the configured database key (a name or `*`) and the entry's exact contents, so an edit
 /// to any of them names a different grant.
 pub fn configured_grant(
-    actor: &TenantSelector, database_key: &str, rights: RightSet, labels: &LabelCoverage, control: bool,
+    actor: &PrincipalIdentity, database_key: &str, rights: RightSet, labels: &LabelCoverage, control: bool,
 ) -> ActorDigest {
     layout::of_grant(CONFIGURED_GRANT, &Grant {
         actor: actor.identity(), database: database_key.as_bytes(), rights: rights.bits(), control,
@@ -67,7 +67,7 @@ pub fn credential_digest(cell: &CellName, member: &[u8; 32]) -> ActorDigest {
 }
 
 /// A lifecycle reservation belongs to the stable assigned member and its authenticated actor.
-pub fn lifecycle_principal(member: ActorDigest, actor: &TenantSelector) -> String {
+pub fn lifecycle_principal(member: ActorDigest, actor: &PrincipalIdentity) -> String {
     let digest: ActorDigest = Sha256::new_with_prefix(b"rtdb.authz/lifecycle-reservation/v1\0")
         .chain_update(member).chain_update(digest(Purpose::ReceiptOwner, actor)).finalize().into();
     format!("assigned.{}", rtdb_value::ordered_hex::hex_bytes(&digest))
@@ -78,7 +78,7 @@ pub fn retirement_principal(proved_key: ActorDigest) -> String {
     format!("retire-pool.{}", rtdb_value::ordered_hex::hex_bytes(&proved_key))
 }
 
-pub fn administrator_principal(actor: &TenantSelector) -> String {
+pub fn administrator_principal(actor: &PrincipalIdentity) -> String {
     let digest: ActorDigest = Sha256::new_with_prefix(b"rtdb.authz/installed-administrator/v1\0")
         .chain_update(digest(Purpose::ReceiptOwner, actor)).finalize().into();
     format!("installed-admin.{}", rtdb_value::ordered_hex::hex_bytes(&digest))
@@ -96,12 +96,12 @@ mod tests {
         let realm = CellName::try_from("c1".to_owned()).unwrap();
         let count = |n: u64| n.to_be_bytes();
         let hashed = |parts: &[&[u8]]| -> ActorDigest { Sha256::digest(parts.concat()).into() };
-        let local = TenantSelector::Local {
+        let local = PrincipalIdentity::Local {
             realm: realm.clone(), subject: "ann".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([7; 16]),
         };
         let ann: Vec<u8> = [&[0][..], &count(2), b"c1", &count(3), b"ann", &[7; 16]].concat();
-        let oidc = TenantSelector::Oidc { issuer: "https://i".into(), subject: "bob".into() };
-        let key = TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: [3; 32] };
+        let oidc = PrincipalIdentity::Oidc { issuer: "https://i".into(), subject: "bob".into() };
+        let key = PrincipalIdentity::CapabilityKey { cell: realm.clone(), key_digest: [3; 32] };
         let opaque = hashed(&[b"rtdb.authz/account-key/v1\0", &ann]);
         assert_eq!(local.actor_key(&realm).unwrap().digest, opaque);
         assert_eq!(terminal_revocation(&local.actor_key(&realm).unwrap()),
@@ -126,7 +126,7 @@ mod tests {
     fn a_configured_grant_id_is_stable_and_names_every_coordinate() {
         use crate::{capability::LabelCoverage, rights::{Right, RightSet}};
         let realm = CellName::try_from("east".to_owned()).unwrap();
-        let local = TenantSelector::Local { realm: realm.clone(), subject: "service".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
+        let local = PrincipalIdentity::Local { realm: realm.clone(), subject: "service".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         let read = RightSet::only(Right::Read);
         let scoped = |label: &[u8]| LabelCoverage::Only(rtdb_domain::scope::ScopeGrant {
             read: [label.to_vec()].into(), write: Default::default(),
@@ -134,11 +134,11 @@ mod tests {
         let base = configured_grant(&local, "orders", read, &LabelCoverage::All, false);
         assert_eq!(base, configured_grant(&local, "orders", read, &LabelCoverage::All, false));
         let others = [
-            configured_grant(&TenantSelector::Local {
+            configured_grant(&PrincipalIdentity::Local {
                 realm: realm.clone(), subject: "service".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([2; 16]),
             }, "orders", read, &LabelCoverage::All, false),
-            configured_grant(&TenantSelector::Oidc { issuer: "east".into(), subject: "service".into() }, "orders", read, &LabelCoverage::All, false),
-            configured_grant(&TenantSelector::Local { realm, subject: "other".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, "orders", read, &LabelCoverage::All, false),
+            configured_grant(&PrincipalIdentity::Oidc { issuer: "east".into(), subject: "service".into() }, "orders", read, &LabelCoverage::All, false),
+            configured_grant(&PrincipalIdentity::Local { realm, subject: "other".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, "orders", read, &LabelCoverage::All, false),
             configured_grant(&local, "*", read, &LabelCoverage::All, false),
             configured_grant(&local, "orders", read.with(Right::Write), &LabelCoverage::All, false),
             configured_grant(&local, "orders", read, &scoped(b"a"), false),
@@ -154,14 +154,14 @@ mod tests {
     fn actor_addresses_do_not_cross_realms_issuers_account_incarnations_or_key_actor_kinds() {
         let east = CellName::try_from("east".to_owned()).unwrap();
         let west = CellName::try_from("west".to_owned()).unwrap();
-        let holder = |realm: &CellName, incarnation| TenantSelector::Local {
+        let holder = |realm: &CellName, incarnation| PrincipalIdentity::Local {
             realm: realm.clone(), subject: "service".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([incarnation; 16]),
         };
         let local = |realm: &CellName| holder(realm, 1);
-        let oidc = |issuer: &str| TenantSelector::Oidc { issuer: issuer.to_owned(), subject: "service".to_owned() };
-        let key = |cell: &CellName| TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [17; 32] };
+        let oidc = |issuer: &str| PrincipalIdentity::Oidc { issuer: issuer.to_owned(), subject: "service".to_owned() };
+        let key = |cell: &CellName| PrincipalIdentity::CapabilityKey { cell: cell.clone(), key_digest: [17; 32] };
         let actors = [local(&east), holder(&east, 2), local(&west), oidc("https://issuer.example/"), oidc("https://issuer.example"), key(&east), key(&west)];
-        let revoked = |actor: &TenantSelector| {
+        let revoked = |actor: &PrincipalIdentity| {
             let named = [&east, &west].into_iter().find_map(|cell| actor.actor_key(cell)).unwrap();
             terminal_revocation(&named)
         };

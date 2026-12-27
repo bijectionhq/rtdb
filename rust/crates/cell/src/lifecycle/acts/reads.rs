@@ -15,8 +15,7 @@ use super::LifecycleActs;
 use super::replay_run::{self, Act, Heard, Told, Unheard};
 use crate::lifecycle::dispatch_unavailable;
 use super::verbs::over;
-use crate::lifecycle::desk::{ForkEntry, ForkState, ForksView, LifecycleRead, LifecycleReadAnswer, SealedView, TerminalReplay};
-use crate::lifecycle::fork_list_step::{self, ParentStands};
+use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, SealedView, TerminalReplay};
 use rtdb_cell_registers::records::DatabaseEnd;
 use rtdb_cell_registers::standing::{Service, Standing, TerminalDecision};
 
@@ -28,25 +27,11 @@ mod reads_w41_step;
 use reads_step::{Ending, Trace};
 use reads_w41_step::Course;
 
-/// Each entry of a page reads one head.
-const FORKS_PAGE: usize = 64;
-
-fn parent_stands(standing: &Standing) -> ParentStands {
-    match standing {
-        Standing::Live { service: Service::Suspended { .. }, .. } => ParentStands::Suspended,
-        // A begun suspension is not committed as one, and a decided resume makes the database serve.
-        Standing::Live { service: Service::Serving { .. } | Service::Suspending { .. } | Service::Resuming { .. }, .. } => ParentStands::Serving,
-        Standing::Ended(TerminalDecision::Dropped { .. }) => ParentStands::Dropped,
-        Standing::Ended(TerminalDecision::Lost { .. }) => ParentStands::Lost,
-        Standing::Ended(TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. }) => ParentStands::Retained,
-    }
-}
 
 fn ending(decision: &TerminalDecision) -> Ending {
     match decision {
         TerminalDecision::Dropped { .. } => Ending::Dropped,
         TerminalDecision::Sealed { .. } => Ending::Sealed,
-        TerminalDecision::Split { .. } => Ending::Split,
         TerminalDecision::Lost { .. } => Ending::Lost,
     }
 }
@@ -57,15 +42,6 @@ fn replay_unheard(child: Db, unheard: Unheard<Anomaly>) -> Anomaly {
         Unheard::Odd => Anomaly::from_code(
             rtdb_cell_registers::errors::ACT_ANSWER, format!("{child}: a read of its replay was answered as another one"),
         ),
-    }
-}
-
-/// How a fork with this standing is listed.
-fn fork_state(standing: &Standing) -> ForkState {
-    match standing {
-        Standing::Live { .. } => ForkState::Living,
-        Standing::Ended(TerminalDecision::Lost { successor, .. }) => ForkState::Lost { successor: Db(*successor) },
-        Standing::Ended(_) => ForkState::Ended,
     }
 }
 
@@ -110,10 +86,6 @@ impl LifecycleActs {
             LifecycleRead::Suspension { db } => {
                 self.settle_hidden_restore(db).await?;
                 LifecycleReadAnswer::Suspension(self.sealed_view(db).await?)
-            }
-            LifecycleRead::Forks { db, after } => {
-                self.settle_hidden_restore(db).await?;
-                LifecycleReadAnswer::Forks(self.forks(db, after).await?)
             }
             LifecycleRead::LostErases { db } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
         })
@@ -166,7 +138,7 @@ impl LifecycleActs {
         while let Some(trace) = reads_step::next_trace(last, told) {
             told = match trace {
                 Trace::Birth => self.records.named(&self.cell, child).await?.is_some(),
-                Trace::Disposition => self.records.fork_disposition(&self.pool, child).await?.is_some(),
+                Trace::Disposition => self.heads.birth_began(child).await?,
                 Trace::Register => self.heads.names_fork(parent, child).await?,
             };
             last = Some(trace);
@@ -192,36 +164,6 @@ impl LifecycleActs {
         SealedView::of(view, fence_seal).map(Some)
     }
 
-    /// One page of the databases born of `parent`, in the order of their ids. The head is read before the lineage register
-    /// ([`fork_list_step`]). `None` before the parent's birth.
-    async fn forks(&self, parent: Db, after: Option<Db>) -> Result<Option<ForksView>> {
-        let Some(head) = self.sealed_view(parent).await? else { return Ok(None) };
-        let recorded = self.heads.recorded_forks(parent).await?;
-        let growth = fork_list_step::growth(parent_stands(&head.view().standing), recorded.closed);
-        let after = after.map(|after| after.0.as_u128());
-        let mut page: Vec<_> = recorded.forks.into_iter().map(|(child, birth)| (Db(child), birth))
-            .filter(|(child, _)| reads_step::is_after(child.0.as_u128(), after))
-            .take(reads_step::looked_at(FORKS_PAGE)).collect();
-        let next = reads_step::last_listed(page.len(), FORKS_PAGE).and_then(|last| page.get(last)).map(|(child, _)| *child);
-        page.truncate(reads_step::listed(page.len(), FORKS_PAGE));
-        let forks = futures::future::join_all(page.into_iter().map(|(child, birth)| async move {
-            ForkEntry { child, birth, state: self.listed_state(parent, child).await }
-        })).await;
-        Ok(Some(ForksView { head, growth, forks, next }))
-    }
-
-    /// A fork whose own head cannot be read, or that another pool serves, stays on the list of its parent.
-    async fn listed_state(&self, parent: Db, child: Db) -> ForkState {
-        match self.heads.basis_view(child).await {
-            Ok(None) => ForkState::BirthUnderWay,
-            Ok(Some(view)) => fork_state(&view.standing),
-            Err(error) => {
-                tracing::warn!(%parent, %child, code = %error.code.name, "A fork is listed without its state");
-                ForkState::Unread
-            }
-        }
-    }
-
     /// Replays whatever terminal decision stands for `db` without mutating any state or writing a receipt.
     async fn replay_terminal(&self, db: Db) -> Result<TerminalReplay> {
         let Some(view) = self.heads.head_view(db).await? else {
@@ -232,10 +174,6 @@ impl LifecycleActs {
             Standing::Ended(decision @ TerminalDecision::Sealed { evidence_digest, .. }) => {
                 let evidence = self.read_verified_terminal_evidence(db, view.version, evidence_digest).await?;
                 Ok(TerminalReplay::Sealed { decision, evidence })
-            }
-            Standing::Ended(decision @ TerminalDecision::Split { evidence_digest, .. }) => {
-                let evidence = self.read_verified_terminal_evidence(db, view.version, evidence_digest).await?;
-                Ok(TerminalReplay::Split { decision, evidence })
             }
             Standing::Ended(decision) => Ok(TerminalReplay::Ended(decision)),
         }

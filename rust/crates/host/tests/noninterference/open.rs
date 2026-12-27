@@ -131,7 +131,7 @@ async fn database_read_permit_checks_full_capability_target() {
     };
     use rtdb_domain::{
         names::{CellName, PoolName, RootId},
-        tenant::{TenantSelector, TenantSelectors},
+        tenant::{PrincipalIdentity, DatabaseAudience},
     };
     use tokio_util::sync::CancellationToken;
 
@@ -145,8 +145,8 @@ async fn database_read_permit_checks_full_capability_target() {
     let right = RightSet::only(Right::Read);
     let subject_key = [9; 32];
     let reader = |key_digest| {
-        let identities = TenantSelectors::provision(
-            TenantSelector::CapabilityKey { cell: cell.clone(), key_digest }, None,
+        let identities = DatabaseAudience::provision(
+            PrincipalIdentity::CapabilityKey { cell: cell.clone(), key_digest }, None,
         ).unwrap();
         AttachmentAccess::Restricted { realm: cell.clone(), identities, ceilings: Default::default() }
     };

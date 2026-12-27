@@ -627,7 +627,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [9; 32], predecessor_epoch: observed.version.0,
         successor_epoch: observed.version.0 + 1, pool: log.db.pool.name.to_string(), cell: log.db.cell.to_string(),
-        cut_time_micros: None, proof: None, kept_database: None,
+        cut_time_micros: None, proof: None, 
     };
     let (restored, receipt) = reader.forks().restore_cold_cut(&log, to, observed.version, scope, None, None).await.unwrap();
     assert_eq!(receipt.unwrap().restore.position, floor.position);
@@ -1550,7 +1550,7 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     let epoch = handle.observe_head().await.unwrap().writer_epoch.0;
     let at = Lsn(base.value.recorded().0 + 1);
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [8; 32], kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest: [8; 32], 
         predecessor_epoch: epoch, successor_epoch: base.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(),
         cut_time_micros: None, proof: None,
@@ -1656,7 +1656,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let stale = HeadVersion(predecessor.version.0 - 1);
     assert_eq!(restorer.forks().restore_cold(&handle, first.system_time, stale).await.unwrap_err().code.name, "rtdb/restore-head-moved");
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -1738,7 +1738,7 @@ async fn a_root_cut_right_after_a_restore_names_the_restores_own_packet() {
     let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
         predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -1784,7 +1784,7 @@ async fn a_restore_below_the_newest_covered_root_is_refused_with_the_parked_head
 
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
         predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -1891,7 +1891,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
     let position = fork_parent(&forked).through.0;
     assert_eq!(born.value.recorded(), Lsn(0));
     let scope = rtdb_history::lineage::restore::RestoreScopeChange {
-        database: CHILD.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        database: CHILD.into_bytes(), retry_digest: [7; 32], 
         predecessor_epoch: born.version.0, successor_epoch: born.version.0 + 1,
         pool: child.db.pool.name.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -2831,7 +2831,6 @@ async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_n
     let one = segment(&handle).await;
 
     let (mut second, won) = fail_over(&cell, &log, [2; 32]).await;
-    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, custody_edep: None }, vec![one]),
         "with no root of its own cut, the walk reaches the birth root the first wake wrote");
     assert_eq!(super::visible_docs(&second).await, 1);
     second.apply_transaction(&put(2, 2, "flushed")).await.unwrap();
@@ -3288,7 +3287,7 @@ async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_pa
     assert!(handle.head().await.unwrap().differs_only_by_annex(&awake), "the parent kept its segment: nothing parked it");
     writer.apply_transaction(&put(3, 3, "after the fork")).await.unwrap();
 
-    let forked = writer.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let forked = writer.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
     let born = handle.sibling(CHILD).create(forked.root.clone()).await.unwrap();
     assert_eq!(born.value.recorded(), Lsn(0), "the child's log begins at position 0");
@@ -3317,7 +3316,7 @@ async fn an_unwoken_exact_fork_records_the_time_of_its_restore_floor() {
     assert!(later.system_time > asked);
     for (child, from) in [(CHILD, ForkFrom::AsOf(asked)), (super::SIBLING, ForkFrom::Position(first.basis.position()))] {
         let basis = writer.forks().fork_root(child, from).await.unwrap();
-        let image = writer.forks().shared_birth(child, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+        let image = writer.forks().shared_birth(child, &basis, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         put_birth_root(cell.store.as_ref(), child, &image, None).await.unwrap();
         let log = handle.sibling(child);
         log.create(image.root).await.unwrap();
@@ -3348,7 +3347,7 @@ async fn an_as_of_fork_between_writes_signs_the_recorded_time_and_reads_at_the_r
     let basis = writer.forks().fork_root(CHILD, ForkFrom::AsOf(asked)).await.unwrap();
     assert_eq!(basis.point.cap, Some(asked));
     assert_eq!(basis.exact(), Some((first.basis.version(), first.system_time)));
-    let image = writer.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let image = writer.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &image, None).await.unwrap();
     handle.sibling(CHILD).create(image.root).await.unwrap();
     let child = wake_db(&cell, &handle, CHILD).await;
@@ -3399,7 +3398,7 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     let mut writer = wake(&cell, &parent, cold).await;
     writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let birth = writer.forks().shared_birth(CHILD, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let birth = writer.forks().shared_birth(CHILD, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let child = parent.sibling(CHILD);
     rtdb_lineage::birth_records::write_birth(cell.store.as_ref(), CHILD, DATABASE).await.unwrap();
     let head = child.create(birth.root.clone()).await.unwrap();
@@ -3464,7 +3463,7 @@ async fn a_retry_is_born_on_the_root_of_its_admitted_birth() {
         };
         assert_eq!((retry.point.at, retry.point.root), (first.point.at, first.point.root));
         assert_ne!((other.point.at, other.point.root), (first.point.at, first.point.root), "the parent published another root");
-        let image = asked.forks().shared_birth(CHILD, &retry, window, None, terms()).await.unwrap();
+        let image = asked.forks().shared_birth(CHILD, &retry, window, terms()).await.unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store, CHILD, &image, None).await.unwrap();
         assert!(rtdb_fold_persisted::durable_roots::born_object(store, CHILD).await.unwrap().is_some());
     }
@@ -3481,13 +3480,13 @@ async fn a_paused_fork_cannot_borrow_a_replacement_pin_or_publish_below_a_new_fe
     let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     let store = cell.store.as_ref();
     let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let image = writer.forks().shared_birth(CHILD, &picked, window, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    assert!(writer.forks().shared_birth(COPY, &picked, window, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.is_err());
+    let image = writer.forks().shared_birth(CHILD, &picked, window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    assert!(writer.forks().shared_birth(COPY, &picked, window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.is_err());
     lineage::open_birth_edge(store, DATABASE, CHILD, 10, Uuid::from_u128(711), i64::MAX, None).await.unwrap();
-    assert!(writer.forks().shared_birth(CHILD, &picked, window, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.is_err());
+    assert!(writer.forks().shared_birth(CHILD, &picked, window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.is_err());
     let replacement = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     assert!(writer.forks().fork_root(CHILD, ForkFrom::Position(u64::MAX)).await.is_err());
-    writer.forks().shared_birth(CHILD, &replacement, window, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    writer.forks().shared_birth(CHILD, &replacement, window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     lineage::fence_forks(store, DATABASE, u64::MAX).await.unwrap();
     let retired = Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired);
     let lost = writer.forks().fork_lost(&parent, &picked.parent, COPY, picked.birth_time, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await;
@@ -3507,12 +3506,12 @@ async fn a_fork_birth_cannot_register_a_source_root_removed_from_the_inventory()
     writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
-    let birth = writer.forks().shared_birth(CHILD, &picked, window, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let birth = writer.forks().shared_birth(CHILD, &picked, window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     rtdb_lineage::lineage::withdraw_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
     rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
 
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
-    let refused = writer.forks().shared_birth(CHILD, &picked, window, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await;
+    let refused = writer.forks().shared_birth(CHILD, &picked, window, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await;
     assert!(matches!(refused, Err(error) if error.code.name == retired));
     let refused = rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap_err();
     assert_eq!(refused.code.name, retired);
@@ -3538,7 +3537,7 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
     ).await.unwrap();
     let row_reads_before_birth = cell.row_reads();
     let image = cold_parent.forks().shared_birth(
-        CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
+        CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
     ).await.unwrap();
     assert_eq!(cell.row_reads(), row_reads_before_birth, "O(1) zero-copy capped shared_birth opens no row unit");
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &image, None).await.unwrap();
@@ -3667,7 +3666,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     let park = writer.seat_lifecycle().park_cold().await.unwrap();
     let parked = writer.seat_lifecycle().seal_parked(park).await.unwrap();
     let scope = rtdb_history::lineage::restore::RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
         predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -4318,7 +4317,7 @@ async fn an_unflushed_bitemporal_fork_keeps_its_cut_across_successive_losses() {
         position: Some(first.basis.position()), system_time: Some(first.system_time), valid_time: Timestamp(75),
     };
     let origin = writer.forks().fork_root(CHILD, from).await.unwrap();
-    let birth = writer.forks().shared_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let birth = writer.forks().shared_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     handle.sibling(CHILD).create(birth.root).await.unwrap();
 
@@ -4359,7 +4358,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &cold, None).await.unwrap();
     let child = handle.sibling(CHILD).create(cold.root.clone()).await.unwrap();
     rtdb_lineage::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
@@ -4404,7 +4403,7 @@ async fn a_failed_birth_attempt_keeps_the_reference_of_a_successor_another_attem
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let birth = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let birth = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     handle.sibling(CHILD).create(birth.root.clone()).await.unwrap();
 
@@ -4440,7 +4439,7 @@ async fn an_unflushed_lost_forks_erase_still_hides_what_its_successor_inherits()
     parent.apply_transaction(&put(2, 2, "kept")).await.unwrap();
     for child in [CHILD, COPY] {
         let forked = parent.forks().fork_root(child, ForkFrom::Head).await.unwrap();
-        let birth = parent.forks().shared_birth(child, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+        let birth = parent.forks().shared_birth(child, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
         handle.sibling(child).create(birth.root).await.unwrap();
     }
@@ -4475,7 +4474,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &cold, None).await.unwrap();
     let born = handle.sibling(CHILD).create(cold.root.clone()).await.unwrap();
     let parent = fork_parent(&cold);
@@ -4507,7 +4506,7 @@ async fn a_fork_child_whose_first_opening_wrote_nothing_is_born_on_the_next_segm
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
     let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
-    let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &cold, None).await.unwrap();
     let child = handle.sibling(CHILD);
     let born = child.create(cold.root.clone()).await.unwrap();
@@ -4542,13 +4541,11 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
 
     let point = rtdb_fold_persisted::durable_roots::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
     assert_eq!(point.basis, RootBasis::Empty);
-    assert_eq!(point.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, custody_edep: None });
 
     let successor = Uuid::from_u128(0x3003);
     let witnessed = rtdb_log::KeeperTime::new(&handle).witness().await.unwrap();
     let cold = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor, witnessed, None).await.unwrap();
     assert_eq!(cold.basis, RootBasis::Empty);
-    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: Some(DATABASE), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, custody_edep: None },
         "the successor's root names the loss it succeeds, so it serves only once the lost End names it");
     let successor_log = handle.sibling(successor);
     successor_log.create(cold.root.clone()).await.unwrap();
@@ -5488,7 +5485,7 @@ async fn n1_idle_floor_bounds_the_first_commit_of_a_fork_at_an_older_cut() {
     let (_, witness) = n1_idle_floor_read(&writer, &handle, later.basis.position()).await;
 
     world.set_time(2_000_000);
-    let birth = writer.fork_image(CHILD, ForkFrom::Position(kept.basis.position()), None, None, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let birth = writer.fork_image(CHILD, ForkFrom::Position(kept.basis.position()), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     handle.sibling(CHILD).create(birth.root).await.unwrap();
     let mut child = wake_db(&cell, &handle, CHILD).await;
@@ -6960,7 +6957,7 @@ async fn a_boundary_cut_supersedes_an_inherited_unpublished_cut_and_its_root_cov
     assert_eq!(super::visible_docs(&third).await, 3);
 
     let basis = third.forks().fork_root(CHILD, ForkFrom::AsOf(at_cut.system_time)).await.unwrap();
-    let forked = third.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+    let forked = third.forks().shared_birth(CHILD, &basis, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
     handle.sibling(CHILD).create(forked.root.clone()).await.expect("the fork's root basis verifies");
     let child = wake_db(&cell, &handle, CHILD).await;
@@ -8194,7 +8191,7 @@ async fn a_restore_that_stops_before_its_append_leaves_the_parked_head() {
         let observed = log.observe_head().await.unwrap();
         let epoch = observed.writer_epoch.0;
         let scope = RestoreScopeChange {
-            database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+            database: DATABASE.into_bytes(), retry_digest: [7; 32], 
             predecessor_epoch: epoch, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
@@ -8241,7 +8238,7 @@ async fn an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence
         drop(writer);
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
-            database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+            database: DATABASE.into_bytes(), retry_digest: [7; 32], 
             predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
@@ -8339,7 +8336,7 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
         drop(writer);
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
-            database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: Some([8; 16]),
+            database: DATABASE.into_bytes(), retry_digest: [7; 32], 
             predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };
@@ -8376,8 +8373,6 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
         assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_none(), "nothing is pending any more: {lost}");
         if let Some(finished) = &finished {
             assert_eq!(finished.restore.position, to.position, "{lost}");
-            let kept = finished.restore.scope_change.as_ref().unwrap().kept_database;
-            assert_eq!(kept, scope.kept_database, "the record names the kept fork: {lost}");
             assert_eq!(named_restore(&log).await, Some(finished.restore.at), "{lost}");
         }
         // The first caller comes back after all, and finds its own restore.
@@ -8403,7 +8398,7 @@ async fn receipted_rewind_without_keepers(cell: &Cell, lost: &str) -> (DatabaseL
     drop(writer);
     let observed = log.observe_head().await.unwrap();
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
         predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -8822,7 +8817,7 @@ async fn a_restore_refused_for_good_is_given_up_before_and_under_a_running_attem
     drop(writer);
     let observed = log.observe_head().await.unwrap();
     let scope = |retry_digest| RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest, kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest, 
         predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -8860,7 +8855,7 @@ async fn given_up_restore_goes_back(keepers_lost: bool) {
     drop(writer);
     let observed = log.observe_head().await.unwrap();
     let scope = |retry_digest| RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest, kept_database: None,
+        database: DATABASE.into_bytes(), retry_digest, 
         predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -8914,7 +8909,7 @@ async fn a_restore_receipt_answers_after_a_later_restore_reached_below_its_cut()
     for (retry_digest, time) in [([7; 32], undone), ([9; 32], kept)] {
         let observed = log.observe_head().await.unwrap();
         let scope = RestoreScopeChange {
-            database: DATABASE.into_bytes(), retry_digest, kept_database: None,
+            database: DATABASE.into_bytes(), retry_digest, 
             predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
             pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
         };

@@ -33,18 +33,13 @@ pub const RECOVERY_IMAGE_NOT_COVERED_TOTAL: &str = "rtdb_recovery_image_not_cove
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod image_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod image_w42_step;
-
-pub use image_w42_step::ImageLineage;
-
 use std::{collections::BTreeMap, num::NonZeroU64};
 
 use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::Signer;
 use rtdb_domain::{
     names::CellName,
-    tenant::{AccountIncarnation, ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors},
+    tenant::{AccountIncarnation, KeyGrant, KeyGrants, ExtendedRights, PrincipalIdentity, DatabaseAudience},
 };
 use rtdb_value::{
     coord::{Cut, Lsn, TimedCut},
@@ -119,7 +114,7 @@ pub enum ImageAccess {
     Closed,
     Hidden,
     Open,
-    Restricted { identities: TenantSelectors, ceilings: ExplicitCeilings },
+    Restricted { identities: DatabaseAudience, ceilings: KeyGrants },
 }
 
 /// The immutable birth facts of the source database, named in the realm of the Cell that served it.
@@ -128,7 +123,6 @@ pub enum ImageAccess {
 pub struct ImageBirth {
     pub custody: rtdb_history::disposal::Custody,
     pub realm: CellName,
-    pub lineage_policy: ImageLineage,
     pub access: ImageAccess,
     /// What the source's birth states. The replacement's birth repeats it.
     pub statement: BirthStatement,
@@ -138,7 +132,7 @@ pub struct ImageBirth {
 
 impl ImageBirth {
     /// The same facts as the replacement Cell `to` names them: every stable assigned key keeps its audience membership
-    /// and its exact ceiling ([`TenantSelectors::rebased`]). An audience that admitted no one is closed there.
+    /// and its exact ceiling ([`DatabaseAudience::rebased`]). An audience that admitted no one is closed there.
     pub fn rebased(&self, to: &CellName) -> Result<Self> {
         let access = match &self.access {
             ImageAccess::Restricted { identities, ceilings } => {
@@ -153,7 +147,7 @@ impl ImageBirth {
             }
             other => other.clone(),
         };
-        Ok(Self { realm: to.clone(), lineage_policy: self.lineage_policy, custody: self.custody, access, statement: self.statement, audience_seed: self.audience_seed })
+        Ok(Self { realm: to.clone(), custody: self.custody, access, statement: self.statement, audience_seed: self.audience_seed })
     }
 
     /// What the birth of a replacement in the Cell `to` signs: the source's statement, and the digest of the source's
@@ -349,8 +343,7 @@ const SELECTOR_OIDC: u8 = 1;
 const SELECTOR_KEY: u8 = 2;
 
 fn write_birth(out: &mut Writer, birth: &ImageBirth) {
-    let lineage_policy = image_w42_step::lineage_tag(birth.lineage_policy);
-    out.array(6).str(birth.realm.as_str()).u8(lineage_policy).bool(birth.custody == rtdb_history::disposal::Custody::Managed)
+    out.array(5).str(birth.realm.as_str()).bool(birth.custody == rtdb_history::disposal::Custody::Managed)
         .bytes(&birth.statement.bytes()).bytes(&birth.audience_seed.bytes());
     match &birth.access {
         ImageAccess::Closed => { out.array(1).u8(ACCESS_CLOSED); }
@@ -371,25 +364,24 @@ fn write_birth(out: &mut Writer, birth: &ImageBirth) {
     }
 }
 
-fn write_selector(out: &mut Writer, selector: &TenantSelector) {
+fn write_selector(out: &mut Writer, selector: &PrincipalIdentity) {
     match selector {
-        TenantSelector::Local { realm, subject, incarnation } =>
+        PrincipalIdentity::Local { realm, subject, incarnation } =>
             out.array(4).u8(SELECTOR_LOCAL).str(realm.as_str()).str(subject).bytes(incarnation.as_bytes()),
-        TenantSelector::Oidc { issuer, subject } => out.array(3).u8(SELECTOR_OIDC).str(issuer).str(subject),
-        TenantSelector::CapabilityKey { cell, key_digest } =>
+        PrincipalIdentity::Oidc { issuer, subject } => out.array(3).u8(SELECTOR_OIDC).str(issuer).str(subject),
+        PrincipalIdentity::CapabilityKey { cell, key_digest } =>
             out.array(3).u8(SELECTOR_KEY).str(cell.as_str()).bytes(key_digest),
     };
 }
 
 fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
-    array(input, 6)?;
+    array(input, 5)?;
     let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
-    let lineage_policy = image_w42_step::lineage_from_tag(input.u8()?)?;
     let custody = if input.bool()? { rtdb_history::disposal::Custody::Managed } else { rtdb_history::disposal::Custody::Standalone };
     let statement = BirthStatement::from_slice(input.bytes()?)?;
     let audience_seed = AudienceSeed::new(input.bytes()?.try_into().ok()?);
     let access = read_access(input)?;
-    Some(ImageBirth { realm, lineage_policy, custody, access, statement, audience_seed })
+    Some(ImageBirth { realm, custody, access, statement, audience_seed })
 }
 
 fn read_access(input: &mut Reader<'_>) -> Option<ImageAccess> {
@@ -408,27 +400,27 @@ fn read_restricted(input: &mut Reader<'_>) -> Option<ImageAccess> {
     let ceilings = list(input, |input| {
         array(input, 3)?;
         let identity = read_selector(input)?;
-        Some(ExplicitCeiling { identity, rights: ExtendedRights { erase: input.bool()?, export: input.bool()? } })
+        Some(KeyGrant { identity, rights: ExtendedRights { erase: input.bool()?, export: input.bool()? } })
     })?;
     // Canonical: both lists strictly in the order their sets keep.
     if !image_step::ordered_audience(selectors.is_sorted_by(|a, b| a < b), ceilings.is_sorted_by(|a, b| a < b)) {
         return None;
     }
     Some(ImageAccess::Restricted {
-        identities: TenantSelectors::try_from(selectors.into_iter().collect::<std::collections::BTreeSet<_>>()).ok()?,
-        ceilings: ExplicitCeilings::try_from(ceilings).ok()?,
+        identities: DatabaseAudience::try_from(selectors.into_iter().collect::<std::collections::BTreeSet<_>>()).ok()?,
+        ceilings: KeyGrants::try_from(ceilings).ok()?,
     })
 }
 
-fn read_selector(input: &mut Reader<'_>) -> Option<TenantSelector> {
+fn read_selector(input: &mut Reader<'_>) -> Option<PrincipalIdentity> {
     let fields = input.array()?;
     Some(match (input.u8()?, fields) {
-        (SELECTOR_LOCAL, 4) => TenantSelector::Local {
+        (SELECTOR_LOCAL, 4) => PrincipalIdentity::Local {
             realm: CellName::try_from(input.str()?.to_owned()).ok()?, subject: input.str()?.to_owned(),
             incarnation: AccountIncarnation::from_bytes(fixed(input)?),
         },
-        (SELECTOR_OIDC, 3) => TenantSelector::Oidc { issuer: input.str()?.to_owned(), subject: input.str()?.to_owned() },
-        (SELECTOR_KEY, 3) => TenantSelector::CapabilityKey {
+        (SELECTOR_OIDC, 3) => PrincipalIdentity::Oidc { issuer: input.str()?.to_owned(), subject: input.str()?.to_owned() },
+        (SELECTOR_KEY, 3) => PrincipalIdentity::CapabilityKey {
             cell: CellName::try_from(input.str()?.to_owned()).ok()?, key_digest: fixed(input)?,
         },
         _ => return None,

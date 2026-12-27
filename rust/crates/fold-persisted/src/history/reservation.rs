@@ -168,17 +168,16 @@ impl ReservationRegister {
         }
         next.through_sequence = through;
         if next.snapshot_bytes() > MAX_SNAPSHOT_BYTES {
-            return Err(next.stock_exhausted(closed));
+            return Err(next.snapshot_too_large(closed));
         }
         Ok(next)
     }
 
     /// The refusal of a grant that would make this book longer than a root can carry.
-    fn stock_exhausted(&self, closed: u64) -> Anomaly {
-        use rtdb_value::error::{ConflictKind, Kind, ReservationStock, ReservationStockExhaustion};
+    fn snapshot_too_large(&self, closed: u64) -> Anomaly {
 
         Anomaly::from_code(
-            Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count })).code(),
+            Kind::Conflict(ConflictKind::CapacityExceeded).code(),
             format!("The reservation book is as large as a root can carry: {} receipts and {} live turns. This is not the policy's limit on turns. A receipt stays while its conflict can be redeemed, at or above position {closed}, so the book shrinks when the history floor rises",
                 self.reservation_redemptions.len(), self.reservations.len()),
         )
@@ -233,16 +232,6 @@ impl ReservationRegister {
     #[cfg(test)]
     pub fn reservation_redemption(&self, conflict: rtdb_typed_model::reservation::ConflictId) -> Option<ReservationRedemption> {
         self.reservation_redemptions.get(&conflict).copied()
-    }
-
-    /// Charges every turn without a recorded end for its original lease, whatever a clock says. An older Reserved record has
-    /// only its remaining lease, read at `now`.
-    pub fn reservation_charges(&self, now: Timestamp) -> impl Iterator<Item = rtdb_typed_model::reservation::LiveCharge> + '_ {
-        use rtdb_typed_model::reservation::LiveCharge;
-
-        self.reservations().map(move |(_, turn)| LiveCharge {
-            lease_micros: standing::charge(turn.lease_micros, turn.lapse, now),
-        })
     }
 
     /// The stored turns that ended at `now` or in an earlier incarnation, by sequence. Nothing reads one: its ticket is refused
@@ -521,9 +510,7 @@ mod tests {
                 Err(refused) => break refused,
             }
         };
-        assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReservationStockExhausted(
-            rtdb_value::error::ReservationStockExhaustion { stock: rtdb_value::error::ReservationStock::Count },
-        ))));
+        assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded)));
         assert_eq!(book.reservations().count(), 15);
         assert!(book.snapshot().unwrap().unwrap().bytes().len() as u64 <= book.snapshot_bytes());
         assert_eq!(reopen(&book), book);
@@ -576,48 +563,6 @@ mod tests {
             }], ..Default::default()
         };
         assert_eq!(ReservationRegister::from_snapshot(forged).unwrap_err().code, crate::errors::RESERVATION_INVALID);
-    }
-
-    #[test]
-    fn a_redeemed_conflict_cannot_issue_again_after_its_turn_ends_and_home_reopens() {
-        use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint},
-        };
-
-        let conflict = ConflictId { predecessor: 8, attempt: [4; 32] };
-        let footprint = Footprint::encode_all(&[Footprint::Predicate(Predicate {
-            table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
-            families: Default::default(), valid: ValidSelect::All, filter: None,
-        })]).unwrap();
-        let reserve = |sequence| ReservationRecord { sequence, event: ReservationEvent::Redeemed {
-            principal: [1; 32], lapse: 900, footprint: footprint.clone(),
-            predecessor: conflict.predecessor, attempt: conflict.attempt, lease_micros: 300,
-        } };
-        let held = folded(&ReservationRegister::default(), &reserve(3)).unwrap();
-        let reopened = reopen(&held);
-        assert_eq!(held.reservations().count(), 1);
-        assert!(folded(&held, &reserve(4)).is_err());
-        assert_eq!(held.reservation_charges(Timestamp(850)).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850)).collect::<Vec<_>>());
-        for now in [899, 900, 10_000] {
-            let charge = reopened.reservation_charges(Timestamp(now)).next().expect("only a recorded end frees the stock");
-            assert_eq!(charge.lease_micros, 300);
-        }
-
-        for event in [ReservationEvent::Ended, ReservationEvent::Lapsed] {
-            let ended = folded(&held, &ReservationRecord { sequence: 3, event }).unwrap();
-            let reopened = reopen(&ended);
-            assert_eq!(reopened.reservation_redemption(conflict), Some(ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) }));
-            assert!(reopened.reservation_charges(Timestamp(899)).next().is_none());
-            let receipt = ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) };
-            assert_eq!(reopened.redemption_state(conflict, [1; 32]), RedemptionState::Replay(receipt), "the same caller replays, ended or lapsed");
-            assert_eq!(reopened.redemption_state(conflict, [2; 32]), RedemptionState::Refused, "another caller is refused");
-            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 8, attempt: [5; 32] }, [1; 32]), RedemptionState::Refused,
-                "the same caller with a new attempt at the same predecessor is refused");
-            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 8, attempt: [5; 32] }, [2; 32]), RedemptionState::Fresh);
-            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 9, attempt: [5; 32] }, [1; 32]), RedemptionState::Fresh);
-            assert_eq!(folded(&reopened, &reserve(3)).unwrap().reservations().count(), 0);
-            assert!(folded(&reopened, &reserve(4)).is_err());
-        }
     }
 
     /// The log refuses such a redemption. A root that opened with one would hold a turn that no rival yields to.

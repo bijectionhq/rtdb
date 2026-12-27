@@ -17,7 +17,7 @@ use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim};
 use crate::lifecycle::region_recovery::import_end_step::{Stands, Watch, watch};
 use rtdb_cell_registers::name::DatabaseName;
-use rtdb_cell_registers::records::{DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
+use rtdb_cell_registers::records::{DropRecord, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_registers::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
@@ -146,7 +146,6 @@ fn terminal_unsettled(db: Db) -> Anomaly {
 fn terminal_outcome(db: Db, end_version: u64, decision: &TerminalDecision) -> Result<(u64, LifecycleOutcome)> {
     let tag = match decision {
         TerminalDecision::Sealed { .. } => terminal_step::TerminalDecisionTag::Sealed,
-        TerminalDecision::Split { .. } => terminal_step::TerminalDecisionTag::Split,
         TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => terminal_step::TerminalDecisionTag::DroppedOrLost,
     };
     match (terminal_step::terminal_outcome_kind(tag), decision) {
@@ -158,33 +157,17 @@ fn terminal_outcome(db: Db, end_version: u64, decision: &TerminalDecision) -> Re
                 end_version,
             }))
         }
-        (terminal_step::TerminalOutcomeKind::Split, TerminalDecision::Split { children, end_position, .. }) => {
-            Ok((*end_position, LifecycleOutcome::TerminalSplit {
-                database: db,
-                children: children.iter().map(|(id, digest)| (Db(*id), *digest)).collect(),
-                end_position: *end_position,
-                end_version,
-            }))
-        }
         _ => Err(over(db, decision)),
     }
 }
 
 /// The decision that `evidence` asks for, over a head that recorded `end_position`.
 fn asked_decision(evidence: &TerminalSealEvidenceRecord, evidence_digest: [u8; 32], end_position: u64) -> TerminalDecision {
-    if terminal_step::asked_decision_is_split(evidence.is_split()) {
-        TerminalDecision::Split {
-            children: evidence.split_children.iter().map(|(child, digest)| (child.0, *digest)).collect(),
-            end_position,
-            evidence_digest,
-        }
-    } else {
-        TerminalDecision::Sealed {
-            successor: evidence.successor,
-            capture_digest: evidence.capture_digest,
-            end_position,
-            evidence_digest,
-        }
+    TerminalDecision::Sealed {
+        successor: evidence.successor,
+        capture_digest: evidence.capture_digest,
+        end_position,
+        evidence_digest,
     }
 }
 
@@ -377,13 +360,6 @@ impl LifecycleActs {
             DropBasis::Unbound => DropProof::Unbound {
                 managed: self.records.named(&self.cell, db).await?.map(|birth| birth.value.custody == Custody::Managed),
             },
-            DropBasis::Family { root, statement } => {
-                statement.require_dropped(*root)?;
-                let custody = self.records.custody(&self.cell, db).await?;
-                if custody.admits(Operation::Drop, statement.evidence()) { return Ok(()); }
-                return Err(Anomaly::from_code(rtdb_cell_registers::errors::DROP_STATEMENT,
-                    format!("{db} requires its custodian's statement, and the drop of {root} carries none that covers it")));
-            }
             DropBasis::Ordered(statement) => {
                 statement.require_dropped(db)?;
                 let custody = self.records.custody(&self.cell, db).await?;
@@ -428,7 +404,6 @@ impl LifecycleActs {
         if let Standing::Ended(decision) = &current {
             return self.finish_terminal_winner(db, version, decision, evidence_digest).await;
         }
-        evidence.validate_split()?;
         let mut decision = asked_decision(&evidence, evidence_digest, lsn);
         self.retain_completed_resume(db, &current).await?;
         require_terminal_standing(&current, &decision, &self.pool, &self.cell)?;
@@ -527,7 +502,7 @@ impl LifecycleActs {
 
     async fn finish_terminal_winner(&self, db: Db, version: u64, decision: &TerminalDecision, requested_digest: [u8; 32]) -> Result<LifecycleOutcome> {
         let (is_sealed_or_split, digest_eq) = match decision {
-            TerminalDecision::Sealed { evidence_digest, .. } | TerminalDecision::Split { evidence_digest, .. } => {
+            TerminalDecision::Sealed { evidence_digest, .. } => {
                 (true, *evidence_digest == requested_digest)
             }
             TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => (false, true),
@@ -981,118 +956,6 @@ impl LifecycleActs {
         }
     }
 
-    /// The fork timer is armed before Named exists. Serialize expiry with Attach and
-    /// Discard in the reservation pool even if preparation stopped before writing Named.
-    /// An attach that holds its name no longer expires. Every control process finishes one that its client left, from what
-    /// the claim records (`ControlPlane::recover_attaches`), so this timer has nothing more to wait for.
-    /// It answers whether it ended the fork ([`expire_run`]).
-    pub async fn expire_fork(&self, db: Db) -> Result<bool> {
-        let port = |act| async move {
-            Ok::<_, Infallible>(self.expiry_act(db, act).await.unwrap_or_else(expire_run::Told::Failed))
-        };
-        let Ok(end) = drive(expire_run::begin(), port).await;
-        end.map_err(|why| match why {
-            expire_run::Unfinished::Failed(error) => error,
-            expire_run::Unfinished::Unsettled => terminal_unsettled(db),
-        })
-    }
-
-    async fn expiry_act(
-        &self, db: Db, act: expire_run::Act<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget)>,
-    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget), Anomaly>> {
-        use expire_run::{Act, Found, Told};
-        Ok(match act {
-            Act::Take => self.write_expiry(db, None).await?,
-            Act::TakeFrom(claim) => self.write_expiry(db, Some(&claim)).await?,
-            Act::Look => Told::Found(self.records.fork_disposition(&self.pool, db).await?.map_or(Found::Missing, Self::found_disposition)),
-            Act::End => {
-                let end = self.end_unbound(db).await?;
-                Self::told_timer(db, end == UnboundEnd::Ended, end == UnboundEnd::Held)?
-            }
-            Act::EndUnplaced => {
-                let tenancy = self.residency.tenancy(db);
-                let _turn = tenancy.lock_turn().await;
-                Self::told_timer(db, self.end_unplaceable_fork_locked(db, &tenancy).await?, false)?
-            }
-            Act::Discard((order, target)) => {
-                self.discard_fork(db, order, target).await?;
-                Told::Ended
-            }
-        })
-    }
-
-    fn found_disposition(
-        prior: Tagged<ForkDisposition>,
-    ) -> expire_run::Found<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget)> {
-        use expire_run::Found;
-        match &prior.value {
-            ForkDisposition::Claimed { .. } => Found::Claimed(prior),
-            ForkDisposition::Attaching { .. } => Found::Attaching,
-            ForkDisposition::Expired => Found::Expired,
-            ForkDisposition::Discarding { order, target } => Found::Discarding((*order, target.clone())),
-            ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. } | ForkDisposition::Discarded { .. } => Found::Over,
-        }
-    }
-
-    /// What the timer of the fork `db` tells of its try to end it. Where an import holds the id, the timer stays, and ends the
-    /// record of the fork once the import gave way.
-    fn told_timer(
-        db: Db, ended: bool, held: bool,
-    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget), Anomaly>> {
-        use terminal_w29_step::TimerEnd;
-        match terminal_w29_step::timer_end(ended, held) {
-            TimerEnd::Ended => Ok(expire_run::Told::Ended),
-            TimerEnd::Stays => Err(Anomaly::from_code(
-                rtdb_cell_registers::errors::LIFECYCLE_CONFLICT, format!("An import from a lost region holds {db}; retry"),
-            )),
-            TimerEnd::Left => Ok(expire_run::Told::Left),
-        }
-    }
-
-    async fn write_expiry(
-        &self, db: Db, over: Option<&Tagged<ForkDisposition>>,
-    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget), Anomaly>> {
-        Ok(match self.records.put_fork_disposition(&self.pool, db, over, &ForkDisposition::Expired).await? {
-            CasOutcome::Applied(_) => expire_run::Told::Taken,
-            CasOutcome::Conflict => expire_run::Told::Moved,
-        })
-    }
-
-    async fn is_unplaceable_quarantined_fork(&self, db: Db, standing: &Standing) -> Result<bool> {
-        let quarantined = standing.is_quarantined();
-        let placed_elsewhere = quarantined
-            && self.records.birth_pool(&self.cell, db).await?.is_some_and(|placed| placed != self.pool);
-        let routed = placed_elsewhere && self.records.read_route(&self.cell, db).await?.is_some();
-        Ok(crate::lifecycle::succession::ends_unplaced(quarantined, placed_elsewhere, routed))
-    }
-
-    /// Ends a quarantined fork whose attach chose another pool before the fork left this one, and answers whether it has
-    /// ended. No Move takes a marked head and no route names the fork, so its attach can never publish it and no
-    /// operator can reach its mark. Its owner forks again: the parent holds everything the fork held. The equivocation
-    /// evidence stays, under the id of the fork.
-    pub(super) async fn end_unplaceable_fork_locked(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
-        let view = match self.heads.head_view(db).await {
-            Ok(Some(view)) => view,
-            Ok(None) => return Ok(false),
-            Err(error) if left_this_pool(&error) => return Ok(false),
-            Err(error) => return Err(error),
-        };
-        if let Standing::Ended(decision) = &view.standing {
-            self.finish_unbound_drop_locked(db, &view, decision).await?;
-            return Ok(true);
-        }
-        if !self.is_unplaceable_quarantined_fork(db, &view.standing).await? {
-            return Ok(false);
-        }
-        // The evidence record outlives the fork, but no name leads to it once the fork has ended.
-        if let Standing::Live { quarantine: Some(mark), .. } = &view.standing {
-            tracing::error!(target: "rtdb::incident", %db, evidence = %rtdb_value::ordered_hex::hex_bytes(&mark.evidence_digest),
-                "A fork that a writer equivocation marked before its publication ends by itself; its evidence stays under this digest");
-        }
-        self.drop_unbound_locked(db, tenancy, view).await?;
-        Ok(true)
-    }
-
     fn map_unbound_end(
         db: Db, end: std::result::Result<unbound_run::End<AwaitingCaller>, unbound_run::Unfinished<Anomaly>>,
     ) -> Result<UnboundEnd> {
@@ -1124,8 +987,8 @@ impl LifecycleActs {
     }
 
     async fn unbound_act(
-        &self, db: Db, tenancy: &Tenancy, act: unbound_run::Act<NamedRecord, (ForkDiscard, ForkDiscardTarget), AwaitingCaller, super::HeadView>,
-    ) -> Result<unbound_run::Told<NamedRecord, (ForkDiscard, ForkDiscardTarget), AwaitingCaller, super::HeadView, Anomaly>> {
+        &self, db: Db, tenancy: &Tenancy, act: unbound_run::Act<NamedRecord, AwaitingCaller, super::HeadView>,
+    ) -> Result<unbound_run::Told<NamedRecord, AwaitingCaller, super::HeadView, Anomaly>> {
         use unbound_run::{Act, Found, Told};
         Ok(match act {
             Act::Record => Told::Recorded(self.unbound_owner(db).await?),
@@ -1133,10 +996,6 @@ impl LifecycleActs {
             Act::Publish(named) => {
                 self.publish_standing(db, named.name.as_deref()).await?;
                 Told::Published
-            }
-            Act::Discard((order, target)) => {
-                self.discard_under_turn(db, order, &target).await?;
-                Told::Discarded
             }
             Act::Arm => {
                 self.heads.arm_unborn_disposal(db).await?;
@@ -1162,7 +1021,7 @@ impl LifecycleActs {
             }),
             // The expiry of a fork is itself a record, and its caller waits for a final answer.
             Act::Began => Told::Began(
-                self.records.fork_disposition(&self.pool, db).await?.is_some() || self.heads.birth_began(db).await?,
+                self.heads.birth_began(db).await?,
             ),
             Act::Fence => match self.fence_unborn(db, &NamedRecord::of_fence()).await? {
                 super::AbandonedUnborn::Retired => Told::Fenced,
@@ -1184,26 +1043,8 @@ impl LifecycleActs {
         })
     }
 
-    fn owner_from_fork_disposition(
-        state: Option<ForkDisposition>, named: NamedRecord,
-    ) -> unbound_run::Owner<NamedRecord, (ForkDiscard, ForkDiscardTarget)> {
-        use unbound_run::Owner;
-        match state {
-            // Without a disposition only the timer of the fork may claim its expiry.
-            None | Some(
-                ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }
-                | ForkDisposition::Ended { .. },
-            ) => Owner::Fork,
-            Some(ForkDisposition::Discarded { fence, .. }) =>
-                Owner::Discarded { unborn: matches!(fence, rtdb_cell_registers::records::ForkDiscardFence::Unborn(_)) },
-            Some(ForkDisposition::Discarding { order, target }) => Owner::Discarding((order, target)),
-            Some(ForkDisposition::Expired) => Owner::Nobody(Some(named)),
-        }
-    }
-
     /// Who has the id of `db`, by its birth record, the name of that record and the disposition of a reserved fork.
-    async fn unbound_owner(&self, db: Db) -> Result<unbound_run::Owner<NamedRecord, (ForkDiscard, ForkDiscardTarget)>> {
-        use terminal_w31_step::Reserved;
+    async fn unbound_owner(&self, db: Db) -> Result<unbound_run::Owner<NamedRecord>> {
         use unbound_run::Owner;
         // The record first: an import that reserves the route after the second read finds it, and gives way.
         let named = self.records.named(&self.cell, db).await?.map(|observed| observed.value);
@@ -1214,13 +1055,7 @@ impl LifecycleActs {
         {
             return Ok(Owner::Named(named));
         }
-        match terminal_w31_step::reserved(named.fork_reservation_pool.as_ref().map(|pool| *pool == self.pool)) {
-            Reserved::Nowhere => return Ok(Owner::Nobody(Some(named))),
-            Reserved::Elsewhere => return Ok(Owner::Elsewhere),
-            Reserved::Here => {}
-        }
-        let state = self.records.fork_disposition(&self.pool, db).await?.map(|state| state.value);
-        Ok(Self::owner_from_fork_disposition(state, named))
+        Ok(Owner::Nobody(Some(named)))
     }
 
     /// Whether a declared loss made `db` the successor of another database, or still can.

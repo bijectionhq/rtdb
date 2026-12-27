@@ -1,7 +1,6 @@
 //! A class owner balances placement through the ordinary, journalled pool move.
 
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
-mod attach_turns;
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves that nothing here overflows.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod balance_rest;
@@ -18,13 +17,12 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::lifecycle::desk::{AttachEnd, move_order::{Judge, Settled}};
+use crate::lifecycle::desk::{move_order::{Judge, Settled}};
 use crate::passes::{Due, Job, Unfinished, run_job, ticks};
 use rtdb_cell_records::records::ControlFamily;
-use rtdb_cell_registers::records::{ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove, undecoded};
+use rtdb_cell_registers::records::{MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove, undecoded};
 use rtdb_cell_registers::records::move_claim::{LeftMove, left_move};
 
-use attach_turns::{AttachTurns, PoolNews, StartScan};
 use balancer_step as step;
 pub(super) use balance_rest::GivenBack;
 use pressure::{JournalWindow, PoolPressure};
@@ -75,15 +73,6 @@ fn failed_for(failing: &mut BTreeMap<Db, i64>, db: Db, now: i64, after: i64) -> 
     let told = step::is_overdue(*since, now, after);
     if told { *since = now; }
     told
-}
-
-/// Where the scan of one pool's fork attaches stands.
-#[derive(Debug, Default)]
-struct AttachScan {
-    after: Option<String>,
-    waiting: Waiting<ForkPublication>,
-    /// When each stopped attach first failed, or was last reported to an operator.
-    failing: BTreeMap<Db, i64>,
 }
 
 /// Balances the cell once at the start and again after each publication of a pool's membership, which comes about once in
@@ -242,7 +231,6 @@ impl ControlPlane {
             tokio::select! {
                 () = self.balance_on_membership() => {}
                 () = self.recover_moves() => {}
-                () = self.recover_attaches() => {}
             }
         };
         tokio::select! {
@@ -269,72 +257,6 @@ impl ControlPlane {
             failing: BTreeMap::new(),
         };
         run_job(recovery, std::future::pending()).await;
-    }
-
-    /// Finishes the fork attaches whose control process or client stopped. A claimed attach can neither expire nor be discarded,
-    /// and a head that it moved takes no End until the source is marked, so without this one stopped client would keep the
-    /// fork's rows and every erase that reaches them. Every control process does this, and the steps are safe side by side.
-    /// Every pool that ever had a node is visited, also one that lost its last: the summary of its membership is never deleted.
-    /// Such a pool can finish no attach, because its node has to let go of the head and take the mark, and the attach reaches
-    /// an operator. The ended ones are forgotten there as anywhere. Each pool is scanned at its own pace, so none waits for the attaches of another.
-    async fn recover_attaches(&self) {
-        let reviews = stream::unfold(ticks(MOVE_RECOVERY_INTERVAL), |mut recovery| async move {
-            recovery.tick().await;
-            let present = self.membership().pool_views().into_iter().map(|(pool, _)| pool).collect();
-            Some((PoolNews::Review(present), recovery))
-        });
-        drive(AttachTurns::<Pool, AttachScan>::new(), reviews, |StartScan { pool, mut scan }: StartScan<Pool, AttachScan>| async move {
-            if let Err(error) = self.recover_pool_attaches(&pool, &mut scan).await {
-                tracing::warn!(pool = pool.as_str(), code = %error.code, "Could not scan for stopped fork attaches");
-            }
-            PoolNews::Scanned { pool, scan }
-        }).await;
-    }
-
-    async fn recover_pool_attaches(&self, pool: &Pool, scan: &mut AttachScan) -> Result<()> {
-        let page = self.desk.records().open_attaches_page(pool, scan.after.as_deref()).await?;
-        let stopped = scan.waiting.observe(page.attaching, page.next.is_none());
-        scan.after = page.next;
-        for child in page.ended { self.forget_ended(pool, child).await; }
-        let mut finished = stream::iter(stopped).map(|(child, _)| async move {
-            let budget = &DispatchBudget::standard(self.dialer.monotonic());
-            (child, self.desk.complete_attach(pool, child, budget).await)
-        }).buffer_unordered(RECOVERED_MOVES);
-        while let Some((child, attach)) = finished.next().await {
-            self.note_attach(pool, scan, child, attach);
-        }
-        let open = &scan.waiting;
-        scan.failing.retain(|child, _| open.finds(child));
-        Ok(())
-    }
-
-    async fn forget_ended(&self, pool: &Pool, child: Db) {
-        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-        if let Err(error) = self.desk.records().forget_ended_attach(self.desk.cell(), pool, child, now).await {
-            tracing::warn!(database = %child, code = %error.code, "Could not forget an ended fork attach yet");
-        }
-    }
-
-    /// Notes how the attempt to finish the attach of `child` ended.
-    fn note_attach(&self, pool: &Pool, scan: &mut AttachScan, child: Db, attach: AfterApply<AttachEnd>) {
-        let code = match attach {
-            Ok(AttachEnd::Published(LifecycleOutcome::Created { .. })) => {
-                tracing::info!(database = %child, "Finished a fork attach that its client left");
-                scan.failing.remove(&child);
-                return;
-            }
-            Ok(AttachEnd::Published(_)) => None,
-            Ok(AttachEnd::Nothing(error)) => Some(error.code),
-            Err(error) => Some(error.into_anomaly().code),
-        };
-        let code = code.as_ref().map_or("not-published", |code| code.name);
-        tracing::warn!(database = %child, code, "Could not finish a stopped fork attach yet");
-        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-        if failed_for(&mut scan.failing, child, now, ATTACH_UNFINISHED_AFTER_MILLIS) {
-            tracing::error!(target: "rtdb::incident", database = %child, pool = pool.as_str(), code,
-                "A fork attach is unfinished for an hour more. The fork is not published, and every erase that reaches it waits. \
-                 A pool without a live node needs one, or its forks stay");
-        }
     }
 
     /// Takes one step for each class, and answers why the step of a class failed.
@@ -491,7 +413,7 @@ impl ControlPlane {
             for unread in &snapshot.unread { self.passes_over(unread.database, pool); }
             for route in snapshot.routes {
                 let wanted = PoolWanted {
-                    class, domain: Some(domain), cover: &PoolCeiling::CellWide, exclude: Some(pool), holds_range: None,
+                    class, domain: Some(domain), cover: &PoolCeiling::CellWide, exclude: Some(pool),
                 };
                 let Some(to) = self.choose_pool(&wanted, route.database).await? else { break };
                 if let Some(work) = self.plan_or_pass_over(route, to).await? {
@@ -599,8 +521,7 @@ impl ControlPlane {
         let records = self.desk.records();
         let cell = self.desk.cell();
         let Some(binding) = records.binding(cell, route.database).await? else { return Ok(None) };
-        if step::is_unborn_fork(binding.birth.fork_reservation_pool.is_some(), binding.access.is_hidden())
-            || !self.desk.may_balance(&route.pool, route.database).await?
+        if !self.desk.may_balance(&route.pool, route.database).await?
         {
             return Ok(None);
         }

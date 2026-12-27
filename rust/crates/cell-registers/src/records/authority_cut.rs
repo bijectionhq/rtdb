@@ -64,7 +64,7 @@ impl Family {
             issuance: &[C::GrantRoots, C::Route, C::NameBinding],
             grants: &[C::GrantRoots, C::FounderAuthority, C::FounderTrust],
             births: &[C::GenesisDatabase, C::Name, C::NameBinding, C::NameIndex, C::RouteName],
-            publications: &[C::ForkDisposition],
+            publications: &[],
             revocations: &[C::TerminalPrincipalRevocation],
             receipts: &[
                 C::Receipt, C::ReceiptWatermark, C::ReceiptSweep, C::PrincipalReceiptBirth,

@@ -173,7 +173,7 @@ impl WitnessBarriers {
     /// follows it is as new to this pass as a record that follows the listing. A pool that no record names proves nothing.
     async fn unborn(&self, db: Db) -> Result<bool> {
         let Some(birth) = self.records.named(&self.cell, db).await?.map(|record| record.value) else { return Ok(false) };
-        let pool = match birth.provisioned.as_ref().map(|reserved| &reserved.pool).or(birth.fork_reservation_pool.as_ref()) {
+        let pool = match birth.provisioned.as_ref().map(|reserved| &reserved.pool) {
             Some(pool) => Some(pool.clone()),
             None => GenesisDatabase::awaited_in(&self.records, &self.cell, db, &birth).await?,
         };

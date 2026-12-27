@@ -91,7 +91,6 @@ pub enum ControlFamily {
     /// Control-owned durable tenure, cursor, and backlog state for bounded pool receipt reclamation.
     ReceiptSweep,
     /// Pool-scoped fork attachment / discard disposition (T9).
-    ForkDisposition,
     /// Cell-scoped monotone keeper-witnessed census read fence.
     CensusFence,
     /// Cell-scoped evidence of a database's newest parked end.
@@ -202,8 +201,6 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
         Some(ControlFamily::ReceiptWatermark)
     } else if word == "receipt-sweep"@ {
         Some(ControlFamily::ReceiptSweep)
-    } else if word == "fork-disposition"@ {
-        Some(ControlFamily::ForkDisposition)
     } else if word == "census-fence"@ {
         Some(ControlFamily::CensusFence)
     } else if word == "parked-seal"@ {
@@ -330,7 +327,6 @@ impl ControlFamily {
             Self::ReceiptSweep => RegisterFamily::new(
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 3,
             ),
-            Self::ForkDisposition => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 11),
             Self::CensusFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),

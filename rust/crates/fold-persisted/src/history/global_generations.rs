@@ -207,7 +207,7 @@ mod tests {
         assert_eq!(loaded.named_generation(key, Version(2)), Some(Version(2)));
         let rewind = Restore {
             position: 1, cap: Timestamp(1), marker_commit: Some(Timestamp(1 + 1_000)), at: 3, through: 2, root: [4; 32],
-            kept: None, scope_change: None, previous_marker: None,
+            scope_change: None, previous_marker: None,
         };
         let restored = loaded.restored(rewind).unwrap();
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));

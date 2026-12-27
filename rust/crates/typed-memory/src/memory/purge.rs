@@ -15,7 +15,7 @@ use rtdb_value::{
 };
 
 use rtdb_typed_model::{
-    changes::{ChangeAction, EditSeen}, erase::binding::{BindingRef, BindingState, DescendantBindingProbe},
+    changes::{ChangeAction, EditSeen}, erase::binding::{BindingRef, BindingState, BindingObservation},
     index_projection::{counts_ended, folds_expired, keeps_on_erase, kept_group, maintained_keys},
     model::{PLACE, Row, TableName}, purge::{ErasureState, PurgeFacts},
     submit::{erasure_of, Refusal, Write},
@@ -503,8 +503,8 @@ impl Family {
         Ok((rows, state))
     }
 
-    fn check_binding_issued(result: DescendantBindingProbe, position: Version) -> Result<DescendantBindingProbe, Refusal> {
-        if let DescendantBindingProbe::Live { issued, .. } = result
+    fn check_binding_issued(result: BindingObservation, position: Version) -> Result<BindingObservation, Refusal> {
+        if let BindingObservation::Live { issued, .. } = result
             && !purge_step::probe_binding_issued_valid(issued.0, position.0)
         {
             return Err(Refusal::EvidenceUnavailable);
@@ -515,10 +515,10 @@ impl Family {
     pub(super) fn probe_bindings(
         &self, parent: &MemoryDatabase, visibility: &rtdb_domain::scope::DecisionScope,
         bindings: &[BindingRef],
-    ) -> Result<Vec<DescendantBindingProbe>, Refusal> {
+    ) -> Result<Vec<BindingObservation>, Refusal> {
         let (descendant, birth, position, state) = self.validate_probe_target(parent, visibility, bindings)?;
         let Some(table) = state.tables.get(&rtdb_typed_model::erase::binding::table()) else {
-            return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);
+            return Ok(vec![BindingObservation::NotLive; bindings.len()]);
         };
         if table.def.def != binding::definition() || table.visibility.as_ref().is_none_or(|v| v.column != PLACE) {
             return Err(Refusal::EvidenceUnavailable);

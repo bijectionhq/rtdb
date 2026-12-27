@@ -258,7 +258,7 @@ impl World {
         let kept = &self.receipts[1];
         let to = rtdb_value::coord::TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
         let scope = rtdb_history::lineage::restore::RestoreScopeChange {
-            database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+            database: DATABASE.into_bytes(), retry_digest: [7; 32], 
             predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
             pool: self.handle.db.pool.name.to_string(), cell: self.handle.db.cell.to_string(), cut_time_micros: None, proof: None,
         };

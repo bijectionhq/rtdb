@@ -18,7 +18,7 @@ use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
 use rtdb_wire::whole_stream::whole_request;
-use rtdb_wire::pool_relay::{authorized_pool_feature, family_exchange_path, ingress_only_path};
+use rtdb_wire::pool_relay::{authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::pool::{take_database_target, take_target, target};
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
@@ -300,11 +300,8 @@ async fn route_database<B>(router: &dyn PoolRouter, request: &mut http::Request<
     Ok(())
 }
 
-/// Only RTDB processes may ask for the peer directory or a family probe.
+/// Only RTDB processes may ask for the peer directory.
 fn refuse_private_exchange(path: &str) -> std::result::Result<(), Status> {
-    if family_exchange_path(path) {
-        return Err(forbidden_status("The exchanges of a fork family are private to its pool"));
-    }
     if ingress_only_path(path) {
         return Err(forbidden_status("Only the RTDB router may read the peer directory"));
     }
@@ -353,7 +350,6 @@ mod tests {
             (WATCH_SESSION, Effect::NotApplied),
             (cell_paths::SERVING_SCOPE, Effect::NotApplied),
             (data_paths::SUBMIT, Effect::MayHaveApplied),
-            (admin_paths::APPLY_ASSIGNMENT, Effect::MayHaveApplied),
             (admin_paths::CREATE_DATABASE, Effect::MayHaveApplied),
         ] {
             let status = unknown_transport_status("lost exchange", forwarded_effect(path));
@@ -408,7 +404,6 @@ mod tests {
         for (path, expected) in [
             (data_paths::SUBMIT, Effect::MayHaveApplied),
             (DATA_READ, Effect::NotApplied),
-            (admin_paths::APPLY_ASSIGNMENT, Effect::MayHaveApplied),
             (admin_paths::CREATE_DATABASE, Effect::MayHaveApplied),
             (admin_paths::DELETE_DATABASE, Effect::MayHaveApplied),
             (cell_paths::HEADS, Effect::NotApplied),
@@ -487,8 +482,7 @@ mod tests {
                 tonic::Code::PermissionDenied,
             );
         }
-        for path in [DATA_READ, "/rtdb.data.v1.Data/Submit", WATCH_SESSION, "/rtdb.data.v1.Data/ChangesOther",
-            rtdb_wire::family_paths::DESCENDANT_BINDING_PROBE] {
+        for path in [DATA_READ, "/rtdb.data.v1.Data/Submit", WATCH_SESSION, "/rtdb.data.v1.Data/ChangesOther"] {
             let mut refused = request(path, &owner, Some(&home));
             assert_eq!(admit_route(&mut refused, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
             let mut direct = request(path, &home, None);
@@ -514,10 +508,10 @@ mod tests {
     }
 
     #[test]
-    fn ingress_rejects_all_private_directory_and_family_paths() {
-        use rtdb_wire::{data_paths, family_paths};
+    fn ingress_rejects_all_private_directory() {
+        use rtdb_wire::data_paths;
 
-        for path in [family_paths::DESCENDANT_BINDING_PROBE].into_iter().chain(rtdb_wire::peer_paths::DIRECTORY) {
+        for path in rtdb_wire::peer_paths::DIRECTORY {
             let status = refuse_private_exchange(path).unwrap_err();
             assert_eq!(status.code(), tonic::Code::PermissionDenied, "{path}");
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();

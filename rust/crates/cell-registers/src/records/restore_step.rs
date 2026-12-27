@@ -193,8 +193,8 @@ pub(crate) open spec fn may_undo(by: Party, began_by: Party, relied_on: bool) ->
 /// Whether no later attempt of a refused order can run. A suspended database takes no commit, so its head never reaches a
 /// target past it, and a cut that is gone stays gone. A serving database commits, so nothing is final there. An order that
 /// keeps the undone head can have borne that fork, and it is not told as without effect.
-pub open spec fn ends(under_suspension: bool, keeps_undone: bool, refusal: RestoreRefusal) -> bool {
-    under_suspension && !keeps_undone && !(refusal is Passing)
+pub open spec fn ends(under_suspension: bool, refusal: RestoreRefusal) -> bool {
+    under_suspension && !(refusal is Passing)
 }
 
 /// Which orders rely on a suspension from then on.
@@ -300,12 +300,12 @@ fn undoes(by: Party<'_>, began_by: Party<'_>, relied_on: bool) -> bool {
 }
 
 /// Whether a refused restore is given up under its key, so that every repeat gets a final answer ([`ends`]).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ends(under_suspension, keeps_undone, refusal)))]
-pub(super) fn refused_for_good(under_suspension: bool, keeps_undone: bool, refusal: RestoreRefusal) -> bool {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ends(under_suspension, refusal)))]
+pub(super) fn refused_for_good(under_suspension: bool, refusal: RestoreRefusal) -> bool {
     match refusal {
         RestoreRefusal::Passing => false,
         RestoreRefusal::OtherDatabase | RestoreRefusal::PastHead | RestoreRefusal::AtHead | RestoreRefusal::NoCut => {
-            under_suspension && !keeps_undone
+            under_suspension
         }
     }
 }

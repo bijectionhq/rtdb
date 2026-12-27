@@ -1016,7 +1016,7 @@ mod tests {
 
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut local = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
-        let branch = |db: &MemoryDatabase| db.fork([2; 16], db.cut().basis.position(), [7; 32], ForkShare::Branch(None));
+        let branch = |db: &MemoryDatabase| db.fork([2; 16], db.cut().basis.position(), [7; 32], ForkShare::Branch);
         assert!(branch(local.database()).is_err());
         let _ = submit(&mut local);
         assert!(branch(local.database()).is_err());

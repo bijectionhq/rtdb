@@ -316,38 +316,8 @@ impl Succession {
         }
     }
 
-    /// A fork takes the parent's place or stands beside it, as its birth says.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == if purpose == crate::lineage::ForkPurpose::Continue { Self::Continue } else { Self::Branch },
-    ))]
-    pub fn for_fork(purpose: crate::lineage::ForkPurpose) -> Self {
-        match purpose {
-            crate::lineage::ForkPurpose::Branch => Self::Branch,
-            crate::lineage::ForkPurpose::Continue => Self::Continue,
-        }
-    }
 }
-
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-verus! {
-
-/// A fork takes the parent's place or stands beside it, as its birth says.
-impl vstd::std_specs::convert::FromSpecImpl<crate::lineage::ForkPurpose> for Succession {
-    open spec fn obeys_from_spec() -> bool { true }
-
-    open spec fn from_spec(purpose: crate::lineage::ForkPurpose) -> Self {
-        if purpose == crate::lineage::ForkPurpose::Continue { Self::Continue } else { Self::Branch }
-    }
-}
-
 } // verus!
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl From<crate::lineage::ForkPurpose> for Succession {
-    fn from(purpose: crate::lineage::ForkPurpose) -> Self {
-        Self::for_fork(purpose)
-    }
-}
 
 /// The timers that a succession has to arm. A caller names every field, so a new timer compiles nowhere before each caller
 /// arms it or says who does.

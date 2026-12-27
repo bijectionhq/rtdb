@@ -49,7 +49,7 @@ pub type AdoptionBasis = BTreeMap<DatabaseId, Version>;
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum DescendantBindingProbe {
+pub enum BindingObservation {
     Live { unit: BoundUnit, issued: Version, basis: AdoptionBasis },
     Freezing,
     NotLive,
@@ -105,16 +105,16 @@ impl BindingIntent {
 }
 
 /// Whether `answer` settles a question about `unit`: it is of that very unit, and no erase is halfway through it.
-pub open spec fn settles(unit: BoundUnit, answer: DescendantBindingProbe) -> bool {
+pub open spec fn settles(unit: BoundUnit, answer: BindingObservation) -> bool {
     match answer {
-        DescendantBindingProbe::Live { unit: live, .. } => live == unit,
-        DescendantBindingProbe::NotLive => true,
-        DescendantBindingProbe::Freezing => false,
+        BindingObservation::Live { unit: live, .. } => live == unit,
+        BindingObservation::NotLive => true,
+        BindingObservation::Freezing => false,
     }
 }
 
 /// One answer for each question, in order, and each settles its own.
-pub open spec fn complete(asked: Seq<BindingRef>, answers: Seq<DescendantBindingProbe>) -> bool {
+pub open spec fn complete(asked: Seq<BindingRef>, answers: Seq<BindingObservation>) -> bool {
     asked.len() == answers.len()
         && forall|i: int| 0 <= i < asked.len() ==> settles((#[trigger] asked[i]).intent.names_unit(), answers[i])
 }
@@ -165,7 +165,7 @@ impl BindingIntent {
     out is Ok <==> complete(bindings@, results@),
     out is Err && out->Err_0 is Freezing ==> exists|i: int| 0 <= i < results@.len() && (#[trigger] results@[i]) is Freezing,
 ))]
-pub fn check_probe_batch(bindings: &[BindingRef], results: &[DescendantBindingProbe]) -> Result<(), ProbeBatchError> {
+pub fn check_probe_batch(bindings: &[BindingRef], results: &[BindingObservation]) -> Result<(), ProbeBatchError> {
     if bindings.len() != results.len() { return Err(ProbeBatchError::Incomplete); }
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -177,9 +177,9 @@ pub fn check_probe_batch(bindings: &[BindingRef], results: &[DescendantBindingPr
     while at < bindings.len() {
         let asked = bindings[at].intent.unit();
         match &results[at] {
-            DescendantBindingProbe::Live { unit, .. } => if !unit.same(asked) { return Err(ProbeBatchError::Incomplete); },
-            DescendantBindingProbe::NotLive => {}
-            DescendantBindingProbe::Freezing => return Err(ProbeBatchError::Freezing),
+            BindingObservation::Live { unit, .. } => if !unit.same(asked) { return Err(ProbeBatchError::Incomplete); },
+            BindingObservation::NotLive => {}
+            BindingObservation::Freezing => return Err(ProbeBatchError::Freezing),
         }
         at += 1;
     }
@@ -197,11 +197,11 @@ pub fn check_probe_batch(bindings: &[BindingRef], results: &[DescendantBindingPr
         } else {
             exists|row: Result<Version, E>| #[trigger] call_ensures(issued, (), row) && match row {
                 Ok(at) => if at.0 > birth.0 {
-                    out == Ok::<DescendantBindingProbe, E>(DescendantBindingProbe::Live { unit, issued: at, basis })
+                    out == Ok::<BindingObservation, E>(BindingObservation::Live { unit, issued: at, basis })
                 } else {
                     out is Ok && out->Ok_0 is NotLive
                 },
-                Err(unread) => out == Err::<DescendantBindingProbe, E>(unread),
+                Err(unread) => out == Err::<BindingObservation, E>(unread),
             }
         },
         _ => out is Ok && out->Ok_0 is NotLive,
@@ -209,21 +209,21 @@ pub fn check_probe_batch(bindings: &[BindingRef], results: &[DescendantBindingPr
 ))]
 pub(super) fn probe_answer<E>(
     state: BindingState, unit: BoundUnit, birth: Version, basis: AdoptionBasis, issued: impl FnOnce() -> Result<Version, E>,
-) -> Result<DescendantBindingProbe, E> {
+) -> Result<BindingObservation, E> {
     match state {
-        BindingState::Freezing => Ok(DescendantBindingProbe::Freezing),
+        BindingState::Freezing => Ok(BindingObservation::Freezing),
         BindingState::Live(live) => {
-            if !live.same(unit) { return Ok(DescendantBindingProbe::NotLive); }
+            if !live.same(unit) { return Ok(BindingObservation::NotLive); }
             match issued() {
                 Ok(at) => if at.0 <= birth.0 {
-                    Ok(DescendantBindingProbe::NotLive)
+                    Ok(BindingObservation::NotLive)
                 } else {
-                    Ok(DescendantBindingProbe::Live { unit, issued: at, basis })
+                    Ok(BindingObservation::Live { unit, issued: at, basis })
                 },
                 Err(unread) => Err(unread),
             }
         }
-        BindingState::Vacant | BindingState::Closed => Ok(DescendantBindingProbe::NotLive),
+        BindingState::Vacant | BindingState::Closed => Ok(BindingObservation::NotLive),
     }
 }
 
@@ -234,22 +234,22 @@ pub(super) fn probe_answer<E>(
     ensures match out {
         Ok(Carried::Birth) => born,
         Ok(Carried::Probe(basis)) => !born && call_ensures(covers, (basis,), true) && match answer {
-            Some(DescendantBindingProbe::Live { unit: live, issued, basis: told }) =>
+            Some(BindingObservation::Live { unit: live, issued, basis: told }) =>
                 *live == unit && issued.0 > through.0 && *told == *basis,
             _ => false,
         },
         Err(AdoptionRefusal::ProbeRequired) => !born && answer is None,
         Err(AdoptionRefusal::Freezing) => !born && match answer {
-            Some(DescendantBindingProbe::Freezing) => true,
+            Some(BindingObservation::Freezing) => true,
             _ => false,
         },
         Err(AdoptionRefusal::Closed) => !born && match answer {
-            Some(DescendantBindingProbe::Live { unit: live, issued, .. }) => *live != unit || issued.0 <= through.0,
-            Some(DescendantBindingProbe::NotLive) => true,
+            Some(BindingObservation::Live { unit: live, issued, .. }) => *live != unit || issued.0 <= through.0,
+            Some(BindingObservation::NotLive) => true,
             _ => false,
         },
         Err(AdoptionRefusal::Retired) => !born && match answer {
-            Some(DescendantBindingProbe::Live { unit: live, issued, basis }) =>
+            Some(BindingObservation::Live { unit: live, issued, basis }) =>
                 *live == unit && issued.0 > through.0 && call_ensures(covers, (basis,), false),
             _ => false,
         },
@@ -257,17 +257,17 @@ pub(super) fn probe_answer<E>(
     },
 ))]
 pub(super) fn adopted<'a>(
-    unit: BoundUnit, born: bool, through: Version, answer: Option<&'a DescendantBindingProbe>,
+    unit: BoundUnit, born: bool, through: Version, answer: Option<&'a BindingObservation>,
     covers: impl Fn(&AdoptionBasis) -> bool,
 ) -> Result<Carried<'a>, AdoptionRefusal> {
     if born { return Ok(Carried::Birth); }
     let Some(answer) = answer else { return Err(AdoptionRefusal::ProbeRequired); };
     match answer {
-        DescendantBindingProbe::Live { unit: live, issued, basis } => {
+        BindingObservation::Live { unit: live, issued, basis } => {
             if !live.same(unit) || issued.0 <= through.0 { return Err(AdoptionRefusal::Closed); }
             if covers(basis) { Ok(Carried::Probe(basis)) } else { Err(AdoptionRefusal::Retired) }
         }
-        DescendantBindingProbe::NotLive => Err(AdoptionRefusal::Closed),
-        DescendantBindingProbe::Freezing => Err(AdoptionRefusal::Freezing),
+        BindingObservation::NotLive => Err(AdoptionRefusal::Closed),
+        BindingObservation::Freezing => Err(AdoptionRefusal::Freezing),
     }
 }

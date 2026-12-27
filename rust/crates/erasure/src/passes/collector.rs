@@ -202,7 +202,7 @@ impl Collector {
                 reclamation.disposal_progress(database).await
             }
             DisposalVerdict::Await(
-                AwaitReason::ForkStagingActive | AwaitReason::LineageHoldsRemain | AwaitReason::SuccessorUnrooted { .. },
+                AwaitReason::LineageHoldsRemain | AwaitReason::SuccessorUnrooted { .. },
             ) => reclamation.disposal_progress(database).await,
             DisposalVerdict::Retire(plan) => {
                 let log_end = match ended.kind() {
@@ -387,7 +387,7 @@ fn found(finding: Option<&Finding>) -> Found {
 fn wait_of(finding: Option<Finding>, awaits: bool) -> Option<UnreadWait> {
     match (collector_step::wait_told(found(finding.as_ref()), awaits), finding) {
         (WaitTold::Found, Some(Finding::Waits(wait))) => Some(wait),
-        (WaitTold::ForkStaging, _) => Some(UnreadWait::ForkStaging),
+        (WaitTold::PendingBirth, _) => Some(UnreadWait::PendingBirth),
         (WaitTold::Found | WaitTold::Unknown, _) => None,
     }
 }

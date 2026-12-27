@@ -3,7 +3,7 @@
 use rtdb_value::error::public;
 use rtdb_value::{error::{
     Anomaly, Code, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind,
-    Remedy, ReservationStockExhaustion, RouteRefusal, UnavailableKind, UnsupportedKind,
+    Remedy, RouteRefusal, UnavailableKind, UnsupportedKind,
 }, timestamp::Timestamp};
 use rtdb_wire::error_codec::table::{self, RemedyForm};
 
@@ -228,7 +228,6 @@ fn forbidden_leaf(reason: &Reason) -> Option<Code> {
         Reason::ProtectedRowUnreadable(_) => public::PROTECTED_ROW_UNREADABLE.code(),
         Reason::ConstraintAboveWriter(_) => public::CONSTRAINT_ABOVE_WRITER.code(),
         Reason::ConfigurationDrift(_) => public::CONFIGURATION_DRIFT.code(),
-        Reason::ImmutableLineage(_) => public::IMMUTABLE_LINEAGE.code(),
         _ => return None,
     })
 }
@@ -262,11 +261,6 @@ fn limit_leaf(reason: &Reason) -> Option<Code> {
 fn capacity_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
         Reason::CapacityExceeded(_) => public::CAPACITY_EXCEEDED.code(),
-        Reason::ReservationStockExhausted(cause) => received_w42_step::resolve(
-            table::stock_of(cause.stock).map(|stock| Kind::Conflict(
-                ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock }),
-            ).code()), public::CAPACITY_EXCEEDED.code(),
-        ),
         _ => return None,
     })
 }

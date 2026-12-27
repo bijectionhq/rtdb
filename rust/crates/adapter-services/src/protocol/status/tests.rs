@@ -46,14 +46,13 @@ fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
         include_str!("../../../../../proto/rtdb.admin.v1.proto"),
         include_str!("../../../../../proto/rtdb.operator.v1.proto"),
         include_str!("../../../../../proto/rtdb.peer.v1.proto"),
-        include_str!("../../../../../proto/rtdb.peer.family.v1.proto"),
     ].into_iter().flat_map(|source| {
         source.lines().filter_map(|line| line.trim_start().strip_prefix("rpc "))
             .filter_map(|line| line.split_once('(').map(|(name, _)| name))
     }).collect();
     let classified: BTreeSet<_> = Verb::METHODS.iter().map(|&(name, _)| name).collect();
     let separately_served = BTreeSet::from([
-        "Mark", "Admin", "Drain", "FailoverRegion", "FinishBlock", "Move", "SetReservationLimits",
+        "Mark", "Admin", "Drain", "FailoverRegion", "FinishBlock", "Move",
     ]);
     assert!(classified.is_disjoint(&separately_served));
     let covered: BTreeSet<_> = classified.union(&separately_served).copied().collect();
@@ -204,14 +203,7 @@ fn all_reasons() -> Vec<Reason> {
             restored_marker: None,
             cap: None,
         }),
-        Reason::ForkReservationMissing(Empty {}),
-        Reason::SplitChildRejected(refusal::SplitChildRejected {
-            child_database_id: Bytes::new(),
-            cause: refusal::split_child_rejected::Cause::NotReserved.into(),
-        }),
         Reason::AppendEnvelopeExceeded(Empty {}),
-        Reason::ForkAttachSelected(Empty {}),
-        Reason::ForkDiscardSelected(Empty {}),
         Reason::ForkIdSpent(Empty {}),
         Reason::BirthEndedUnborn(Empty {}),
         Reason::BirthPoolUncovered(Empty {}),
@@ -241,7 +233,6 @@ fn all_reasons() -> Vec<Reason> {
         Reason::InvalidMutation(refusal::InvalidMutation { mutation_index: 0 }),
         Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index: 0, table: None }),
         Reason::IndexBuilding(refusal::IndexBuilding { mutation_index: 0, coverage: None }),
-        Reason::ImmutableLineage(Empty {}),
         Reason::Erased(refusal::Erased { mutation_index: Some(0), unit: b"subject".to_vec().into() }),
         Reason::GenerationBelowFloor(refusal::GenerationBelowFloor {
             mutation_index: Some(0), protection: Bytes::from_static(&[9; 32]), generation: Some(7), minimum_generation: Some(8),
@@ -467,7 +458,7 @@ fn an_order_is_not_applied_only_where_nothing_was_recorded_or_its_end_is_decided
 fn a_refused_admin_order_or_pool_retirement_may_have_applied() {
     let refused = Anomaly::from_code(Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(), "the grant lapsed");
     for verb in [
-        Verb::ApplyAssignment, Verb::CreateDatabase, Verb::DeleteDatabase, Verb::ForkDatabase, Verb::RestoreDatabase, Verb::SuspendDatabase,
+        Verb::CreateDatabase, Verb::DeleteDatabase, Verb::ForkDatabase, Verb::RestoreDatabase, Verb::SuspendDatabase,
         Verb::ResumeDatabase, Verb::RetirePool,
     ] {
         for after_handoff in [false, true] {
@@ -758,41 +749,6 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         }),
     );
 
-    let max_split_children = rtdb_log::succession::MAX_SPLIT_SUCCESSORS;
-    let decoded = crate::protocol::decode::cell::DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
-        database_id: Bytes::from_static(&[1; 16]),
-        expected_head: Some(proto::NamedCut {
-            database_id: Bytes::from_static(&[1; 16]),
-            position: Some(1),
-            time_micros: Some(10),
-        }),
-        capture_digest: Bytes::from_static(&[9; 32]),
-        retry_key: Bytes::from_static(&[2; 16]),
-        mode: proto::LifecycleMode::Order.into(),
-        retain_for: Some(0),
-        cause: Some(proto::seal_terminal_request::Cause::Split(
-            proto::TerminalSplit {
-                source: None,
-                children: (2u128..=(max_split_children as u128 + 2))
-                    .map(|id| proto::SplitChild {
-                        database_id: Bytes::copy_from_slice(&id.to_be_bytes()),
-                        filter_digest: Bytes::from_static(&[3; 32]),
-                    })
-                    .collect(),
-            },
-        )),
-    });
-    let Err(crate::protocol::decode::cell::LifecycleDecodeError::Malformed(status)) = decoded else {
-        panic!("an oversized split must fail transport admission");
-    };
-    assert_refusal(
-        status,
-        Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::SplitChildren.into(),
-            limit: Some(max_split_children as u64),
-            feed_item: None,
-        }),
-    );
 }
 
 #[test]

@@ -25,7 +25,7 @@ mod unit;
 pub mod verdict;
 
 pub use probe::{
-    AdoptionBasis, AdoptionRefusal, BindingIntent, BindingRef, BindingState, DescendantBindingProbe, ProbeBatchError, check_probe_batch,
+    AdoptionBasis, AdoptionRefusal, BindingIntent, BindingRef, BindingState, BindingObservation, ProbeBatchError, check_probe_batch,
 };
 pub use unit::BoundUnit;
 pub use verdict::{BindingDecision, BindingEvidence, BindingPoint, BindingRefusal};
@@ -179,7 +179,7 @@ pub fn definition() -> TableDef {
 pub struct AdoptionEvidence {
     pub frontiers: BTreeMap<DatabaseId, Version>,
     pub births: BTreeMap<DatabaseId, AdoptionBirth>,
-    pub probes: BTreeMap<BindingRef, DescendantBindingProbe>,
+    pub probes: BTreeMap<BindingRef, BindingObservation>,
     pub unavailable_births: BTreeSet<DatabaseId>,
 }
 
@@ -207,7 +207,7 @@ pub struct LineageAttach {
 pub fn descendant_probe(
     rows: &[Row], state: BindingState, binding: &BindingRef, time: Timestamp,
     birth: Version, basis: &AdoptionBasis,
-) -> Result<DescendantBindingProbe, BindingRowError> {
+) -> Result<BindingObservation, BindingRowError> {
     probe::probe_answer(state, binding.intent.unit(), birth, basis.clone(), || {
         let row = rows.iter().find(|row| row.valid.contains(time.0)).ok_or(BindingRowError)?;
         let Some(Value::Int64(issued)) = row.columns.get(ISSUED) else { return Err(BindingRowError); };
@@ -440,15 +440,15 @@ mod tests {
         assert_eq!(evidence.witness(&binding(at_birth), at_birth, descendant).map(|_| ()), Err(AdoptionRefusal::ProbeRequired));
         evidence.frontiers.insert(parent, Version(11));
         assert_eq!(evidence.witness(&binding(later), later, descendant).map(|_| ()), Err(AdoptionRefusal::ProbeRequired));
-        let live = |issued, mark| DescendantBindingProbe::Live {
+        let live = |issued, mark| BindingObservation::Live {
             unit: at_birth, issued: Version(issued), basis: [(parent, Version(mark))].into(),
         };
         for (probe, expected) in [
             (live(9, 11), Err(AdoptionRefusal::Closed)),
             (live(10, 10), Err(AdoptionRefusal::Retired)),
             (live(10, 11), Ok(())),
-            (DescendantBindingProbe::Freezing, Err(AdoptionRefusal::Freezing)),
-            (DescendantBindingProbe::NotLive, Err(AdoptionRefusal::Closed)),
+            (BindingObservation::Freezing, Err(AdoptionRefusal::Freezing)),
+            (BindingObservation::NotLive, Err(AdoptionRefusal::Closed)),
         ] {
             evidence.probes.insert(binding(at_birth), probe);
             assert_eq!(evidence.witness(&binding(at_birth), at_birth, descendant).map(|_| ()), expected);

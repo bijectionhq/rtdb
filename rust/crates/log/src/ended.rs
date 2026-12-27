@@ -7,8 +7,7 @@ use rtdb_store::register::{Cell, Db};
 
 use crate::head_annex::HeadAnnex;
 use crate::lost_end::LostEnd;
-use crate::succession::{SplitChild, Succession, Successor};
-use crate::terminal::SPLIT_MEMO;
+use crate::succession::{Succession, Successor};
 use crate::terminal_memo::TerminalMemo;
 use crate::terminal_register::TerminalDropped;
 use crate::unborn::RetireUnborn;
@@ -21,12 +20,9 @@ use uuid::Uuid;
 pub(crate) mod drop_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod ended_w41_step;
 
 pub use drop_read::EndKind;
 use drop_read::{Dropped, EndCut, HeadShown, NotDropped, Recorded, Shown, TerminalDrop};
-use ended_w41_step::{End, Heirs, end_of, memo_of};
 
 /// The code of a disposal witness asked of a head that is not a drop's `End`.
 pub const NOT_ENDED: &str = "rtdb.multi/not-ended";
@@ -39,7 +35,6 @@ pub enum HeadEnd {
     Dropped,
     /// A `seal_terminal` decision ended it in favour of one successor. The database stays readable until its own drop.
     Decided(TerminalMemo),
-    Split { children: Vec<SplitChild> },
     /// Its keepers lost the segment above the durable point.
     Lost { successor: Option<Successor> },
 }
@@ -64,25 +59,14 @@ impl ReadEnd {
     pub(crate) fn of(head: &Versioned<Head>) -> ReadResult<Option<Self>> {
         let Head::Ended { cut, cause } = &head.value else { return Ok(None) };
         let HeadAnnex { last_masking, succession, .. } = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
-        let memo = match cause {
-            EndCause::Closed { memo, .. } => Some((memo, memo_of(memo.len(), memo.as_ref() == SPLIT_MEMO))),
-            EndCause::Lost { .. } => None,
-        };
-        let end = match end_of(memo, heirs(succession)).ok_or(Refusal::Corrupted)? {
-            End::Dropped => HeadEnd::Dropped,
-            End::Decided(memo) => HeadEnd::Decided(TerminalMemo::decode(memo).ok_or(Refusal::Corrupted)?),
-            End::Split(children) => HeadEnd::Split { children },
-            End::Lost(successor) => HeadEnd::Lost { successor },
+        let end = match (cause, succession) {
+            (EndCause::Closed { memo, .. }, None) if memo.is_empty() => HeadEnd::Dropped,
+            (EndCause::Closed { memo, .. }, None) =>
+                HeadEnd::Decided(TerminalMemo::decode(memo).ok_or(Refusal::Corrupted)?),
+            (EndCause::Lost { .. }, Some(Succession::Lost { successor })) => HeadEnd::Lost { successor },
+            _ => return Err(Refusal::Corrupted),
         };
         Ok(Some(Self { end, cut: *cut, last_masking }))
-    }
-}
-
-fn heirs(succession: Option<Succession>) -> Heirs<Vec<SplitChild>, Option<Successor>> {
-    match succession {
-        None => Heirs::Nobody,
-        Some(Succession::Split { children }) => Heirs::Children(children),
-        Some(Succession::Lost { successor }) => Heirs::Successor(successor),
     }
 }
 
@@ -256,7 +240,6 @@ fn shown(db: Uuid, head: &Versioned<Head>) -> Result<HeadShown> {
             match end {
                 HeadEnd::Dropped => drop_read::terminal(0, cut),
                 HeadEnd::Decided(memo) => drop_read::terminal(memo.encode().bytes().len(), cut),
-                HeadEnd::Split { .. } => Shown::Split { cut },
                 HeadEnd::Lost { .. } => Shown::Neither,
             }
         }
@@ -325,16 +308,6 @@ pub(crate) mod fixtures {
         Successor { pool: crate::memory::named("cell", "pool").pool, db: Uuid::from_u128(db) }
     }
 
-    /// The end of a split at `through` into `children`, each with its own filter.
-    pub(crate) fn split_at(through: u64, children: &[(u128, [u8; 32])]) -> Versioned<Head> {
-        let children = children.iter().map(|(db, filter)| SplitChild { successor: successor(*db), filter: *filter }).collect();
-        head(Head::Ended { cut: cut(through), cause: closed_cause(SPLIT_MEMO) }, annex(Some(Succession::Split { children })))
-    }
-
-    pub(crate) fn split(children: &[u128]) -> Versioned<Head> {
-        split_at(3, &children.iter().map(|db| (*db, [5; 32])).collect::<Vec<_>>())
-    }
-
     /// A declared loss of `segment` that ends at `durable`.
     pub(crate) fn loss_cause(durable: DurablePoint, segment: &logkeeper_contract::SegmentGenesis) -> EndCause {
         EndCause::Lost {
@@ -373,7 +346,7 @@ mod tests {
     use rtdb_value::coord::TerminalCut;
     use crate::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions};
 
-    use super::fixtures::{annex, closed, closed_at, closed_cause, cut, head, lost, open, sealed, split, successor};
+    use super::fixtures::{annex, closed, closed_at, closed_cause, cut, head, lost, open, sealed};
     use super::*;
 
     fn decision() -> TerminalDecision {
@@ -381,35 +354,6 @@ mod tests {
     }
 
     fn decided_head() -> Versioned<Head> { closed(decision().memo().unwrap().encode().bytes()) }
-
-    #[test]
-    fn the_annex_of_the_closing_write_tells_how_a_log_ended() {
-        assert_eq!(head_end(&open()), Ok(None));
-        assert_eq!(head_end(&sealed(cut(3), logkeeper_contract::DurablePoint::Empty)), Ok(None));
-        assert_eq!(head_end(&closed(b"")), Ok(Some(HeadEnd::Dropped)));
-        assert_eq!(head_end(&decided_head()), Ok(decision().memo().map(HeadEnd::Decided)));
-        assert_eq!(head_end(&lost(None)), Ok(Some(HeadEnd::Lost { successor: None })));
-        assert_eq!(head_end(&lost(Some(2))), Ok(Some(HeadEnd::Lost { successor: Some(successor(2)) })));
-        let Ok(Some(HeadEnd::Split { children })) = head_end(&split(&[2, 3])) else { panic!("a split names its children") };
-        assert_eq!(children.iter().map(|child| child.successor.clone()).collect::<Vec<_>>(), [successor(2), successor(3)]);
-    }
-
-    /// A head that says less than its writer stated never releases a database as if it was dropped.
-    #[test]
-    fn an_end_whose_cause_and_annex_disagree_is_damaged() {
-        let bare = |of: &Versioned<Head>| head(of.value.clone(), Bytes::new());
-        let with = |of: &Versioned<Head>, from: &Versioned<Head>| head(of.value.clone(), from.annex.clone());
-        let mut torn = split(&[2, 3]);
-        torn.annex = torn.annex.slice(..torn.annex.len() - 1);
-        for damaged in [
-            bare(&split(&[2, 3])), bare(&lost(None)), bare(&lost(Some(2))), torn,
-            with(&closed(b""), &split(&[2, 3])), with(&closed(b""), &lost(Some(2))), with(&decided_head(), &split(&[2, 3])),
-            with(&lost(Some(2)), &split(&[2, 3])), with(&split(&[2, 3]), &lost(Some(2))), closed(b"other memo"),
-        ] {
-            assert_eq!(head_end(&damaged), Err(Refusal::Corrupted), "{damaged:?}");
-            assert!(LogEnded::checked(Uuid::from_u128(1), EndWitness::Drop(&damaged)).is_err());
-        }
-    }
 
     #[test]
     fn an_unborn_end_requires_the_expected_retirement_receipt() {
@@ -452,16 +396,6 @@ mod tests {
             Ok(Dropped { cut: EndCut { end: 9, last_masking: 7 }, retain_until: None })));
         let live = HeadShown { own: true, shown: Shown::Neither };
         assert!(matches!(drop_read::judged(live, wrong()), Err(NotDropped::NoDropEnd)));
-    }
-
-    #[test]
-    fn only_a_drops_end_witnesses_a_disposal() {
-        let db = Uuid::from_u128(1);
-        let ended = LogEnded::checked(db, EndWitness::Drop(&closed(b""))).unwrap();
-        assert_eq!((ended.db(), ended.end(), ended.last_masking()), (db, Lsn(3), Lsn(2)));
-        for head in [sealed(cut(3), logkeeper_contract::DurablePoint::Empty), lost(Some(2)), lost(None), split(&[2, 3]), decided_head()] {
-            assert_eq!(LogEnded::checked(db, EndWitness::Drop(&head)).unwrap_err().code.name, NOT_ENDED, "{head:?}");
-        }
     }
 
     #[test]

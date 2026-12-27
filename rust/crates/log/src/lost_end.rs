@@ -464,17 +464,4 @@ mod tests {
         assert!(LossChain::begin(LostEnd { durable: None, ..lost(1, 2) }).is_err(), "a loss without evidence names no surviving history");
     }
 
-    #[test]
-    fn only_a_declared_loss_naming_a_successor_witnesses_a_release() {
-        let db = Uuid::from_u128(1);
-        let successor = Uuid::from_u128(2);
-        let named = lost(Some(2));
-        let lost_end = LostEnd::checked(db, &named).unwrap();
-        assert_eq!((lost_end.db(), lost_end.successor(), lost_end.last_masking()), (db, successor, 2));
-        let decided = TerminalMemo { successor, capture_digest: [7; 32] }.encode();
-        for head in [sealed(cut(3), DurablePoint::Empty), lost(None), closed(b""), closed(decided.bytes()), split(&[2, 3])] {
-            assert_eq!(LostEnd::checked(db, &head).unwrap_err().code, crate::errors::MULTI_NOT_LOST, "{head:?}");
-        }
-        assert!(LostEnd::checked(db, &head(named.value, bytes::Bytes::new())).is_err(), "a loss that lost its annex names nobody");
-    }
 }

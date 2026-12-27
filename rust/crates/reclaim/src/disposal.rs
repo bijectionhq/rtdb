@@ -27,7 +27,6 @@ pub enum AwaitReason {
     /// A dropped database's terminal retention hold has not expired on a keeper-witnessed lower bound.
     RetentionHeld { until: Timestamp },
     /// Fork staging writers are still active for this database.
-    ForkStagingActive,
     /// Live fork children or open fork edges still reference this database.
     LineageHoldsRemain,
     /// The family's fence slot still holds an instance this database issued.
@@ -125,7 +124,6 @@ pub struct DisposalObservation {
     pub coverage: Coverage,
     pub has_root_objects: bool,
     pub has_root_register: bool,
-    pub has_fork_staging_writers: bool,
     pub lineage: LineageEvidence,
     /// True only after complete object, claim, progress and ledger listings all returned empty.
     pub inventory_empty: bool,
@@ -230,7 +228,6 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         has_root_register: observed.has_root_register,
         has_final_retirement: matches!(observed.admission, DisposalAdmission::Retired(_)),
         tombstone_present,
-        has_fork_staging_writers: observed.has_fork_staging_writers,
         lineage_holds: observed.lineage.has_lineage_holds(),
         inventory_empty: observed.inventory_empty,
         issued_instance: observed.issued_instance,
@@ -255,7 +252,6 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         | kernel_step::Disposal::AwaitSuccessor(None)
         | kernel_step::Disposal::RecordUnread
         | kernel_step::Disposal::Gone => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),
-        kernel_step::Disposal::AwaitForkStaging => DisposalVerdict::Await(AwaitReason::ForkStagingActive),
         kernel_step::Disposal::AwaitLineage => DisposalVerdict::Await(AwaitReason::LineageHoldsRemain),
         kernel_step::Disposal::AwaitHoldInstance => DisposalVerdict::Await(AwaitReason::HoldInstanceStands),
         kernel_step::Disposal::Retire { include_root_objects, tombstone_names_parent } => {
@@ -325,7 +321,6 @@ mod tests {
             coverage: Coverage::Unknown,
             has_root_objects: false,
             has_root_register: false,
-            has_fork_staging_writers: false,
             lineage: LineageEvidence { parent: Some(PARENT), ..LineageEvidence::default() },
             inventory_empty: true,
             issued_instance: false,
@@ -423,9 +418,6 @@ mod tests {
         store.0.has_root_objects = true;
         assert_eq!(verdict(&store), DisposalVerdict::Sweep);
         store.0.has_root_objects = false;
-        store.0.has_fork_staging_writers = true;
-        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::ForkStagingActive));
-        store.0.has_fork_staging_writers = false;
         let DisposalVerdict::Gone(grant) = verdict(&store) else { panic!("swept database must be gone") };
         assert_eq!(grant.space(), SpaceId::catalog(DB.into()));
     }

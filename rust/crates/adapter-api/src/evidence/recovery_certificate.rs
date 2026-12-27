@@ -66,7 +66,7 @@ impl RegionalHead {
     fn observed(head: &wire::HeadEvidence, activation: u64) -> Self {
         let mut unsigned = head.clone();
         unsigned.regional_seal = Bytes::new();
-        Self { activation, digest: super::member_read::message_digest(&unsigned) }
+        Self { activation, digest: message_digest(&unsigned) }
     }
 }
 
@@ -951,4 +951,11 @@ pub(crate) mod tests {
         };
         assert!(verify(&old, committed_digest).is_err());
     }
+}
+
+use prost::Message;
+use sha2::{Digest, Sha256};
+
+fn message_digest(request: &impl Message) -> [u8; 32] {
+    Sha256::digest(request.encode_to_vec()).into()
 }

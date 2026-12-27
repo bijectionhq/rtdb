@@ -25,7 +25,6 @@ use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names:
 pub use super::plaintext_cache::PlaintextTier;
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
 use crate::{unit, unit::FIXED_BYTES, unit::UnitHeader};
-use rtdb_fork_staging::{ForkObligation, ForkUploadSettler, UploadReceipt, staging::{UploadStaging, WritingForkStaging}};
 use rtdb_store::{ExpectedObject, ObjectRead, StoredObject, digest_mismatch, sha256, wrong_size};
 use rtdb_blob::{
     CreateOutcome, FamilySpace, ReadContext, ReadContextSource, ReplaceOutcome, Tag, error::Error, error::Result, key::ObjectKey,
@@ -284,7 +283,6 @@ pub struct UnitStore {
     recovery_digests: Option<Arc<BTreeMap<ObjectKey, RecoveryDigest>>>,
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
-    fork_staging: Option<WritingForkStaging>,
     tiers: Option<Arc<ReadTiers>>,
     plaintext: Option<Arc<PlaintextCache>>,
     lineage: Option<LineageId>,
@@ -329,7 +327,6 @@ impl UnitStore {
                 recovery_digests: None,
                 keys,
                 sealing: None,
-                fork_staging: None,
                 tiers: None,
                 plaintext,
                 lineage: None,
@@ -660,11 +657,6 @@ impl UnitStore {
         Ok(self.inner.head_fresh(key, &ctx).await?.size)
     }
 
-    /// The same store, staging sealed uploads and immutable root publications for this fork.
-    pub fn with_fork_staging(&self, staging: WritingForkStaging) -> Self {
-        Self { fork_staging: Some(staging), ..self.clone() }
-    }
-
     /// Keep the writer's upload claim and lineage while isolating a pure run.
     pub fn cold_publication(
         &self, scope: rtdb_value::key_id::KeyId,
@@ -732,9 +724,6 @@ impl UnitStore {
             if !tag.covers(self) {
                 return Err(Error::UntaggedUpload { key: key.to_string() });
             }
-            if let Some(staging) = &self.fork_staging {
-                staging.ensure_open_for(tag.database()).await?;
-            }
             tag.tag(key, sealing.keys.ring()?).await?;
         }
         let keys = sealing.keys.as_ref();
@@ -745,12 +734,10 @@ impl UnitStore {
     /// Never reconstruct it from a possibly changed file after the provider answers.
     async fn store(&self, unit: SealedUnit<'_>) -> Result<UnitCreate> {
         let key = unit.name.key();
-        let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
-        let entropy = self.keys.entropy().as_ref();
         let written = self.store_announced(key, async {
             match &unit.body {
-                SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging, entropy).await,
-                SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed, staging, entropy).await,
+                SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone()).await,
+                SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed).await,
             }
         }).await;
         Ok(match unless(written, |error| matches!(error, Error::ConflictingObject(_)))? {
@@ -1212,11 +1199,6 @@ impl LineageStore {
     /// The confined store, as a unit store.
     pub fn units(&self) -> &UnitStore { &self.units }
 
-    /// The confined store, staging sealed uploads and immutable root publications for this fork.
-    pub fn with_fork_staging(&self, staging: WritingForkStaging) -> Self {
-        Self { units: self.units.with_fork_staging(staging), lineage: self.lineage }
-    }
-
     /// The confined store, sealing the units it writes under a new publication keyring of this fork family and tagging
     /// each published object and catalog page with `tag` before uploading it.
     pub fn publication(&self, tag: UploadTag) -> (Arc<PublicationKeys>, Arc<UnitStore>) {
@@ -1425,9 +1407,6 @@ impl UnitStore {
 
     /// One root permit authorizes exactly one strict provider create.
     async fn create_root(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        if self.fork_staging.is_some() {
-            return Err(Error::InvalidKey(key.to_string()));
-        }
         self.store_announced(key, self.inner.immutable.create(key, bytes)).await
     }
 
@@ -1451,16 +1430,6 @@ impl UnitStore {
     /// key holding other bytes is `Error::ConflictingObject`.
     pub async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         let family = mutation_family(key)?;
-        if let Some(fork) = &self.fork_staging && family == KeyFamily::RootOfPositions {
-            if !crate::unit_name::exclusive_database(key).is_some_and(|db| fork.is_for(db)) {
-                return Err(Error::InvalidKey(key.to_string()));
-            }
-            return self.store_announced(key, async {
-                crate::publication::publish_fork_staged_bytes(
-                    &self.inner.immutable.fork_uploads(), key, bytes, fork, self.keys.entropy().as_ref(),
-                ).await.map(drop)
-            }).await;
-        }
         if family == KeyFamily::RootOfPositions {
             // ImmutableSpace::publish can resend after an unknown result.
             return match self.create_root(key, bytes.clone()).await? {
@@ -1753,18 +1722,6 @@ impl ScanWindow {
     }
 }
 
-#[async_trait]
-impl ForkUploadSettler for UnitStore {
-    async fn settle_fork_upload(&self, obligation: &ForkObligation) -> Result<UploadReceipt> {
-        let key = &obligation.upload().key;
-        let space = match KeyFamily::of(key)? {
-            KeyFamily::RootOfPositions => self.inner.immutable.fork_uploads(),
-            family if family.sealed() => self.inner.units.fork_uploads(),
-            _ => return Err(Error::InvalidKey(key.to_string())),
-        };
-        obligation.settle(&space).await
-    }
-}
 
 fn corrupt_length(key: &ObjectKey) -> Error {
     Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() }
@@ -1878,35 +1835,19 @@ pub(crate) struct ProviderBackend {
 }
 
 impl ProviderBackend {
-    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, staging: UploadStaging<'_>, entropy: &dyn logkeeper_effects::Entropy) -> Result<()> {
-        match staging {
-            UploadStaging::Plain => {
-                let _ = self.units.publish(key, bytes).await?;
-                Ok(())
-            }
-            UploadStaging::Fork(fork) => {
-                crate::publication::publish_fork_staged_bytes(&self.units.fork_uploads(), key, bytes, fork, entropy).await?;
-                Ok(())
-            }
-        }
+    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        let _ = self.units.publish(key, bytes).await?;
+        Ok(())
     }
 
-    async fn put_sealed_file(&self, key: &ObjectKey, source: &SealedSpool, staging: UploadStaging<'_>, entropy: &dyn logkeeper_effects::Entropy) -> Result<()> {
-        match staging {
-            UploadStaging::Plain => {
-                // The receipt states the digest of the sealed bytes. The upload hashes what it read back from the local
-                // file, so another digest here is a file that changed on this disk, and no record may name the object.
-                let published = self.units.publish_file(key, &source.path).await?;
-                if published.digest != source.digest {
-                    return Err(Error::CorruptUnit { key: key.to_string(), reason: "The sealed file changed before its upload".into() });
-                }
-                Ok(())
-            }
-            UploadStaging::Fork(fork) => {
-                crate::publication::publish_fork_staged_file(&self.units.fork_uploads(), key, source, fork, entropy).await?;
-                Ok(())
-            }
+    async fn put_sealed_file(&self, key: &ObjectKey, source: &SealedSpool) -> Result<()> {
+        // The receipt states the digest of the sealed bytes. The upload hashes what it read back from the local
+        // file, so another digest here is a file that changed on this disk, and no record may name the object.
+        let published = self.units.publish_file(key, &source.path).await?;
+        if published.digest != source.digest {
+            return Err(Error::CorruptUnit { key: key.to_string(), reason: "The sealed file changed before its upload".into() });
         }
+        Ok(())
     }
 
     pub(crate) async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<StoredObject> {
@@ -2938,7 +2879,7 @@ mod tests {
         store.delete(&register).await.unwrap();
         assert!(spaces.registers.get_tagged(&register, &ctx).await.unwrap().is_none());
 
-        let elsewhere = ObjectKey::new("placed-reclaim/domain/fork-staging/x").unwrap();
+        let elsewhere = ObjectKey::new("placed-reclaim/domain/elsewhere/x").unwrap();
         assert!(matches!(store.create(&elsewhere, Bytes::from_static(b"x")).await, Err(Error::UnsealedKeyFamily { .. })),
             "a register outside the unit store's families belongs in the domain's register store");
     }

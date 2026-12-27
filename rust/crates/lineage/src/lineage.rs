@@ -58,7 +58,7 @@ use lineage_step::{
     family_edges_next, family_edges_precheck, family_page_valid, family_page_visits,
     finish_edit_step, incoming_reference_lost, live_birth_has_signal, live_birth_link_check,
     live_child_matches, lost_record_confirmed, lost_record_probe, pin_edge_gate,
-    recorded_fork_underway_visible, recorded_forks_incomplete, register_loss_detected,
+    register_loss_detected,
 };
 use lineage_w29_step::ChangeEnd;
 use super::birth_records::Origin;
@@ -1361,18 +1361,6 @@ pub async fn require_fork_cut(store: &UnitStore, parent: Uuid, version: u64) -> 
     fork_retention::require_cut(store, parent, version).await
 }
 
-/// Filtered projection retains the child before the first child file.
-/// Neither a failed upload nor an absent birth object releases that obligation.
-/// The birth record of the child goes before it. An attempt that stops here is then seen to have begun, so its timer ends the id
-/// and its disposal knows the family. Without that the permanent register would list a database that is never born and never
-/// ends, and each review of an erase of the family waits for one of the two.
-pub async fn acquire_filtered_copy(store: &UnitStore, parent: Uuid, child: Uuid, version: u64) -> Result<()> {
-    if child == parent { return Err(parent_conflict()); }
-    require_birth_open(store, child, Some(parent)).await?;
-    super::birth_records::write_birth(store, child, parent).await?;
-    fork_retention::admit(store, parent, child, version).await
-}
-
 /// Close old cuts in the same permanent register that acquires each child.
 /// A lost response can be retried without lowering any floor.
 pub async fn fence_forks(store: &UnitStore, parent: Uuid, floor: u64) -> Result<()> {
@@ -1479,51 +1467,6 @@ pub async fn forks_of_closed(store: &UnitStore, database: Uuid) -> Result<Forks>
         if edge_blocks_closed_forks(store, &born, child).await? { return Ok(Forks::UnderWay); }
     }
     Ok(Forks::Born(born))
-}
-
-/// The databases born of one, as its register tells them ([`recorded_forks`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RecordedForks {
-    /// Each with how it was born, or `None` while only its edge stands, so that nobody knows yet whether it will be.
-    pub forks: BTreeMap<Uuid, Option<Parent>>,
-    /// No edge opens on the database any more, which lasts.
-    pub closed: bool,
-}
-
-async fn add_underway_recorded_forks(store: &UnitStore, under_way: BTreeSet<Uuid>, forks: &mut BTreeMap<Uuid, Option<Parent>>) -> Result<()> {
-    for child in under_way {
-        let already = forks.contains_key(&child);
-        let refused = if already { false } else { lineage(store, child).await?.birth_refused() };
-        if recorded_fork_underway_visible(already, refused) { forks.insert(child, None); }
-    }
-    Ok(())
-}
-
-/// Every database that was forked from `database` or succeeds it after a declared loss, and every one that an attempt under
-/// way may still bear. One whose certified disposal unlinked it, or whose birth was refused for good, is not among them.
-///
-/// The edges and the pending link are read before the children. An edge goes only after its child is linked or refused, so an
-/// attempt that opened its edge before this began is here, or ended without a child.
-pub async fn recorded_forks(store: &UnitStore, database: Uuid) -> Result<RecordedForks> {
-    let observed = lineage(store, database).await?;
-    let mut forks = BTreeMap::new();
-    let mut linked = 0;
-    for child in indexed(store, database, CHILDREN).await? {
-        let recorded = lineage(store, child).await?;
-        let Some(parent) = recorded.born_of.filter(|parent| live_child_matches(recorded.unlinked, parent.database == database)) else { continue };
-        linked += 1;
-        if !recorded.birth_refused() { forks.insert(child, Some(parent)); }
-    }
-    let mut under_way = observed.edges.keys().map(|child| Uuid::parse_str(child).map_err(|_| malformed())).collect::<Result<BTreeSet<_>>>()?;
-    match observed.child_edit {
-        Some(edit) => { under_way.insert(edit.child); }
-        // An unlink that ran meanwhile makes the listing shorter than the count, and so does an index that lost an entry.
-        None if recorded_forks_incomplete(false, linked, observed.live_children) => return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
-            "The children of a database changed while they were listed")),
-        None => {}
-    }
-    add_underway_recorded_forks(store, under_way, &mut forks).await?;
-    Ok(RecordedForks { forks, closed: observed.opens_no_edge() })
 }
 
 /// Whether anything tells of a fork of `parent` as `child`: an attempt under way, a child that was linked, or a birth that was
@@ -2576,33 +2519,6 @@ mod tests {
         assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
     }
 
-    /// A fork whose edge alone stands is told as under way, a linked one with its birth, and a disposed or refused one not at
-    /// all.
-    #[tokio::test]
-    async fn the_recorded_forks_are_the_children_and_every_attempt_under_way() {
-        let store = rtdb_unit_store::memory::units();
-        let [parent, born, disposed, attempted, other] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
-        assert_eq!(recorded_forks(&store, parent).await.unwrap(), RecordedForks::default());
-        record_child(&store, parent, born, FORK, None, BornOn::default()).await.unwrap();
-        record_child(&store, parent, disposed, FORK, None, BornOn::default()).await.unwrap();
-        record_child(&store, born, other, FORK, None, BornOn::default()).await.unwrap();
-        open_birth_edge(&store, parent, attempted, 100, Uuid::from_u128(9), 1_000, None).await.unwrap();
-        forget_child(&store, parent, disposed).await.unwrap();
-
-        let recorded = recorded_forks(&store, parent).await.unwrap();
-        assert!(!recorded.closed);
-        assert_eq!(recorded.forks.keys().copied().collect::<Vec<_>>(), [born, attempted]);
-        assert_eq!(recorded.forks[&born].map(|parent| parent.birth), Some(FORK));
-        assert_eq!(recorded.forks[&attempted], None);
-        for child in [born, disposed, attempted] { assert!(names_fork(&store, parent, child).await.unwrap(), "{child}"); }
-        assert!(!names_fork(&store, parent, Uuid::from_u128(6)).await.unwrap());
-
-        // The deadline of the edge refuses the birth for good.
-        settle_expired_edges(&store, parent, lower(2_000)).await.unwrap();
-        assert_eq!(recorded_forks(&store, parent).await.unwrap().forks.into_keys().collect::<Vec<_>>(), [born]);
-        assert!(names_fork(&store, parent, attempted).await.unwrap(), "a birth that was refused for good is not one that never was");
-    }
-
     #[tokio::test]
     async fn child_membership_counts_across_pages_and_disposal_deletes_the_index_entry() {
         let store = rtdb_unit_store::memory::units();
@@ -2695,21 +2611,6 @@ mod tests {
         retry.unwrap();
         assert!(!lineage(&store, parent).await.unwrap().has_live_children());
         assert!(indexed(&store, parent, LOSSES).await.unwrap().is_empty());
-    }
-
-    /// Unrun. The permanent register lists the child from here on, so its timer must see that the birth began.
-    #[tokio::test]
-    async fn a_filtered_copy_is_seen_to_have_begun_before_its_retention_stands() {
-        use super::super::birth_records;
-
-        let store = rtdb_unit_store::memory::units();
-        let [parent, child] = [1, 2].map(Uuid::from_u128);
-        acquire_filtered_copy(&store, parent, child, 7).await.unwrap_err();
-        assert!(fork_retention::scope(&store, parent).await.unwrap().is_empty(), "no retention without the family of the child");
-        birth_records::write_birth(&store, parent, parent).await.unwrap();
-        acquire_filtered_copy(&store, parent, child, 7).await.unwrap();
-        assert_eq!(fork_retention::scope(&store, parent).await.unwrap(), [child]);
-        assert_eq!(birth_records::lineage_of(&store, child).await.unwrap(), parent);
     }
 
     /// Leaves `parent` as a crash does right after the promise to link `child`.

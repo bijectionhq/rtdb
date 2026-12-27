@@ -103,7 +103,7 @@ impl OwnerAuthority {
         }
         let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database.uuid());
         capability.authorize_database(owner_pool, self.database().0, &birth_key,
-            &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now)
+            &rtdb_domain::tenant::KeyGrants::NONE, RightSet::only(Right::Read), now)
             .map_err(|error| refusal(&error))
     }
 }

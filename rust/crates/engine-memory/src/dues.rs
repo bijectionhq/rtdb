@@ -153,8 +153,8 @@ fn duty_of(purpose: &DuePurpose) -> Result<(Duty, i64)> {
         DuePurpose::FinishErase => (Duty::FinishErase, NOW),
         DuePurpose::AfterErase(after) => (Duty::AfterErase(after.clone()), NOW),
         DuePurpose::ScopeJob { due: ScopeJobDue::HoldFenceClose(_), at_micros } => (Duty::HoldClose, *at_micros),
-        DuePurpose::App(_) | DuePurpose::Unbound { .. } | DuePurpose::Fork { .. }
-        | DuePurpose::ForkEdge { .. } | DuePurpose::LateBirth { .. } | DuePurpose::ForkStaging { .. } | DuePurpose::Dispose { .. }
+        DuePurpose::App(_) | DuePurpose::Unbound { .. }
+        | DuePurpose::ForkEdge { .. } | DuePurpose::LateBirth { .. } | DuePurpose::Dispose { .. }
         | DuePurpose::Awake { .. } => return Err(Anomaly::from_code(
             rtdb_fold_persisted::obligations::errors::DUE_EXECUTOR, format!("A database in memory has no duty for {:?}", purpose.key()),
         )),

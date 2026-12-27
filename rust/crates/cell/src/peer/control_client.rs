@@ -18,7 +18,7 @@ use rtdb_effects::HeldSince;
 use rtdb_store::register::{Cell, Db};
 use {rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes}, rtdb_domain::retry_identity::{BoundedIdentity, RetryIdentity}};
 
-use crate::lifecycle::{desk::OrderRefused, dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, DatabaseCreate, PlacedAttach, PlacedCreate}};
+use crate::lifecycle::{desk::OrderRefused, dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, DatabaseCreate, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer, heard_step::{Doubt, Heard, Reply}};
 
 #[path = "control_client_step.rs"]
@@ -210,9 +210,6 @@ impl BirthPlacement for ControlLifecycleClient {
         }
     }
 
-    async fn attach(&self, request: PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
-        self.place(request.child, peer::Request::AttachPlaced(request)).await
-    }
 }
 
 fn told(error: Anomaly, doubted: bool) -> Anomaly {

@@ -12,13 +12,13 @@ use rtdb_register_schema::register::RegisterKey;
 use rtdb_store::register::{CasOutcome, Cell, Db, Expected, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::PoolName;
-use rtdb_domain::tenant::{AccountIncarnation, TenantSelectors};
+use rtdb_domain::tenant::{AccountIncarnation, DatabaseAudience};
 use serde::{Deserialize, Serialize};
 
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_registers::name::DatabaseName;
-use rtdb_history::lineage::{BirthStatement, LineagePolicy};
+use rtdb_history::lineage::{BirthStatement};
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_cell_registers::records::{ControlRecords, LifecycleOutcome, NameRecord, NamedRecord};
 
@@ -47,11 +47,6 @@ pub struct GenesisDatabase {
     /// 64 lowercase hexadecimal digits, signed in the birth. RTDB never interprets it.
     pub statement: BirthStatement,
     pub stale_work_bound_micros: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TenantSelectors::deserialize_present")]
-    pub tenant_grants: Option<TenantSelectors>,
-    /// Explicit Erase and Export extensions for stable assigned keys of the restricted audience.
-    #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
-    pub explicit_ceilings: rtdb_domain::tenant::ExplicitCeilings,
 }
 
 impl GenesisDatabase {
@@ -77,12 +72,6 @@ impl GenesisDatabase {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::CONFIGURATION,
                 "A genesis database requires a named creating account"));
         }
-        // The creator is a local account, so every capability key an extension names is one of the tenant grants.
-        let within = database.tenant_grants.as_ref().map(|grants| database.explicit_ceilings.require_within(grants).is_ok());
-        if !genesis_w34_step::is_granted(database.explicit_ceilings.is_empty(), within) {
-            return Err(Anomaly::from_code(rtdb_cell_registers::errors::CONFIGURATION,
-                "A genesis explicit ceiling names a distinct capability key of the database's tenant grants"));
-        }
         Ok(())
     }
 
@@ -91,23 +80,22 @@ impl GenesisDatabase {
             format!("Genesis database {} ({}) conflicts with a prior binding or declaration", self.name, self.database_id))
     }
 
-    fn audience(&self, cell: &Cell) -> Result<TenantSelectors> {
+    fn audience(&self, cell: &Cell) -> Result<DatabaseAudience> {
         let GenesisCreator::Granted { subject, incarnation } = &self.access;
-        TenantSelectors::for_local(
-            rtdb_domain::names::CellName::try_from(cell.to_string())?, subject, *incarnation, self.tenant_grants.clone(),
+        DatabaseAudience::for_local(
+            rtdb_domain::names::CellName::try_from(cell.to_string())?, subject, *incarnation, None,
         )
     }
 
     pub(super) fn birth_access(&self, cell: &Cell) -> Result<TenantAccess> {
         let identities = self.audience(cell)?;
-        self.explicit_ceilings.require_within(&identities)?;
-        Ok(TenantAccess::restricted(identities, self.explicit_ceilings.clone()))
+        Ok(TenantAccess::restricted(identities, Default::default()))
     }
 
     pub(crate) fn matches_birth(name: &DatabaseName, access: &TenantAccess, statement: BirthStatement, birth: &NamedRecord) -> bool {
         genesis_step::matches_birth(genesis_step::Birth {
             same_name: birth.name.as_deref() == Some(name.as_str()),
-            mutable: birth.lineage_policy == LineagePolicy::Mutable,
+            mutable: true,
             standalone: birth.custody == rtdb_history::disposal::Custody::Standalone,
             same_access: birth.birth_access.as_ref() == Some(access),
             same_statement: birth.statement == Some(statement),
@@ -248,7 +236,7 @@ impl LifecycleDesk {
             name: name.clone(),
             db: *database_id,
             window: self.policy.resolve(None)?,
-            custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
+            custody: rtdb_history::disposal::Custody::Standalone, 
             access: access.clone(),
             statement: *statement,
             claim: IdClaim::Genesis,

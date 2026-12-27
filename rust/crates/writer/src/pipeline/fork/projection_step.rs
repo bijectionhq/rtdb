@@ -8,13 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether a birth leaves a table out. The receipts of a filtered fork are its parent's. A replacement continues its source,
-/// so it keeps them.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> holds_receipts && filtered))]
-pub(super) fn is_omitted(holds_receipts: bool, filtered: bool) -> bool {
-    holds_receipts && filtered
-}
-
 /// Whether a table has no row to write, so that no file is put for it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> rows == 0))]
 pub(super) fn is_empty(rows: u32) -> bool {

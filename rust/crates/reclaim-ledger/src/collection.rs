@@ -1230,7 +1230,6 @@ fn named_successors(head: &logkeeper_contract::Versioned<logkeeper_contract::Hea
     use rtdb_log::ended::{HeadEnd, head_end};
 
     match head_end(head).map_err(rtdb_log::log_error)? {
-        Some(HeadEnd::Split { children }) => Ok(children.into_iter().map(|child| child.successor.db).collect()),
         Some(HeadEnd::Lost { successor }) => Ok(successor.into_iter().map(|successor| successor.db).collect()),
         Some(HeadEnd::Dropped | HeadEnd::Decided(_)) => Ok(Vec::new()),
         None => Err(rtdb_log::log_error(Refusal::InvalidBasis)),
@@ -2941,7 +2940,7 @@ impl<'a> CollectionRecords<'a> {
     /// Read in handoff order. A loss can wait on lineage with just its final retirement.
     /// The sweep removes that record under a tombstone, and removes the last tombstone
     /// only after publishing permanent readiness. Routing records may already be gone.
-    pub async fn fork_staging_closed(&self, database: Uuid) -> Result<bool> {
+    pub async fn disposal_started(&self, database: Uuid) -> Result<bool> {
         Ok(self.has_final_retirement(database).await? || self.disposal_admitted(database).await?)
     }
 
@@ -4028,25 +4027,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fork_staging_stays_closed_across_disposal_handoffs() {
+    async fn disposal_stays_started_across_disposal_handoffs() {
         let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         let ending = DisposalEnd::DeclaredLoss;
-        assert!(!records.fork_staging_closed(db).await.unwrap());
+        assert!(!records.disposal_started(db).await.unwrap());
         records.write_final_retirement(&FinalRetirement::from_keys(db, ending, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
         assert!(!records.disposal_admitted(db).await.unwrap());
-        assert!(records.fork_staging_closed(db).await.unwrap());
+        assert!(records.disposal_started(db).await.unwrap());
         records.write_tombstone(db, None, ending).await.unwrap();
         records.delete_final_retirement(db).await.unwrap();
-        assert!(records.fork_staging_closed(db).await.unwrap());
+        assert!(records.disposal_started(db).await.unwrap());
         records.prepare_declared_loss_completion(db, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
         records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
         let reopened = CollectionRecords::new(&store);
-        assert!(reopened.fork_staging_closed(db).await.unwrap());
+        assert!(reopened.disposal_started(db).await.unwrap());
         assert!(reopened.finish_disposal(db, &retirement).await.unwrap().is_some());
-        assert!(reopened.fork_staging_closed(db).await.unwrap());
-        assert!(!reopened.fork_staging_closed(Uuid::from_u128(2)).await.unwrap());
+        assert!(reopened.disposal_started(db).await.unwrap());
+        assert!(!reopened.disposal_started(Uuid::from_u128(2)).await.unwrap());
     }
 
     /// Unrun. A create attempt that stopped through the whole life of its database writes the birth again after the sweep.
@@ -5126,47 +5125,6 @@ mod tests {
         let bad = ObjectKey::new(format!("collection/tombstone/{}", db.simple())).unwrap();
         assert!(matches!(store.create(&bad, Bytes::new()).await.unwrap(), CreateOutcome::Created(_)));
         assert_eq!(records.tombstones(db).await.unwrap_err().code.name, "rtdb/collection-key");
-    }
-
-    /// F13-9: a drop names no successor, so a live fork without a root never holds its segments. A split's children do, each
-    /// until a covered root of its own.
-    #[tokio::test(start_paused = true)]
-    async fn only_the_successors_an_end_names_hold_its_segments() {
-        use rtdb_lineage::lineage::{Birth, BornOn};
-        use rtdb_log::{memory::KeeperCell, succession::{SplitChild, Successor}, terminal::LogEnding};
-
-        let keepers = KeeperCell::new(std::time::Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
-        let (log, heads) = keepers.scoped_handle(1);
-        let logs = rtdb_log::PoolLog::new(log, keepers.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, keepers.scope())
-            .with_scoped_heads(heads);
-        let ended = async |database: Uuid, ending: LogEnding| {
-            let log = logs.database(database);
-            let born = log.create(Bytes::from_static(b"root")).await.unwrap();
-            let evidence = serde_json::json!({"predecessor": born.version.0}).to_string();
-            log.seal_terminal_at(born.version, ending, Lsn(0), Bytes::from(evidence)).await.unwrap();
-            log.head().await.unwrap()
-        };
-        let store = rtdb_unit_store::memory::units();
-        let records = CollectionRecords::new(&store);
-        let [dropped, fork, split, left, right] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
-
-        lineage::record_child(&store, dropped, fork, Birth::Fork { at: 7, as_of: None }, None, BornOn::default()).await.unwrap();
-        let head = ended(dropped, LogEnding::Drop { through: Lsn(0) }).await;
-        assert!(records.settled_children(dropped, &head).await.is_ok(), "a live fork without a root holds no segment of its parent");
-
-        let children = [left, right].map(|db| SplitChild { successor: Successor { pool: logs.scope.pool.clone(), db }, filter: [4; 32] });
-        let head = ended(split, LogEnding::Split { expected_end: Lsn(0), children: children.to_vec() }).await;
-        let settled = async || records.settled_children(split, &head).await.map(drop).map_err(|error| error.category());
-        let busy = Err(rtdb_value::error::AnomalyCategory::Busy);
-
-        records.write_root_register(left, 1, [(6, [1; 32])], None).await.unwrap();
-        assert_eq!(settled().await, busy, "the other child has no root");
-        let unreadable = CollectionKey::RootRegister { database: right }.encode().unwrap();
-        store.create(&unreadable, Bytes::from_static(b"not a register")).await.unwrap();
-        assert_eq!(settled().await, busy, "nobody can tell what the other child needs");
-        records.withdraw_root_register(right).await.unwrap();
-        records.write_root_register(right, 1, [(8, [2; 32])], None).await.unwrap();
-        assert_eq!(settled().await, Ok(()));
     }
 
     fn placed_in(cell: &str) -> rtdb_domain::placement::Scope {

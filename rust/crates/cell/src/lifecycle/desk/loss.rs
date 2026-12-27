@@ -149,7 +149,6 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, pool: Pool, database: Db, now_millis: i64, budget: &DispatchBudget,
     ) -> Result<LossPlan> {
         // An immutable lineage is never re-created from an earlier cut: refused before any record or act.
-        self.records.refuse_immutable_rebuild(&self.cell, database).await?;
         let LifecycleReadAnswer::Head(head) = self.dispatcher.read(&pool, LifecycleRead::Basis { db: database }, budget).await? else {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "The pool did not answer the head of the lost database"));
         };

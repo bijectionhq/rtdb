@@ -4,7 +4,6 @@
 mod cut_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod delivery_step;
-mod family_member;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_wait;
 mod observations;
@@ -14,9 +13,6 @@ mod role;
 pub(crate) mod serving_step;
 use rtdb_history::attachment::access::AttachmentAccess;
 pub use role::ServingRole;
-pub use family_member::{
-    FamilyPointGrant, MemberHistory, MemberRead,
-};
 pub use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
 
 use rtdb_typed_model::{filter::WitnessSelection, summary_witness::SummaryWitness};
@@ -387,7 +383,7 @@ impl HostedDatabase {
     }
 
     /// The birth's explicit Erase and Export extensions, under which a capability is authorized here.
-    pub fn explicit_ceilings(&self) -> &rtdb_domain::tenant::ExplicitCeilings {
+    pub fn explicit_ceilings(&self) -> &rtdb_domain::tenant::KeyGrants {
         self.access.explicit_ceilings()
     }
 

@@ -228,7 +228,7 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
     let records = CollectionRecords::new(store);
     let born = birth_records::has_birth(store, database).await?;
     // Its disposal closed the mark before it forgot the family.
-    if !born && records.fork_staging_closed(database).await? { return Ok(()); }
+    if !born && records.disposal_started(database).await? { return Ok(()); }
     let marks = storage.masking_marks().ok_or_else(|| kept(UnreadWait::MaskingMark))?;
     let closed = match storage.told_of_ledger(database, marks.standing(store, lost).await)? {
         MarkStanding::Closed(closed) => closed,

@@ -15,7 +15,7 @@ use vstd::prelude::*;
 use rtdb_value::error::{
     public,
     BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, OutcomeEffect,
-    Overload, PublicationMoveCause, Remedy, Repeat, ReservationStock, ReservationStockExhaustion, RouteRefusal, UnavailableKind,
+    Overload, PublicationMoveCause, Remedy, Repeat, RouteRefusal, UnavailableKind,
     UnsupportedKind,
 };
 use rtdb_value::timestamp::Timestamp;
@@ -175,24 +175,6 @@ pub fn overload_of(number: i32) -> Option<Overload> {
     }
 }
 
-/// The number that names `stock` in an error and in a refusal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures stock_of(out) == Some(stock)))]
-pub fn stock_number(stock: ReservationStock) -> i32 {
-    match stock {
-        ReservationStock::Count => 1,
-        ReservationStock::LeaseTime => 2,
-    }
-}
-
-/// `None` for no number and for one that this build does not know.
-#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns stock_of(number)))]
-pub fn stock_of(number: i32) -> Option<ReservationStock> {
-    match number {
-        1 => Some(ReservationStock::Count),
-        2 => Some(ReservationStock::LeaseTime),
-        _ => None,
-    }
-}
 
 /// The number that names `cause` in an error and in a refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures move_cause_of(out) == Some(cause)))]
@@ -224,7 +206,6 @@ pub enum Row {
     Plain(Kind),
     Limit,
     Overload,
-    Stock,
     MoveCause,
     Receipt,
     Abandoned,
@@ -267,7 +248,6 @@ pub struct KindForm {
     pub number: i32,
     pub limit: Option<i32>,
     pub overload: Option<i32>,
-    pub stock: Option<i32>,
     pub move_cause: Option<i32>,
     pub receipt_position: Option<u64>,
     pub release: Option<Release>,
@@ -307,7 +287,6 @@ pub open spec fn names(row: Row, kind: Kind) -> bool {
         Row::Plain(plain) => plain == kind,
         Row::Limit => kind matches Kind::Incorrect(leaf) && leaf is LimitExceeded,
         Row::Overload => kind matches Kind::Busy(leaf) && leaf is Overloaded,
-        Row::Stock => kind matches Kind::Conflict(leaf) && leaf is ReservationStockExhausted,
         Row::MoveCause => kind matches Kind::Conflict(leaf) && leaf is PublicationMoved,
         Row::Receipt => kind matches Kind::Conflict(leaf) && leaf is RetryUnverifiable,
         Row::Abandoned => kind matches Kind::Conflict(leaf) && leaf is PublicationAbandoned,
@@ -352,7 +331,6 @@ impl KindForm {
         &&& match kind {
             Kind::Incorrect(IncorrectKind::LimitExceeded(limit)) => self.limit matches Some(number) && limit_of(number) == Some(limit),
             Kind::Busy(BusyKind::Overloaded(dimension)) => self.overload matches Some(number) && overload_of(number) == Some(dimension),
-            Kind::Conflict(ConflictKind::ReservationStockExhausted(exhausted)) => self.stock matches Some(number) && stock_of(number) == Some(exhausted.stock),
             Kind::Conflict(ConflictKind::PublicationMoved { cause }) => self.move_cause matches Some(number) && move_cause_of(number) == Some(cause),
             Kind::Conflict(ConflictKind::RetryUnverifiable { position }) => self.receipt_position == Some(position),
             Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }) =>
@@ -413,7 +391,6 @@ pub fn kind_number(kind: &Kind) -> i32 {
             ConflictKind::Erased { .. } => 94,
             ConflictKind::EraseRetired => 143,
             ConflictKind::IncarnationChanged => 148,
-            ConflictKind::ReservationStockExhausted(_) => 140,
             ConflictKind::PublicationMoved { .. } => 133,
             ConflictKind::PublicationAbandoned { .. } => 175,
             ConflictKind::StagedErased { .. } => 176,
@@ -478,7 +455,7 @@ pub fn row_of(number: i32) -> Row {
         21 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
         22 => Row::Plain(Kind::Conflict(ConflictKind::OptimisticConflict)),
         23 => Row::Plain(Kind::Conflict(ConflictKind::SerializationFailure)),
-        24 | 25 | 27 | 28 | 29 | 61 | 62 | 63 | 64 | 65 | 66 | 78 | 79 | 80 | 81 | 82 | 96 | 98 | 102 | 121 | 122 | 123 | 129 | 132 | 136 | 137 | 142 | 145 | 146 | 149 | 166 | 168 | 181 | 192 | 196 | 197 | 199 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
+        24 | 25 | 27 | 28 | 29 | 61 | 62 | 63 | 78 | 79 | 80 | 81 | 82 | 96 | 98 | 102 | 121 | 122 | 123 | 129 | 132 | 136 | 137 | 142 | 145 | 146 | 149 | 166 | 168 | 181 | 192 | 196 | 197 | 199 => Row::Plain(Kind::Conflict(ConflictKind::Conflict)),
         26 => Row::Plain(Kind::Conflict(ConflictKind::ReadExpired)),
         30 => Row::Plain(Kind::Conflict(ConflictKind::CutUndone)),
         31 => Row::Plain(Kind::Busy(BusyKind::Busy)),
@@ -500,7 +477,7 @@ pub fn row_of(number: i32) -> Row {
         48 => Row::Plain(Kind::Route(RouteRefusal::WriterClosing)),
         49 => Row::Plain(Kind::Route(RouteRefusal::NoWriter)),
         54 => Row::Plain(Kind::NotFound(NotFoundKind::KeyExpired)),
-        58 | 59 | 100 | 124 | 125 | 130 | 153 | 188 | 189 | 198 => Row::Plain(Kind::Forbidden(ForbiddenKind::PermissionDenied)),
+        58 | 100 | 124 | 125 | 130 | 153 | 188 | 189 | 198 => Row::Plain(Kind::Forbidden(ForbiddenKind::PermissionDenied)),
         60 => Row::Plain(Kind::Conflict(ConflictKind::Fenced)),
         70 => Row::Plain(Kind::Interrupted(InterruptedKind::Equivocated)),
         71 => Row::Plain(Kind::Unavailable(UnavailableKind::KeyMissing)),
@@ -511,7 +488,6 @@ pub fn row_of(number: i32) -> Row {
         131 => Row::Plain(Kind::Route(RouteRefusal::NotSeat)),
         133 => Row::MoveCause,
         135 => Row::Plain(Kind::Interrupted(InterruptedKind::Withdrawn)),
-        140 => Row::Stock,
         143 => Row::Plain(Kind::Conflict(ConflictKind::EraseRetired)),
         148 => Row::Plain(Kind::Conflict(ConflictKind::IncarnationChanged)),
         155 => Row::Plain(Kind::Conflict(ConflictKind::RankedContinuationStale)),
@@ -551,10 +527,6 @@ pub fn kind_form(kind: &Kind) -> KindForm {
         Kind::Busy(BusyKind::Overloaded(dimension)) => Some(overload_number(*dimension)),
         _ => None,
     };
-    let stock = match kind {
-        Kind::Conflict(ConflictKind::ReservationStockExhausted(exhausted)) => Some(stock_number(exhausted.stock)),
-        _ => None,
-    };
     let move_cause = match kind {
         Kind::Conflict(ConflictKind::PublicationMoved { cause }) => Some(move_cause_number(*cause)),
         _ => None,
@@ -580,7 +552,7 @@ pub fn kind_form(kind: &Kind) -> KindForm {
         Kind::Route(route) => Some(route_form(route)),
         _ => None,
     };
-    KindForm { number: kind_number(kind), limit, overload, stock, move_cause, receipt_position, release, erased_unit, route }
+    KindForm { number: kind_number(kind), limit, overload, move_cause, receipt_position, release, erased_unit, route }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -620,7 +592,7 @@ fn route_form(route: &RouteRefusal) -> RouteForm {
     },
 ))]
 pub fn kind_of(form: KindForm) -> Option<Kind> {
-    let KindForm { number, limit, overload, stock, move_cause, receipt_position, release, erased_unit, route } = form;
+    let KindForm { number, limit, overload, move_cause, receipt_position, release, erased_unit, route } = form;
     match row_of(number) {
         Row::Plain(kind) => Some(kind),
         Row::Limit => Some(Kind::Incorrect(IncorrectKind::LimitExceeded(limit_of(limit?)?))),
@@ -631,10 +603,6 @@ pub fn kind_of(form: KindForm) -> Option<Kind> {
             },
             None => Some(Kind::Busy(BusyKind::Busy)),
         },
-        Row::Stock => {
-            let stock = stock_of(stock?)?;
-            Some(Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock })))
-        }
         Row::MoveCause => {
             let cause = move_cause_of(move_cause?)?;
             Some(Kind::Conflict(ConflictKind::PublicationMoved { cause }))
@@ -761,7 +729,6 @@ pub open spec fn grpc_code_spec(kind: Kind, detail: Option<public::Detail>) -> i
         Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => 16,
         Kind::Forbidden(_) => 7,
         Kind::Conflict(ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => 9,
-        Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => 8,
         Kind::Conflict(ConflictKind::Conflict) if matches!(detail, Some(public::DUPLICATE | public::CAPACITY_EXCEEDED
             | public::GENERATION_ENDED | public::GENERATION_BELOW_FLOOR | public::RETRY_BIRTH_REBOUND)) => 9,
         Kind::Conflict(_) => 10,
@@ -795,7 +762,6 @@ pub fn grpc_code_number(kind: &Kind, detail: Option<public::Detail>) -> i32 {
         Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => 16,
         Kind::Forbidden(ForbiddenKind::PermissionDenied) => 7,
         Kind::Conflict(ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => 9,
-        Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => 8,
         Kind::Conflict(ConflictKind::Conflict) if matches!(detail, Some(public::DUPLICATE | public::CAPACITY_EXCEEDED
             | public::GENERATION_ENDED | public::GENERATION_BELOW_FLOOR | public::RETRY_BIRTH_REBOUND)) => 9,
         Kind::Conflict(_) => 10,

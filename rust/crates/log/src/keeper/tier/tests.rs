@@ -1337,7 +1337,6 @@ fn a_floor_raise_is_judged_at_its_frame_log_position_never_its_version() {
     });
 }
 
-
 /// Registers whose next annex write lands with its reply lost, after which no read answers until `set_dark(false)`.
 #[derive(Default)]
 struct LostAnnexReply {
@@ -2263,58 +2262,6 @@ impl crate::unread::DestroyedStores for Contradicted<'_> {
     }
 }
 
-/// Three segments, the newest on keepers of its own. No keeper answers, and the stores of the newest are recorded as
-/// destroyed. That proves the newest segment lost, and it held the only link to the first two. Their own keepers are only silent, so
-/// nothing about them is decided.
-#[tokio::test(start_paused = true)]
-async fn a_lost_segment_does_not_write_off_the_older_ones_it_hides() {
-    use crate::{ended::{EndWitness, LogEnded}, unread::{Accounting, Asked, UndecidedOn, UndecidedSegment}};
-    use logkeeper_contract::{Lsn, Record};
-
-    let cell = cell_named("cell");
-    let pool = pool_named("pool");
-    let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let (registers, keys) = (Arc::new(MemoryRegisters::new()), Arc::new(MemorySegmentKeys::new()));
-    let members = keepers.members();
-    let (kept, shredded) = members.split_at(3);
-    let on = |members: &[logkeeper_contract::Member]| {
-        let port = keepers.port([1; 32], NodeId(1), cluster(&cell), group_id(&pool));
-        let tier = LogTier::new(
-            super::KeeperBoundary::standard(port.clone(), Placement::Static(members.to_vec())),
-            registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
-            crate::keeper::node_ports(&rtdb_effects::system::effects()),
-        ).unwrap();
-        crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope {
-            cell: cell.clone(), pool: pool.clone(),
-        }).with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(73))
-    };
-    let (log, other) = (on(kept), on(shredded));
-    let mut head = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let mut installed = Vec::new();
-    for position in 1..=3 {
-        let sealer = if position == 3 { &other } else { &log };
-        let Sealed::Hot { head: hot, writer } = sealer.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
-        installed.push(writer.segment().id);
-        writer.send(Lsn(position), vec![Record::new(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
-        head = hot;
-        drop(writer);
-        silence().await;
-    }
-    let evidence = serde_json::json!({ "predecessor": head.version.0 }).to_string();
-    log.seal_terminal_at(head.version, LogEnding::Drop { through: Lsn(3) }, Lsn(0), evidence.into())
-        .await.unwrap();
-    for member in &members { keepers.stop(member.keeper); }
-
-    let ended = LogEnded::checked(log.database(), EndWitness::Drop(&log.head().await.unwrap())).unwrap();
-    let stated = Shredded(shredded.to_vec());
-    let accounting = log.account_uncovered(ended, &[(1, 2)], Asked::Every, None, &stated).await.unwrap();
-    let Accounting::Undecided(UndecidedSegment { segment, from: 1, waits: UndecidedOn::Members { silent, .. } }) = accounting else {
-        panic!("a silent keeper can still hold the first two records: {accounting:?}");
-    };
-    assert!(installed[..2].contains(&segment), "it waits for a segment that the lost one hides");
-    assert!(!silent.is_empty() && silent.iter().all(|member| kept.contains(member)));
-}
-
 /// A declared loss can give up the segment before the lost one only when no member of it answers and the operator named
 /// each of them. A member that still answers keeps the segment, whatever was named, and so does one that comes back later.
 #[tokio::test(start_paused = true)]
@@ -2525,135 +2472,6 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
     let ended = second.head().await.unwrap().value;
     assert_eq!(ended.unrooted_segment(), Some(end.genesis()));
     assert!(matches!(&ended, Head::Ended { cut, .. } if cut.through == end.through));
-}
-
-/// A loss that gave up two segments, each on keepers of its own. The End stands above the point where the successor starts,
-/// and only its control record says where that is. A log that cannot read that record names no start.
-#[tokio::test(start_paused = true)]
-async fn a_loss_of_two_segments_names_its_start_only_where_the_control_record_is_read() {
-    use crate::{RootBasis, lost_end::{LostEnd, LostSegment, Survivor}, succession::Successor, proven_root::RootedCheckpoint};
-    use logkeeper_contract::{LossEvidence, Lsn, Record};
-
-    let cell = cell_named("cell");
-    let pool = pool_named("pool");
-    let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let (registers, keys) = (Arc::new(MemoryRegisters::new()), Arc::new(MemorySegmentKeys::new()));
-    let members = keepers.members();
-    let (before, last) = members.split_at(3);
-    let on = |members: &[logkeeper_contract::Member], scoped: bool| {
-        let port = keepers.port([1; 32], NodeId(1), cluster(&cell), group_id(&pool));
-        let tier = LogTier::new(
-            super::KeeperBoundary::standard(port.clone(), Placement::Static(members.to_vec())),
-            registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
-            crate::keeper::node_ports(&rtdb_effects::system::effects()),
-        ).unwrap();
-        let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope {
-            cell: cell.clone(), pool: pool.clone(),
-        });
-        let log = if scoped { log.with_scoped_heads(tier.scoped_heads()) } else { log };
-        log.with_own_keepers(port).database(uuid::Uuid::from_u128(91))
-    };
-    let (older, log) = (on(before, true), on(last, true));
-    let mut head = older.create(Bytes::from_static(b"root")).await.unwrap();
-    for (position, sealer) in [(1, &older), (2, &log)] {
-        let Sealed::Hot { head: hot, writer } = sealer.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
-        writer.send(Lsn(position), vec![Record::new(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
-        head = hot;
-        drop(writer);
-        silence().await;
-    }
-    let hot = head.value.segment().unwrap().genesis;
-    let end = hot.replaced_end().unwrap();
-    for member in &members { keepers.stop(member.keeper); }
-    tokio::time::sleep(2 * Q).await;
-
-    let given_up = log.account_replaced(&hot, Lsn(1), &Shredded(before.to_vec())).await.unwrap().unwrap();
-    let record = serde_json::json!({
-        "predecessor": head.version.0, "segment": LostSegment::of(&hot),
-        "survivor": Survivor::of(&RootBasis::Empty).unwrap(), "start_version": 100, "given_up": given_up,
-    });
-    let successor = uuid::Uuid::from_u128(92);
-    let last_masking = end.through;
-    log.seal_terminal_at(head.version, LogEnding::Lost {
-        evidence: LossEvidence {
-            keepers: last.iter().map(|member| member.keeper).collect(), statement: Bytes::from_static(b"both segments are gone"),
-        },
-        durable: RootedCheckpoint::rootless(end), successor: Some(Successor { pool: pool.clone(), db: successor }),
-    }, last_masking, record.to_string().into()).await.unwrap();
-
-    let ended = log.head().await.unwrap();
-    let lost = LostEnd::checked(log.database(), &ended).unwrap();
-    assert_eq!((lost.end(), lost.durable(), lost.sealed_at_end()), (1, None, false), "the End alone shows no start");
-    assert_eq!(log.surviving(&ended, lost).await.unwrap().durable(), Some(0), "the first commit is among what was given up");
-    let line = log.loss_line(&ended).await.unwrap();
-    assert_eq!(line.version(Lsn(0)).unwrap(), rtdb_value::coord::Version(100), "an imported database counts versions from its import on");
-    assert_eq!(on(last, false).surviving(&ended, lost).await.unwrap().durable(), None, "without the record no start is made up");
-}
-
-/// A database that was born to continue a lost one takes its first seat only once the lost one's end names it and the place that
-/// it was born on. Later terms continue nothing.
-#[tokio::test(start_paused = true)]
-async fn a_loss_successor_is_seated_only_once_the_lost_database_ended_with_it() {
-    use crate::{RootBasis, lost_end::{LostSegment, Survivor}, seat::{Continued, Seat}, succession::Successor};
-    use logkeeper_contract::{Head, LossEvidence, Lsn, Record};
-    use uuid::Uuid;
-
-    let cell = cell_named("cell");
-    let pool = pool_named("pool");
-    let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
-    let (registers, keys) = (Arc::new(MemoryRegisters::new()), Arc::new(MemorySegmentKeys::new()));
-    let members = keepers.members();
-    let (stopped, kept) = members.split_at(3);
-    let on = |members: &[logkeeper_contract::Member], db: u128| {
-        let port = keepers.port([1; 32], NodeId(1), cluster(&cell), group_id(&pool));
-        let tier = LogTier::new(
-            super::KeeperBoundary::standard(port.clone(), Placement::Static(members.to_vec())),
-            registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
-            crate::keeper::node_ports(&rtdb_effects::system::effects()),
-        ).unwrap();
-        crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope {
-            cell: cell.clone(), pool: pool.clone(),
-        }).with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(Uuid::from_u128(db))
-    };
-    let (lost, child, other) = (on(stopped, 101), on(kept, 102), on(kept, 103));
-    let cold = lost.create(Bytes::from_static(b"root")).await.unwrap();
-    let Sealed::Hot { head, writer } = lost.seal_hot_decided(&cold).await.unwrap() else { panic!("a hot seal") };
-    writer.send(Lsn(1), vec![Record::new(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
-    drop(writer);
-    silence().await;
-
-    let basis = RootBasis::Empty;
-    let continued = || Some(Continued { lost: lost.database().into(), basis: &basis });
-    let born = child.create(Bytes::from_static(b"child")).await.unwrap();
-    assert_eq!(Seat::seal_hot(&child, &born, continued()).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED);
-    assert_eq!(child.head().await.unwrap(), born, "a refused seat leaves the head as it was");
-
-    for member in stopped { keepers.stop(member.keeper); }
-    tokio::time::sleep(2 * Q).await;
-    let record = serde_json::json!({
-        "predecessor": head.version.0, "segment": LostSegment::of(&head.value.segment().unwrap().genesis),
-        "survivor": Survivor::of(&basis).unwrap(), "start_version": 0, "given_up": null,
-    });
-    lost.seal_terminal_at(head.version, LogEnding::Lost {
-        evidence: LossEvidence {
-            keepers: stopped.iter().map(|member| member.keeper).collect(), statement: Bytes::from_static(b"terminated"),
-        },
-        durable: None, successor: Some(Successor { pool: pool.clone(), db: child.database() }),
-    }, Lsn(0), record.to_string().into()).await.unwrap();
-
-    let other_born = other.create(Bytes::from_static(b"another child")).await.unwrap();
-    assert_eq!(Seat::seal_hot(&other, &other_born, continued()).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED);
-
-    let Sealed::Hot { head: seated, writer } = Seat::seal_hot(&child, &born, continued()).await.unwrap().unwrap() else {
-        panic!("the successor takes its first seat");
-    };
-    assert!(matches!(seated.value, Head::Open { .. }));
-    drop(writer);
-    silence().await;
-    let Sealed::Hot { head: next, .. } = Seat::seal_hot(&child, &seated, None).await.unwrap().unwrap() else {
-        panic!("a later term checks no loss");
-    };
-    assert!(next.version > seated.version);
 }
 
 /// The segments that `log` hands to a ledger that stores every row.

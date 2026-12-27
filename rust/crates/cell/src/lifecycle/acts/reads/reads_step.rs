@@ -15,7 +15,6 @@ use vstd::prelude::*;
 pub(super) enum Ending {
     Dropped,
     Sealed,
-    Split,
     Lost,
 }
 
@@ -90,7 +89,7 @@ pub(super) fn last_listed(found: usize, limit: usize) -> Option<usize> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> ending is Dropped || ending is Lost))]
 pub(super) fn end_can_be_forked(ending: Ending) -> bool {
     match ending {
-        Ending::Sealed | Ending::Split => true,
+        Ending::Sealed => true,
         Ending::Dropped | Ending::Lost => false,
     }
 }

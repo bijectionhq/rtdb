@@ -32,7 +32,6 @@ pub enum StandingBoundTag {
     Live,
     Dropped,
     Sealed,
-    Split,
     Lost,
 }
 
@@ -45,7 +44,6 @@ pub enum BoundHeadKind {
     Living,
     Dropped,
     Sealed,
-    Split,
     Lost,
 }
 
@@ -69,28 +67,6 @@ pub enum TenantAccessTag {
     Hidden,
 }
 
-/// Precheck verdict shared by `prepare_fork` and `discard_fork`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ForkPrecheckVerdict {
-    Admitted,
-    SameDatabase,
-    MissingCutTime,
-}
-
-/// Pure tag mirroring `ForkDisposition` variants for `prepare_fork_under_turn`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ForkDispositionTag {
-    Active,
-    Ended,
-    Expired,
-    Discarding,
-    Discarded,
-}
-
 /// Pure tag mirroring `bind_run::Unborn`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -108,34 +84,6 @@ pub enum UnbornTag {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum UnbornErrorKind {
     LifecycleConflict,
-    ActOutcome,
-    Propagate,
-}
-
-/// Pure tag mirroring `discard_run::Undone`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum UndoneTag {
-    Spent,
-    EndsItself,
-    Attached,
-    Another,
-    Moved,
-    Unsettled,
-    Failed,
-}
-
-/// Error category mapped by `undiscarded`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum UndiscardedErrorKind {
-    ForkIdSpent,
-    EndsItself,
-    AttachSelected,
-    AnotherReservation,
-    DispositionMoved,
     ActOutcome,
     Propagate,
 }
@@ -177,7 +125,6 @@ pub fn post_birth_wake_needed(is_created: bool, birth_bytes_empty: bool) -> bool
         (tag is Live) ==> (out is Living),
         (tag is Dropped) ==> (out is Dropped),
         (tag is Sealed) ==> (out is Sealed),
-        (tag is Split) ==> (out is Split),
         (tag is Lost) ==> (out is Lost),
 ))]
 pub fn bound_head_kind(tag: StandingBoundTag) -> BoundHeadKind {
@@ -186,7 +133,6 @@ pub fn bound_head_kind(tag: StandingBoundTag) -> BoundHeadKind {
         StandingBoundTag::Live => BoundHeadKind::Living,
         StandingBoundTag::Dropped => BoundHeadKind::Dropped,
         StandingBoundTag::Sealed => BoundHeadKind::Sealed,
-        StandingBoundTag::Split => BoundHeadKind::Split,
         StandingBoundTag::Lost => BoundHeadKind::Lost,
     }
 }
@@ -222,67 +168,6 @@ pub fn inherited_access_kind(tag: AttachmentAccessTag) -> TenantAccessTag {
     }
 }
 
-/// Validates distinct parent/child identity and required cut time for filtered forks.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        same_database ==> (out is SameDatabase),
-        (!same_database && is_filtered && !has_cut_time) ==> (out is MissingCutTime),
-        (!same_database && (!is_filtered || has_cut_time)) ==> (out is Admitted),
-))]
-pub fn fork_precheck(
-    same_database: bool,
-    is_filtered: bool,
-    has_cut_time: bool,
-) -> ForkPrecheckVerdict {
-    if same_database {
-        ForkPrecheckVerdict::SameDatabase
-    } else if is_filtered && !has_cut_time {
-        ForkPrecheckVerdict::MissingCutTime
-    } else {
-        ForkPrecheckVerdict::Admitted
-    }
-}
-
-/// Whether an existing `NamedRecord` matches a prepared fork's expected fields.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (has_bound && same_source && same_feed_key && same_pool
-            && same_statement && same_preparation && same_seed),
-))]
-pub fn prepared_record_matches(
-    has_bound: bool,
-    same_source: bool,
-    same_feed_key: bool,
-    same_pool: bool,
-    same_statement: bool,
-    same_preparation: bool,
-    same_seed: bool,
-) -> bool {
-    has_bound && same_source && same_feed_key && same_pool && same_statement && same_preparation && same_seed
-}
-
-/// Whether a conflict in `record_prepared` reports `fork_conflict` rather than `birth_conflict`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_bound && has_reservation_pool),
-))]
-pub fn prepared_conflict_is_fork(has_bound: bool, has_reservation_pool: bool) -> bool {
-    has_bound && has_reservation_pool
-}
-
-/// Whether a `ForkDisposition` blocks `prepare_fork_under_turn` because discard/end owns the reservation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !(tag is Active),
-))]
-pub fn fork_disposition_blocks_prepare(tag: ForkDispositionTag) -> bool {
-    match tag {
-        ForkDispositionTag::Active => false,
-        ForkDispositionTag::Ended
-        | ForkDispositionTag::Expired
-        | ForkDispositionTag::Discarding
-        | ForkDispositionTag::Discarded => true,
-    }
-}
-
 /// Maps `bind_run::Unborn` to its refusal category.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -298,25 +183,3 @@ pub fn unborn_error_kind(tag: UnbornTag) -> UnbornErrorKind {
     }
 }
 
-/// Maps `discard_run::Undone` to its refusal category.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (tag is Spent) ==> (out is ForkIdSpent),
-        (tag is EndsItself) ==> (out is EndsItself),
-        (tag is Attached) ==> (out is AttachSelected),
-        (tag is Another) ==> (out is AnotherReservation),
-        (tag is Moved) ==> (out is DispositionMoved),
-        (tag is Unsettled) ==> (out is ActOutcome),
-        (tag is Failed) ==> (out is Propagate),
-))]
-pub fn undiscarded_error_kind(tag: UndoneTag) -> UndiscardedErrorKind {
-    match tag {
-        UndoneTag::Spent => UndiscardedErrorKind::ForkIdSpent,
-        UndoneTag::EndsItself => UndiscardedErrorKind::EndsItself,
-        UndoneTag::Attached => UndiscardedErrorKind::AttachSelected,
-        UndoneTag::Another => UndiscardedErrorKind::AnotherReservation,
-        UndoneTag::Moved => UndiscardedErrorKind::DispositionMoved,
-        UndoneTag::Unsettled => UndiscardedErrorKind::ActOutcome,
-        UndoneTag::Failed => UndiscardedErrorKind::Propagate,
-    }
-}

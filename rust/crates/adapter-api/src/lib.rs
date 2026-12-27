@@ -198,16 +198,6 @@ pub mod cell {
             }, "pool_watch.listed";
         }
 
-        impl From<&seal_terminal_request::Cause> for terminal_sealed::Cause {
-            fn from(cause: &seal_terminal_request::Cause) -> Self {
-                match cause {
-                    seal_terminal_request::Cause::SuccessorDatabaseId(id) => {
-                        Self::SuccessorDatabaseId(id.clone())
-                    }
-                    seal_terminal_request::Cause::Split(split) => Self::Split(split.clone()),
-                }
-            }
-        }
     }
 }
 
@@ -239,7 +229,7 @@ mod whole_stream_tests;
 pub use rtdb_wire::{admin::v1 as admin_v1, requirement, told};
 #[cfg(feature = "grpc")]
 pub use client::{
-    AdminClient, CellClient, DataClient, FamilyClient, OperatorClient, PeerPortClient, RegionAdminClient, admin_paths, cell_paths, operator_paths, region_admin_paths,
+    AdminClient, CellClient, DataClient, OperatorClient, PeerPortClient, RegionAdminClient, admin_paths, cell_paths, operator_paths, region_admin_paths,
 };
 
 /// Co-located RPC contract. Evaluators are installed only by the shard host.

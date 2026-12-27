@@ -251,7 +251,7 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
     let request = admin::CreateDatabaseRequest {
         name: name.to_owned(), database_id: None, statement: embedded_statement(name).to_vec(),
     };
-    let operator = rtdb_domain::tenant::TenantSelector::Local {
+    let operator = rtdb_domain::tenant::PrincipalIdentity::Local {
         realm: node.lifecycle.realm()?, subject: rtdb_auth::ROOT_USERNAME.into(),
         incarnation: rtdb_auth::AccountIncarnation::ROOT,
     };

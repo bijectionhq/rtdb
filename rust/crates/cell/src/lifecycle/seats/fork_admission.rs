@@ -5,31 +5,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum ForkShape {
-    Admitted,
-    /// The child is its own parent.
-    OwnParent,
-    /// A fork that continues its parent holds every row of it, so it takes no filter.
-    FilteredContinuation,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Admitted <==> !own_parent && !(continues && filtered),
-    out is OwnParent <==> own_parent,
-))]
-pub(super) fn fork_shape(own_parent: bool, continues: bool, filtered: bool) -> ForkShape {
-    if own_parent {
-        ForkShape::OwnParent
-    } else if continues && filtered {
-        ForkShape::FilteredContinuation
-    } else {
-        ForkShape::Admitted
-    }
-}
-
 /// Where the head of the parent is.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

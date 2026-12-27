@@ -29,7 +29,7 @@ use rtdb_recovery_proof::{
 };
 use rtdb_dr_recovery::family_head::recovery::{
     RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore, cell::{KeeperClock, admit_reader, keep_after},
-    image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageLineage},
+    image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess},
 };
 use logkeeper_contract::OnlineBounds;
 use rtdb_log::database_scope::PoolLog;
@@ -197,17 +197,13 @@ fn check_replacement(birth: &ReplacementBirth<'_>) -> Result<()> {
     let ReplacementBirth { source, lost, replacement, point, binding, image, lineage } = birth;
     let whole = partner_step::whole_source(
         source.as_u128(), image.database().as_u128(), replacement.as_u128(),
-        u128::from_be_bytes(point.cut.basis.database_id()), point.filter.is_some(),
+        u128::from_be_bytes(point.cut.basis.database_id()),
     );
     match partner_step::birth_check(
         whole, *binding == image.binding(binding.certificate_digest), point.cut == binding.cut,
         lineage.founder() == binding.lineage, lost.since().0, point.cut.system_time.0,
-        image.birth().lineage_policy == ImageLineage::Immutable,
     ) {
         BirthCheck::Mismatch => Err(fault("A replacement birth disagrees with its checked image")),
-        BirthCheck::Immutable => Err(Anomaly::from_code(
-            rtdb_cell_registers::errors::IMMUTABLE_LINEAGE, "An immutable lineage is never succeeded from surviving history",
-        )),
         BirthCheck::Admit => Ok(()),
     }
 }
@@ -409,7 +405,7 @@ impl PartnerRecovery {
         source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: BirthTerms,
     ) -> Result<PartnerAnswer> {
         let expected = rtdb_history::lineage::ForkedBirth::imported(
-            replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root, terms,
+            replacement.into(), source.basis.database, ForkPoint { cut: source }, root, terms,
         )?;
         let log = node.seats().pool_log().database(replacement);
         let generation = log.cell_write_fence().filter(|fence| fence.region().is_some())
@@ -540,7 +536,7 @@ impl PartnerRecovery {
             source: *source,
             lost: &lost,
             replacement: *replacement,
-            point: ForkPoint { cut: logical, filter: None },
+            point: ForkPoint { cut: logical },
             binding,
             image: &image,
             lineage: &lineage,

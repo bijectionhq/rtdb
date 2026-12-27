@@ -20,7 +20,6 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TerminalDecisionTag {
     Sealed,
-    Split,
     DroppedOrLost,
 }
 
@@ -30,7 +29,6 @@ pub enum TerminalDecisionTag {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TerminalOutcomeKind {
     Sealed,
-    Split,
     Over,
 }
 
@@ -75,27 +73,16 @@ pub fn declaration_matches_order(
     same_name && same_succ_name && same_succ && same_window && same_edep && same_evidence && same_holds
 }
 
-/// Classifies a `TerminalDecision` into `Sealed`, `Split`, or `Over` (`Dropped`/`Lost`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (kind is Sealed) ==> (out is Sealed),
-        (kind is Split) ==> (out is Split),
         (kind is DroppedOrLost) ==> (out is Over),
 ))]
 pub fn terminal_outcome_kind(kind: TerminalDecisionTag) -> TerminalOutcomeKind {
     match kind {
         TerminalDecisionTag::Sealed => TerminalOutcomeKind::Sealed,
-        TerminalDecisionTag::Split => TerminalOutcomeKind::Split,
         TerminalDecisionTag::DroppedOrLost => TerminalOutcomeKind::Over,
     }
-}
-
-/// Whether `asked_decision` builds a `TerminalDecision::Split` rather than `Sealed`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> is_split,
-))]
-pub fn asked_decision_is_split(is_split: bool) -> bool {
-    is_split
 }
 
 /// Whether an error from reading a prepared fork's head means the fork has left this pool.

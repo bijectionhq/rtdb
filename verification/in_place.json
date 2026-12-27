@@ -43728,41 +43728,6 @@
         }
       }
     },
-    "rust/crates/fork-staging": {
-      "required": {
-        "rtdb_fork_staging::cancellation::settle_cancel_obligation": "rust/crates/fork-staging/src/cancellation.rs",
-        "rtdb_fork_staging::staging_step::aborting": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::admits_initial_fence": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::admitting": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::arming": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::expiring": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::finishing": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::has_open_writers": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::has_physical_obligations": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::is_logically_closed": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::is_writing": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::next_turn": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::owes": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::paying": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::settling": "rust/crates/fork-staging/src/staging_step.rs",
-        "rtdb_fork_staging::staging_step::visiting": "rust/crates/fork-staging/src/staging_step.rs"
-      },
-      "controls": {
-        "staging_closed_attempt_lets_upload_send": {
-          "function": "rtdb_fork_staging::staging_step::arming",
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
-          "find": "(Stage::Writing, Custody::Unarmed | Custody::Attached) =>",
-          "replace": "(Stage::Writing | Stage::Draining, Custody::Unarmed | Custody::Attached) =>"
-        },
-        "w38_c09_cancellation_settle_cancel_obligation": {
-          "function": "rtdb_fork_staging::cancellation::settle_cancel_obligation",
-          "file": "rust/crates/fork-staging/src/cancellation.rs",
-          "find": "            } else {\n                CancelObligation::Open\n            }\n        }\n        settled =>",
-          "replace": "            } else {\n                CancelObligation::PhysicallyDischarged(settlement)\n            }\n        }\n        settled =>",
-          "defect": "Discharges an upload that may still land."
-        }
-      }
-    },
     "rust/crates/format": {
       "areas_only": [
         "rust/crates/format/src/row_times.rs"

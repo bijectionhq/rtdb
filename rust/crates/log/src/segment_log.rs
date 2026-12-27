@@ -311,7 +311,7 @@ pub struct SegmentLog {
     protection: Option<Arc<dyn commitment::RecordProtection>>,
     frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
-    fork_birth: Option<(rtdb_history::lineage::ForkedBirth, Option<Bytes>)>,
+    fork_birth: Option<rtdb_history::lineage::ForkedBirth>,
     replication: logkeeper_contract::Replication,
 }
 
@@ -739,7 +739,7 @@ impl CapturedFrame {
     pub fn coordinates(&self) -> FrameCoordinates { self.coordinates }
 
     pub async fn seal(
-        self, epoch: WriterEpoch, record: &[u8], masking: bool, header: HeaderInput<'_>,
+        self, epoch: WriterEpoch, record: &[u8], masking: bool, header: HeaderInput,
     ) -> Result<PreparedFrame> {
         let plain = PreparedPlain::new(epoch, record, self.witnessed, masking)?;
         self.log.seal_plain(&self.stand, self.at, self.coordinates, plain, header).await
@@ -930,12 +930,12 @@ impl SegmentLog {
     /// under too, its keyring units named by the database and the stream (SHARD-v1 §3 step 4, §9 stage 2).
     pub fn protection(&self) -> Option<Arc<dyn commitment::RecordProtection>> { self.protection.clone() }
 
-    pub fn set_fork_birth(&mut self, cut: rtdb_history::lineage::ForkedBirth, sealed_filter: Option<Bytes>) {
-        self.fork_birth = Some((cut, sealed_filter));
+    pub fn set_fork_birth(&mut self, cut: rtdb_history::lineage::ForkedBirth) {
+        self.fork_birth = Some(cut);
     }
 
     pub fn fork_birth(&self) -> Option<rtdb_history::lineage::ForkedBirth> {
-        self.fork_birth.as_ref().map(|(cut, _)| *cut)
+        self.fork_birth
     }
 
     /// The database this log belongs to, which an acknowledgement of its records names.
@@ -1367,7 +1367,7 @@ impl SegmentLog {
     /// `masking` is the writer's classification of the record, which the frame carries under its seal. The keepers do not see it.
     pub async fn frame(
         &self, lsn: Lsn, coordinates: FrameCoordinates, epoch: WriterEpoch, record: &[u8], fold_witness: bool,
-        masking: bool, header: HeaderInput<'_>,
+        masking: bool, header: HeaderInput,
     ) -> Result<PreparedFrame> {
         let plain = self.prepare_plain(lsn, epoch, record, fold_witness, masking)?;
         let stand = self.seated_on().map_err(segment_log_error)?.stand();
@@ -1402,7 +1402,7 @@ impl SegmentLog {
     }
 
     async fn seal_plain(
-        &self, stand: &crate::seat::Stand, lsn: Lsn, coordinates: FrameCoordinates, plain: PreparedPlain, header: HeaderInput<'_>,
+        &self, stand: &crate::seat::Stand, lsn: Lsn, coordinates: FrameCoordinates, plain: PreparedPlain, header: HeaderInput,
     ) -> Result<PreparedFrame> {
         use commitment::SealHeader;
 
@@ -1412,13 +1412,9 @@ impl SegmentLog {
         let segment = genesis.id();
         let address = coordinates.address(lsn)?;
         let (opening, ciphertext, restore_opening) = match header {
-            HeaderInput::Genesis { birth, filter } => {
-                let filter = filter.map(|filter| {
-                    self.fork_birth.as_ref().and_then(|(_, staged)| staged.as_deref())
-                        .map(|staged| (filter, staged)).ok_or_else(crate::seal_pack::malformed)
-                }).transpose()?;
-                let encode = |digest, derived| Self::genesis_header(segment, birth, coordinates, digest, derived);
-                protection.seal(lsn, address, SealHeader::Genesis { filter, encode: &encode }, plain.bytes()).await?
+            HeaderInput::Genesis { birth } => {
+                let encode = |digest| Ok(FrameHeader::Genesis { segment, birth, coordinates, digest });
+                protection.seal(lsn, address, SealHeader::Genesis { encode: &encode }, plain.bytes()).await?
             }
             HeaderInput::Idle { time, floor, rounds, tail } => {
                 let encode = |digest| {
@@ -1445,16 +1441,6 @@ impl SegmentLog {
             }
         };
         plain.finish_frame(opening, ciphertext, restore_opening)
-    }
-
-    fn genesis_header(
-        segment: SegmentId, birth: rtdb_history::lineage::Birth, coordinates: FrameCoordinates,
-        digest: [u8; 32], derived: Option<rtdb_history::lineage::FilterDigest>,
-    ) -> Result<FrameHeader> {
-        if !record_step::filter_matches(birth.filter_digest().map(|d| d.0), derived.map(|d| d.0)) {
-            return Err(crate::seal_pack::malformed());
-        }
-        Ok(FrameHeader::Genesis { segment, birth, coordinates, digest })
     }
 
     pub async fn open_restore_opening(
@@ -2564,7 +2550,7 @@ fn error_row_authority(error: Refusal) -> std::result::Result<SegmentLogError, R
 fn ended_error(current: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> SegmentLogError {
     SegmentLogError::Ended {
         size: current.value.recorded(),
-        split: matches!(crate::ended::head_end(current), Ok(Some(crate::ended::HeadEnd::Split { .. }))),
+        split: false,
     }
 }
 

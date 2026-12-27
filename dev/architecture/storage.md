@@ -35,7 +35,7 @@ A unit publisher supplies the pager to `UnitStore`.
 `rtdb-seal` implements pure `Frames` and `Record` AEAD sealing with domain-separated `KeySource` and AAD `Binding`; `rtdb-keys` owns `KeyService`, dense per-database `DatabaseKeys`, publication `UnitKeyrings`, and protected-read tokens.
 Sealed units carry a lineage, keyring and object locator followed by an RTDBF frame container.
 A unit's keyring is the one that sealed it, for its whole life: an upload that finds its key already holding the same plaintext adopts the stored unit, names it on that original keyring through both key-home regions before returning (refusing once that keyring is retired), and withdraws it from its own publication keyring, which names only units it sealed.
-Fork staging, restore staging and seal-archive packs adopt through the same `UnitStore::put_unit` path; a recovery-image replacement re-seals plaintext under its own keyrings.
+Restore staging and seal-archive packs adopt through the same `UnitStore::put_unit` path; a recovery-image replacement re-seals plaintext under its own keyrings.
 The unit provides the frame's page and column keys and binds the locator and logical object name into chunk authentication.
 The same frame codec seals and opens process-local scratch blocks.
 A sealed scratch file is the only local file `UnitStore` takes a unit's plaintext from, so a process that dies during a flush, a merge or a derived build leaves no readable row on its disk.
@@ -90,7 +90,6 @@ A dedicated blocking writer serializes region appends, whole-region second-chanc
 The read tier serves memory-funded pending keeps directly and verifies only the CRC32 blocks a disk read covers.
 A verified staged peer fill streams into the writer's active region with a bounded buffer.
 Only `rtdb-blob` judges provider evidence for upload completion and cancellation, including whether the provider fenced a delayed transfer.
-`rtdb-fork-staging` owns the staging obligation that survives logical closure until that evidence pays the exact outstanding upload.
 It also settles a conditional delete against the observed tag and write identity.
 `rtdb-store` owns conditional directory registers: a `RegisterStore` holds one provider `RegisterSpace` (create-only `create`, tag-CAS `replace`, tagged delete), opened from a leaf provider (`rtdb-store-fs`, `rtdb-s3`) wired only at Roots.
 S3 data, register and key-bucket exchanges and KMS calls use the Smithy adapter in `rtdb-outbound`, with streaming bodies, the process's network port and pinned trust anchors for the exact granted HTTPS origins.

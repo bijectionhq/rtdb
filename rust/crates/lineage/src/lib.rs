@@ -1,4 +1,4 @@
-//! Fork-family manifests, lineage secrets and descendant hold fencing.
+//! Ownership and retention of shared database snapshots.
 //!
 //! # What a lost record costs
 //!

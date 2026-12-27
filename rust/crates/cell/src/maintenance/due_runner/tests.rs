@@ -877,7 +877,7 @@ async fn a_clock_that_is_ahead_and_one_that_is_behind_do_not_change_when_a_fork_
     let registers = DueStore::in_memory();
     let timers = registers.timers();
     let (now, expires, year) = (10_000_000, 10_070_000, 365 * 86_400_000);
-    for (kind, id, owed) in [(DueKind::Fork, 95, expires), (DueKind::Collect, 96, expires - 600_000)] {
+    for (kind, id, owed) in [(DueKind::Unbound, 95, expires), (DueKind::Collect, 96, expires - 600_000)] {
         let marker = DueMarker::of_db(Pool::new("p"), expires, kind, Db(Uuid::from_u128(id)));
         timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let work = timers.due(&marker.pool, &marker.prefix(), i64::MAX, 1).await.unwrap().pop().unwrap();
@@ -1222,42 +1222,6 @@ fn timer_failures_report_under_the_recorded_kind_and_phase() {
             [(kind.as_str(), "backoff", 1), (kind.as_str(), "capped", 2), (kind.as_str(), "overdue", 1)],
         );
     }
-}
-
-#[tokio::test]
-async fn staging_wait_retimes_only_its_child_and_rejects_a_swapped_attempt() {
-    let exec = Arc::new(MockExecutor::default());
-    let (registers, runner) = runner(exec.clone());
-    let pool = Pool::new("p");
-    let timers = registers.timers();
-    let marker = |child, attempt| {
-        let db = Db(Uuid::from_u128(child));
-        let mut item = DueMarker::of_db(pool.clone(), 0, DueKind::ForkStaging, db);
-        item.id = format!("{db}.{}", Uuid::from_u128(attempt).simple());
-        item
-    };
-    let a = marker(81, 91);
-    let b = marker(82, 92);
-    let swapped = marker(83, 93);
-    for (item, payload) in [(&a, 91), (&b, 92), (&swapped, 91)] {
-        let token = Uuid::from_u128(payload).simple().to_string();
-        timers.arm_in_pool(item, "n", Some(&token)).await.unwrap();
-    }
-    *exec.outcome.lock() = FireOutcome::NotYet;
-    let pending = fired_once(&registers, &runner, &a).await;
-    assert!(pending.at > a.at);
-    assert_eq!(pending.id, a.id);
-    let pending = fired_once(&registers, &runner, &pending).await;
-    *exec.outcome.lock() = FireOutcome::Done;
-    for item in [&b, &swapped] {
-        let work = timers.due(&pool, &item.prefix(), 0, 8).await.unwrap().into_iter()
-            .find(|work| work.marker == *item).unwrap();
-        runner.fire_work(&work, false).await.unwrap();
-    }
-    assert_eq!(*exec.purposes.lock(), vec![a.db().unwrap(), a.db().unwrap(), b.db().unwrap()]);
-    assert!(timers.markers_of(&pool, b.subject()).await.unwrap().is_empty());
-    assert_eq!(timers.markers_of(&pool, a.subject()).await.unwrap(), vec![pending]);
-    assert_eq!(timers.markers_of(&pool, swapped.subject()).await.unwrap().len(), 1);
 }
 
 fn test_lease(runner: &DueRunner) -> Arc<WorkerLease> {

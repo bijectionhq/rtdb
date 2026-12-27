@@ -1233,7 +1233,7 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
 #[tokio::test]
 async fn a_claim_basis_past_the_applied_version_or_undone_is_refused() -> Result<()> {
     use std::collections::BTreeSet;
-    use rtdb_fold_persisted::{history::RestoreRecord, persisted::ReadKey};
+    use rtdb_fold_persisted::{history::Restore, persisted::ReadKey};
 
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
@@ -1274,8 +1274,8 @@ async fn a_claim_basis_past_the_applied_version_or_undone_is_refused() -> Result
     other[0] ^= 0xff;
     assert_eq!(state::claim_cut(&head.meta, &reads, cut, Basis::new(other, 10)).unwrap_err().code.name, "rtdb/unknown-basis");
 
-    let restored = head.meta.restored(RestoreRecord {
-        position: 5, cap: Timestamp(10), marker_commit: Some(Timestamp(1_010)), at: 11, through: 10, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+    let restored = head.meta.restored(Restore {
+        position: 5, cap: Timestamp(10), marker_commit: Some(Timestamp(1_010)), at: 11, through: 10, root: [0; 32], scope_change: None, previous_marker: None,
     })?;
     for position in [7, 10] {
         assert_eq!(state::claim_cut(&restored, &reads, cut, basis(position)).unwrap_err().code.name, rtdb_value::error::CUT_UNDONE, "{position}");
@@ -3318,7 +3318,7 @@ async fn an_unknown_session_claim_basis_misses_without_deciding_the_retry_key() 
 
 #[tokio::test]
 async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence() -> Result<()> {
-    use rtdb_fold_persisted::{history::RestoreRecord, persisted::{ReadSet, prefetch, read_admission}};
+    use rtdb_fold_persisted::{history::Restore, persisted::{ReadSet, prefetch, read_admission}};
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(4 << 20);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
@@ -3405,9 +3405,9 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     assert_eq!(status([8; 32]).err().unwrap().code, crate::errors::IDEMPOTENCY_KEY);
 
     // Restore to cap 1 so position 2 reads as redacted/undone, then witness time past adapter retention.
-    let restored_meta = head.meta.restored(RestoreRecord {
+    let restored_meta = head.meta.restored(Restore {
         position: 1, cap: Timestamp(30), marker_commit: Some(Timestamp(50)), at: 3, through: 2,
-        root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+        root: [0; 32], scope_change: None, previous_marker: None,
     })?;
     let rollback = HeadState::from_parts(
         (**head.catalog()).clone(), Arc::new(restored_meta.clone()), head.live().clone(), head.snapshot().lineage_keys().clone(),

@@ -16,9 +16,6 @@ mod entry;
 pub mod erasure_time;
 pub mod errors;
 pub mod feed_coverage;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod fork_filter;
-pub mod fork_scope;
 pub mod history_pin;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_pin_step;

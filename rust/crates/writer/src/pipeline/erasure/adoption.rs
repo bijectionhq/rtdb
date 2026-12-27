@@ -11,7 +11,7 @@ use rtdb_erase_ledger::retirement::{self, RetirementWindows};
 use rtdb_tx::transact::{BindingRetirement, GuardedWrite};
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_typed_model::{
-    erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe, ProbeBatchError, check_probe_batch},
+    erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, BindingObservation, ProbeBatchError, check_probe_batch},
     submit::{Evidence, Mutation, Refusal},
 };
 use rtdb_typed_engine::erase::binding::DescendantBindingReader;
@@ -26,7 +26,7 @@ pub(in crate::pipeline) enum ProbeProgress { Return, Retry }
 
 pub(in crate::pipeline) struct ProbeRound {
     reader: Option<Arc<dyn DescendantBindingReader>>,
-    probes: BTreeMap<BindingRef, DescendantBindingProbe>,
+    probes: BTreeMap<BindingRef, BindingObservation>,
 }
 
 impl ProbeRound {
@@ -217,13 +217,13 @@ mod tests {
     use super::*;
 
     struct Probe {
-        reply: Result<Vec<DescendantBindingProbe>>,
+        reply: Result<Vec<BindingObservation>>,
         calls: AtomicUsize,
     }
 
     #[async_trait::async_trait]
     impl DescendantBindingReader for Probe {
-        async fn probe(&self, _: DatabaseId, _: &[BindingRef]) -> Result<Vec<DescendantBindingProbe>> {
+        async fn probe(&self, _: DatabaseId, _: &[BindingRef]) -> Result<Vec<BindingObservation>> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.reply.clone()
         }
@@ -257,7 +257,7 @@ mod tests {
         }
     }
 
-    async fn refused_probe(reply: Result<Vec<DescendantBindingProbe>>) -> Anomaly {
+    async fn refused_probe(reply: Result<Vec<BindingObservation>>) -> Anomaly {
         let reader = Arc::new(Probe { reply, calls: AtomicUsize::new(0) });
         let mut round = ProbeRound::new(Some(reader.clone()));
         let receipt = unread(vec![binding(1), binding(2)]);
@@ -291,7 +291,7 @@ mod tests {
 
     #[tokio::test]
     async fn adopt_refuses_partial_or_freezing_probe_results_without_recording_evidence() {
-        use DescendantBindingProbe::{Freezing, Live, NotLive};
+        use BindingObservation::{Freezing, Live, NotLive};
 
         assert_eq!(refused_probe(Ok(vec![NotLive])).await.code, crate::errors::INCOMPLETE);
         assert_eq!(refused_probe(Ok(vec![NotLive, Freezing])).await.code, rtdb_fold_persisted::errors::UNIT_ERASING);

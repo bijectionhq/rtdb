@@ -17,9 +17,8 @@ fn reservation_refusal_tag(refusal: &rtdb_typed_model::reservation::Refusal) -> 
         Refusal::SequenceExhausted => 2,
         Refusal::InvalidTicket => 3,
         Refusal::Expired => 4,
-        Refusal::StockExhausted(_) => 5,
-        Refusal::Restored { .. } => 6,
-        Refusal::Succeeded(_) => 7,
+        Refusal::Restored { .. } => 5,
+        Refusal::Succeeded(_) => 6,
     }
 }
 
@@ -35,30 +34,13 @@ fn static_reservation_refusal(tag: u8) -> Anomaly {
     Anomaly::from_code(code, message)
 }
 
-fn reservation_stock_exhausted(exhaustion: rtdb_value::error::ReservationStockExhaustion) -> Anomaly {
-    use rtdb_value::error::{ConflictKind, Kind, ReservationStock};
-    let stock = if reservation_step::stock_exhausted_is_count(matches!(exhaustion.stock, ReservationStock::Count)) {
-        "count"
-    } else {
-        "lease time"
-    };
-    Anomaly::from_code(
-        Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)).code(),
-        format!("The dedicated turn exceeds the database {stock} limit"),
-    )
-}
-
 /// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends
-/// `Expired` with no effect, and a full book reports the exhausted reservation stock.
+/// `Expired` with no effect.
 pub fn reservation_refused(refusal: rtdb_typed_model::reservation::Refusal) -> Anomaly {
     use rtdb_typed_model::reservation::Refusal;
     let tag = reservation_refusal_tag(&refusal);
     match reservation_step::reservation_refusal_form(tag) {
         reservation_step::ReservationRefusalForm::StaticCode => static_reservation_refusal(tag),
-        reservation_step::ReservationRefusalForm::StockExhausted => match refusal {
-            Refusal::StockExhausted(exhaustion) => reservation_stock_exhausted(exhaustion),
-            _ => static_reservation_refusal(tag),
-        },
         reservation_step::ReservationRefusalForm::Restored => match refusal {
             Refusal::Restored { database, fence } => reservation_restored(database, fence.marker, fence.cap, fence.cap_time),
             _ => static_reservation_refusal(tag),

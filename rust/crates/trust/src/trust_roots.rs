@@ -388,7 +388,7 @@ impl DatabaseSession {
     /// The leaf's rights on a database, narrowed by its access. A birth-gated right is absent: it applies only at a
     /// birth that extends it ([`Self::rights_at_birth`]).
     pub fn rights(&self) -> RightSet {
-        self.rights_at_birth(&rtdb_domain::tenant::ExplicitCeilings::NONE)
+        self.rights_at_birth(&rtdb_domain::tenant::KeyGrants::NONE)
     }
 
     /// Every right the leaf holds at some birth, birth-gated ones included: an actor check before the exact target's
@@ -403,7 +403,7 @@ impl DatabaseSession {
 
     /// The leaf's rights at a database birth with explicit `ceilings`, narrowed by its access: a birth-gated right
     /// applies only where the birth names this chain's stable assigned key for it.
-    pub fn rights_at_birth(&self, ceilings: &rtdb_domain::tenant::ExplicitCeilings) -> RightSet {
+    pub fn rights_at_birth(&self, ceilings: &rtdb_domain::tenant::KeyGrants) -> RightSet {
         let extended = self.tenant_member_key.map_or(rtdb_domain::tenant::ExtendedRights::NONE,
             |key| ceilings.rights_of(self.cell(), key));
         self.leaf_rights().at_birth(extended.erase, extended.export)
@@ -546,8 +546,8 @@ impl DatabaseSession {
 
     /// Admits export of a complete source birth under the same signed assignment as the inherited-history effects.
     pub fn authorize_copy_export(
-        &self, pool: &str, id: [u8; 16], birth_key: &[u8], ceilings: &rtdb_domain::tenant::ExplicitCeilings,
-        actor: rtdb_domain::tenant::TenantSelector, now: WallTime,
+        &self, pool: &str, id: [u8; 16], birth_key: &[u8], ceilings: &rtdb_domain::tenant::KeyGrants,
+        actor: rtdb_domain::tenant::PrincipalIdentity, now: WallTime,
     ) -> Result<Authorized<authorization::CopyExportTarget>> {
         use crate::{capability::LabelCoverage, rights::Right};
 
@@ -563,7 +563,7 @@ impl DatabaseSession {
     /// Admits the exact database birth, with its explicit `ceilings`, in its current logical pool under the verified
     /// chain.
     pub fn authorize_database(
-        &self, pool: &str, id: [u8; 16], birth_key: &[u8], ceilings: &rtdb_domain::tenant::ExplicitCeilings,
+        &self, pool: &str, id: [u8; 16], birth_key: &[u8], ceilings: &rtdb_domain::tenant::KeyGrants,
         needed: RightSet, now: WallTime,
     ) -> Result<Authorized<DatabaseTarget>> {
         authorization::authorize(self.observed_roots(now)?, pool, id, birth_key, ceilings, needed)

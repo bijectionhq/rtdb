@@ -396,16 +396,6 @@ fn a_single_replacement_needs_an_explicit_stamped_source_in_the_lineage() {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum SplitChild {
-    NotReserved,
-    WrongCut,
-    WrongFilter,
-    Admit,
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq, Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Settlement {
     Idle,
     Exhausted,
@@ -424,20 +414,6 @@ pub open spec fn settlement_time_spec(required: i64, previous: i64, at: i64) -> 
     previous < i64::MAX && (if required > previous { at == required } else { (at as int) == (previous as int) + 1 })
 }
 }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is NotReserved) <==> !reserved,
-    (out is WrongCut) <==> (reserved && !at_source),
-    (out is WrongFilter) <==> (reserved && at_source && !same_filter),
-    (out is Admit) <==> split_child_spec(reserved, at_source, same_filter),
-))]
-pub fn split_child(reserved: bool, at_source: bool, same_filter: bool) -> SplitChild {
-    if !reserved { SplitChild::NotReserved }
-    else if !at_source { SplitChild::WrongCut }
-    else if !same_filter { SplitChild::WrongFilter }
-    else { SplitChild::Admit }
-}
-
 /// Use the latest outstanding erase, even on a retry whose reply was redacted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Idle) <==> (pending is None),

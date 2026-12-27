@@ -1006,7 +1006,7 @@ mod tests {
 
     #[test]
     fn restored_line_rejects_an_undone_origin_inside_a_later_packed_block() -> Result<()> {
-        use crate::history::RestoreRecord;
+        use crate::history::Restore;
         use rtdb_typed_model::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
         };
@@ -1051,9 +1051,9 @@ mod tests {
         let mut wire = super::super::encode_manifest_proto(packed.instant_series())?;
         wire.events.rotate_right(2);
         assert!(super::super::decode_manifest_proto(wire).is_err());
-        let marker = |position| RestoreRecord {
+        let marker = |position| Restore {
             position, cap: Timestamp(position as i64), at: 6, marker_commit: Some(Timestamp(6)),
-            through: 5, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            through: 5, root: [9; 32], scope_change: None, previous_marker: None,
         };
         assert!(packed.restored(marker(2)).is_err());
         let branch = packed.restored(marker(3))?.advance(cut(6))?;

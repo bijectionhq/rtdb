@@ -23,12 +23,12 @@ use sha2::{Digest as _, Sha256};
 
 use super::{
     Authority, Birth, FamilySet, FamilyWriters, Id, Member, MemoryDatabase, Origin, family_w30_step,
-    transition::{FamilyCut, SplitTarget, Terminal, TerminalRoute},
+    transition::{FamilyCut, Terminal, TerminalRoute},
 };
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 18;
+const FORMAT: u16 = 19;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -210,40 +210,21 @@ impl<A: FamilyWriters> FamilySet<A> {
             TerminalRoute::Successor { child, .. } => {
                 self.check_successor(root, *child, (DatabaseId(id), Version(closing)), parents)
             }
-            TerminalRoute::Split { source, children, .. } => {
-                let source = source.unwrap_or(FamilyCut {
-                    database: id, position: closing, time: Some(seal.cut.system_time),
-                });
-                children.iter().try_for_each(|target| self.check_target(root, target, source, parents))
-            }
         }
     }
 
-    /// Expiry and explicit discard can only retire a hidden preparation.
     fn was_published(&self, root: Id, id: Id) -> bool {
         let retired = self.retired.get(&id);
         family_w30_step::known_ancestor(
-            self.published(id), retired.and_then(|entry| entry.root()) == Some(root),
-            retired.and_then(|entry| entry.closure()).is_some(),
+            self.published(id), retired.map(|entry| entry.root) == Some(root),
         )
     }
 
     fn check_successor(&self, root: Id, child: Id, cut: Edge, parents: &Parents) -> Result<(), Anomaly> {
         let birth = self.live_birth(child).or_else(|| self.retired_birth(child));
         if !image_w32_step::successor_stands(
-            matches!(birth, Some(Birth::Fork { .. })), self.was_published(root, child), self.filter_digest(child).is_some(),
+            matches!(birth, Some(Birth::Fork { .. })), self.was_published(root, child),
             parents.get(&child) == Some(&Some(cut)),
-        ) {
-            return Err(invalid());
-        }
-        Ok(())
-    }
-
-    fn check_target(&self, root: Id, target: &SplitTarget, source: FamilyCut, parents: &Parents) -> Result<(), Anomaly> {
-        let child = target.child;
-        if !image_w32_step::target_stands(
-            self.was_published(root, child), parents.get(&child) == Some(&Some(edge(source))), self.members.contains_key(&child),
-            self.fork_source(child) == Some(source), self.filter_digest(child) == Some(target.filter),
         ) {
             return Err(invalid());
         }
@@ -253,7 +234,7 @@ impl<A: FamilyWriters> FamilySet<A> {
     fn check_roster(&self, root: Id, parents: &Parents) -> Result<(), Anomaly> {
         let roster = self.roots.get(&root).ok_or_else(invalid)?;
         let missing_live = roster.values().any(|id| !parents.contains_key(id));
-        let missing_retired = self.retired.iter().any(|(id, origin)| origin.root() == Some(root) && !parents.contains_key(id));
+        let missing_retired = self.retired.iter().any(|(id, origin)| origin.root == root && !parents.contains_key(id));
         if !image_step::roster_complete(missing_live, missing_retired) { return Err(invalid()); }
         Ok(())
     }
@@ -268,8 +249,7 @@ impl<A: FamilyWriters> FamilySet<A> {
             let db = live(id).ok_or_else(invalid)?;
             if !entry.authority.holds(db) { return Err(invalid()); }
             if let Some(source) = entry.origin.parent_cut() {
-                let filtered = self.filter_digest(id).is_some();
-                check_copy(entry, db, source, *parent == Some(edge(source)), filtered, live(source.database))?;
+                check_copy(entry, db, source, *parent == Some(edge(source)), live(source.database))?;
             }
             if !image_step::member_history(parent.map(|(_, cap)| cap.0), db.birth.cut, entry.ancestors == ancestors, db.member.is_some())
                 || !image_step::head_matches(
@@ -286,13 +266,13 @@ impl<A: FamilyWriters> FamilySet<A> {
 /// Refuses a copy that is not what its order says. A retired direct parent, whose `origin` is `None`, can no longer supply its
 /// history. Its edge remains in the authenticated erasure ledger.
 fn check_copy(
-    entry: &Member, db: &MemoryDatabase, source: FamilyCut, same_edge: bool, filtered: bool, origin: Option<&MemoryDatabase>,
+    entry: &Member, db: &MemoryDatabase, source: FamilyCut, same_edge: bool, origin: Option<&MemoryDatabase>,
 ) -> Result<(), Anomaly> {
     let timed = |db: &MemoryDatabase| db.history.get(&source.position).map(|entry| entry.state.time == source.time);
     let kept_root = matches!(entry.origin, Origin::Kept(_)).then_some(db.birth.root);
     let own = timed(db);
     let retained = origin.map(|origin| timed(origin) == Some(true));
-    if !image_w32_step::copy_stands(same_edge, filtered, db.inherited_restores.is_none(), kept_root, source.position)
+    if !image_w32_step::copy_stands(same_edge, db.inherited_restores.is_none(), kept_root, source.position)
         || !image_w32_step::copy_timed(own, retained)
     { return Err(invalid()); }
     Ok(())

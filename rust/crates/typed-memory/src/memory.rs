@@ -10,7 +10,6 @@ use std::{
 };
 
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink, basis_ahead};
-use rtdb_history::fork_scope::{ForkScopeFilter, admit_fork_filter};
 use rtdb_crypto::row_iid::RowIidKey;
 use rtdb_value::hash::Digest;
 use {rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, Overload}, order_time::OrderTime, time::EventOp, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{DecisionScope, ScopeFilter, RowAccess, ScopeTagColumn}};
@@ -317,11 +316,11 @@ enum OrderedDecision {
 
 /// What a child takes from its parent. Only a child that takes the whole database can continue it.
 #[derive(Clone, Copy, Debug)]
-pub enum ForkShare<'a> {
+pub enum ForkShare {
     /// The child continues the database: every row live at the cut.
     Continue,
-    /// The child branches from the database: the rows the filter selects, or all
-    Branch(Option<&'a ForkScopeFilter>),
+    /// The child branches from the database: every row live at the cut.
+    Branch,
 }
 
 /// A historical fork reads the selected cut but starts its own log above
@@ -1568,7 +1567,7 @@ impl MemoryDatabase {
 
     /// A historical selection needs a control frame above the parent root
     /// before the child can order writes. A direct head copy already starts there.
-    pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>) -> Result<Self> {
+    pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare) -> Result<Self> {
         self.require_detached_lifecycle()?;
         if at < self.head { return self.fork_with_birth(id, at, token_key, share); }
         let basis = self.open_retained(BasisSelector::Exact(Version(at)))?;
@@ -1594,14 +1593,14 @@ impl MemoryDatabase {
         }
     }
 
-    fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>,
+    fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare,
         retained: &Arc<State>, family: &mut purge::Family, now: Option<Timestamp>,
     ) -> Result<Self> {
         self.admit_fork(at, family, now)?;
         let mut state = self.inherited_state(family, retained, share)?;
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
         let inherits = memory_w29_step::inherits_restores(
-            matches!(share, ForkShare::Branch(_)), matches!(share, ForkShare::Branch(Some(_))),
+            matches!(share, ForkShare::Branch), false,
         );
         let reported = if inherits { self.reported_through(at, self.head) } else { None };
         let birth = BirthLine { cut: at, root: self.head, reported };
@@ -1620,15 +1619,15 @@ impl MemoryDatabase {
     }
 
     /// A filtered child can lack the rows that a recorded answer tells of, so there a key may be decided once more.
-    fn pass_on_receipts(&self, child: &mut Self, at: u64, share: ForkShare<'_>, family: &purge::Family) {
-        if engine_step::keeps_receipts(matches!(share, ForkShare::Branch(_)), !matches!(share, ForkShare::Branch(None))) {
+    fn pass_on_receipts(&self, child: &mut Self, at: u64, share: ForkShare, family: &purge::Family) {
+        if engine_step::keeps_receipts(matches!(share, ForkShare::Branch), !matches!(share, ForkShare::Branch)) {
             child.receipts = self.receipts_through(at);
             child.redact_receipts(family);
         }
     }
 
     /// The state that a child is born with.
-    fn inherited_state(&self, family: &purge::Family, retained: &Arc<State>, share: ForkShare<'_>) -> Result<Arc<State>> {
+    fn inherited_state(&self, family: &purge::Family, retained: &Arc<State>, share: ForkShare) -> Result<Arc<State>> {
         let mut state = Arc::clone(retained);
         // No epoch the parent published is reused, at the inherited cut or any later one.
         Arc::make_mut(&mut state).table_versions = Arc::new(self.state.table_versions.advanced_all());
@@ -1640,10 +1639,6 @@ impl MemoryDatabase {
         if state.carries.settled.values().any(|time| *time > through) {
             let state = Arc::make_mut(&mut state);
             Arc::make_mut(&mut state.carries).cap(through);
-        }
-        if let ForkShare::Branch(Some(filter)) = share {
-            admit_fork_filter(filter)?;
-            Arc::make_mut(&mut state).inherit(filter)?;
         }
         Ok(state)
     }
@@ -1708,7 +1703,7 @@ impl MemoryDatabase {
     /// The branch that keeps the head a restore leaves.
     fn kept_copy(&self, keep: Option<family::KeptCopy>, family: &mut purge::Family) -> Result<Option<Self>> {
         keep.map(|child| self.fork_with_birth_locked(
-            child.id, self.head, child.token_key, ForkShare::Branch(None), family, None,
+            child.id, self.head, child.token_key, ForkShare::Branch, family, None,
         )).transpose()
     }
 
@@ -3293,25 +3288,6 @@ impl CarryBook {
         }
         self.settled.insert(event, time);
         Ok(true)
-    }
-
-    /// Keeps the carries of the places `filter` selects whole ([`ForkScopeFilter::admits_summary`]).
-    fn inherit(&mut self, filter: &ForkScopeFilter) -> Result<()> {
-        let mut counts = BTreeMap::new();
-        for (key, count) in &self.kept_counts {
-            if filter.admits_summary(&key.0.table, &key.1)? { counts.insert(key.clone(), *count); }
-        }
-        let mut grouped = BTreeMap::new();
-        for (key, summary) in &self.grouped {
-            let (place, _) = rtdb_value::index_key::split_ordered_place_cow(&key.1).ok_or_else(|| Anomaly::from_code(
-                rtdb_index::errors::CORRUPT_SECTION, "A grouped carry names no place"))?;
-            if filter.admits_summary(&key.0.table, &place)? { grouped.insert(key.clone(), summary.clone()); }
-        }
-        // Every settled event has its count or its group among the carries above, which already refused a split place.
-        self.settled.retain(|(section, place, _), _| filter.admits_summary(&section.table, place).unwrap_or(false));
-        self.kept_counts = counts;
-        self.grouped = grouped;
-        Ok(())
     }
 
     fn cap(&mut self, through: Timestamp) {

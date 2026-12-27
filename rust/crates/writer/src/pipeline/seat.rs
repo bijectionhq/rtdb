@@ -469,7 +469,7 @@ impl WriterCore {
         let birth = ForkedBirth::new(child.into(), ForkOrigin::SucceedsLoss {
             lost: lost.into(), start: LossStart::Empty,
         }, terms)?;
-        self.db_log.set_fork_birth(birth, None);
+        self.db_log.set_fork_birth(birth);
         Ok(rtdb_tx::log_entry::GenesisAppend::EmptyLoss)
     }
 
@@ -486,13 +486,12 @@ impl WriterCore {
                 basis: Cut::new(predecessor.into_bytes(), imported.birth_version().0),
                 system_time: imported.root_publish.t_through,
             },
-            filter: None,
         };
         let birth = ForkedBirth::imported(
             self.options.database.into(), predecessor.into(), point, logkeeper_contract::root_digest(&cold.encode()?),
             imported.terms,
         )?;
-        self.db_log.set_fork_birth(birth, None);
+        self.db_log.set_fork_birth(birth);
         Ok(rtdb_tx::log_entry::GenesisAppend::Imported)
     }
 
@@ -506,19 +505,13 @@ impl WriterCore {
             ColdRoot::Fork(fork) => {
                 let (origin, catalog) = self.require_prefix()?.pending_fork().ok_or_else(||
                     Anomaly::from_code(crate::errors::FORK_PARENT, "The registered fork cut is missing"))?;
-                let child = self.options.database;
-                let staged = fork.filtered_child(fork.parent, child).map(|image| image.sealed_filter.clone());
-                let opening = self.options.record_keys.open_staged_fork_filter(child, fork).await?;
-                if !seat_step::birth_filter_consistent(opening.is_some(), staged.is_some()) {
-                    return Err(rtdb_log::seal_pack::malformed());
-                }
-                self.db_log.set_fork_birth(origin, staged);
-                Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
+                self.db_log.set_fork_birth(origin);
+                Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog })
             }
             ColdRoot::Empty { lost: Some(lost), terms, .. } => Some(self.prepare_empty_loss_birth(*lost, *terms)?),
             ColdRoot::Imported(imported) => Some(self.prepare_imported_birth(cold, imported)?),
-            ColdRoot::Empty { lost: None, lineage_policy, terms, .. } =>
-                Some(rtdb_tx::log_entry::GenesisAppend::Created { lineage_policy: *lineage_policy, terms: *terms }),
+            ColdRoot::Empty { lost: None, terms, .. } =>
+                Some(rtdb_tx::log_entry::GenesisAppend::Created { terms: *terms }),
             ColdRoot::Root(_) => None,
         })
     }
@@ -574,7 +567,7 @@ impl SeatLifecycle<'_> {
     fn require_reader_head(head: &Versioned<Head>) -> Result<()> {
         use seat_step::ReaderHead;
         let end = rtdb_log::ended::head_end(head).map_err(log_anomaly)?;
-        match seat_step::reader_head(end.map(|reason| matches!(reason, rtdb_log::ended::HeadEnd::Split { .. }))) {
+        match seat_step::reader_head(end.map(|reason| false) {
             ReaderHead::Live => Ok(()),
             ReaderHead::Split => Err(Anomaly::ended()),
             ReaderHead::Gone => Err(Anomaly::gone("The database has ended")),
@@ -1141,15 +1134,12 @@ impl SeatLifecycle<'_> {
         fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
         parent: &logkeeper_contract::Checkpoint,
     ) -> Result<ColdImage> {
-        match fork.checkpoint_image(parent)? {
-            Some(image) => Ok(image),
-            None => rtdb_fold_persisted::durable_roots::object_at(
+        rtdb_fold_persisted::durable_roots::object_at(
                 self.database.store.as_ref(),
                 fork.parent,
                 parent.through,
                 rtdb_fold_persisted::durable_roots::RootNamed::Cut(&rtdb_fold_persisted::durable_roots::checkpoint_cut(parent)),
-            ).await,
-        }
+        ).await
     }
 
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:

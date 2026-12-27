@@ -1,6 +1,6 @@
 //! How a database orders its writers, as its birth record fixes it.
 
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::{NonZeroU64};
 
 use serde::{Deserialize, Serialize};
 
@@ -22,18 +22,9 @@ impl DatabaseOrdering {
     }
 }
 
-/// How much one dedicated database may reserve: the lease of one attempt, and the stock of all that are live.
+/// How much one dedicated database may reserve: the lease of one attempt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReservationLimits {
     pub attempt_lease_micros: NonZeroU64,
-    pub stock: StockLimits,
-}
-
-/// The number of live attempts, and the sum of the leases that they were granted.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StockLimits {
-    pub count: NonZeroU32,
-    pub lease_micros: NonZeroU64,
 }

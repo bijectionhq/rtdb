@@ -42,7 +42,6 @@ mod storage;
 pub use storage::{Failure, OutcomeClass, StorageRefusal};
 pub use kind::{
     AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind,
-    LimitKind, NotFoundKind, Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion,
     RouteRefusal, UnavailableKind, UnsupportedKind,
 };
 pub use crate::outcome::{OutcomeEffect, Retry};
@@ -180,7 +179,6 @@ impl Kind {
             Self::Conflict(ConflictKind::BirthPoolUncovered) => "rtdb.error/conflict-birth-pool-uncovered",
             Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
             Self::Conflict(ConflictKind::EraseRetired) => "rtdb.error/conflict-erase-retired",
-            Self::Conflict(ConflictKind::ReservationStockExhausted(_)) => "rtdb.error/conflict-reservation-stock-exhausted",
             Self::Conflict(ConflictKind::PublicationMoved { .. }) => "rtdb.error/conflict-publication-moved",
             Self::Conflict(ConflictKind::PublicationAbandoned { .. }) => "rtdb.error/conflict-publication-abandoned",
             Self::Conflict(ConflictKind::StagedErased { .. }) => "rtdb.error/conflict-staged-erased",
@@ -897,15 +895,11 @@ mod tests {
             public::INCOMPLETE_HISTORY.code(),
             public::OUT_OF_SCOPE.code(),
             public::ID_TAKEN.code(),
-            public::IMMUTABLE_LINEAGE.code(),
             public::NOT_OWNER.code(),
             public::CONSTRAINT_ABOVE_WRITER.code(),
             public::WRITER_EPOCH_STALE.code(),
             public::QUARANTINED.code(),
             public::NAME_TAKEN.code(),
-            public::FORK_RESERVATION_MISSING.code(),
-            public::FORK_ATTACH_SELECTED.code(),
-            public::FORK_DISCARD_SELECTED.code(),
             public::FORK_ID_SPENT.code(),
             public::BIRTH_ENDED_UNBORN.code(),
             public::RESTORE_GIVEN_UP.code(),

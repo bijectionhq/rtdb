@@ -1817,7 +1817,7 @@ impl Universe {
             };
             let child_db = parent_slot
                 .db
-                .fork(child_id, cut, [8; 32], ForkShare::Branch(None))
+                .fork(child_id, cut, [8; 32], ForkShare::Branch)
                 .expect("fork at retained cut must succeed");
             assert_eq!(child_db.birth_position(), cut);
             assert_eq!(child_db.cut().basis.position(), child_head);

@@ -12,7 +12,7 @@ use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 use rtdb_log::{DatabaseLog, Witnessed};
 use sha2::{Digest, Sha256};
 use rtdb_catalog::page_names::{database_id, page_directory, root_ref};
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache}, durable_roots::{self, staged_selection::StagedSelection}, history::DbHead};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache}, durable_roots::{self}, history::DbHead};
 use rtdb_reclaim::CatalogRoot;
 use rtdb_reclaim_ledger::collection::{Claim, DisposalSettled, FinalRetirement};
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
@@ -190,8 +190,6 @@ type ClaimsByObject = BTreeMap<ObjectKey, Vec<Claim>>;
 
 /// What a member stores. The pages were read first, then the claims, then the roots, which is the order an object moves in.
 struct StoredImages {
-    /// Whether a fork attempt was still writing.
-    writing: bool,
     pages: Vec<ObjectKey>,
     claims: ClaimsByObject,
     ancestors: BTreeSet<Uuid>,
@@ -502,13 +500,6 @@ impl Collector {
         &self, cut: &rtdb_reclaim::RootSet, entry: &erase_ledger::Entry, member: Uuid, issuer: Uuid, position: u64,
     ) -> Result<bool> {
         let store = self.storage.store();
-        // A fork that never woke keeps the selection it was born with, which only its first writer turns into a record.
-        if cut.published.is_empty()
-            && let Some(selection) = StagedSelection::of(store.as_ref(), self.storage.units().keys(), member).await?
-            && selection.opens().await?
-        {
-            return Ok(true);
-        }
         let Covered::Image(root) = covered_root(store.as_ref(), member, cut).await? else { return Ok(false) };
         if step::awaits_root(root.map(|root| root.owed().len())) { return Ok(true); }
         // A database that published no root of its own stands on the root of its birth.
@@ -635,7 +626,7 @@ impl Collector {
     }
 
     /// Reads what the member stores, in the order an object moves in. `None` where one of its roots is damaged.
-    async fn stored_images(&self, asked: Asked, writing: bool) -> Result<Option<StoredImages>> {
+    async fn stored_images(&self, asked: Asked) -> Result<Option<StoredImages>> {
         let Asked { member, issuer, position, .. } = asked;
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
@@ -655,7 +646,7 @@ impl Collector {
             Err(error) if error.code == crate::errors::ROOT_DAMAGED => return Ok(None),
             retained => retained?,
         };
-        Ok(Some(StoredImages { writing, pages, claims, ancestors, inherited, disposed, judged_before, retained }))
+        Ok(Some(StoredImages { pages, claims, ancestors, inherited, disposed, judged_before, retained }))
     }
 
     /// What holds the erase before any kept root is opened.
@@ -792,10 +783,8 @@ impl Collector {
     ) -> Result<std::result::Result<KeptImages, ImagesHeld>> {
         let asked = Asked { member, issuer, position, now };
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        let writing = self.storage.fork_staging(rtdb_store::register::Db(member))?.has_writers().await?;
-        if writing { return Ok(Err(ImagesHeld::Upload)); }
         if let Some(disposal) = records.disposal_settled(member).await? { return self.disposed_images(member, disposal, now).await; }
-        let Some(stored) = self.stored_images(asked, writing).await? else { return Ok(Err(ImagesHeld::Root)) };
+        let Some(stored) = self.stored_images(asked).await? else { return Ok(Err(ImagesHeld::Root)) };
         let ended = records.final_retirement(member).await?;
         if let Some(held) = self.roots_hold(member, &stored, ended.is_some()).await? { return Ok(Err(held)); }
         // A database whose end released its roots keeps nothing, so every object it still stores is held.
@@ -810,7 +799,7 @@ impl Collector {
     async fn kept_images(
         &self, asked: Asked, stored: &StoredImages, kept: &KeptRoots, superseded: &BTreeSet<ObjectKey>,
     ) -> Result<std::result::Result<KeptImages, ImagesHeld>> {
-        let (member, writing, roots) = (asked.member, stored.writing, &stored.retained.cut.live);
+        let (member, roots) = (asked.member, &stored.retained.cut.live);
         let (judged, audit_failed) = match self.judged_roots(asked, stored).await? {
             Ok(judged) => judged,
             Err(held) => return Ok(Err(held)),
@@ -818,7 +807,7 @@ impl Collector {
         let reflected_at = kept.bounds.reflected_at();
         let unproven = unproven_objects(asked, reflected_at, audit_failed, stored, superseded)?;
         let open = self.open_upload(roots, unproven).await?;
-        let Some(uploads) = NoOlderUploads::of(writing, &judged, open.is_some()) else {
+        let Some(uploads) = NoOlderUploads::of(false, &judged, open.is_some()) else {
             return Ok(Err(open.unwrap_or(ImagesHeld::Upload)));
         };
         if let Some(held) = self.keys_or_model_hold(asked, &stored.ancestors, kept).await? { return Ok(Err(held)); }

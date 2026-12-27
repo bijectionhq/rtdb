@@ -46,11 +46,9 @@ use restore_step::{FeedReport, StagingEdit, StagingRelease};
 
 /// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
 /// `cap`: every batch in `(position, at)` reads as never written, and every file the catalog admitted before `at`
-/// is read under the cap. It restored the root published through `through`, whose top-page digest is `root`, and
-/// folding it pins that root for `kept`, the fork that keeps the undone head. Fold metadata holds the fork by its id and
-/// its name among the named state; its record names it as a [`KeptFork`].
+/// is read under the cap. The restored root is identified by its coverage and digest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Restore<K = [u8; 16]> {
+pub struct Restore {
     /// The version of the batch restored to (engine audit A9).
     pub position: u64,
     pub cap: Timestamp,
@@ -63,18 +61,8 @@ pub struct Restore<K = [u8; 16]> {
     /// they are equal.
     pub through: u64,
     pub root: [u8; 32],
-    pub kept: Option<K>,
     pub scope_change: Option<RestoreScopeChange>,
     pub previous_marker: Option<u64>,
-}
-
-pub type RestoreRecord = Restore<KeptFork>;
-
-/// The fork a restore keeps its undone head in, and the name the control plane binds it to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeptFork {
-    pub child: [u8; 16],
-    pub name: String,
 }
 
 /// The restores a change-feed cursor below the floor missed.
@@ -96,7 +84,7 @@ pub struct FeedBound {
     pub stop: Option<RestoreMark>,
 }
 
-impl<K> Restore<K> {
+impl Restore {
     pub fn mark(&self) -> RestoreMark {
         restored_at::restored(self.position, self.cap, self.at, self.scope_change.as_ref().map(|scope| scope.cut_time_micros))
     }
@@ -109,7 +97,7 @@ impl<K> Restore<K> {
 }
 
 impl EvictedRestore {
-    fn of<K>(whole: &Restore<K>) -> Self { Self { link: whole.link(), previous_marker: whole.previous_marker } }
+    fn of(whole: &Restore) -> Self { Self { link: whole.link(), previous_marker: whole.previous_marker } }
 
     fn named(&self) -> chain::Named { (self.previous_marker, self.link) }
 }
@@ -128,7 +116,7 @@ impl DbHead {
     /// [`IndexHead::restore_in_place`].
     /// The host registers are kept: the census declarations, whose recount at the cap the marker's census section installs,
     /// and the reservation journal, in which a ticket at or below the marker is refused `ReservationRestored`.
-    pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
+    pub fn restored(&self, restore: Restore) -> Result<Self> {
         let Head { index: _, rest: HostRegisters(_, _) } = self;
         let head = self.index.cut;
         restore.require_goes_back(head, self.lineage())?;
@@ -158,7 +146,7 @@ impl DbHead {
 
 }
 
-impl<K> Restore<K> {
+impl Restore {
     /// Refuses a restore that does not go back from `head`, the head of the line whose restores `lineage` holds.
     pub(super) fn require_goes_back(&self, head: TimedCut, lineage: &Lineage) -> Result<()> {
         let restore = RestoreCut { position: self.position, cap: self.cap, at: self.at, commit: self.marker_commit };
@@ -189,7 +177,7 @@ impl IndexHead {
     /// left of a source whose erase stays applied. Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
     /// The restore record is the durable end of every session and hold claim whose target lies in the undone interval
     /// (`spec/history.allium` `RecordInPlaceRestore`, M30): its consumer rebuilds from the cap and re-enrolls under the same name.
-    pub(crate) fn restore_in_place(&mut self, restore: RestoreRecord, changed: Basis) -> Result<()> {
+    pub(crate) fn restore_in_place(&mut self, restore: Restore, changed: Basis) -> Result<()> {
         let (position, cap, at) = (restore.position, restore.cap, restore.at);
         let database = changed.database_id();
         let IndexHead {
@@ -272,7 +260,7 @@ impl Lineage {
     /// admitted before its record. The birth edge, depth, ancestors and earlier caps stay as they were.
     /// Its cap must survive: a cap strictly inside an earlier restore's undone interval, kept or evicted, would reinstate what
     /// that restore undid, and is refused `rtdb/restore-chain` as writer selection refuses it (`History::open_basis`).
-    pub(crate) fn restore(&mut self, restore: RestoreRecord) -> Result<()> {
+    pub(crate) fn restore(&mut self, restore: Restore) -> Result<()> {
         let (position, cap, at) = (restore.position, restore.cap, restore.at);
         if let Some(undone) = self.undone_restore(position) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CHAIN, "A restore's cap lies inside what an earlier restore undid")
@@ -282,24 +270,14 @@ impl Lineage {
         if !restore.link().follows(self.restore_links().next(), restore.previous_marker) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CHAIN, "A restore must name its predecessor restore marker"));
         }
-        if let Some(kept) = &restore.kept {
-            self.fork_pins.pin_fork(kept.child, PinnedRoot { at: rtdb_value::coord::Lsn(restore.through), root: restore.root })?;
-        }
         self.record_restore(restore);
         self.caps.add_restore(ForkCap { at, position, system_time: cap, valid_time: None });
         Ok(())
     }
 
-    /// Records `restore` among the restores the change feeds report, evicting the oldest past [`MAX_RESTORES`] with
-    /// its kept name, and names the fork that keeps its undone head.
-    pub(crate) fn record_restore(&mut self, restore: RestoreRecord) {
-        let Restore { position, cap, marker_commit, at, through, root, kept, scope_change, previous_marker } = restore;
-        let next = Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker };
-        let evicted = chain::keep(&mut self.evicted_restore, &mut self.restores, next, EvictedRestore::of);
-        if let Some(unpinned) = evicted.and_then(|whole| whole.kept) { self.kept_names.remove(&unpinned); }
-        if let Some(KeptFork { child, name }) = kept {
-            self.kept_names.insert(child, name);
-        }
+    /// Keep a bounded chain of restore markers for readers.
+    pub(crate) fn record_restore(&mut self, restore: Restore) {
+        chain::keep(&mut self.evicted_restore, &mut self.restores, restore, EvictedRestore::of);
     }
 }
 
@@ -364,20 +342,6 @@ impl Lineage {
 
     /// The incarnation that every later version belongs to: the marker of the newest restore, or 0 at birth.
     pub fn newest_incarnation(&self) -> u64 { restore_step::incarnation(self.last_restore_marker()) }
-
-    /// The name the fork that keeps a kept restore's undone head is bound to.
-    #[cfg(test)]
-    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.kept_names.get(child).map(String::as_str) }
-
-    /// Refuses `rtdb/feed-restored` for a change feed resuming after `after` when a restore undid that batch, kept or evicted
-    /// alike: the consumer rebuilds from the restore's time, which the refusal carries. Eviction bounds what the fold keeps of a
-    /// restore for its kept fork, never what a feed learns of it.
-    pub fn check_feed_resume(&self, after: u64) -> Result<()> {
-        match self.undone_restore(after) {
-            Some(mark) => Err(feed_restored(mark)),
-            None => Ok(()),
-        }
-    }
 
     /// The restore that a change feed resuming after `after` reports before any page: the newest that undid the cursor, else
     /// the newest that the cursor is the cap of. A cursor at the cap resumes past the marker with no rebuild, unless an erase
@@ -482,8 +446,8 @@ mod tests {
         DbHead::genesis([1; 16]).advance(Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) }).unwrap()
     }
 
-    fn restore<K>(cap: i64) -> Restore<K> {
-        Restore { position: 3, cap: Timestamp(cap), marker_commit: Some(Timestamp(cap + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None }
+    fn restore(cap: i64) -> Restore {
+        Restore { position: 3, cap: Timestamp(cap), marker_commit: Some(Timestamp(cap + 1_000)), at: 10, through: 9, root: [9; 32], scope_change: None, previous_marker: None }
     }
 
     #[test]
@@ -540,20 +504,8 @@ mod tests {
     fn a_restore_caps_every_file_before_its_record_and_keeps_the_fold_monotone() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(300), valid_time: None }));
-        let kept = Restore { kept: Some(KeptFork { child: [7; 16], name: "orders-before".into() }), ..restore(300) };
-        let kept = at(9, 900).restored(kept)?;
-        assert_eq!(kept.lineage().fork_pins.fork_pin(&[7; 16]).map(|pin| (pin.at.0, pin.root)), Some((9, [9; 32])),
-            "folding the restore pins the undone head for the kept fork in the same record");
-        assert_eq!((kept.lineage().restores()[0].kept, kept.lineage().kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
-        let snapshots = kept.snapshots()?;
-        let named = |section: &&rtdb_history::Section| crate::history::IndexHead::is_named_snapshot(section.family());
-        assert!(snapshots.sections().iter().filter(named).any(|section| section.bytes().windows(13).any(|window| window == b"orders-before")),
-            "the kept fork's name is named state");
-        assert!(!snapshots.sections().iter().filter(|section| !named(section)).any(|section| section.bytes().windows(13).any(|window| window == b"orders-before")),
-            "no top-page register snapshot holds a kept fork's name");
-        assert_eq!(DbHead::restore(&snapshots, &crate::catalog::roots::base_inventory())?.lineage().kept_name(&[7; 16]), Some("orders-before"));
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(11)), None, "a file admitted after the restore is its own");
-        assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
+        assert_eq!(restored.lineage().restores(), &[restore(300)]);
         assert_eq!(restored.lineage().id(), rtdb_keys::names::LineageId([1; 16]), "a restore in place keeps its fork family");
         let tied = at(9, 900).restored(restore(900))?;
         assert_eq!(tied.lineage().inherited_cap(Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(900), valid_time: None }));
@@ -575,7 +527,7 @@ mod tests {
             let RestoreMark { position, cap, at } = mark(i);
             let previous_marker = meta.last_restore_marker().map(|marker| marker.0);
             meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
-                .restored(Restore { position, cap, marker_commit: Some(Timestamp(cap.0 + 700)), at, through: at - 1, root: [9; 32], kept: None, scope_change: None, previous_marker })?;
+                .restored(Restore { position, cap, marker_commit: Some(Timestamp(cap.0 + 700)), at, through: at - 1, root: [9; 32], scope_change: None, previous_marker })?;
         }
         assert_eq!(meta.lineage().restores().len(), MAX_RESTORES);
         assert_eq!(meta.lineage().restore_coverage(9), RestoreCoverage::None, "no restore's record lies at or below the floor");
@@ -595,7 +547,7 @@ mod tests {
             let (position, at, cap) = (10 * i + 3, 10 * i + 10, Timestamp(1_000 * i as i64 + 300));
             let previous_marker = meta.last_restore_marker().map(|marker| marker.0);
             meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
-                .restored(Restore { position, cap, marker_commit: Some(Timestamp(cap.0 + 700)), at, through: at - 1, root: [9; 32], kept: None, scope_change: None, previous_marker })?;
+                .restored(Restore { position, cap, marker_commit: Some(Timestamp(cap.0 + 700)), at, through: at - 1, root: [9; 32], scope_change: None, previous_marker })?;
             folded.push((meta.lineage().restores().len(), meta.last_restore_marker()));
         }
         let (before, after) = (&folded[folded.len() - 2], &folded[folded.len() - 1]);
@@ -611,7 +563,7 @@ mod tests {
             let (position, at, cap) = (10 * i + 3, 10 * i + 10, Timestamp(1_000 * i as i64 + 300));
             let previous_marker = meta.last_restore_marker().map(|marker| marker.0);
             meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
-                .restored(Restore { position, cap, marker_commit: Some(Timestamp(cap.0 + 700)), at, through: at - 1, root: [9; 32], kept: None, scope_change: None, previous_marker })?;
+                .restored(Restore { position, cap, marker_commit: Some(Timestamp(cap.0 + 700)), at, through: at - 1, root: [9; 32], scope_change: None, previous_marker })?;
         }
         assert_eq!(meta.lineage().restores()[0].position, 13, "the first restore left the kept restores");
         let first = RestoreMark { position: 3, cap: Timestamp(300), at: 10 };
@@ -627,11 +579,11 @@ mod tests {
     #[test]
     fn a_restore_cap_inside_an_earlier_undone_interval_is_refused() -> Result<()> {
         let first = at(9, 900).restored(Restore {
-            position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], scope_change: None, previous_marker: None,
         })?;
         let head = first.advance(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(1_200) })?;
         let again = |position: u64, cap: i64| head.restored(Restore {
-            position, cap: Timestamp(cap), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: Some(10),
+            position, cap: Timestamp(cap), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], scope_change: None, previous_marker: Some(10),
         });
         for undone in 4..10 {
             assert_eq!(again(undone, 400).unwrap_err().code, crate::errors::RESTORE_CHAIN, "cap {undone} lies inside (3, 10)");
@@ -662,7 +614,7 @@ mod tests {
     #[test]
     fn nested_restores_chain_predecessor_markers_and_refuse_undone_intervals() -> Result<()> {
         let first = at(9, 900).restored(Restore {
-            position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], scope_change: None, previous_marker: None,
         })?;
         assert_eq!(first.last_restore_marker(), Some(rtdb_value::coord::Version(10)));
         for p in 0..=4 {
@@ -679,12 +631,12 @@ mod tests {
         // Second restore missing predecessor link is refused.
         let after_first = first.advance(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(1_200) })?;
         assert_eq!(after_first.restored(Restore {
-            position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], scope_change: None, previous_marker: None,
         }).unwrap_err().code.name, "rtdb/restore-chain");
 
         // Nested restore back to cap 2 at marker 13 links to predecessor marker 10.
         let nested = after_first.restored(Restore {
-            position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: Some(10),
+            position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], scope_change: None, previous_marker: Some(10),
         })?;
         assert_eq!(nested.last_restore_marker(), Some(rtdb_value::coord::Version(13)));
         assert_eq!(nested.lineage().restores()[0].previous_marker, None);
@@ -750,13 +702,13 @@ mod tests {
     #[test]
     fn a_chain_of_restores_judges_every_receipt_it_undid() -> Result<()> {
         let first = at(9, 900).restored(Restore {
-            position: 5, cap: Timestamp(500), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 5, cap: Timestamp(500), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], scope_change: None, previous_marker: None,
         })?;
         for (position, undone) in [(4, false), (5, false), (7, true), (9, true), (10, false), (12, false)] {
             assert_eq!(first.receipt_undone(position), undone, "position {position} after one restore");
         }
         let nested = first.advance(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(1_200) })?.restored(Restore {
-            position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: Some(10),
+            position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], scope_change: None, previous_marker: Some(10),
         })?;
         for (position, undone) in [(2, false), (3, false), (4, true), (7, true), (12, true), (13, false), (14, false)] {
             assert_eq!(nested.receipt_undone(position), undone, "position {position} after both");
@@ -771,7 +723,7 @@ mod tests {
         use rtdb_value::schema::Schema;
 
         let mut meta = at(9, 900).restored(Restore {
-            position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], scope_change: None, previous_marker: None,
         })?;
         for step in 1..=MAX_RESTORES as u64 {
             let head = 10 + 3 * step;
@@ -779,7 +731,7 @@ mod tests {
             meta = meta.advance(Cut { basis: Basis::new([1; 16], head - 1), system_time: Timestamp(100 * (head as i64 - 1)) })?
                 .restored(Restore {
                     position: head - 2, cap: Timestamp(100 * (head as i64 - 2)), marker_commit: Some(Timestamp(100 * head as i64)),
-                    at: head, through: head - 1, root: [9; 32], kept: None, scope_change: None, previous_marker: previous,
+                    at: head, through: head - 1, root: [9; 32], scope_change: None, previous_marker: previous,
                 })?;
         }
         assert_eq!(meta.lineage().restores().len(), MAX_RESTORES);

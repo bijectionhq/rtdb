@@ -78,7 +78,7 @@ pub(crate) fn request_for(kind: DueKind) -> Result<Option<Work>, ()> {
         DueKind::AfterErase => Ok(Some(Work::AfterErase)),
         DueKind::RowExpiry
         | DueKind::FinishErase | DueKind::IndexExpiry => Ok(None),
-        DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth
+        DueKind::Unbound | DueKind::ForkEdge | DueKind::LateBirth
         | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => Err(()),
     }
 }

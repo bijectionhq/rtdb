@@ -11,7 +11,6 @@
 //! The child inherits the newest root of its parent's that reaches its cut, read as of the cut: a parked parent's root
 //! is that root itself, while an awake parent's is a flush root at or above it.
 
-use rtdb_fork_staging::staging::WritingForkStaging;
 use rtdb_unit_store::{publication::UploadTag, unit_store::{LineageStore, UnitStore}};
 use std::time::Duration;
 use std::sync::Arc;
@@ -20,7 +19,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}};
 use rtdb_lineage::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_history::{fork_scope::ForkScopeFilter, lineage::BirthTerms};
+use rtdb_history::lineage::BirthTerms;
 use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
 use logkeeper_contract::{Checkpoint, root_digest};
 use rtdb_log::RootBasis;
@@ -30,12 +29,11 @@ use uuid::Uuid;
 use super::{Lsn, WriterCore};
 use rtdb_writer_retention::retention::RetentionSnapshot;
 use rtdb_fold_persisted::history::{inherited_bound, settlement::Settlement};
-use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, StoredRoots, checkpoint_cut};
+use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, ForkCut, ForkRoot, StoredRoots, checkpoint_cut};
 use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
 mod boundary;
-mod census;
 mod import;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -45,12 +43,10 @@ mod projection;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod fork_w29_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sealed_step;
 
 use fork_step::{self as step, CutRequest};
-use projection::{Projection, Selection};
+use projection::Projection;
 
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names.
@@ -138,7 +134,7 @@ impl ChildBasis {
         let point = &self.point;
         ForkRoot {
             parent, at: point.at, frontier: point.frontier, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, terms,
-            filtered: None, shared: None, owed: self.owed.clone(), custody_edep: None, witnessed_floor: self.witnessed_floor,
+            shared: None, owed: self.owed.clone(), custody_edep: None, witnessed_floor: self.witnessed_floor,
         }
     }
 }
@@ -177,138 +173,13 @@ impl WriterCore {
     }
 }
 
-/// The instant series of `meta` that `filter` admits, under the masks of `head` and without a unit that an erase closed.
-fn filtered_series(
-    head: &rtdb_fold_persisted::head::HeadState, meta: &rtdb_fold_persisted::history::DbHead, filter: &ForkScopeFilter,
-) -> Result<rtdb_fold_persisted::history::InstantSeriesManifest> {
-    let closed = head.snapshot().lineage_erasures().closed_units()
-        .map(rtdb_value::key_id::KeyId).collect();
-    let mut series = meta.instant_series().rewrite_excluding(&closed)?;
-    series.retain_addresses(|table, place, id| filter.admits(table, place, id));
-    // A mark ends the feeds of its table that began before the erase. No reader followed the child before its birth.
-    series.erased.clear();
-    Ok(series)
-}
-
-/// The fold that a filtered child is born with: that of its parent, with the census and the series of the selected rows.
-fn filtered_meta(
-    meta: rtdb_fold_persisted::history::DbHead,
-    (census, birth_census): (rtdb_fold_persisted::census::CensusFold, rtdb_fold_persisted::census::FilteredBirthCensus),
-    series: rtdb_fold_persisted::history::InstantSeriesManifest, witnessed_floor: Option<Timestamp>,
-) -> rtdb_fold_persisted::history::DbHead {
-    // The child has the entries of its rows as far as the parent has them.
-    let whole = meta.index_rows_whole();
-    let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census).with_index_rows(whole).with_instant_series(series);
-    match witnessed_floor {
-        Some(floor) => meta.witnessed(floor),
-        None => meta,
-    }
-}
-
-fn filter_overtaken() -> Anomaly {
-    Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
-        "Erase ledger entries kept landing while the filtered fork was written; the fork runs again later")
-}
-
 impl Forks<'_> {
-    fn birth_uploads(&self, child: Uuid, staging: Option<&WritingForkStaging>) -> (LineageStore, UploadTag) {
-        let parent_units = &self.database.options.units;
-        let (units, tag_store) = match staging {
-            Some(staging) => (
-                parent_units.with_fork_staging(staging.clone()),
-                Arc::new(parent_units.units().with_fork_staging(staging.clone())),
-            ),
-            None => (parent_units.clone(), Arc::clone(&self.database.store)),
-        };
-        // Epoch zero keeps uploads covered until the child registers a writer root or is disposed.
-        // The aligned birth version can exceed the selected parent cut.
-        // Leave projection unknown until a reviewed root accounts for the bytes.
-        (units, UploadTag::writer(tag_store, child, WriterEpoch::GENESIS))
-    }
-
-    /// Writes a fork's selected rows and catalog before its birth root can point at them.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn filtered_birth(
-        &mut self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkScopeFilter, cut: Cut,
-        staging: Option<&WritingForkStaging>, terms: BirthTerms,
-    ) -> Result<ColdImage> {
-        use rtdb_fold_persisted::catalog::roots::open_fork;
-
-        filter.check()?;
-        let registered = origin.registered(self.database.store.as_ref(), child).await?;
-        let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
-        let fork = origin.fork(origin.cut(), window, terms);
-        let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
-        // This root can be older than the one that the database is open from. So the masks have to be right for it too: a ledger
-        // whose marker does not admit it is read whole.
-        self.database.leave_settled_rows(&parent_root.decode()?).await?;
-        self.database.erasure_work().refresh_ledgers_now().await?;
-        let (head, resolved) = open_fork(child, registered, fork.as_of(), origin.exact(), fork.valid_time(), fork.birth_time, &self.database.catalogs).await?;
-        check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), resolved)?;
-        if cut != resolved {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filter must match the recorded parent cut"));
-        }
-        // The parent's retained counts are selected with its rows, or the filter is refused before anything is kept for it.
-        let meta = head.meta.admitting(filter)?;
-        let head = head.with_meta(Arc::new(meta));
-        // Custody is permanent. Reject an already closed or foreign attempt
-        // before acquiring it. Uploads still check for a later closure.
-        if let Some(attempt) = staging {
-            attempt.ensure_open_for(child).await?;
-        }
-        if fork_w29_step::owes_staging(staging.is_some(), self.database.options.reclaim.erase_retirement_windows().is_some()) {
-            return Err(rtdb_fork_staging::staging::staging_pending());
-        }
-        rtdb_lineage::lineage::acquire_filtered_copy(
-            self.database.store.as_ref(), fork.parent, child, resolved.basis.position(),
-        ).await?;
-        self.filtered_root(child, fork, &origin.parent, parent_root, head, filter, resolved, staging).await
-    }
-
-    /// The filtered child's root over `head`, the parent's state at the cut: every selected row of `filter` at `cut` written into
-    /// the child's own files, before its birth root can point at them.
-    #[allow(clippy::too_many_arguments)]
-    async fn filtered_root(
-        &mut self, child: Uuid, mut fork: ForkRoot, parent: &Checkpoint, parent_root: ColdImage, head: rtdb_fold_persisted::head::HeadState,
-        filter: &ForkScopeFilter, cut: Cut, staging: Option<&WritingForkStaging>,
-    ) -> Result<ColdImage> {
-        // The freshly materialized files stand at the version of the root, which the child's own line follows. The batch
-        // times they hold keep the versions of the parent, all at or below it.
-        let birth_version = fork.frontier;
-        let (units, tag) = self.birth_uploads(child, staging);
-        let own_through = step::materialized_through(head.meta.fork_caps().iter().map(|cap| cap.at).max(), birth_version.0);
-        let mut written = 0;
-        let root = loop {
-            written = fork_w29_step::next_write(written, super::flush::DROP_ATTEMPTS).ok_or_else(filter_overtaken)?;
-            let read = self.database.erasure_reader.require_reading()?;
-            let head = self.database.erasure().masked(&head)?;
-            let memory = &self.database.catalogs.memory;
-            let meta = head.meta.materialized_through(own_through);
-            let series = filtered_series(&head, &meta, filter)?;
-            let labels = rtdb_fold_persisted::persisted::SelectedLabels::of_series(head.snapshot().lineage_keys(), &series, memory)?;
-            let mut birth_census = census::MaterializedCensus::new(cut);
-            let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
-            let rebuilt = projection.rebuild(&head, Selection::Filter(filter, &mut birth_census, labels), birth_version, cut).await?;
-            let meta = filtered_meta(meta, birth_census.finish(fork.birth_time)?, series, fork.witnessed_floor);
-            let (root, _) = rebuilt.write(self.database.catalogs(), &meta, rtdb_value::coord::Lsn(0), child).await?;
-            // An overtaken attempt leaves birth claims for collection even after staging closes.
-            if self.database.erasure_work().masking_current(read.mark()).await? { break root; }
-        };
-        let (filter_digest, sealed_filter) = self.database.options.record_keys.stage_fork_filter(child, &fork, filter).await?;
-        fork.filtered = Some(FilteredFork {
-            owner: child, digest: root.digest, position: cut.basis.position(), time: cut.system_time,
-            filter_digest, sealed_filter, parent_root: parent_root.root,
-        });
-        fork.depth = 0;
-        ColdImage::of(&ColdRoot::Fork(fork), RootBasis::Fork { parent: Box::new(parent.clone()) })
-    }
-
     /// Builds an O(1) zero-copy shared birth image for any head, historical `ForkCut::Exact`, or bitemporal fork:
     /// records the exact `(position, system_time, valid_time)` cut in `ForkRoot` without scanning parent data pages
     /// or running `rebuild_census` synchronously (census boundary is anchored lazily on open).
     pub async fn shared_birth(
         &mut self, child: Uuid, origin: &ChildBasis, window: Duration,
-        _staging: Option<&WritingForkStaging>, terms: BirthTerms,
+        terms: BirthTerms,
     ) -> Result<ColdImage> {
         let _registered = origin.registered(self.database.store.as_ref(), child).await?;
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
@@ -532,7 +403,7 @@ impl Forks<'_> {
     ) -> Result<ColdImage> {
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let basis = self.cold_fork_point(child, from).await?;
-        self.shared_birth(child, &basis, window, None, terms).await
+        self.shared_birth(child, &basis, window, terms).await
     }
 
     /// The root object that the checkpoint of the lost database names.
@@ -698,26 +569,6 @@ fn checkpoint(image: ColdImage) -> Result<Checkpoint> {
     }
 }
 
-/// A filtered image materializes the version selected when the parent catalog opened.
-fn check_filtered_cut(parent: Uuid, selected: Option<Version>, cut: Cut) -> Result<()> {
-    if cut.basis.database_id() != *parent.as_bytes() || selected != Some(cut.basis.version()) {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filter must materialize the parent root's selected version"));
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn a_filtered_fork_uses_its_selected_version_above_the_catalog_lsn() {
-    use rtdb_value::coord::Cut as Basis;
-
-    let parent = Uuid::from_u128(42);
-    let cut = |version| Cut { basis: Basis::new(parent.into_bytes(), version), system_time: Timestamp(100) };
-    assert!(check_filtered_cut(parent, Some(Version(47)), cut(47)).is_ok());
-    assert!(check_filtered_cut(parent, Some(Version(47)), cut(7)).is_err());
-    assert!(check_filtered_cut(parent, Some(Version(47)), cut(48)).is_err());
-    assert!(check_filtered_cut(Uuid::from_u128(43), Some(Version(47)), cut(47)).is_err());
-}
 
 /// How many forks deep a child of a database whose fold is `meta` is.
 fn child_depth(meta: &rtdb_fold_persisted::history::DbHead) -> Result<u32> {
@@ -831,7 +682,7 @@ mod bitemporal_o1_tests {
         let error = parent.forks().fork_root(CHILD, at(later)).await.unwrap_err();
         assert_eq!(error.code, crate::errors::FORK_PARENT);
         let basis = parent.forks().fork_root(CHILD, at(cut.system_time)).await.unwrap().with_birth_time(Timestamp(900));
-        let image = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+        let image = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         let ColdRoot::Fork(root) = image.decode().unwrap() else { panic!("expected fork") };
         assert_eq!(root.birth_time, Timestamp(900));
         let inherited = root.cut.exact().unwrap();
@@ -867,7 +718,7 @@ mod bitemporal_o1_tests {
         };
         let basis = parent.forks().fork_root(CHILD, from).await.unwrap();
         assert_eq!(basis.cut().exact().unwrap().valid_time, Some(Timestamp(200)));
-        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         let ColdRoot::Fork(decoded) = forked.decode().unwrap() else { panic!("expected ForkRoot") };
         assert_eq!(decoded.valid_time(), Some(Timestamp(200)));
         assert!(decoded.shared.is_none(), "bitemporal fork must be zero-copy O(1) without CappedFork projection");
@@ -926,7 +777,7 @@ mod bitemporal_o1_tests {
         parent.apply_transaction(&put_with_valid(3, 2, "written after the cut", 0, 1000)).await.unwrap();
 
         let basis = parent.forks().fork_root(CHILD, ForkFrom::Position(first.basis.position())).await.unwrap();
-        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
         cell.logs.observer(CHILD).create(forked.root).await.unwrap();
         let unwritten = cell.reader(CHILD).await;
@@ -968,7 +819,7 @@ mod bitemporal_o1_tests {
         // Record buffer pool read counters before `shared_birth`: O(1) zero-copy must scan ZERO parent data pages.
         let before_misses = parent.buffers().budget().misses();
         let before_batches = parent.buffers().budget().record_batch_requests();
-        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
         let after_misses = parent.buffers().budget().misses();
         let after_batches = parent.buffers().budget().record_batch_requests();
         assert_eq!(

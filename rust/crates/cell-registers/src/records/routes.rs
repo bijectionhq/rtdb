@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::standing::ReceiptKey;
 use super::bounds_step::{follows_in_page, kept_from};
-use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, Undecoded, damaged::{Indexed, indexed, told_apart}, move_claim::Place};
+use super::{ControlFamily, ControlRecords, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, Undecoded, damaged::{Indexed, indexed, told_apart}, move_claim::Place};
 
 mod feed;
 pub(crate) mod appender;
@@ -111,17 +111,6 @@ pub struct MoveRecoveryPage {
     pub unfinished: Vec<UnfinishedMove>,
 }
 
-/// One page of a pool's fork dispositions that [`ControlRecords::open_attaches_page`] read.
-#[derive(Debug, Default)]
-pub struct AttachRecoveryPage {
-    /// Where the next page starts. `None` ends the scan.
-    pub next: Option<String>,
-    /// Each fork whose attach was claimed and not published to its end, and what the claim binds.
-    pub attaching: Vec<(Db, ForkPublication)>,
-    /// Each fork whose attach is over for good and whose record still stands ([`ControlRecords::forget_ended_attach`]).
-    pub ended: Vec<Db>,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MoveReservation {
     Selected(RouteMoveAdmission),
@@ -139,7 +128,6 @@ impl RouteMoveAdmission {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MoveAuthority {
     Route(RouteMoveAdmission),
-    PreparedFork(ReceiptKey),
 }
 
 #[derive(Clone, Copy)]
@@ -182,28 +170,6 @@ impl<'a> MoveGuard<'a> {
         )
     }
 
-    async fn check_fork_disposition(&self) -> Result<()> {
-        let MoveAuthority::PreparedFork(owner) = self.authority else { return Ok(()) };
-        let disposition = self.records.fork_disposition(self.from, self.database).await?;
-        let holds = disposition.is_some_and(|record| {
-            matches!(record.value, ForkDisposition::Attaching { binding } if &binding.owner == owner)
-        });
-        if !holds { return Err(self.superseded()); }
-        Ok(())
-    }
-
-    fn fork_slot_authorized(&self, state: &RouteState) -> bool {
-        let MoveAuthority::PreparedFork(_) = self.authority else { return false };
-        let is_adopt = matches!(self.phase, MovePhase::Adopt);
-        let (is_birth_reserved, is_routed, first_gen, pool_matches) = match state {
-            RouteState::BirthReserved(destination) => (true, false, false, destination.pool() == self.to),
-            RouteState::Routed(destination) => (
-                false, true, destination.route.generation == RouteGeneration::FIRST, &destination.route.pool == self.to,
-            ),
-            _ => (false, false, false, false),
-        };
-        routes_step::move_guard_fork_authorized(is_adopt, is_birth_reserved, is_routed, first_gen, pool_matches)
-    }
 
     fn route_slot_authorized(&self, state: &RouteState) -> bool {
         match (self.authority, self.phase, state) {
@@ -216,12 +182,11 @@ impl<'a> MoveGuard<'a> {
                 source.route.stamp() == proof.source && selected == Some(proof.destination)
                     && &source.route.pool == self.from && to == self.to
             }
-            _ => self.fork_slot_authorized(state),
+            _ => false,
         }
     }
 
     pub async fn check(&self) -> Result<()> {
-        self.check_fork_disposition().await?;
         let key = self.records.route_key(self.cell, self.database)?;
         let Some(slot) = self.records.routes().read(&key).await? else {
             return Err(self.superseded());
@@ -293,7 +258,6 @@ impl ControlRecords {
         let Some(RouteState::BirthReserved(held)) = slot.map(|slot| slot.value.state().clone()) else { return Ok(None) };
         // A fork has its birth record and its claim before its attach reserves a route, so this read misses none.
         Ok(match self.named(cell, db).await? {
-            Some(birth) if self.attaches(db, &birth.value).await? => None,
             _ => Some(held),
         })
     }
@@ -562,7 +526,6 @@ pub(super) enum RouteStep<T> {
     Done(T),
     Claim { pool: Pool },
     ReserveBirth { pool: Pool },
-    KeepBirth { pool: Pool },
     PublishBirth,
     Replace { database: Db },
     Reserve { to: Pool, relocation: Relocation, name: Option<String> },
@@ -905,7 +868,6 @@ impl ControlRecords {
     pub async fn pool_still_needed(&self, cell: &Cell, pool: &Pool) -> Result<Option<LeftInPool>> {
         let left = |work, database| Some(LeftInPool { work, database, timer: None, next_at_millis: None });
         if let Some(database) = self.route_in_pool(cell, pool).await? { return Ok(left(PoolWork::Route, Some(database))); }
-        if let Some(child) = self.attach_in_pool(pool).await? { return Ok(left(PoolWork::Attach, Some(child))); }
         if let Some(timer) = self.armed_timer(pool).await? { return Ok(Some(timer)); }
         // A moving database's hold was written while its route still named the pool, so this read, which follows the
         // empty route index, sees it.
@@ -1065,58 +1027,6 @@ impl ControlRecords {
         Ok(Some(unfinished))
     }
 
-    /// Answers the forks of the preparation pool `pool` whose attach has not ended. The claim binds everything that the attach
-    /// needs, so each of them can be finished without its caller.
-    pub async fn open_attaches_page(&self, pool: &Pool, after: Option<&str>) -> Result<AttachRecoveryPage> {
-        let prefix = ControlFamily::ForkDisposition.prefix(pool.as_str(), &[])?;
-        let listed = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
-        let next = listed.resume().cloned();
-        let mut page = AttachRecoveryPage { next, ..AttachRecoveryPage::default() };
-        let mut found = stream::iter(listed.into_items()).map(|key| async move {
-            self.unsettled_attach(pool, &key).await.unwrap_or_else(|error| {
-                tracing::warn!(code = %error.code, "Could not read a fork disposition");
-                None
-            })
-        }).buffer_unordered(ROUTE_READS).filter_map(std::future::ready);
-        while let Some((child, attach)) = found.next().await {
-            match attach {
-                Some(binding) => page.attaching.push((child, binding)),
-                None => page.ended.push(child),
-            }
-        }
-        Ok(page)
-    }
-
-    /// A fork that was prepared in `pool` and whose attach is open, or ended without being forgotten yet: what was
-    /// reserved for it late is found by its record alone.
-    async fn attach_in_pool(&self, pool: &Pool) -> Result<Option<Db>> {
-        let prefix = ControlFamily::ForkDisposition.prefix(pool.as_str(), &[])?;
-        let mut after = None;
-        loop {
-            let page = self.store.list(prefix.as_str(), after.as_deref(), SCAN_PAGE).await?;
-            after = page.resume().cloned();
-            let mut found = stream::iter(page.into_items()).map(|key| async move { self.unsettled_attach(pool, &key).await }).buffered(ROUTE_READS);
-            while let Some(found) = found.try_next().await? {
-                if let Some((child, _)) = found { return Ok(Some(child)); }
-            }
-            if after.is_none() { return Ok(None); }
-        }
-    }
-
-    /// The fork that `key` names with what its open attach binds, or with nothing if the attach ended.
-    async fn unsettled_attach(&self, pool: &Pool, key: &str) -> Result<Option<(Db, Option<ForkPublication>)>> {
-        let attach = match self.listed::<ForkDisposition>(ControlFamily::ForkDisposition, key).await? {
-            Some(ForkDisposition::Claimed { binding } | ForkDisposition::Attaching { binding }) => Some(binding),
-            Some(ForkDisposition::Ended { .. }) => None,
-            _ => return Ok(None),
-        };
-        let child = key.rsplit('/').next().and_then(rtdb_value::ordered_hex::parse_simple_uuid).map(Db)
-            .ok_or_else(|| unavailable("Fork disposition key names no database"))?;
-        if self.fork_disposition_key(pool, child)?.as_str() != key {
-            return Err(unavailable("Fork disposition key names another database"));
-        }
-        Ok(Some((child, attach)))
-    }
 
     /// Gives the source back to its pool. The class's work resumes every other balance move, but its holder drops the work once
     /// the destination has closed and no reservation shows, and a reservation that an earlier holder had already sent can land

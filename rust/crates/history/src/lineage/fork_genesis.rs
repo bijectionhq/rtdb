@@ -1,15 +1,12 @@
 //! Which catalog a child may start on.
 //!
-//! The parent signs the cut that a child is born at. The genesis entry of the child then names the catalog that the child reads,
-//! and shows the filter that the cut was narrowed by. Both have to say what was signed: a cap at another time, a filter that
-//! was not signed, or a signed filter that is not shown gives the child other rows than its parent granted. An import has no
-//! catalog. The Verus area is `fork_genesis`.
+//! The only genesis section is the parent catalog at the signed cut.
 
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::Result};
 
-use super::birth::{FilterDigest, ForkPoint, ForkedBirth};
+use super::birth::{ForkPoint, ForkedBirth};
 
 #[cfg(verus_keep_ghost)]
 use super::birth::ForkOrigin;
@@ -40,20 +37,14 @@ verus! {
 
 broadcast use vstd::laws_eq::group_laws_eq;
 
-pub open spec fn digest_bytes(filter: Option<FilterDigest>) -> Option<Seq<u8>> {
-    match filter { Some(digest) => Some(digest.0@), None => None }
-}
-
-/// The catalog and the shown filter say what the cut says. A catalog without a cap time leaves the time to the cut.
-pub open spec fn as_signed(point: ForkPoint, catalog: ForkCatalog, shown: Option<FilterDigest>) -> bool {
+pub open spec fn as_signed(point: ForkPoint, catalog: ForkCatalog) -> bool {
     &&& catalog.cap_time matches Some(cap) ==> cap != i64::MIN && cap == point.cut.system_time.0
-    &&& digest_bytes(shown) == digest_bytes(point.filter)
 }
 
-pub open spec fn may_start(origin: ForkedBirth, catalog: ForkCatalog, shown: Option<FilterDigest>) -> bool {
+pub open spec fn may_start(origin: ForkedBirth, catalog: ForkCatalog) -> bool {
     &&& origin.import() is None
     &&& exists|from: ForkOrigin| #[trigger] origin.comes_from(from)
-        && (from.cut_at() matches Some(point) && as_signed(point, catalog, shown))
+        && (from.cut_at() matches Some(point) && as_signed(point, catalog))
 }
 
 impl ForkGenesis {
@@ -78,19 +69,15 @@ impl ForkGenesis {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.starts_at().cut.basis.version))]
     pub fn selected_version(self) -> Version { self.point.cut.basis.version }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.starts_at().filter))]
-    pub fn filter(self) -> Option<FilterDigest> { self.point.filter }
-
-    /// The genesis of a child of `origin` on `catalog`. `shown` is the digest of the filter that the entry shows.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        (out is Ok) == may_start(origin, catalog, shown),
+        (out is Ok) == may_start(origin, catalog),
         out matches Ok(genesis) ==> {
             &&& genesis.birth() == origin && genesis.reads() == catalog
-            &&& as_signed(genesis.starts_at(), catalog, shown)
+            &&& as_signed(genesis.starts_at(), catalog)
             &&& forall|from: ForkOrigin| #[trigger] origin.comes_from(from) ==> from.cut_at() == Some(genesis.starts_at())
         },
     ))]
-    pub(super) fn check(origin: ForkedBirth, catalog: ForkCatalog, shown: Option<FilterDigest>) -> Result<Self> {
+    pub(super) fn check(origin: ForkedBirth, catalog: ForkCatalog) -> Result<Self> {
         if origin.imported_root().is_some() { return Err(super::imported_catalog()); }
         let from = origin.origin();
         #[cfg(verus_keep_ghost)]
@@ -105,31 +92,9 @@ impl ForkGenesis {
             let agrees = match point.time_micros() { Some(time) => time == cap, None => false };
             if !agrees { return Err(super::unsigned_cap()); }
         }
-        let opened = match (point.filter, shown) {
-            (None, None) => true,
-            (Some(signed), Some(shown)) => {
-                let same = signed.0 == shown.0;
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    if same { assert(signed.0@ =~= shown.0@); }
-                    if signed.0@ == shown.0@ { assert(signed.0 =~= shown.0); }
-                }
-                same
-            }
-            _ => false,
-        };
-        if !opened { return Err(super::unopened_filter()); }
         #[cfg(verus_keep_ghost)]
         proof! { let _ = (origin.comes_from(from), from.cut_at()); }
         Ok(Self { origin, catalog, point })
     }
 }
 
-/// Whether a fork genesis entry holds exactly the catalog section and (when present) its filter opening section.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (sections == 1 + if has_opening { 1usize } else { 0usize }),
-))]
-pub fn genesis_section_count_valid(sections: usize, has_opening: bool) -> bool {
-    let expected: usize = if has_opening { 2 } else { 1 };
-    sections == expected
-}

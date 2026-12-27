@@ -958,7 +958,6 @@ invariant ReplacedRegionIsOutstanding {
 -- Serving and recovery keyring copies: the punctured keyring revision, evidenced by the recovery region holding that revision or a later one (PunctureReachesEveryRegion).
 -- Checkpoint roots, fork-birth roots and restore regions: the same pass over every retained catalog K11 walks, fork edges and the root register included, so a root a child or restore still reads keeps its copy until a RewriteCondemned follow-up rewrites the reader's inherited file.
 -- Log frames: covered segment drop, which punctures every frame record and tombstones the segment key K_S in both key-home regions (Logkeeper keyhome), evidenced only by a Dropped disposition after the retirement settles; a Pending disposition is no evidence.
--- The selection that a filtered fork was born with is one of its frames, because it names rows and its birth root keeps it sealed under the key of the birth record. No review settles the member while it opens. A member that published no root of its own is held as Unpublished and woken, and the drop of its first segment destroys the key. For an ended member, or one whose birth root was replaced, the review destroys it. A member without a head counts as ended only where every key of its log was destroyed.
 -- A local family binds its engine openings, exact source and actual filtered birth commitment before it publishes a route.
 -- Attach preserves that binding. Retirement removes the live commitment and the host removes the selection from its retry answer.
 -- The retired identity stays occupied. A detached copy owns a separate set of bindings and cannot replace a live engine.
@@ -1448,7 +1447,6 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A retry of an existing birth, descendant admission, writer move, image import and erase publication require the same recorded medium.
 -- A regional replacement commissions its local domain independently of the source domain.
 -- A fork or declared-loss helper records a permanent parent and child identity before publishing either live index or the birth object.
--- Filtered forks acquire that identity after resolving the exact cut and before projecting the first child file.
 -- An abandoned projection remains in historical scope even without a child link or birth object.
 -- The disposal hold also registers that identity before unlink.
 -- Split reservations are forks of the verified source, moves keep the database identity and router detachment never removes a custody edge.
@@ -1556,7 +1554,6 @@ rule FamilyEraseCompletesInTwoPhases {
 -- RTDB names the units of an erase by digest and follows them itself through every history of the fork family. It never looks for units under a subject on behalf of a caller.
 -- No call reads the bindings or the lineage attachments of a family by subject, and no answer lists the members of a family.
 -- Whoever proposed, attached or adopted a unit holds it, and names it in EraseUnits at the root.
--- One private exchange asks about a member: the descendant binding probe of the adoption rules below. It goes from the writer of the parent to a node of its own pool.
 -- The admitting node signs the canonical request digest, member ID, authenticated principal, exact grant chain and deadline under its pool key.
 -- The receiving side verifies its own pool's signature, member and request, admits until not_after plus the skew ceiling, and reopens the chain under its pool roots.
 -- A serving writer supplies a hot member's linearizable head.
@@ -1744,7 +1741,6 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An untraced custody edge holds retirement until its shared cut can be fenced or its exact member has settled disposal.
 -- After the fences, reopen every source log at its own issuer position and closed units, including borrowed discharges and lost logs.
 -- Each disposal discharge needs the member's settled end.
--- Exhaust fork staging before reading that member's current image inventory, including attempts with logical closure but unpaid physical handles.
 -- Finished settles transfer handles only.
 -- A completed copy may survive under its birth claim, retained root, retirement record or key lease even when the archived image review passed.
 -- Check the live image inventory directly, then rescan permanent scope before publication.

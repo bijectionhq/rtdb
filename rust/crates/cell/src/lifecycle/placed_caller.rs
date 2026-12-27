@@ -11,7 +11,7 @@ use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_cell_registers::{
     grant_roots::GrantRoots, name::DatabaseName, records::{Db, NamedRecord, Pool}, standing::ReceiptKey,
 };
-use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector, TenantSelectors}};
+use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, PrincipalIdentity, DatabaseAudience}};
 use rtdb_trust::{
     access::AccessVerb, actor, capability::{DatabaseToken, PoolCeiling, RootRegisterRead}, trust_roots::{DatabaseSession, CredentialClock, TrustRootFreshness},
 };
@@ -26,7 +26,7 @@ use super::{desk::LifecycleDesk, placed_step::{Actor, PlacedStep, Shown, placed_
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CallerProof {
-    pub actor: TenantSelector,
+    pub actor: PrincipalIdentity,
     /// The key that the caller proved to the node. The token must name it.
     pub subject_key: [u8; 32],
     pub signed_token: Vec<u8>,
@@ -36,7 +36,6 @@ pub struct CallerProof {
 #[derive(Clone, Copy)]
 pub(crate) enum PlacedOrder<'a> {
     Create { database: Db, feed_key: &'a [u8], name: &'a DatabaseName },
-    Attach { child: Db, name: Option<&'a DatabaseName> },
 }
 
 /// What Control judges a relayed token by: its clocks and the grant roots of the pool whose node brought it.
@@ -64,7 +63,7 @@ impl TokenVerifier<'_> {
 impl LifecycleDesk {
     /// Refuses a grant whose actor or authority was revoked for good, and one that no longer stands.
     pub(crate) async fn require_unrevoked(
-        &self, grant: &DatabaseSession, actor: &TenantSelector, member: [u8; 32], wall: &dyn WallClock,
+        &self, grant: &DatabaseSession, actor: &PrincipalIdentity, member: [u8; 32], wall: &dyn WallClock,
     ) -> Result<()> {
         let realm = CellName::try_from(self.cell().as_str().to_owned())?;
         let key = actor.actor_key(&realm).ok_or_else(not_admitted)?;
@@ -78,7 +77,7 @@ impl LifecycleDesk {
     /// Refuses an order that the relayed chain does not admit under the current roots: an expired token, one of another
     /// cell or pool, and one whose caller, database or name is not the order's. It answers the pools that the token covers.
     pub(crate) async fn require_placed_caller(
-        &self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &TenantSelectors, proof: &CallerProof, judge: TokenVerifier<'_>,
+        &self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &DatabaseAudience, proof: &CallerProof, judge: TokenVerifier<'_>,
     ) -> Result<PoolCeiling> {
         let realm = CellName::try_from(self.cell().as_str().to_owned())?;
         let capability = judge.admit(&proof.signed_token, proof.subject_key).await?;
@@ -90,7 +89,6 @@ impl LifecycleDesk {
                 capability.covers_database(database.0.into_bytes(), &rtdb_log::feed_key::at_birth(feed_key, database.0)),
                 Some(name),
             ),
-            PlacedOrder::Attach { child, name } => (AccessVerb::Fork, self.covers_fork_parent(&capability, child, key, judge.pool).await?, name),
         };
         let step = placed_step(Shown {
             actor: match member {
@@ -112,46 +110,6 @@ impl LifecycleDesk {
         Ok(capability.pool_ceiling().clone())
     }
 
-    /// Whether the grant covers the parent that the prepared `child` records. A child that `reservation` did not fork is
-    /// refused as an unknown one is, whatever the grant covers. That answer depends on the key and on `asked`, the pool
-    /// whose node brought the order, and on nothing of the child.
-    async fn covers_fork_parent(
-        &self, capability: &DatabaseSession, child: Db, reservation: &ReceiptKey, asked: &Pool,
-    ) -> Result<bool> {
-        let prepared = self.records().named(self.cell(), child).await?.map(|record| record.value);
-        let reserved = match &prepared {
-            Some(prepared) => self.reserved_under(prepared, child, reservation).await?,
-            None => false,
-        };
-        let Some(prepared) = prepared.filter(|_| reserved) else {
-            return Err(if step::reservation_expired(reservation.issued_at_millis, self.expired_through(asked).await?) {
-                rtdb_cell_registers::errors::receipt_expired()
-            } else {
-                Anomaly::from_code(rtdb_cell_registers::errors::FORK_RESERVATION_MISSING, "The reservation forked no such child")
-            });
-        };
-        let Some(source) = prepared.fork_source else { return Ok(false) };
-        let parent = source.parent.0.into_bytes();
-        // Disposal deletes the birth record of a parent that ended, and its id is never used again.
-        Ok(match self.records().binding(self.cell(), source.parent).await? {
-            Some(binding) => capability.covers_database(parent, &binding.birth.feed_key),
-            None => capability.may_cover_database(parent),
-        })
-    }
-
-    /// Whether `reservation` forked the `prepared` child: its receipt planned the child, or the attach that it claimed
-    /// still names it, which outlives the receipt.
-    async fn reserved_under(&self, prepared: &NamedRecord, child: Db, reservation: &ReceiptKey) -> Result<bool> {
-        let Some(pool) = &prepared.fork_reservation_pool else { return Ok(false) };
-        let records = self.records();
-        let planned = records.receipts().read(&records.receipt_key(pool, reservation)?).await?
-            .and_then(|receipt| receipt.value.planned);
-        if step::planned_child(planned.map(|db| db.0.as_u128()), child.0.as_u128()) {
-            return Ok(true);
-        }
-        let disposition = records.fork_disposition(pool, child).await?;
-        Ok(step::claimed_child(disposition.map(|state| state.value.binding().map(|binding| binding.owner == *reservation))))
-    }
 }
 
 /// Whether `ceiling` covers `pool`. A pool whose name no ceiling can list is covered by a cell-wide one alone.

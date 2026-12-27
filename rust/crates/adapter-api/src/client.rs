@@ -22,7 +22,7 @@ use crate::evidence::retired_wire::{Affordable, CheckedReplyCodec};
 use rtdb_wire::admin::v1 as admin;
 
 use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator};
-use rtdb_wire::{data_paths, family_paths, peer_paths, whole_stream::WholeAnswers};
+use rtdb_wire::{data_paths, peer_paths, whole_stream::WholeAnswers};
 
 /// gRPC paths of `rtdb.cell.v1.Cell`.
 pub mod cell_paths {
@@ -30,21 +30,18 @@ pub mod cell_paths {
     pub const HEADS: &str = "/rtdb.cell.v1.Cell/Heads";
     pub const SEALS_AFTER: &str = "/rtdb.cell.v1.Cell/SealsAfter";
     pub const RESTORE_CHAIN: &str = "/rtdb.cell.v1.Cell/RestoreChain";
-    pub const FORK_FILTER_OPENING: &str = "/rtdb.cell.v1.Cell/ForkFilterOpening";
     pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
     pub const WRITER_CONTINUATION: &str = "/rtdb.cell.v1.Cell/WriterContinuation";
     pub const DATABASE_END: &str = "/rtdb.cell.v1.Cell/DatabaseEnd";
     pub const CONFIRM_SCOPES: &str = "/rtdb.cell.v1.Cell/ConfirmScopes";
     pub const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
     pub const READ_SUSPENSION: &str = "/rtdb.cell.v1.Cell/ReadSuspension";
-    pub const LIST_FORKS: &str = "/rtdb.cell.v1.Cell/ListForks";
 }
 
 /// gRPC paths of `rtdb.admin.v1.Admin`.
 pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
     pub const ADVANCE_RETENTION_FLOOR: &str = "/rtdb.admin.v1.Admin/AdvanceRetentionFloor";
-    pub const APPLY_ASSIGNMENT: &str = "/rtdb.admin.v1.Admin/ApplyAssignment";
     pub const CREATE_DATABASE: &str = "/rtdb.admin.v1.Admin/CreateDatabase";
     pub const DELETE_DATABASE: &str = "/rtdb.admin.v1.Admin/DeleteDatabase";
     pub const FORK_DATABASE: &str = "/rtdb.admin.v1.Admin/ForkDatabase";
@@ -66,7 +63,6 @@ pub mod operator_paths {
     pub const MOVE: &str = "/rtdb.operator.v1.Operator/Move";
     pub const DRAIN: &str = "/rtdb.operator.v1.Operator/Drain";
     pub const FINISH_BLOCK: &str = "/rtdb.operator.v1.Operator/FinishBlock";
-    pub const SET_RESERVATION_LIMITS: &str = "/rtdb.operator.v1.Operator/SetReservationLimits";
 }
 
 macro_rules! unary {
@@ -272,21 +268,6 @@ where
 }
 
 client!(
-    /// The client of `rtdb.peer.family.v1.Family`, which the nodes of a pool call.
-    FamilyClient, CheckedReplyCodec, CheckedReplyCodec::new
-);
-
-impl<T> FamilyClient<T>
-where
-    T: GrpcService<tonic::body::Body>,
-    T::Error: Into<StdError>,
-    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
-    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
-{
-    unary!(descendant_binding_probe, family_paths::DESCENDANT_BINDING_PROBE, data::DescendantBindingProbeRequest, data::DescendantBindingProbeReply);
-}
-
-client!(
     /// Database observations and watch sessions on the client listener.
     CellClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
@@ -310,7 +291,6 @@ where
     unary!(heads, cell_paths::HEADS, cell::HeadsRequest, cell::HeadsReply);
     unary!(seals_after, cell_paths::SEALS_AFTER, cell::SealsAfterRequest, cell::SealsAfterReply);
     unary!(restore_chain, cell_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
-    unary!(fork_filter_opening, cell_paths::FORK_FILTER_OPENING, cell::ForkFilterOpeningRequest, cell::ForkFilterOpeningReply);
     unary!(serving_scope, cell_paths::SERVING_SCOPE, cell::ServingScopeRequest, cell::ServingScopeReply);
     unary!(
         /// Whether the writer that serves a database continues the one that the caller knew.
@@ -323,7 +303,6 @@ where
     );
     unary!(confirm_scopes, cell_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
     unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
-    unary!(list_forks, cell_paths::LIST_FORKS, cell::ListForksRequest, cell::ListForksReply);
 }
 
 client!(
@@ -374,7 +353,6 @@ where
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
     unary!(advance_retention_floor, admin_paths::ADVANCE_RETENTION_FLOOR, data::AdvanceRetentionFloorRequest, data::AdvanceRetentionFloorReply);
-    unary!(apply_assignment, admin_paths::APPLY_ASSIGNMENT, cell::AssignmentRequest, cell::AssignmentReply);
     unary!(create_database, admin_paths::CREATE_DATABASE, admin::CreateDatabaseRequest, admin::NamedDatabase);
     unary!(delete_database, admin_paths::DELETE_DATABASE, admin::DeleteDatabaseRequest, admin::ErasureProof);
     unary!(fork_database, admin_paths::FORK_DATABASE, admin::ForkDatabaseRequest, admin::NamedDatabase);
@@ -422,7 +400,6 @@ where
     unary!(move_database, operator_paths::MOVE, operator::MoveRequest, operator::Completed);
     unary!(drain, operator_paths::DRAIN, operator::DrainRequest, operator::Completed);
     unary!(finish_block, operator_paths::FINISH_BLOCK, operator::FinishBlockRequest, operator::FinishBlockReply);
-    unary!(set_reservation_limits, operator_paths::SET_RESERVATION_LIMITS, operator::SetReservationLimitsRequest, operator::SetReservationLimitsReply);
 
 }
 
@@ -485,15 +462,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_descendant_probe_travels_on_the_peer_service() {
-        let (paths, service) = recording();
-        let mut client = FamilyClient::new(service);
-        client.descendant_binding_probe(data::DescendantBindingProbeRequest::default()).await.unwrap_err();
-        assert_eq!(*paths.lock().unwrap(), [family_paths::DESCENDANT_BINDING_PROBE]);
-        assert!(family_paths::DESCENDANT_BINDING_PROBE.starts_with(&format!("/{}/", family_paths::SERVICE)));
-    }
-
-    #[tokio::test]
     async fn every_cell_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = CellClient::new(service);
@@ -501,18 +469,14 @@ mod tests {
         client.heads(cell::HeadsRequest::default()).await.unwrap_err();
         client.seals_after(cell::SealsAfterRequest::default()).await.unwrap_err();
         client.restore_chain(cell::RestoreChainRequest::default()).await.unwrap_err();
-        client.fork_filter_opening(cell::ForkFilterOpeningRequest::default()).await.unwrap_err();
         client.serving_scope(cell::ServingScopeRequest::default()).await.unwrap_err();
         client.writer_continuation(cell::WriterContinuationRequest::default()).await.unwrap_err();
         client.database_end(cell::DatabaseEndRequest::default()).await.unwrap_err();
         client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
         client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
-        client.list_forks(cell::ListForksRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
-            cell_paths::FORK_FILTER_OPENING,
             cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
-            cell_paths::CONFIRM_SCOPES, cell_paths::READ_SUSPENSION, cell_paths::LIST_FORKS,
         ]);
     }
 
@@ -532,12 +496,25 @@ mod tests {
         ]);
     }
 
+    #[test]
+    fn admin_declares_only_whole_database_operations() {
+        let admin = include_str!("../../../proto/rtdb.admin.v1.proto")
+            .split_once("service Admin {").unwrap().1.split_once('}').unwrap().0;
+        let methods = admin.lines()
+            .filter_map(|line| line.trim().strip_prefix("rpc "))
+            .map(|rpc| rpc.split_once('(').unwrap().0)
+            .collect::<Vec<_>>();
+        assert_eq!(methods, [
+            "AdvanceRetentionFloor", "CreateDatabase", "DeleteDatabase", "ForkDatabase",
+            "RestoreDatabase", "SuspendDatabase", "ResumeDatabase",
+        ]);
+    }
+
     #[tokio::test]
     async fn every_deployment_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = AdminClient::new(service);
         client.advance_retention_floor(data::AdvanceRetentionFloorRequest::default()).await.unwrap_err();
-        client.apply_assignment(cell::AssignmentRequest::default()).await.unwrap_err();
         client.create_database(admin::CreateDatabaseRequest::default()).await.unwrap_err();
         client.delete_database(admin::DeleteDatabaseRequest::default()).await.unwrap_err();
         client.fork_database(admin::ForkDatabaseRequest::default()).await.unwrap_err();
@@ -545,7 +522,7 @@ mod tests {
         client.suspend_database(admin::SuspendDatabaseRequest::default()).await.unwrap_err();
         client.resume_database(admin::ResumeDatabaseRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::APPLY_ASSIGNMENT, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
             admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
         ]);
     }
@@ -559,14 +536,12 @@ mod tests {
         client.move_database(operator::MoveRequest::default()).await.unwrap_err();
         client.drain(operator::DrainRequest::default()).await.unwrap_err();
         client.finish_block(operator::FinishBlockRequest::default()).await.unwrap_err();
-        client.set_reservation_limits(operator::SetReservationLimitsRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             operator_paths::RETIRE_POOL,
             operator_paths::ADMIN,
             operator_paths::MOVE,
             operator_paths::DRAIN,
             operator_paths::FINISH_BLOCK,
-            operator_paths::SET_RESERVATION_LIMITS,
         ]);
     }
 
@@ -585,7 +560,7 @@ mod tests {
             assert!(path.starts_with(&format!("/{}/", operator_paths::SERVICE)));
         }
         for path in [
-            admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::APPLY_ASSIGNMENT, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
             admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
         ] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));

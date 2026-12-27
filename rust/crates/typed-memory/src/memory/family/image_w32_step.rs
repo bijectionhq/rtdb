@@ -27,7 +27,7 @@ pub(super) fn root_follows(root: u64, head: u64, excluded: bool) -> bool {
     root <= head && !excluded
 }
 
-/// Whether a child has the restores of its source. `restores` is `None` for a filtered child, which inherits none.
+/// Whether a child has the restores of its source.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (restores matches Some(same) ==> same && reported)))]
 pub(super) fn inherits(restores: Option<bool>, reported: bool) -> bool {
     match restores {
@@ -58,29 +58,21 @@ pub(super) fn edge_holds(active: bool, same_parent: bool) -> bool {
 }
 
 /// Whether the child of a terminal route is the successor that the route promised: the whole database, at the last cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> forked && published && !filtered && at_cut))]
-pub(super) fn successor_stands(forked: bool, published: bool, filtered: bool, at_cut: bool) -> bool {
-    forked && published && !filtered && at_cut
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> forked && published && at_cut))]
+pub(super) fn successor_stands(forked: bool, published: bool, at_cut: bool) -> bool {
+    forked && published && at_cut
 }
 
-/// Whether the child of a split is the one that the route named. One that is no longer live shows only its edge.
+/// A copy carries the restore history of its source.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> published && at_cut && (live ==> same_source && same_filter),
+    out <==> same_edge && !bare && rooted(kept_root, position),
 ))]
-pub(super) fn target_stands(published: bool, at_cut: bool, live: bool, same_source: bool, same_filter: bool) -> bool {
-    published && at_cut && (!live || same_source && same_filter)
-}
-
-/// Whether a copy is what its order says. A filtered copy, and no other, is `bare` of the restores of its source.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> same_edge && filtered == bare && rooted(kept_root, position),
-))]
-pub(super) fn copy_stands(same_edge: bool, filtered: bool, bare: bool, kept_root: Option<u64>, position: u64) -> bool {
+pub(super) fn copy_stands(same_edge: bool, bare: bool, kept_root: Option<u64>, position: u64) -> bool {
     let at_root = match kept_root {
         Some(root) => root == position,
         None => true,
     };
-    same_edge && filtered == bare && at_root
+    same_edge && !bare && at_root
 }
 
 /// Whether the cut of a copy has one time in both histories. `own` is `None` once the copy no longer has that entry, and

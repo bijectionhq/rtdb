@@ -12,10 +12,6 @@ use super::phase_step::{self, Phase};
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn birth(keep: bool) -> Act {
-    if !keep { Act::ReserveBirth } else { Act::KeepBirth }
-}
-
 pub(crate) open spec fn withdrawn(admitted: bool) -> Act {
     if admitted { Act::AbortAdmitted } else { Act::Cancel }
 }
@@ -30,13 +26,6 @@ pub(crate) open spec fn finished(directory: bool) -> Act {
 ))]
 pub(crate) fn claim() -> Act {
     Act::Claim
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == birth(keep), phase_step::enters(out) == !keep,
-))]
-pub(crate) fn reserve_birth(keep: bool) -> Act {
-    if keep { Act::KeepBirth } else { Act::ReserveBirth }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

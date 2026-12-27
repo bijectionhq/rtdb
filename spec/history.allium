@@ -419,11 +419,10 @@
 -- An embedded child retains the selected parent cut and begins its local line strictly above the parent root captured at birth.
 -- The same line-start decision clears all caps and inherited markers in a hosted fork.
 -- Between the selected cut and the first local frame there are no child frames, receipts or valid feed frontiers.
--- An unfiltered fork retains every restore interval through that root even where the selected cut predates the marker.
+-- A fork retains every restore interval through that root even where the selected cut predates the marker.
 -- Its reported restore is the newest local parent restore whose cap the cut reaches, or the parent's own inherited report.
 -- An exact read names the newest undo whose cap the child reaches.
 -- A required floor that no such undo explains must still be refused if any inherited interval undid it.
--- A filtered child inherits no restore intervals.
 -- Reopening a journal or checkpoint recovers exactly the captured prefix even when the parent has since restored again.
 -- A read page or a change page whose frame signs a commit time states that time as the time of its cut, and a caller's verifier refuses another one.
 -- A birth, a restore marker, an idle Beacon and a record without a transaction sign no commit time, so there the time of the cut is the server's word.
@@ -542,7 +541,7 @@
 -- Retraction bitmaps and delta lists that a reader would refuse for their size are refused when they are written.
 -- Loading a persisted block reserves its decompressed payloads and decoded columns from the reader's budget, by the lengths that the block declares, before the first column is decompressed.
 -- A block that does not fit the budget at that moment is refused as over budget, and the same block loads where there is room.
--- Every decode of a block states what pays for it: a read and a filtered fork charge their own budgets before the first column is decompressed.
+-- Every decode of a block states what pays for it: a read charges its budget before the first column is decompressed.
 -- A fold, a checkpoint, a rewrite of a head and the label check of a decision charge none, because a local budget must not change what they answer.
 -- Admission of an inline transaction block judges its row count, column names and column types from its declared extents before it decompresses a column.
 -- An inline transaction block binds its creation version and exact stored bytes, and must decode to the canonical sample columns and matching summaries.
@@ -667,7 +666,7 @@ entity HistoryFold {
     owner_edep: Map<Version, Integer>
     -- The undone intervals of the restores the inherited history passed through before this database's birth, one per restore.
     inherited_undone: Set<UndoneSpan>
-    -- The newest restore of an ancestor whose cap the birth cut reaches, else the one the parent inherited. A filtered fork keeps it although it keeps no interval, because a row that it lacks may be one that the restore undid.
+    -- The newest restore of an ancestor whose cap the birth cut reaches, else the one the parent inherited.
     inherited_restore: UndoneSpan?
 
     invariant FoldMatchesImagePlusSuffix {
@@ -956,7 +955,7 @@ entity PinRegister {
     -- durable: holds that outlive their requester's process until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry: version pins, workflow-retained holds and named time pins.
     -- A named time pin holds the version that stands at the time asked and records that version's own time, so a read at the version, and at every time from it to the time asked, is never refused as retired while the pin holds.
     -- Two times at which the same version stands name the same pin. A time before the first commit refuses BasisRetired.
-    -- system: holds the database's host takes for its own machinery (deployments, fork reservations, copies), until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry.
+    -- system: holds the database's host takes for its own machinery (deployments, copies), until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry.
     -- The system class is the host's reserve: an application pin never occupies it, and a system hold never takes an application pin's slot, so a holder that admits its application pins against its own quotas within the durable budget is never refused by the class.
     -- A pin names its class on the request (the storage class) and records it in its HistoryPin record and the retention snapshot.
     -- A record or snapshot without a class is invalid.
@@ -1046,7 +1045,7 @@ rule PinLeaseSettlement {
     -- The resend's timing is pacing only: an early resend may order the batch once, under its one key, and a late one cannot order it.
     -- A placement armed on its append's settling submission is never left to witnessed expiry: the register decides it from that submission's recorded evidence, its receipt (PinReceiptSettlement), a definite refusal (PinRefusalFence) or its fence passing unanswered (PinFenceSettlement), whether or not the caller's process still lives.
     -- Witnessed expiry ends only an unarmed key: a read hold, or a pin whose holder armed no submission.
-    -- So every live record names exactly one live key, and a record that ends gives its slot back by its own commit, never by lapse, whatever its holder (version pin, deployment pin, pre-copy hold or fork reservation).
+    -- So every live record names exactly one live key, and a record that ends gives its slot back by its own commit, never by lapse, whatever its holder (version pin, deployment pin or pre-copy hold).
     -- The register settles an armed pin itself (PinReceiptSettlement), so the settlement above needs no release the holder sends after the receipt.
     -- A read hold has no record: its last owner releases it, with no append.
     when: PinLeaseSettled(register, kind, append, released)
@@ -1169,7 +1168,7 @@ rule SelectRecoveryBase {
     -- The opened image must have the registered owner, physical publication position and digest.
     -- A replay suffix must authenticate every contiguous frame from that image to the selected cut.
     -- For a cold Head the checked register supplies recorded time, including its absence.
-    -- Before first wake an exact or filtered fork and its unflushed loss successors register the selected recorded time, even when the requested as-of limit is later.
+    -- Before first wake a fork and its unflushed loss successors register the selected recorded time, even when the requested as-of limit is later.
     -- A selected minimum timestamp registers as absent.
     -- If the inherited point is also the recorded Head, the register supplies Head and AsOf time at that version.
     -- An archive opening authenticates the frame before interpreting its Home version and propagates the typed refusal for an opaque retired frame.
@@ -1265,7 +1264,7 @@ rule CursorRefusesBrokenChain {
 
 rule RecordInPlaceRestore {
     -- Before first wake the restore floor opens the observed cold image through the current fork registration.
-    -- The selected version, birth edge and lineage must agree with the installed child, including for exact and filtered cuts.
+    -- The selected version, birth edge and lineage must agree with the installed child, including for exact cuts.
     -- Only the first restore omits its predecessor, and each later marker and commit instant strictly advances.
     -- Feed eviction preserves the original predecessor alongside the compact link.
     -- Snapshot opening checks the compact and whole records as one chain from birth and rejects a cap inside any earlier undone interval.
@@ -1313,7 +1312,7 @@ rule RecordInPlaceRestore {
     -- An in-place restore marker is above the row fold, and its selected version is below the marker.
     -- The selected time may equal the row fold time.
     -- The cap and marker commit instant are independently signed, and the checkpoint retains both in the compact restore index after feed eviction.
-    -- Eviction from the kept restores bounds only what the fold keeps whole (the kept fork, its name and the restored root); every undone, coverage and change-feed judgment reads kept and evicted links alike, so a feed cursor inside an evicted restore's undone interval still refuses feed-restored and a cursor at its cap still gets its marker.
+    -- Eviction from the kept restores bounds only what the fold keeps whole (the restored root); every undone, coverage and change-feed judgment reads kept and evicted links alike, so a feed cursor inside an evicted restore's undone interval still refuses feed-restored and a cursor at its cap still gets its marker.
     -- The fold keeps one compact link per restore for the life of the database id and trims none, so its restore index grows linearly with the number of in-place restores.
     -- Head and Exact do not apply the AsOf time interval.
     -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.
@@ -1336,7 +1335,7 @@ rule RecordInPlaceRestore {
     -- It fences the segment the pending head names. An empty segment returns the head to its parked base, and a restore still running there is refused.
     -- The keepers refuse that fence while they heard the segment's writer within the quiet window, and the later act answers Busy.
     -- A pending restore that reserved no segment names no writer to ask. It is released by comparison with the exact bytes read, and its restore is refused at its next step.
-    -- A restore whose record is committed is decided. A later act finishes its exposure from the cut, the times and the kept fork in the record, and asks nobody again whether it may happen.
+    -- A restore whose record is committed is decided. A later act finishes its exposure from the cut and times in the record, and asks nobody again whether it may happen.
     -- Whatever may refuse a restore, a hold included, is therefore judged before its record is appended.
     -- A plain read of a head with a pending restore answers Busy and ends nothing. The time of a further restore is read from the parked base.
     -- An unstamped restore to head appends no record.
@@ -1375,10 +1374,7 @@ rule RecordInPlaceRestore {
     -- The child's birth opening is at the first position of its own log.
     -- A fork genesis signs the inherited version from the opened image and takes position one of the child's log.
     -- The shared fork's first version lies above its inherited cut and every applicable birth cap.
-    -- An exact or filtered birth root encodes its selected version independently of the checkpoint LSN.
-    -- Before copying rows, a filtered birth checks the supplied database, version and system time against the cut resolved from the registered parent.
-    -- A filtered catalog on an exact fork must name that same version and recorded time on both write and replay.
-    -- A filtered birth applies the inclusive valid-time limit to inherited data before copying selected rows and deriving the child's index sections and census.
+    -- An exact birth root encodes its selected version independently of the checkpoint LSN.
     -- Opening the committed projection checks its selected version against the folded ancestry.
     -- An unprojected child's authenticated birth reference keeps its parent catalog readable for that child after the original fork edge or root register is gone.
     -- Timed fork and awake restore require the registered root's logical frontier to cover the applied head version.
@@ -1387,7 +1383,6 @@ rule RecordInPlaceRestore {
     -- An unflushed loss successor of a fork inherits the original fork cut even when its checkpoint extends past that cut.
     -- Its birth root names the version that the lost child read, except beside a shared capped catalog, where the manifest of the lost child gives it.
     -- The first version that a loss successor writes follows the version of the root it takes over, so it never reuses a version that this root covers.
-    -- For a filtered fork the successor signs the recorded time of the projected rows and census even though the original child owns the filter opening.
     -- A fork inherits the parent's raised version floor along its inherited version line.
     -- The definition fold, file reads, signed sections and compaction preserve that cut.
     -- Census reconstruction selects each table definition at the rebuilt version.
@@ -1427,16 +1422,14 @@ rule UndoneReceiptReadsAsRedacted {
     -- A foreign or lost origin is invalid evidence even when the receiving line has reached or reused that position.
     -- The persisted host finds the row the restore left in place and judges its recorded position against the undone intervals of this history (find_receipt_at); the embedded host turns each comparable receipt recorded above the cap into a redacted one at its recorded position (undo_receipts).
     -- The judgment reads every restore of the history: the kept ones, the links evicted past MAX_RESTORES, and those a database inherited at its birth.
-    -- A fork child, a declared-loss successor and a regional replacement inherit the receipt rows at or below their birth cut, so each also inherits the intervals that judge them; a filtered fork inherits neither.
     -- The embedded host copies the same receipts into the child at its birth, and its full snapshot admits a receipt of an ancestor's log at or below each birth cut between the two.
     -- A request names its database, and the name enters the fingerprint. So a comparable key of the parent that is sent to the child is a KeyConflict there and applies nothing.
-    -- So a key that the parent decided, and that has not expired, is fresh in a filtered child, which is another database and may decide it once itself.
     -- Undo and redaction commute on a receipt: erased then undone, undone then erased, undone by nested restores, each gives the same answer, since both keep only the position and time.
     -- The undone row keeps its unit attachment, so an erase that covers a unit it depends on removes its body as it removes any other receipt's.
     -- Exactness is paid for in the table: one receipt row for each perpetual key used and for each bounded key whose horizon the witnessed bound has not reached, whether its receipt survives or not.
     -- No bounded register can replace a perpetual key's row, since a bounded summary cannot tell every used key from a fresh one and such a key shows no age.
     -- A bounded key holds its horizon in its own bytes (and in `_retry_horizon` across erasure redaction), so once the witnessed bound reaches it the refusal needs no row, live, redacted, or undone, and compaction drops it (transaction.allium RefuseExpiredKeyBeforeReadingItsReceipt).
-    -- Fork and imported birth roots carry a monotone keeper-witnessed `witnessed_floor` (`max(parent_witnessed_lo, keeper_lower)`) applied on open across ordinary, historical-cut, cold, filtered, imported, and declared-loss births (including unflushed declared-loss successors, whose validation refuses any downward `witnessed_floor`) so expiry never reverses when a child or successor adopts an older retained root or drops parent receipts.
+    -- Fork and imported birth roots carry a monotone keeper-witnessed `witnessed_floor` (`max(parent_witnessed_lo, keeper_lower)`) applied on open across ordinary, historical-cut, cold, imported, and declared-loss births (including unflushed declared-loss successors, whose validation refuses any downward `witnessed_floor`) so expiry never reverses when a child or successor adopts an older retained root or drops parent receipts.
     -- The register itself holds one interval for each restore and is never evicted.
     when: ReceiptLookedUp(fold, row)
     requires: exists link in fold.restores where link.cap.value < row.position.value and row.position.value < link.marker.value
@@ -1554,7 +1547,6 @@ rule TransactionEntryLeadsWithItsMetadata {
 }
 
 rule CensusCountsTheIndexHeadsLiveRows {
-    -- The index head owns the live rows its census counts; the host census register holds a filtered fork's birth census and the persisted census pages, and derives its tallies from the entry's index fold.
     -- The totals are kept for each table, by the keyed id of the table, so the census spells no name and no place.
     -- They equal what the live rows of each table add up to, and a table without a live row has no entry.
     -- Totals that differ from the rows they were stored with are refused `rtdb.census/totals-mismatch`.
@@ -1579,72 +1571,10 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
         fold.census_root_digest = derived.root_digest
 }
 
-rule AHoldSurvivesARangeSplitOnlyOnTheParent {
-    -- A range split is a terminal seal of the parent over ordered filtered fork children, and it never waits for a hold (round-30 J8).
-    -- The parent may stand past the cut that the children fork. The seal parks it first and then compares: it ends only when everything after the cut is an expiry sweep or a record that changes no answer (DecidedThrough), and any other record refuses the seal as a moved head.
-    -- Each child sweeps for itself the rows that the parent swept after the cut. It is born with every row alive at the cut that its filter admits, held on the parent or not, and with the index entries of those rows (AFilteredBirthTakesTheIndexRowsOfItsRows). Its first opening arms their expiries from the entries.
-    -- The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays where the seal left it (SealedHold.pinned_floor), whatever its holds' untils, and it renews or releases no hold.
-    -- It stays readable at cuts from that floor through its terminal cut for its terminal retention hold (retain_for, which the sealing request names, at most the deployment's maximum history window), then is disposed.
-    -- Readable means both changes inspection (a sealed range of Changes) and typed snapshot reads at an exact cut (Read, read.allium SealedSnapshotRead), each refused below the pinned floor, above the terminal cut and outside the hold.
-    -- A changes page carries its end's own frame under its Exact seal, or the birth record where it ends in inherited history, as a live page does.
-    -- The embedded ledger installs the final cut, successor or ordered split targets and filter commitments, optional source cut, opening clock and granted duration in one decision.
-    -- A standing seal takes precedence over the parent writer's suspension, then a moved head, then the successor.
-    -- A moved head returns the current cut even if the successor is missing or suspended.
-    -- A single successor must be a live attached whole fork born at this exact closing head.
-    -- A failed relation reveals only a fork source belonging to the requested parent, never a suspension of the candidate.
-    -- Once the relation is established, refuse the candidate's suspension before checking its first frame and outstanding duties.
-    -- The writer register supplies each suspension receipt. Refusal returns the exact selected receipt without sealing either member.
-    -- Bind the writer identity of each serving or suspended register to its own member before constructing a seal request.
-    -- One writer discipline belongs to the family directory, including its offline image and durable journal.
-    -- A standalone opening cannot recover a registered family or acquire an engine that belonged to it, even after its lease ends.
-    -- Both successor loans and the parent loan of a split must match the directory's writer discipline.
-    -- A registered loan compares the ordered writer to the standing database and epoch under the host's exclusive register borrow.
-    -- Each registered native image authenticates its writer epoch, suspension state and commitment to the exact held or lifted receipt.
-    -- A new member accepts only the first serving epoch. Each opening lends its live register identity once, after comparing the saved state.
-    -- Cloning the register, detaching the member or reopening the image never copies the live grant.
-    -- Suspension, resume and rewind replace the grant with the new register state in one exclusive turn. Retired grants never revive.
-    -- Suspend and Resume require a published nonterminal member of this directory and compare the requested database, position and optional time with its native head.
-    -- A stale comparison leaves the standing register unchanged and issues no receipt. Resume checks the current head even if an inherited erase moved it beyond the fence.
-    -- A fresh managed submission checks the current active grant before the host callback and again on the publishing member.
-    -- Raw submission cannot order for managed members. Only the replay fold installs an already decided record.
-    -- A managed pin, cursor or expiry order requires an active control turn. Its private journal candidate loses the loan on callback exit.
-    -- Clock witnessing, expiry of old evidence, inherited erase settlement, collection and retained reply comparison do not issue fresh user writes.
-    -- A suspended split parent returns its own fence before evaluating the closing cut or the children.
-    -- A registered member cannot freeze, rewind or retire itself through raw standalone operations.
-    -- A linked member also takes restores and drops through its directory, even with no writer register.
-    -- A fresh registered fork requires the active parent. Attachment and discard settle the reservation already made.
-    -- Restore compares the whole custody witness with the ordered writer's standing suspension.
-    -- Selecting the head preserves that suspension even when keeping a copy spends a family turn.
-    -- Only a rewind installs the next serving epoch. Check representability before either a marker or child is born.
-    -- Drop compares the exact writer and the supplied custody decision to the live register and recorded parent.
-    -- A hold read or release must name the standing fence. A read of the target must also reach it.
-    -- Parent end and the standalone target exemption keep their own rules. A supplied fence always binds.
-    -- Invalidating an uncertain journal handle issues no retirement and no disposal evidence.
-    -- Admission requires the successor still at its first frame.
-    -- A kept restore copy never succeeds a writer. Frozen, single and ordered split destinations remain distinct.
-    -- An embedding application supplies the tier and one clock reading, never an assertion that the hold still stands.
-    -- An external clock supplies that reading independently of assigned commit stamps.
-    -- Logical fixtures use the directory order including removed members, even when the sealed writer itself never advances.
-    -- The same half-open interval governs retained reads, indexed changes, and new forks.
-    -- The first observation at or beyond the deadline closes the embedded hold on its native ledger.
-    -- The installation publishes that closure before returning the observation, including a refusal or a closed fork list.
-    -- An earlier clock sample cannot restore access, including after recovery.
-    -- A zero duration permits none of them, and a fork without a clock cannot use a terminal hold.
-    -- Ordinary live feeds, witness registrations, census, query planning and global observations do not open a succeeded or split parent, even while the hold lasts.
-    -- The sealed indexed feed checks the observation against the deadline and its upper bound against the recorded closing cut before projecting rows.
-    -- Retaining the engine for custody, collection or recovery does not confer any ordinary read right.
-    -- A standalone writer freeze with no successor preserves its readable cuts and authorizes no fork.
-    -- The seal arms the hold from a keeper upper bound and only a keeper lower bound reaching the deadline lapses it.
-    -- A fork using this hold also needs a fresh keeper upper bound strictly below the deadline and a cut at or above the frozen floor.
-    -- When the lower bound is below the deadline but the upper bound reaches it, the hold remains and the fork retries.
-    -- Both reads open the closing root confirmed by the terminal hold and apply the current lineage masks to its replayed state.
-    -- So a reader that pinned the parent before the split finishes reading on the sealed parent, and no child carries the hold: new reads, and new holds, open on the children at cuts of the children.
-    when: RangeSplit(parent, hold)
-    requires: hold.database == parent
-    ensures:
-        hold.child_holds = false
-        hold.renewable = false
-}
+-- A fork genesis contains exactly one section, the catalog of the parent snapshot.
+-- The signed parent cut identifies the database, version and system time.
+-- A recorded cap time must equal that signed time.
+-- The child's own log starts at position one above its inherited version frontier.
 
 rule ControlEntryFoldsAtTheHead {
     -- A frame that carries no transaction folds at the head without advancing its cut: the head cut is the last transaction folded (Pass B §3.4 reading, bx-switch).
@@ -1658,18 +1588,6 @@ rule ControlEntryFoldsAtTheHead {
 
     ensures:
         fold.last_control = frame.version
-}
-
-rule AFilteredBirthTakesTheIndexRowsOfItsRows {
-    -- A filter names data tables. An index table beside a typed one is selected by the row that each entry names: a units, expires or changes entry goes with its row, by the same place and id.
-    -- The places index keeps one entry for all rows of a place, so its versions are judged by the selected rows. The child takes each version that names a selected row, and before the first of those the oldest one written since the first selected put. It then finds the place at every readable cut from that put on.
-    -- A version it takes that names an excluded row is rewritten to name the first selected one, so no entry of the child names a row that the filter excludes.
-    -- An entry is selected by its row's key alone. One can name a row that the birth left out for another reason, such as an erase or the valid-time limit, and a reader finds no row there.
-    -- The birth census counts the entries, as every census counts index tables.
-    -- The root records whether the entries are whole. A filtered birth whose root says nothing comes from a build that left them out, and so does every fork of it. There an erase by unit is refused `rtdb/index-rows-missing` before anything is written: it would miss inherited rows and report success.
-    when: FilteredForkBorn(child, parent)
-    ensures:
-        child.index_rows_whole = parent.index_rows_whole
 }
 
 rule DecidedThrough {
@@ -1688,7 +1606,7 @@ rule DecidedThrough {
 
 rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A root image records the head as one protobuf snapshot section per register of the index head and of the host registers (Pass B §3.4), with the head's cut as a snapshot section of its own, so the head restored from an image stands at the cut of the head that wrote it.
-    -- The snapshots that carry names (the lineage with its kept forks' names, the definitions, the retention with its history pins) are kept in the image's schema pages and every other snapshot on its top page, so the top page holds no table, column, index, pin or kept-fork name; the census registers keep their declarations on the top page.
+    -- The snapshots that carry names (the lineage, the definitions, the retention with its history pins) are kept in the image's schema pages and every other snapshot on its top page, so the top page holds no table, column, index, pin or kept-fork name; the census registers keep their declarations on the top page.
     -- Each valid-time entry in a lineage snapshot supplies both a fork cap index and its inclusive valid-time limit.
     -- A stored register names each fork pin, each sealed ledger of a fence stamp, each exact erase mark of a row and each leg of a union once, and a reader refuses a second one.
     -- Recovery refuses an incomplete entry, an index outside the stored caps or multiple entries for one cap.
@@ -1738,10 +1656,7 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
 }
 
 rule DerivedSaltOpeningNeverRevealsRecordSalt {
-    -- Restore and fork-filter openings use domain-separated derived sub-salts (salt_r and salt_f), never the raw record salt.
-    -- A fork-filter digest is SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical typed filter): sorted (table, place selector, optional id range) entries.
-    -- A selected inheritance matches only when the canonical opening equals the selected filter
-    -- and its commitment equals the one in the authenticated birth. An unfiltered birth cannot match.
+    -- A restore opening carries only the derived restore salt.
     when: OpeningVerified(opening, record_salt)
     requires: opening.derived_salt != record_salt
 
@@ -1755,12 +1670,11 @@ invariant UndoneIntervalExcluded {
     -- Any cut strictly inside (cap, marker) of any active RestoreLink is undone and must never be answered with cap state.
     -- The same holds for an inherited interval whose cap the birth cut reaches: an exact cut inside it is refused cut_undone under the identity of this database, with the inherited marker and cap and the recorded time of the cap.
     -- The restore is named also where the floor has passed the cut.
-    -- The local opening, copy and recovered directory carry every applicable link through each unfiltered birth.
+    -- The local opening, copy and recovered directory carry every applicable link through each birth.
     -- A host frame floor cannot change an undone answer. Sparse cumulative evidence retains its latest baseline at or before the floor.
-    -- A live receipt remains evidence after collection of its frame. Filtered births inherit no receipts.
+    -- A live receipt remains evidence after collection of its frame.
     -- An inherited interval whose cap lies above the birth cut refuses no cut, because this database never held its cap.
     -- A read that must see a floor inside any inherited interval is refused.
-    -- A filtered fork keeps no interval, and its history starts at its birth, so an older cut is retired there.
     for fold in HistoryFold:
         for link in fold.restores:
             link.cap.value < link.marker.value

@@ -24,7 +24,7 @@ use rtdb_value::{
 };
 use rtdb_domain::{
     names::{CellName, PoolName, RootId},
-    tenant::{TenantSelector, TenantSelectors},
+    tenant::{PrincipalIdentity, DatabaseAudience},
 };
 
 use super::*;
@@ -109,8 +109,8 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
 
     let absent_records = DueStore::in_memory();
     let private_records = DueStore::in_memory();
-    let allowed = TenantSelectors::provision(
-        TenantSelector::CapabilityKey {
+    let allowed = DatabaseAudience::provision(
+        PrincipalIdentity::CapabilityKey {
             cell: realm,
             key_digest: owner_key,
         },
@@ -159,7 +159,6 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let private = heads(private_records.clone(), Arc::clone(&after_access), Some(crate::fixtures::sealed::sealed_changes_reader(&after.running.cell)));
     let request = cell::RouteRequest {
         database_id: db.0.as_bytes().to_vec().into(),
-        fork_reservation: None,
     };
     let left = verbs::database_route(&absent.bind(visitor.clone(), None), request.clone())
         .await

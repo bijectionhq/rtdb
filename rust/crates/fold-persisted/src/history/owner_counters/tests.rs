@@ -107,7 +107,7 @@ fn a_head_restore_rewinds_counters_to_the_selected_version() -> Result<()> {
         at: 3,
         through: 2,
         root: [9; 32],
-        kept: None,
+
         scope_change: None,
         previous_marker: None,
     };

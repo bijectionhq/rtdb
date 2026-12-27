@@ -217,8 +217,6 @@ fn sim_control_spec(seed: u64, with_genesis: bool) -> ProcessSpec {
             database_id: Db(uuid::Uuid::from_u128(BASE + u128::from(seed))),
             pool: Pool::new("pool-a"),
             stale_work_bound_micros: None,
-            tenant_grants: None,
-            explicit_ceilings: Default::default(),
         }]
     } else {
         Vec::new()

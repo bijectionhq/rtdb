@@ -70,7 +70,7 @@ use rtdb_cell::lifecycle::LifecycleLogs;
 use rtdb_cell::decide::LossEvidence;
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use rtdb_cell::lifecycle::acts::{LifecycleActs, PreparedFork, RestoreOrder};
+use rtdb_cell::lifecycle::acts::{LifecycleActs, RestoreOrder};
 use rtdb_cell::lifecycle::desk::{ActDispatcher, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleRequest};
 use rtdb_cell::lifecycle::seats::Seats;
 use rtdb_cell_registers::name::DatabaseName;
@@ -289,7 +289,7 @@ pub struct ForkDesk {
     desk: LifecycleDesk,
     pool: Pool,
     caller: CallerScope,
-    audience: rtdb_domain::tenant::TenantSelectors,
+    audience: rtdb_domain::tenant::DatabaseAudience,
 }
 
 struct LocalActs {
@@ -321,36 +321,6 @@ impl ForkDesk {
         }
     }
 
-    pub async fn prepare(&self, parent_name: &str, child: Db, fork: PreparedFork) -> Result<(LifecycleOutcome, ReceiptKey)> {
-        let order = self.order();
-        let outcome = self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::PrepareFork {
-            reservation: fork.reservation,
-            statement: None, audience: None,
-            parent: Some(DatabaseName::parse(parent_name)?),
-            parent_db: fork.parent,
-            child,
-            pool: self.pool.clone(),
-            cut: fork.cut,
-            evidence: fork.evidence,
-            filter: fork.filter,
-            feed_key: fork.feed_key,
-            history_window: fork.window,
-            custody_edep: fork.custody_edep,
-            purpose: fork.purpose,
-        }).await?;
-        Ok((outcome, order))
-    }
-
-    pub async fn attach(
-        &self, child: Db, name: &str, reservation_receipt: ReceiptKey, source: rtdb_cell_registers::records::ForkSource, feed_key: &[u8],
-    ) -> Result<LifecycleOutcome> {
-        let order = self.order();
-        self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::Attach {
-            child, name: Some(DatabaseName::parse(name)?), pool: self.pool.clone(), placement: self.pool.clone(),
-            source, feed_key: feed_key.to_vec(),
-            reservation_receipt, audience: self.audience.clone(), ceilings: Default::default(),
-        }).await.map_err(Into::into)
-    }
 }
 
 impl Drop for TestControl {
@@ -552,22 +522,19 @@ impl Cell {
 
     pub async fn create(&self, name: &str, owner: &Node) -> Result<Db> {
         use rtdb_cell::admin::{Reply, Request};
-        use rtdb_domain::{names::CellName, tenant::TenantSelectors};
+        use rtdb_domain::{names::CellName, tenant::DatabaseAudience};
 
         let control = self.control.get().ok_or_else(|| Anomaly::from_code(CREATE, "The test cell has no Control process"))?;
         let endpoint = control.process.lifecycle().serving().await?.operator
             .ok_or_else(|| Anomaly::from_code(CREATE, "The test Control process has no operator address"))?;
         let addr = peer::advertised(&endpoint, None)?;
         let pool = owner.pool();
-        let tenant_grants = TenantSelectors::for_local(CellName::try_from(CELL.to_owned())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT, None)?;
         let reply = control.operator.request_admin(&addr, Request::Create {
             name: name.to_owned(),
             pool: pool.clone(),
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window_secs: Some(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW.as_secs()),
             stale_work_bound_micros: None,
-            tenant_grants: Some(tenant_grants),
-            explicit_ceilings: Default::default(),
         }).await?;
         match reply {
             Reply::Created { name: created, db, scope }
@@ -593,7 +560,7 @@ impl Cell {
         let acts = LocalActs { pool: pool.clone(), acts: Arc::clone(node.acts()) };
         let principal = "rtdb".to_owned();
         let caller = CallerScope::Pool { principal: principal.clone(), pool: pool.clone() };
-        let audience = rtdb_domain::tenant::TenantSelectors::for_local(rtdb_domain::names::CellName::try_from(CELL.to_owned())?, &principal, rtdb_domain::tenant::AccountIncarnation::ROOT, None)?;
+        let audience = rtdb_domain::tenant::DatabaseAudience::for_local(rtdb_domain::names::CellName::try_from(CELL.to_owned())?, &principal, rtdb_domain::tenant::AccountIncarnation::ROOT, None)?;
         let desk = LifecycleDesk::new(
             &rtdb_effects::system::effects(),
             rtdb_store::register::Cell::new(CELL), records, Default::default(),
@@ -1501,7 +1468,6 @@ impl Node {
         parent: Db,
         child_name: &str,
         cut_position: Option<u64>,
-        filter: Option<rtdb_history::fork_scope::ForkScopeFilter>,
     ) -> Result<(Db, Vec<u8>)> {
         let cut = match (cut_position, self.seats().held(parent)) {
             (Some(position), _) => position,
@@ -1513,7 +1479,7 @@ impl Node {
         };
         let child = Db(uuid::Uuid::new_v4());
         let name = DatabaseName::parse(child_name)?;
-        match self.acts().fork(parent, child, &name, cut, filter, None, None).await? {
+        match self.acts().fork(parent, child, &name, cut, None, None).await? {
             LifecycleOutcome::Forked { child, birth_bytes, .. } => Ok((child, birth_bytes)),
             other => Err(Anomaly::from_code(FORK, format!("fork answered {other:?}"))),
         }
@@ -1522,7 +1488,7 @@ impl Node {
     /// Forks `parent` as of `as_of_micros` into `child_name`.
     pub async fn fork_as_of(&self, parent: Db, child_name: &str, as_of_micros: i64) -> Result<(Db, Vec<u8>)> {
         let (_, cut) = self.seats().resolve_restore_time(parent, as_of_micros).await?;
-        self.fork(parent, child_name, Some(cut.position), None).await
+        self.fork(parent, child_name, Some(cut.position)).await
     }
 
     /// Drops `db` bound to `name`.
@@ -1557,7 +1523,7 @@ impl Node {
             target: TerminalCut { position: target_position, time_micros: None },
             statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit } },
             sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
-            keep_as: None, window: None, retry_digest: digest, custody_edep: None,
+            retry_digest: digest, custody_edep: None,
         }).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),
             other => Err(Anomaly::from_code(RESTORE, format!("restore answered {other:?}"))),
@@ -1893,11 +1859,6 @@ impl Session {
             tokio_postgres::SimpleQueryMessage::Row(row) => Some((0..row.len()).map(|i| row.get(i).map(str::to_owned)).collect()),
             _ => None,
         }).collect())
-    }
-
-    /// Prepares `sql` in the extended protocol, to be executed later by [`Session::run`].
-    pub async fn prepare(&self, sql: &str) -> Result<Prepared> {
-        self.client.prepare(sql).await.map(Prepared).map_err(pg_error)
     }
 
     /// Executes `prepared` with no parameters, answering how many rows it returned.

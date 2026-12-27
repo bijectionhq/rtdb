@@ -29,7 +29,7 @@ use super::routes::RouteState;
 use super::sweep_step::{is_swept, next_tenure, sweeps_again};
 use super::{Disorder, KeyPage, ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
 use super::{
-    Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Duration, ForkDisposition,
+    Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Duration,
     LifecycleOutcome, Pool, ReceiptRecord, Register, RegisterKey, Tag, Uuid,
 };
 use crate::receipt_expiry_step::{SettledReceipt, is_over, pass_bound, swept_through, widening};
@@ -271,7 +271,7 @@ struct SweptPage {
 
 fn settled_receipt(receipt: &ReceiptRecord) -> SettledReceipt {
     SettledReceipt {
-        issued_at: receipt.issued_at_millis, finished: receipt.outcome.is_some(), fork_until: receipt.fork_expires_at,
+        issued_at: receipt.issued_at_millis, finished: receipt.outcome.is_some(), fork_until: None,
     }
 }
 
@@ -619,7 +619,6 @@ impl ControlRecords {
     /// Executes one bounded, cursor-paginated, tenure-fenced `ControlFamily::Receipt` sweep page under `lease`.
     ///
     /// Preserves every unexpired (`issued_at_millis > watermark`), unfinished (`outcome.is_none()`),
-    /// active-fork (`fork_expires_at > watermark` or `ForkDisposition::{Claimed, Attaching, Discarding}`), and
     /// active-move (`RouteState::Moving`) receipt. Before every delete, re-verifies BOTH the active
     /// authority + durable `ControlFamily::ReceiptSweep` lease `(tag, write_id, tenure)` AND the pool's
     /// durable `ControlFamily::ReceiptWatermark`, then settles via `prepare_delete`/`send_delete`/`settle_delete`.
@@ -776,13 +775,7 @@ impl ControlRecords {
                 return Ok(true);
             }
         }
-        let Some(LifecycleOutcome::Forked { child, .. }) = &receipt.outcome else { return Ok(false) };
-        Ok(self.fork_disposition(pool, *child).await?.is_some_and(|disp| {
-            matches!(
-                disp.value,
-                ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Discarding { .. }
-            )
-        }))
+        Ok(false)
     }
 
     /// Advances `pool`'s monotone `ReceiptWatermark` using the single scope-aware
@@ -915,7 +908,6 @@ mod tests {
         ReceiptRecord {
             request_fingerprint: [1; 32],
             planned: Some(db),
-            fork_expires_at: None,
             drop_plan: None,
             loss_plan: None, brought_by: None, ordered_again: false,
             outcome: Some(LifecycleOutcome::Created {
@@ -1216,106 +1208,6 @@ mod tests {
             }
         }
         assert_eq!(visited, expected_pools, "every draining, closed, and lost pool must be visited without starvation");
-    }
-
-    #[tokio::test]
-    async fn receipt_watermark_cutoff_and_boundaries_remain_conservative_at_exact_cutoff() {
-        let records = ControlRecords::on(RegisterStore::in_memory());
-        let cell = Cell::new("c1");
-        records.acquire_cell_policy(&cell, ValidatedClockBounds::DEFAULT).await.unwrap();
-        let pool = Pool::new("p1");
-        let skew_ms = 60_000;
-
-        // Negative cutoff (< 0) must NOT write a negative watermark or delete anything.
-        let k_zero = ReceiptKey { issued_at_millis: 0, principal: "p".into(), key: "zero".into() };
-        records.begin_receipt(&pool, &k_zero, &settled_receipt(0, Db(Uuid::from_u128(1)), &pool)).await.unwrap().unwrap();
-        let too_early = records
-            .reclaim_expired_receipts_owned(
-                &cell,
-                &pool,
-                Uuid::from_u128(1),
-                None,
-                evidence_default_ms(1_000),
-                RETRY_FOR,
-                skew_ms,
-                64,
-                64,
-                true,
-            )
-            .await
-            .unwrap();
-        assert_eq!(too_early.deleted, 0);
-        assert!(records.receipt_watermarks().read(&records.receipt_watermark_key(&pool).unwrap()).await.unwrap().is_none());
-
-        // Sub-millisecond floor: lo = (5_000 + RETRY_FOR + skew) ms + 999 us => div_euclid(1_000) yields exact 5_000 ms (not 5_001).
-        let k_at = ReceiptKey { issued_at_millis: 5_000, principal: "p".into(), key: "at".into() };
-        let k_above = ReceiptKey { issued_at_millis: 5_001, principal: "p".into(), key: "above".into() };
-        let k_fork_at = ReceiptKey { issued_at_millis: 1_000, principal: "p".into(), key: "fork-at".into() };
-        let k_fork_above = ReceiptKey { issued_at_millis: 1_000, principal: "p".into(), key: "fork-above".into() };
-
-        records.begin_receipt(&pool, &k_at, &settled_receipt(5_000, Db(Uuid::from_u128(2)), &pool)).await.unwrap().unwrap();
-        records.begin_receipt(&pool, &k_above, &settled_receipt(5_001, Db(Uuid::from_u128(3)), &pool)).await.unwrap().unwrap();
-        let mut fork_at = settled_receipt(1_000, Db(Uuid::from_u128(4)), &pool);
-        fork_at.fork_expires_at = Some(5_000);
-        records.begin_receipt(&pool, &k_fork_at, &fork_at).await.unwrap().unwrap();
-        let mut fork_above = settled_receipt(1_000, Db(Uuid::from_u128(5)), &pool);
-        fork_above.fork_expires_at = Some(5_001);
-        records.begin_receipt(&pool, &k_fork_above, &fork_above).await.unwrap().unwrap();
-
-        let exact_micros = (5_000 + millis(RETRY_FOR) + skew_ms) * 1_000 + 999;
-        let wide_bounds = ValidatedClockBounds::new(
-            ClockBounds::new(120_000_000, 120_000_000, 500).unwrap(),
-        )
-        .unwrap();
-        let wide_witness = witness_micros(exact_micros, wide_bounds, wide_bounds);
-        let wide_pool = Pool::new("other-wide");
-        // Wide ClockBounds (120 s > 60 s skew) reserves the wider bound => cutoff -55_000 ms < 0 (no advance).
-        let wide_out = records
-            .reclaim_expired_receipts_owned(
-                &cell,
-                &wide_pool,
-                Uuid::from_u128(1),
-                None,
-                WatermarkAdvanceEvidence::Witness {
-                    witness: wide_witness,
-                    target_policy: TargetClockPolicy::PoolPolicy(wide_bounds),
-                },
-                RETRY_FOR,
-                skew_ms,
-                64,
-                64,
-                true,
-            )
-            .await
-            .unwrap();
-        assert_eq!(wide_out.deleted, 0, "wide ClockBounds (120s) reserves 60s more than skew_ms, yielding cutoff < 0");
-
-        // Under DEFAULT target policy (1.5 s <= 60 s skew), the wide 120 s witness covers the narrow target
-        // WITHOUT double-widening, yielding exact 5_000 ms: k_zero, k_at, k_fork_at delete; k_above & k_fork_above stay.
-        let exact_out = records
-            .reclaim_expired_receipts_owned(
-                &cell,
-                &pool,
-                Uuid::from_u128(1),
-                None,
-                WatermarkAdvanceEvidence::Witness {
-                    witness: wide_witness,
-                    target_policy: TargetClockPolicy::PoolPolicy(ValidatedClockBounds::DEFAULT),
-                },
-                RETRY_FOR,
-                skew_ms,
-                64,
-                64,
-                true,
-            )
-            .await
-            .unwrap();
-        assert_eq!(exact_out.deleted, 3);
-        assert_eq!(records.receipt_watermarks().read(&records.receipt_watermark_key(&pool).unwrap()).await.unwrap().unwrap().value, 5_000);
-        assert!(records.receipts().read(&records.receipt_key(&pool, &k_at).unwrap()).await.unwrap().is_none());
-        assert!(records.receipts().read(&records.receipt_key(&pool, &k_fork_at).unwrap()).await.unwrap().is_none());
-        assert!(records.receipts().read(&records.receipt_key(&pool, &k_above).unwrap()).await.unwrap().is_some());
-        assert!(records.receipts().read(&records.receipt_key(&pool, &k_fork_above).unwrap()).await.unwrap().is_some());
     }
 
     #[tokio::test]

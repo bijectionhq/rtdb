@@ -49,7 +49,7 @@ use logkeeper_contract::Lsn;
 use rtdb_log::RootBasis;
 
 use crate::recovery::answered_erases;
-use super::{Projection, Selection, WriterCore};
+use super::{Projection, WriterCore};
 
 /// The bytes a staged image's buffer pool reads its pages and files through.
 const IMAGE_READ_BUFFER_BYTES: usize = 16 << 20;
@@ -197,7 +197,7 @@ impl WriterCore {
         let cut_in_replacement = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(*replacement.as_bytes(), version.0), system_time: cut.system_time,
         };
-        let rebuilt = projection.rebuild(&head, Selection::Whole, version, cut_in_replacement).await?;
+        let rebuilt = projection.rebuild(&head, version, cut_in_replacement).await?;
         let frontier = rebuilt.frontier();
         let (root, written) = rebuilt.write(self.catalogs(), &meta, RootLsn(0), replacement).await?;
         let source_publish = &opened_publish(&state)?;

@@ -845,19 +845,13 @@ mod tests {
     #[test]
     fn retired_cell_operands_are_refused_before_prost() {
         use rtdb_adapter_api::cell::v1 as cell;
-        assert_retired_field_is_refused::<cell::CreateRequest>(&[12]);
-        assert_retired_field_is_refused::<cell::ForkRequest>(&[15]);
-        assert_retired_field_is_refused::<cell::ForkRequest>(&[14, 11]);
         assert_retired_field_is_refused::<cell::RestoreRequest>(&[7]);
-        let request = cell::CreateRequest { custody_edep: Some(0), lineage_policy: cell::LineagePolicy::Mutable.into(), ..Default::default() };
-        assert_eq!(decode_checked_request::<cell::CreateRequest>(request.encode_to_vec().into(), &DecodeMemory::alone()).unwrap().custody_edep, Some(0));
     }
 
     #[test]
     fn retired_escrow_fields_are_refused_before_prost() {
         use rtdb_adapter_api::cell::v1 as cell;
 
-        assert_retired_field_is_refused::<cell::CreateRequest>(&[14]);
         assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 19]);
         assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 27]);
     }

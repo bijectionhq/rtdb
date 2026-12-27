@@ -14,7 +14,6 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Told {
     Nothing,
-    Split,
     /// A declared loss without a successor.
     Lost,
     LostTo,
@@ -24,7 +23,7 @@ pub(super) enum Told {
 verus! {
 
 pub(super) open spec fn tag(told: Told) -> u8 {
-    match told { Told::Nothing => 0, Told::Split => 1, Told::Lost => 2, Told::LostTo => 3 }
+    match told { Told::Nothing => 0, Told::Lost => 2, Told::LostTo => 3 }
 }
 
 /// Between two and `most` children, and no two of them one database.
@@ -50,7 +49,6 @@ pub(super) fn count_byte(count: usize) -> u8 {
 pub(super) fn tag_of(told: Told) -> u8 {
     match told {
         Told::Nothing => 0,
-        Told::Split => 1,
         Told::Lost => 2,
         Told::LostTo => 3,
     }
@@ -64,7 +62,6 @@ pub(super) fn tag_of(told: Told) -> u8 {
 pub(super) fn told_by(found: u8) -> Option<Told> {
     match found {
         0 => Some(Told::Nothing),
-        1 => Some(Told::Split),
         2 => Some(Told::Lost),
         3 => Some(Told::LostTo),
         _ => None,
