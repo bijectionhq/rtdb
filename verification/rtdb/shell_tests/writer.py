@@ -2460,7 +2460,7 @@ class WriterShellTests(ShellCase):
             ("every staged decision records what it wrote",
              "self.written.pop_front()", "self.written.pop_back()"),
             ("the installed candidate follows every decided position and fits the available staging room",
-             "if prepared.write().retained_batch_bytes() > staging_room { return Ok(None); }", ""),
+             "if !speculation_step::rebound_fits(prepared.write().retained_batch_bytes(), staging_room) { return Ok(None); }", ""),
             ("staging a decided candidate records its footprint and write in the conflict window",
              "footprint.as_ref().map(ReadFootprint::position)", "None"),
             ("staging a decided candidate records its footprint and write in the conflict window",
