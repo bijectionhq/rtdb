@@ -15,6 +15,7 @@ variable "cell" {
     execution_roles            = object({ node = string, worker = string, follower = string })
     member_transit             = optional(object({ gateways = map(object({ gateway_id = string })) }))
     registers_arn              = string
+    log_registers_arn          = string
     node_roles                 = string
     domain                     = string
     key_homes                  = list(string)

@@ -40,7 +40,7 @@ output "keeper_image" {
 }
 
 output "registers" {
-  description = "The cell's registers bucket and the keepers' prefix in it. Nodes read keeper hint buckets under `keeper_prefix` (`hint/<cell>/`) to choose segment members."
+  description = "Logkeeper's registers bucket of the cell and the keepers' prefix in it. Nodes read keeper hint buckets under `keeper_prefix` (`hint/<cell>/`) to choose segment members."
   value = {
     bucket_name   = var.registers_bucket_name
     bucket_arn    = local.registers_arn

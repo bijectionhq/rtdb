@@ -13,7 +13,7 @@ fixture_zone=euw1-az1
 issued_zone=$fixture_zone
 serial=1
 mkdir "$scratch/store" "$scratch/runtime"
-printf '%s\n' '{"cell":"cell-a","registers_bucket":"registers","key_buckets":{"primary":"s3://keys","secondary":"s3://keys-replica","secondary_region":"eu-central-1"}}' > "$scratch/deployment.json"
+printf '%s\n' '{"cell":"cell-a","registers_bucket":"log-registers","key_buckets":{"primary":"s3://keys","secondary":"s3://keys-replica","secondary_region":"eu-central-1"}}' > "$scratch/deployment.json"
 openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj '/CN=keeper-test-ca' \
     -addext 'basicConstraints=critical,CA:TRUE' -keyout "$scratch/ca-key.pem" -out "$scratch/ca.pem"
 
@@ -51,7 +51,8 @@ fi
 [[ $(openssl x509 -in "$state/certificate.pem" -noout -serial) == serial=02 ]]
 
 printf '%s\n' '{
-  "registers_bucket": "registers",
+  "registers_bucket": "log-registers",
+  "pool_bindings_bucket": "registers",
   "storage_domain": "main",
   "pool_register_prefix": "registers/rtdb/pool/",
   "pool_binding_suffix": "/pool-create/rtdb-cell/pool-domain/domain"
@@ -63,6 +64,7 @@ aws() {
     while (( $# )); do
         case "$1" in
             --prefix) prefix=$2; shift ;;
+            --bucket) [[ $2 == registers ]] || fail "A pool binding was read in bucket $2"; shift ;;
             --key) key=$2; shift ;;
         esac
         item=$1
@@ -103,7 +105,7 @@ for failing in list-objects-v2 get-object; do
     fi
 done
 render_config "$scratch/deployment.json" "$node" "$pools" '[fd00::1]:5448' |
-    jq -e --argjson pools "$pools" '.advance_directory.pools == $pools and .key_buckets.secondary == "s3://keys-replica"' >/dev/null
+    jq -e --argjson pools "$pools" '.advance_directory.pools == $pools and .hints.bucket == "s3://log-registers" and .key_buckets.secondary == "s3://keys-replica"' >/dev/null
 
 printf '%s\n' '{
   "cell": "cell-a",

@@ -47,6 +47,29 @@ async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_direc
 }
 
 #[tokio::test]
+async fn a_segment_key_lies_in_the_logs_own_key_home() {
+    use logkeeper_contract::SegmentKeys as _;
+    let directory = tempfile::tempdir().unwrap();
+    let deployment = local(directory.path());
+    let bound = Bound::open(&deployment, rtdb_effects::system::effects()).await.unwrap();
+    let keys = log_key_home(&bound).await.unwrap().segment_keys().await.unwrap();
+    let db = logkeeper_contract::DbRef {
+        cell: logkeeper_contract::CellId::new("cell").unwrap(),
+        pool: logkeeper_contract::PoolId::new(
+            logkeeper_contract::DomainId::new("local").unwrap(), logkeeper_contract::PoolName::new("pool").unwrap(),
+        ),
+        db: logkeeper_contract::DbId(1),
+    };
+    let version = logkeeper_contract::HeadVersion(1);
+    keys.create(&db, logkeeper_contract::SegmentId(1), version, &keyhome::Key32::new([7; 32])).await.unwrap();
+    let home = directory.path().join("keys");
+    for copy in ["primary", "secondary"] {
+        assert!(home.join("log").join(copy).exists(), "{copy}");
+        assert!(!home.join(copy).exists(), "RTDB's own key home stays untouched: {copy}");
+    }
+}
+
+#[tokio::test]
 async fn a_document_that_names_other_media_opens_none_of_them() {
     let directory = tempfile::tempdir().unwrap();
     let right = local(directory.path());
@@ -78,6 +101,9 @@ fn a_binding_names_each_medium_that_can_be_empty() {
     assert_ne!(changed(|cloud| cloud.domain = "other".into()), bound);
     assert_ne!(changed(|cloud| cloud.keys.primary_bucket = "elsewhere".into()), bound);
     assert_ne!(changed(|cloud| cloud.keys.replica_bucket = "elsewhere".into()), bound);
+    assert_ne!(changed(|cloud| cloud.log.registers.bucket = "elsewhere".into()), bound);
+    assert_ne!(changed(|cloud| cloud.log.keys.primary_bucket = "elsewhere".into()), bound);
+    assert_ne!(changed(|cloud| cloud.log.keys.replica_bucket = "elsewhere".into()), bound);
     let mut moved = cloud.clone();
     moved.objects = elsewhere();
     assert_ne!(Deployment::Cloud(moved).binding().unwrap(), bound);

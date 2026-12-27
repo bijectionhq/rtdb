@@ -1,8 +1,8 @@
 # The cell's keeper fleet places one keeper
 # group per availability zone, mints each keeper's identity from the cell CA at first boot and advertises it under
-# `hint/<cell>/` in the cell's registers bucket. There is no roster: nodes choose a segment's members from those hints,
+# `hint/<cell>/` in Logkeeper's registers bucket. There is no roster: nodes choose a segment's members from those hints,
 # one keeper per zone. Logkeeper owns the keepers' role and grants it its hints. Keepers hold no keys: they
-# only ask both key buckets whether a segment's key is retired before they drop the segment.
+# only ask both buckets of the log's key home whether a segment's key is retired before they drop the segment.
 # The cell's ingress precondition checks these same keeper subnets for private IPv6 in the serving VPC.
 #
 # The module's revision is the Logkeeper revision RTDB's Cargo.lock pins; the release manifest names both, with the
@@ -26,7 +26,7 @@ module "keepers" {
     follower = aws_security_group.role["follower"].id
   }
   trusted_prefix_list_ids = toset([var.trusted_prefix_lists.ipv6])
-  registers_bucket_name   = aws_s3_bucket.registers.bucket
+  registers_bucket_name   = aws_s3_bucket.log_registers.bucket
   storage_domain          = local.domain
   retired_ca              = var.retired_ca_pem
   pool_bindings           = local.keeper_pool_bindings
@@ -37,8 +37,8 @@ module "keepers" {
   leave_max_segments       = var.keepers.leave_max_segments
 
   key_buckets = {
-    primary          = aws_s3_bucket.primary_keys.bucket
-    secondary        = aws_s3_bucket.replica_keys.bucket
+    primary          = aws_s3_bucket.primary_log_keys.bucket
+    secondary        = aws_s3_bucket.replica_log_keys.bucket
     secondary_region = data.aws_region.replica.region
   }
   issuer = {
@@ -57,9 +57,10 @@ module "keepers" {
 locals {
   # The zones the keepers run in, one group each: where nodes read keeper hints (the deployment's `keepers.zones`).
   keeper_zones = sort(keys(module.keepers.keeper_groups))
-  # The register that binds a pool to its storage domain, `<prefix><pool><suffix>` in the registers bucket
+  # The register that binds a pool to its storage domain, `<prefix><pool><suffix>` in RTDB's registers bucket
   # (`ControlFamily::PoolDomain`). `keeper.sh` lists the pools and reads each binding before it starts a keeper.
   keeper_pool_bindings = {
+    bucket = aws_s3_bucket.registers.bucket
     prefix = "registers/rtdb/pool/"
     suffix = "/pool-create/rtdb-cell/pool-domain/domain"
   }
@@ -67,7 +68,7 @@ locals {
   keeper_role = split("/", module.keepers.keeper_role_arn)[1]
 }
 
-# RTDB's own registers, which Logkeeper's module does not know. A host whose first boot is ahead of this policy asks again.
+# RTDB's own registers bucket, which Logkeeper's module does not know. These reads are the keepers' only right in it. A host whose first boot is ahead of this policy asks again.
 resource "aws_iam_role_policy" "keeper_pool_bindings" {
   name = "rtdb-pool-bindings"
   role = local.keeper_role

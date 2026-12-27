@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rtdb_cell_records::registers::Registers;
 use bijection_effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_effects::Effects;
-use rtdb_host::KeyHomeMedia;
+use rtdb_host::{KeyHomeMedia, LogKeyMedia};
 use rtdb_host::providers::{
     Certification, ControlProviders, DomainMedia, FollowerProviders, IngressProviders, Keys, NodeProviders,
     OpenedObjects, Providers, StorageMedia, WorkerProviders,
@@ -136,7 +136,8 @@ async fn node_providers(
     let (registers, heads, hints) = registers::with_log_objects(bound).await?;
     let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
     let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
-    let segment_keys = key_home.segment_keys().await?;
+    let log_keys = log_key_home(bound).await?;
+    let segment_keys = log_keys.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(
         &identity, key_home.domain(), hints, scale, zones, replication, Arc::clone(effects.wall()),
@@ -164,6 +165,7 @@ async fn node_providers(
         keeper_verifier,
         pool_keks: Arc::new(rtdb_host::pool_kek::KeyHomePoolKeks::new(Arc::clone(&segment_keys))),
         segment_keys,
+        log_key_home: log_keys.node_home().await?,
         domain,
         region_recovery,
         network,
@@ -201,7 +203,8 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     let (registers, heads, hints) = registers::with_log_objects(bound).await?;
     let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
     let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
-    let segment_keys = key_home.segment_keys().await?;
+    let log_keys = log_key_home(bound).await?;
+    let segment_keys = log_keys.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(
         &identity, key_home.domain(), hints, scale, zones, replication, Arc::clone(effects.wall()),
@@ -226,6 +229,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
         log,
         keeper_verifier,
         segment_keys,
+        log_key_home: log_keys.node_home().await?,
         storage,
         network,
     }))
@@ -424,6 +428,12 @@ pub async fn register_store(bound: &Bound<'_>) -> Result<rtdb_blob::RegisterSpac
 /// The key home of the deployment's storage domain.
 pub async fn key_home(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
     key_home::open(bound).await
+}
+
+/// The key home of the log of the deployment's storage domain, for a node or a follower. Its caller has confirmed the pool's
+/// domain and media ([`bound_key_home`]), which name these buckets too.
+pub async fn log_key_home(bound: &Bound<'_>) -> Result<LogKeyMedia> {
+    key_home::open_log(bound).await
 }
 
 /// The key home of `scope`'s pool, opened only where the pool is bound to the domain and the media this deployment names.

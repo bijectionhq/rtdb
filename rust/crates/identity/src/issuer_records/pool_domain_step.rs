@@ -17,11 +17,15 @@ pub open spec fn suffix(pool: bool) -> Seq<char> {
 }
 
 pub open spec fn envelope(pool: bool) -> u32 {
-    if pool { 3 } else { 1 }
+    if pool { 3 } else { 2 }
 }
 
 pub open spec fn memory_key(replica: bool) -> Seq<char> {
     if replica { "memory:secondary"@ } else { "memory:primary"@ }
+}
+
+pub open spec fn memory_log_key(replica: bool) -> Seq<char> {
+    if replica { "memory:log-secondary"@ } else { "memory:log-primary"@ }
 }
 }
 
@@ -43,7 +47,7 @@ pub(crate) const fn media_suffix() -> &'static str {
     ensures out == envelope(false),
 ))]
 pub(crate) const fn media_format() -> u32 {
-    1
+    2
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -79,4 +83,18 @@ pub(crate) fn memory_objects() -> &'static str {
 ))]
 pub(crate) fn memory_keys(replica: bool) -> &'static str {
     if replica { "memory:secondary" } else { "memory:primary" }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == "memory:logkeeper"@,
+))]
+pub(crate) fn memory_log_registers() -> &'static str {
+    "memory:logkeeper"
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == memory_log_key(replica),
+))]
+pub(crate) fn memory_log_keys(replica: bool) -> &'static str {
+    if replica { "memory:log-secondary" } else { "memory:log-primary" }
 }

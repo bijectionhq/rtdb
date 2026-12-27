@@ -89,8 +89,8 @@ variable "peer_ipv6_cidrs" {
 }
 
 variable "pool_bindings" {
-  description = "Where the registers bucket holds each pool's storage domain, `<prefix><pool><suffix>`. The caller owns that layout and grants the keepers' role its reads."
-  type        = object({ prefix = string, suffix = string })
+  description = "Where RTDB's registers bucket `bucket` holds each pool's storage domain, `<prefix><pool><suffix>`. The caller owns that bucket and its layout and grants the keepers' role its reads."
+  type        = object({ bucket = string, prefix = string, suffix = string })
 }
 
 variable "instance_type" {
@@ -213,17 +213,17 @@ variable "timings" {
 }
 
 # ---------------------------------------------------------------------------
-# The registers bucket belongs to the RTDB cell.
+# The RTDB cell makes this bucket for Logkeeper alone. It holds no register of RTDB.
 variable "registers_bucket_name" {
-  description = "The registers.bucket_name output of RTDB's rtdb-cell module."
+  description = "The log_registers.bucket_name output of RTDB's rtdb-cell module: the heads, the hints and the pool directories."
   type        = string
   nullable    = false
 }
 
-# The key buckets belong to the RTDB cell. Before a keeper drops a segment, it
+# The RTDB cell makes these buckets for the segment keys and their KEKs alone. Before a keeper drops a segment, it
 # asks both whether they hold the permanent retirement marker of the segment's key.
 variable "key_buckets" {
-  description = "The key home's two buckets. A keeper reads the metadata of a segment key object only, so it needs no KMS permission."
+  description = "The two buckets of the log's key home. A keeper reads the metadata of a segment key object only, so it needs no KMS permission."
   type = object({
     primary          = string
     secondary        = string

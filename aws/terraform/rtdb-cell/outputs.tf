@@ -4,8 +4,8 @@ output "pool_contract" {
     unchanged to every `rtdb-pool` root it applies over this cell. `name`, `cell`, `region` and `vpc_id` place the
     home control resources; `cluster_arn`, `cluster_name`, serving `subnet_ids`, `security_groups` and
     `execution_roles` are for Cell-owned pools; `member_transit` identifies the gateway set and the routes a member network joins; `registers_arn` the
-    registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
-    storage domain; `key_homes` the key home in each key bucket (a pool's due signing keys live under
+    registers bucket its roles' statements name, and `log_registers_arn` Logkeeper's; `node_roles` the pattern every pool's node role matches; `domain` the
+    storage domain; `key_homes` RTDB's key home in each of its two buckets (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on; `recovery_pool` the pool of the
     designated recovery node, null when the Cell ships nothing;
     `domain_storage` the engine's `domainStorage` timings; `configured_access` the cell's one access policy, which
@@ -39,6 +39,7 @@ output "pool_contract" {
       ports      = { peer = local.peer_port, client = local.client_port }
     }
     registers_arn             = local.registers_arn
+    log_registers_arn         = local.log_registers_arn
     node_roles                = local.node_pattern
     domain                    = local.domain
     key_homes                 = local.key_homes
@@ -78,6 +79,7 @@ output "pool_contract" {
     aws_lambda_permission.member_url,
     aws_lambda_permission.member_invoke,
     aws_s3_bucket_policy.registers,
+    aws_s3_bucket_policy.log_registers,
     aws_s3_bucket_lifecycle_configuration.data,
     aws_s3_bucket_policy.primary,
     aws_s3_bucket_policy.replica,
@@ -136,6 +138,14 @@ output "registers" {
   }
 }
 
+output "log_registers" {
+  description = "Logkeeper's registers bucket: the heads, the keepers' hints and the pool directories. It holds no register of RTDB."
+  value = {
+    bucket_name = aws_s3_bucket.log_registers.bucket
+    bucket_arn  = aws_s3_bucket.log_registers.arn
+  }
+}
+
 output "role_patterns" {
   description = <<-EOT
     The ARN patterns of the cell's pool task roles, for `ArnLike` on `aws:PrincipalArn` in a policy outside this module.
@@ -182,7 +192,7 @@ output "keepers" {
 }
 
 output "storage" {
-  description = "The storage domain's data, key and recovery history buckets, and its multi-Region KMS key pair."
+  description = "The storage domain's data, key and recovery history buckets and its multi-Region KMS key pair, and the two buckets and the key pair of the log's key home."
   value = {
     domain                       = local.domain
     data_bucket_name             = aws_s3_bucket.data.bucket
@@ -195,6 +205,12 @@ output "storage" {
     recovery_history_bucket_arn  = aws_s3_bucket.recovery_history.arn
     kms_key_arn                  = aws_kms_key.domain.arn
     replica_kms_key_arn          = aws_kms_replica_key.domain.arn
+    log_primary_key_bucket_name  = aws_s3_bucket.primary_log_keys.bucket
+    log_primary_key_bucket_arn   = aws_s3_bucket.primary_log_keys.arn
+    log_replica_key_bucket_name  = aws_s3_bucket.replica_log_keys.bucket
+    log_replica_key_bucket_arn   = aws_s3_bucket.replica_log_keys.arn
+    log_kms_key_arn              = aws_kms_key.log.arn
+    log_replica_kms_key_arn      = aws_kms_replica_key.log.arn
   }
 }
 

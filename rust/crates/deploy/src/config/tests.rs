@@ -10,6 +10,13 @@ deployment:
     identity: {issued: {url: 'https://issuer.example', caCertificate: pinned-ca}}
     registers: {bucket: registers}
     keepers: {zones: [use1-az1, use1-az2, use1-az3], quietMs: 10000}
+    log:
+      registers: {bucket: log-registers}
+      keys:
+        primaryBucket: log-keys
+        replicaBucket: log-replica
+        kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-1
+        replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-1
     domain: pool
     objects: {s3: {bucket: data, prefix: cells/one}}
     keys:
@@ -57,6 +64,10 @@ fn a_cloud_document_names_its_media_and_its_node() {
     assert_eq!(cloud.objects, CloudObjects::S3(crate::deployment::S3Location { bucket: "data".into(), prefix: Some("cells/one".into()) }));
     assert_eq!(cloud.keys.kms_key_arn.region(), "eu-north-1");
     assert_eq!(cloud.keys.replica_kms_key_arn.region(), "eu-west-1");
+    assert_eq!(cloud.registers.bucket, "registers");
+    assert_eq!(cloud.log.registers.bucket, "log-registers");
+    assert_eq!((cloud.log.keys.primary_bucket.as_str(), cloud.log.keys.replica_bucket.as_str()), ("log-keys", "log-replica"));
+    assert_eq!(cloud.log.keys.kms_key_arn.as_str(), "arn:aws:kms:eu-north-1:000000000000:key/mrk-1");
     assert_eq!(cloud.recovery_history_bucket, "history");
     assert_eq!(cloud.recovery_witness.table, "rtdb-cell-witness");
     for witness in ["{table: rtdb-cell-witness, clockErrorBoundMs: 0}", "{table: 'witness table', clockErrorBoundMs: 5}"] {
@@ -262,6 +273,11 @@ fn a_cloud_deployment_keeps_its_keys_under_kms() {
     assert_eq!(Config::decode(&files).unwrap_err().code, crate::errors::INVALID_CONFIG);
     let regionless = CLOUD.replace("arn:aws:kms:eu-north-1:000000000000:key/mrk-0", "arn:aws:kms::000000000000:key/mrk-0");
     assert_eq!(Config::decode(&regionless).unwrap_err().code, crate::errors::INVALID_CONFIG);
+    for region in ["eu-north-1", "eu-west-1"] {
+        let one_key = CLOUD.replace(&format!("kms:{region}:000000000000:key/mrk-1"), &format!("kms:{region}:000000000000:key/mrk-0"));
+        assert_ne!(one_key, CLOUD);
+        assert_eq!(Config::decode(&one_key).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT, "the log wraps under a key of its own");
+    }
     let shared = CLOUD.replace("objects: {s3: {bucket: data", "objects: {s3: {bucket: keys");
     assert_eq!(Config::decode(&shared).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT);
 }
@@ -274,6 +290,8 @@ fn no_two_roles_of_a_cell_share_a_bucket() {
     Config::decode(&document).unwrap();
     let roles = [
         ("registers.bucket", "registers: {bucket: registers}", "registers"), ("keys.primaryBucket", "primaryBucket: keys", "keys"),
+        ("log.registers.bucket", "registers: {bucket: log-registers}", "log-registers"),
+        ("log.keys.primaryBucket", "primaryBucket: log-keys", "log-keys"), ("log.keys.replicaBucket", "replicaBucket: log-replica", "log-replica"),
         ("keys.replicaBucket", "replicaBucket: replica", "replica"), ("recoveryHistoryBucket", "recoveryHistoryBucket: history", "history"),
         ("objects.s3.bucket", "objects: {s3: {bucket: data", "data"), ("recoveryShipping.servingBucket", "servingBucket: serving", "serving"),
     ];

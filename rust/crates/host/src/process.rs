@@ -417,6 +417,8 @@ struct NodeSettings {
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
     pool_keks: Arc<dyn rtdb_cell::pool_kek::PoolKeks>,
+    /// Logkeeper's own key home, whose health the node exports.
+    log_key_home: crate::NodeKeyHome,
     recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
     /// A source Cell's recovery shipping on every node: its held images, and on the Cell's one designated recovery
     /// node, the pass coordination, the bucket lifecycle and a partner Cell's import plane.
@@ -772,7 +774,7 @@ impl rtdb_auth::TrustRootLookup for CellTrustRoots {
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
         effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, pool_keks,
-        domain, region_recovery, network,
+        log_key_home, domain, region_recovery, network,
     } = providers;
     // The node presents its own identity to clients; the certification held below keeps it renewed.
     let client_tls = Arc::new(identity.client_listener_config()?);
@@ -855,7 +857,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, node_logs: logs.clone(), served_watch: logs.served_watch().cloned(), keeper_probe: logs.keeper_probe().cloned(), access, own_log, pool_keks, runtime, standing, store_admitted, configuration, damaged_receipts, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, node_logs: logs.clone(), served_watch: logs.served_watch().cloned(), keeper_probe: logs.keeper_probe().cloned(), access, own_log, pool_keks, log_key_home, runtime, standing, store_admitted, configuration, damaged_receipts, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
@@ -1008,7 +1010,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(not(feature = "servers"))]
     let _ = (settings.pool_limits, settings.history_policy, settings.follower_read_target, &settings.access, &settings.client_tls, settings.client);
     let session_state = session_state_keyring(&domain.session_state).await?;
-    let key_home = domain.storage.key_home.clone();
+    let key_homes = vec![domain.storage.key_home.clone(), settings.log_key_home.clone()];
     let opened = domain.storage.opened.clone();
     let ((server, mut server_driver), (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)) =
         Box::pin(ServerDriver::open_hosted_application_with(
@@ -1128,7 +1130,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         Arc::clone(&control_lifecycle), settings.registers.control_records(), cell.clone(),
                         databases.opener().clone(), own_log.clone(), Arc::clone(effects.wall()),
                     ))),
-                    control_lifecycle: Some(control_lifecycle), key_home: Some(key_home),
+                    control_lifecycle: Some(control_lifecycle), key_homes,
                     recovery_coverage: settings.recovery_coverage,
                     analytical_directory: Some(Arc::clone(&analytical_directory)),
                     ..Default::default()
@@ -1700,7 +1702,7 @@ async fn stateless_analytical_node(
         node_id.clone(), pool.as_str().to_owned(), Arc::clone(&pool_reads),
     ));
     let session_state = staged_session_state_keyring(&domain.session_state).await?;
-    let key_home = domain.storage.key_home.clone();
+    let key_homes = vec![domain.storage.key_home.clone(), settings.log_key_home.clone()];
     let opened = domain.storage.opened.clone();
     let ((server, mut server_driver), (heads, views, roots)) =
         Box::pin(ServerDriver::open_hosted_application_with(
@@ -1762,7 +1764,7 @@ async fn stateless_analytical_node(
                     pool_data: Some(rtdb_adapter_server::data::service::PoolData {
                         ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None,
                     }),
-                    key_home: Some(key_home),
+                    key_homes,
                     stateless_analytical: Some(stateless_analytical),
                     ..Default::default()
                 };

@@ -76,11 +76,11 @@ The asker's look closes that gap.
 ## The asker's own look at the head
 
 The deleting system does not act on the statement alone.
-With credentials of its own it reads the head of the database from the registers bucket, and it asks no pool and no node.
+With credentials of its own it reads the head of the database from Logkeeper's registers bucket (`log.registers`), and it asks no pool and no node.
 It acts only if the head holds an End at the version and position that the statement names.
 
 What it stops: a false statement under a leaked pool key, a node that reads or decides wrongly, and a wrong or damaged kept record.
-What it does not stop: whoever may write the registers bucket and is a node of the pool can write a false End. Such a person can also destroy the database itself.
+What it does not stop: whoever may write that bucket and is a node of the pool can write a false End. Such a person can also destroy the database itself.
 
 - RTDB is to ship the reader, because a second reader of the format would drift, and a wrong reading deletes for good. Its answers are "ended", "living", "never born" and "unreadable", and nothing unreadable is ever told as ended.
 - `rtdb head-look` makes this look, and `rtdb_head_look::look` is the same function for a program that has a client of its own. It reads the one key once with the caller's own credentials, needs no right to list, and decodes and checks the object as a node does. It takes the version and the position of the statement. Exit code 0 means that the database ended exactly there, and every other code means: delete nothing. A missing object, a refused read, a format that it does not know and a restore under way are "unreadable" and never an end.
@@ -98,7 +98,7 @@ What it does not stop: whoever may write the registers bucket and is a node of t
 | never | anything under `head-annex/`, where the control records are, with database names, the drop order and its caller label, principals and retry keys |
 
 It needs no `s3:ListBucket`. Without it S3 answers 403 for a missing object as well, so 403 never says that a head is absent.
-The registers bucket is encrypted with SSE-S3, so no right to a KMS key is needed.
+Logkeeper's registers bucket is encrypted with SSE-S3, so no right to a KMS key is needed.
 
 **The right to the whole prefix is not harmless between tenants.**
 What one object under `head/` carries:

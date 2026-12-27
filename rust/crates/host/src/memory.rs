@@ -28,7 +28,7 @@ use crate::providers::{
     Certification, ControlProviders, FollowerProviders, DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects,
     Providers, StorageMedia, WorkerProviders,
 };
-use crate::resources::KeyHomeMedia;
+use crate::resources::{KeyHomeMedia, LogKeyMedia};
 use crate::spec::{ControlSections, NodeSections, ProcessSpec, Role};
 
 /// The cell every process over memory media belongs to.
@@ -175,12 +175,31 @@ pub struct MemoryMedia {
     authority: Authority,
     keys: LocalKeyService,
     key_home: KeyHomeMedia,
+    log_keys: LogKeyMedia,
     #[cfg(feature = "sim")]
     kms_key: [u8; 32],
+    /// RTDB's own two key buckets.
+    #[cfg(feature = "sim")]
+    key_buckets: [Arc<keyhome::MemoryKeyBucket>; 2],
+    /// The log's two key buckets, which the keepers read and whose writes a simulation fails.
     #[cfg(feature = "sim")]
     recovery: Arc<crate::logkeeper_logs::RecoveryKeyBucket>,
     #[cfg(feature = "sim")]
     primary: Arc<crate::logkeeper_logs::RecoveryKeyBucket>,
+}
+
+/// RTDB's key home over `own` and that of the log over `log`. No key lies in both, and one KMS key wraps for the two.
+fn key_homes(
+    own: &[Arc<keyhome::MemoryKeyBucket>; 2], log: [Arc<dyn logkeeper_proto::Bucket>; 2], kms_key: [u8; 32], effects: &Effects,
+) -> Result<(KeyHomeMedia, LogKeyMedia)> {
+    let domain = StorageDomain::new(MEMORY_DOMAIN)?;
+    let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key), effects.entropy().clone()));
+    let unstated = rtdb_keys::keyrings::HomeMedium::Unstated;
+    let ([primary, secondary], [log_primary, log_secondary]) = (own.clone(), log);
+    Ok((
+        KeyHomeMedia::new(domain.clone(), primary, secondary, unstated.clone(), Arc::clone(&kms), effects),
+        LogKeyMedia::new(domain, log_primary, log_secondary, unstated, kms, effects),
+    ))
 }
 
 impl MemoryMedia {
@@ -225,25 +244,19 @@ impl MemoryMedia {
         effects.entropy().fill_bytes(&mut kms_key).map_err(rtdb_effects::entropy_failed)?;
         #[cfg(feature = "sim")]
         let recovery = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
-            inner: keyhome::MemoryKeyBucket::new("secondary"), faults: Default::default(),
+            inner: keyhome::MemoryKeyBucket::new("log-secondary"), faults: Default::default(),
         });
         #[cfg(not(feature = "sim"))]
-        let recovery = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
+        let recovery = Arc::new(keyhome::MemoryKeyBucket::new("log-secondary"));
         #[cfg(feature = "sim")]
         let primary = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
-            inner: keyhome::MemoryKeyBucket::new("primary"), faults: Default::default(),
+            inner: keyhome::MemoryKeyBucket::new("log-primary"), faults: Default::default(),
         });
         #[cfg(not(feature = "sim"))]
-        let primary = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+        let primary = Arc::new(keyhome::MemoryKeyBucket::new("log-primary"));
         set.read_keys(rtdb_log::memory::key_copies(primary.clone(), recovery.clone()));
-        let key_home = KeyHomeMedia::new(
-            StorageDomain::new(MEMORY_DOMAIN)?,
-            primary.clone(),
-            recovery.clone(),
-            rtdb_keys::keyrings::HomeMedium::Unstated,
-            Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key), effects.entropy().clone())),
-            &effects,
-        );
+        let key_buckets = [Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary"))];
+        let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], kms_key, &effects)?;
         let registers_store = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers"));
         let (registers, _) = registers_store.open_with_retirement(&StorageRoot::root())?;
         Ok(Self {
@@ -259,8 +272,11 @@ impl MemoryMedia {
             network,
             authority,
             key_home,
+            log_keys,
             #[cfg(feature = "sim")]
             kms_key,
+            #[cfg(feature = "sim")]
+            key_buckets,
             #[cfg(feature = "sim")]
             recovery,
             #[cfg(feature = "sim")]
@@ -315,17 +331,8 @@ impl MemoryMedia {
             faults: Default::default(),
         });
         keepers.read_keys(rtdb_log::memory::key_copies(primary.clone(), recovery.clone()));
-        let key_home = KeyHomeMedia::new(
-            StorageDomain::new(MEMORY_DOMAIN)?,
-            primary.clone(),
-            recovery.clone(),
-            rtdb_keys::keyrings::HomeMedium::Unstated,
-            Arc::new(keyhome::MemoryKms::new(
-                keyhome::Key32::new(self.kms_key),
-                effects.entropy().clone(),
-            )),
-            &effects,
-        );
+        let key_buckets = self.key_buckets.each_ref().map(|bucket| Arc::new(clone_key_bucket(bucket)));
+        let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], self.kms_key, &effects)?;
         let authority = match &self.authority {
             Authority::Simulated(cluster) => Authority::Simulated(cluster.fork_snapshot(&effects)?),
             Authority::Local(_) => {
@@ -349,7 +356,9 @@ impl MemoryMedia {
             authority,
             keys,
             key_home,
+            log_keys,
             kms_key: self.kms_key,
+            key_buckets,
             recovery,
             primary,
         })
@@ -530,7 +539,7 @@ impl MemoryMedia {
             due_keys,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
         };
-        let segment_keys = self.key_home.segment_keys().await?;
+        let segment_keys = self.log_keys.segment_keys().await?;
         Ok(Providers::Node(NodeProviders {
             effects: self.effects.clone(),
             cloudwatch: None,
@@ -542,6 +551,7 @@ impl MemoryMedia {
             keeper_verifier: self.ports.verifier(),
             pool_keks: Arc::new(crate::pool_kek::KeyHomePoolKeks::new(Arc::clone(&segment_keys))),
             segment_keys,
+            log_key_home: self.log_keys.node_home().await?,
             domain,
             region_recovery: None,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
@@ -604,7 +614,8 @@ impl MemoryMedia {
             heads: self.heads.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
-            segment_keys: self.key_home.segment_keys().await?,
+            segment_keys: self.log_keys.segment_keys().await?,
+            log_key_home: self.log_keys.node_home().await?,
             storage,
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -663,7 +674,7 @@ impl SimulatedKeyReader {
 
     /// Observe this exact name through a new KeyHome cache, including after puncture.
     pub async fn fresh_remaining(&self, media: &MemoryMedia) -> Result<Option<Duration>> {
-        let fresh = Self { keys: media.key_home.segment_keys().await?, db: self.db.clone(), segment: self.segment };
+        let fresh = Self { keys: media.log_keys.segment_keys().await?, db: self.db.clone(), segment: self.segment };
         fresh.remaining().await
     }
 
@@ -681,7 +692,7 @@ impl MemoryMedia {
     pub(crate) async fn lease_orphan(
         &self, db: &logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
     ) -> Result<SimulatedKeyReader> {
-        let reader = SimulatedKeyReader { keys: self.key_home.segment_keys().await?, db: db.clone(), segment };
+        let reader = SimulatedKeyReader { keys: self.log_keys.segment_keys().await?, db: db.clone(), segment };
         if !reader.remaining().await?.is_some_and(|left| !left.is_zero() && left <= logkeeper_contract::L_KEY) {
             return Err(Anomaly::from_code(crate::errors::KEY_HOME, "No live lease before primary retirement"));
         }
@@ -697,7 +708,7 @@ impl MemoryMedia {
         use logkeeper_contract::SegmentKeys as _;
         let mut name = [0; 16];
         self.effects.entropy().fill_bytes(&mut name).map_err(rtdb_effects::entropy_failed)?;
-        let keys = self.key_home.segment_keys().await?;
+        let keys = self.log_keys.segment_keys().await?;
         let mut ids = Vec::new();
         for index in 0..=rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS {
             name[15] = u8::try_from(index).expect("one follow budget fits in a byte");

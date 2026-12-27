@@ -12,7 +12,7 @@ Every artifact this root deploys is named by the RTDB release manifest of its so
 Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and a second AWS provider as `aws.replica`, configured for `recovery_region`.
 Control chooses the recovery region when it creates the cell, from the cell's residency terms, and it never changes for the cell's life.
 The module requires the replica provider to use the home account and a region distinct from the primary.
-The cell passes `aws.replica` and nothing else for the recovery region: the module creates there only the domain key's replica and the replica key bucket, and RTDB alone writes and destroys what crosses regions (link:../../../dev/architecture/storage.md[storage architecture], "Recovery region").
+The cell passes `aws.replica` and nothing else for the recovery region: the module creates there only the replicas of the domain key and of the log's key, their replica key buckets and the recovery history bucket, and RTDB alone writes and destroys what crosses regions (link:../../../dev/architecture/storage.md[storage architecture], "Recovery region").
 
 == Inputs
 
@@ -83,11 +83,12 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 | `store_endpoint_service` | The PrivateLink service ID, name, Store host and port for `modules/store-endpoint`, or null unless `ingress.endpoint_service` is set.
 | `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
 | `registers` | The registers bucket and the control role.
+| `log_registers` | Logkeeper's registers bucket, which holds the heads, the keepers' hints and the pool directories.
 | `role_patterns` | ARN patterns of the pool task roles for policies outside this module: `node` for every pool's node role, and `members` by process role for the member accounts' pools.
 | `member_metrics_policy` | The resource policy that admits the member accounts' pools to the workspace of `keepers.metrics`, as JSON, or null without `cell_accounts` or `keepers.metrics` (<<_keeper_metrics>>).
 | `alert_rules` | The `rtdb` and `logkeeper` alert rules of this revision, as YAML text.
 | `keepers` | The keepers' serving VPC, zones, security group, role and timings.
-| `storage` | The data bucket, both key buckets and both domain keys.
+| `storage` | The data bucket, both key buckets, both domain keys, and the two buckets and two keys of the log's key home.
 | `security_groups` | The Cell-owned node, worker, follower and ingress groups in the serving VPC, and the control group in the home VPC.
 | `ingress_task_role_arn` | The edge's task role.
 |===
@@ -98,7 +99,7 @@ Cell-wide grants use wildcard pool prefixes.
 Head swaps use an explicit pool-to-storage-domain map:
 
 * A pool's task roles are named `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`; the registers bucket policy recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node` (pool names hold no dot).
-* A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `registers/rtdb/pool/*/…`, `head/<domain>/*`, and `due-signing/v1/<cell>/*` in each key bucket.
+* A cell-wide grant over every pool is the wildcard pool scope of the cell's own buckets: `registers/rtdb/pool/*/…` in the registers bucket, `head/<domain>/*` in Logkeeper's, and `due-signing/v1/<cell>/*` in each key bucket.
 * The issuer maps ECS task roles in the home account and admitted cell accounts to pool certificates.
 * Member pools use names of the form `m-<account>-<name>`.
 * The organization-scoped function URL authenticates callers with IAM, and the issuer admits member roles through the durable account register.
@@ -112,8 +113,8 @@ Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control rol
 Use the cell's existing `pool_contract` for the pool root.
 The issuer verifies that each data pool has a durable binding to `storage.domain` before issuing its certificate.
 Head grants use that same cell domain and the member account and pool role conditions, so adding or retiring a pool leaves the cell policy and existing pool roles unchanged.
-The first pool of the domain also binds the names of the domain's object store and both key buckets, and a process whose configuration names others does not start.
-To move a bucket, stop automatic restarts and scaling of every pool of the domain and then every process of those pools, copy the objects and both sets of keys, give the keepers the new key buckets, which the command does not do, and run `rtdb move-domain-media --from OLD_FILE --config NEW_FILE` under the home control role with `allow_domain_rebind` set.
+The first pool of the domain also binds the names of the domain's object store, both key buckets, Logkeeper's registers bucket and the two buckets of the log's key home, and a process whose configuration names others does not start.
+To move a bucket, stop automatic restarts and scaling of every pool of the domain and then every process of those pools, copy the objects and both sets of keys, give the keepers the new buckets of the log's key home, which the command does not do, and run `rtdb move-domain-media --from OLD_FILE --config NEW_FILE` under the home control role with `allow_domain_rebind` set.
 Without that input the command is refused and the old media stay bound.
 Run one move of a domain at a time. A stalled second call can bind the new media after another call gave the domain the old ones back.
 That every process ended is observed, from its member record or from an operator's statement of its end. It is not proved.
@@ -158,7 +159,7 @@ A supplied issuer and its resource policy must honor the same home-account and d
 
 == Processes
 
-Every process runs `rtdb run --config` over one configuration document: the cell's `deployment` (identity, registers bucket, keepers, storage domain media and key home), which this root renders once and every pool reuses, and the process's own `process` section, which the cell's launcher completes with the task's address and zone.
+Every process runs `rtdb run --config` over one configuration document: the cell's `deployment` (identity, registers bucket, keepers, Logkeeper's own registers bucket and key home, storage domain media and key home), which this root renders once and every pool reuses, and the process's own `process` section, which the cell's launcher completes with the task's address and zone.
 
 This root runs the cell's control service: `control_tasks.count` replicas of the control process (`rtdb.<cell>.control`, a certificate of the `control` pool), which host the lifecycle desk, write the cell's routes and administer its grant roots.
 Nodes reach its peer listener (3001) to relay lifecycle requests, dispose of registers and rotate roots in-band; the control replicas reach the nodes' peer listener to dispatch acts.
@@ -307,7 +308,7 @@ A node also reads `hint/<cell>/_admission`, the keeper builds the cell admits, f
 The node role's read grant on `hint/<cell>/*` covers it; only the keepers' role and an operator write it.
 Each keeper asks the RTDB issuer to certify its local key on first boot and at renewal, using its IMDSv2 credentials and AZ ID.
 An external `identity` provider must implement the same keeper issuance contract.
-Before a keeper drops a segment it asks both key buckets whether the segment's key is retired, so its role reads `keys/<storage.domain>/db/*/seg/*` there and nothing else of the key home.
+Before a keeper drops a segment it asks both buckets of the log's key home whether the segment's key is retired, so its role reads `keys/<storage.domain>/db/*/seg/*` there and nothing else of the key home.
 It has no KMS permission, and a keeper that cannot read both answers keeps the segment.
 The fleet grants access to owner-feed directories under `dir/<cell>/<storage.domain>/`.
 At startup, each keeper discovers application pools from the durable `PoolDomain` records in that domain.
@@ -385,7 +386,7 @@ Do not delete it: without it a keeper on a full disk does not start until space 
 Each start claims the keeper's entry under `hint/<cell>/` before it answers.
 After a quick restart it waits until the last entry expires, up to `hint_ttl_secs` (30 seconds), within the 240 seconds that its unit has to start. The host extends that time while the keeper says that it waits.
 A running keeper that cannot reach that entry for `hint_ttl_secs` answers nobody, neither appends nor reads nor fences, until it reaches it again.
-So an outage of the registers bucket that lasts longer stops the databases of the cell until it ends, also for reads that need a keeper.
+So an outage of Logkeeper's registers bucket that lasts longer stops the databases of the cell until it ends, also for reads that need a keeper.
 Little of the cell would work without that bucket anyway: each data call looks up the binding and the access of its database there and fails at once, a read of the newest state needs the head, and a node appends nothing 15 seconds after it last read the store admission.
 If only the keepers cannot reach the bucket, appends stop within 30 seconds, and it is the silence that stops the reads.
 An instance refresh that meets such an outage stops as described above: its replacement waits for the bucket and is not in service, and no old keeper goes for it.
@@ -458,7 +459,7 @@ No order lets two writers be live, because each segment names its window and eve
 A keeper that restarts can be silent for `hint_ttl_secs` (30 seconds) plus the time of its start, and its unit allows 240 seconds for both.
 A declared loss can wait for less than that, so a keeper that only restarts may not answer in time to refute it.
 Wait longer than `hint_ttl_secs` plus a start before you name a silent keeper, and establish that its instance is terminated.
-Silence alone is never evidence: a keeper that cannot reach the registers bucket is silent and alive.
+Silence alone is never evidence: a keeper that cannot reach Logkeeper's registers bucket is silent and alive.
 
 An outage of that bucket silences every keeper of the cell at once, and nothing is lost.
 Look at `LogkeeperHintBucketOutage` and read the bucket yourself before you name anybody.
@@ -529,17 +530,22 @@ Every pool shares the cell's one storage domain, `storage.domain` (`storage.tf`)
 
 * a multi-Region symmetric KMS domain key in the primary region, with rotation enabled, and its replica in the recovery region;
 * the data bucket, `<name>-data-<account>-<region>`;
-* the primary key bucket, `<name>-keys-<account>-<region>`, and the replica key bucket of the same form in the recovery region.
+* the primary key bucket, `<name>-keys-<account>-<region>`, and the replica key bucket of the same form in the recovery region;
+* the log's key home: a second multi-Region KMS key with its replica, and the two buckets `<name>-log-keys-<account>-<region>`, which hold Logkeeper's segment keys and the pools' KEKs that wrap them.
 
-Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and uploads that ask for any other encryption or key.
-The data bucket and the registers bucket have one lifecycle rule each, which ends uploads that did not complete within a day. RTDB refuses to open either bucket without it, so apply this module before you start a process of a new version.
+Logkeeper's registers have a bucket of their own too, `<name>-log-reg-<account>-<region>`, beside the registers bucket `<name>-reg-<account>-<region>`.
+A keeper writes its hints and directories there, asks the log's key buckets whether a segment's key is retired, and reads the pools' domain bindings in the registers bucket. It holds no other right on a bucket of the cell and none on a KMS key.
+Each storage bucket encrypts by default with SSE-KMS under the domain key of its own region, or under the log's key for the log's key buckets, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and uploads that ask for any other encryption or key.
+The data bucket and both registers buckets have one lifecycle rule each, which ends uploads that did not complete within a day. RTDB refuses to open the data bucket or its registers bucket without it, so apply this module before you start a process of a new version.
 Every bucket's policy denies enabling S3 replication: replication requires versioning and does not carry a permanent version delete to the replica, so a purged or punctured copy would stay readable in a region no erase reaches.
-The key buckets are never versioned, and their policies also deny enabling versioning or Object Lock: a key overwritten by a tombstone must leave no readable copy.
+The key buckets of both homes are never versioned, and their policies also deny enabling versioning or Object Lock: a key overwritten by a tombstone must leave no readable copy.
 Only RTDB's own server roles write a key object, each on its own paths. Both policies refuse a put from every principal except three roles of this cell, whatever IAM grants it:
 
 * `rtdb.<cell>.<pool>.node` writes the key home. A member account's role must also meet the organization, OU and pool-tag tests.
 * `rtdb.<cell>.<pool>.worker` writes keyrings only: a compaction publishes one, and an erase job records its marks in one.
 * `rtdb.<cell>.control` creates due signing keys only.
+
+In the log's key buckets the nodes alone write.
 
 Every put must create the object or replace the version just read. No principal, a node included, may delete a key object, restore one, or change its tags, access list, annotations, encryption, retention or legal hold.
 Each role keeps the narrower limits of its own grants, because the policies only refuse.
@@ -552,8 +558,8 @@ Never copy a key bucket or its objects to any other place either, by a backup jo
 A key object holds a wrapped key, and anyone who holds a copy and may use the domain key in KMS can open it for as long as that key lives. Such a copy undoes every erase that destroyed the original.
 The policies do not stop a principal who may read the objects and use the domain key, so this is a rule for the operators of the account.
 The same holds for the folder of a file key bucket: keep it out of file-system snapshots and backups, which nothing checks.
-The module replicates no key but the domain key: a caller's KMS keys, such as the secrets keys in `secrets_kms_key_arns`, stay in their own region.
-`grants.tf` renders the node and worker storage statements once, for every pool (`pool_contract.grants`): object access to `data/` and the key home, use of both keys, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
+The module replicates no key but the domain key and the log's key: a caller's KMS keys, such as the secrets keys in `secrets_kms_key_arns`, stay in their own region.
+`grants.tf` renders the node and worker storage statements once, for every pool (`pool_contract.grants`): object access to `data/` and the key home, use of both regions' domain keys, for nodes and followers the log's key home and its key, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
 IAM accepts 10,240 characters of inline policy for one role, all its policies together, and a node's statements are longer.
 The pool root therefore attaches the node's key home (`grants.node_keys`) and registers as managed policies, of at most 6,144 characters each, and the rest inline.
 Both roots refuse a role whose policies are above a limit. On the first apply of a cell the ARNs are unknown while it plans, so the cell root can refuse only during that apply.

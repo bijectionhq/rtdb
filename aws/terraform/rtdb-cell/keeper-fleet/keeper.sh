@@ -224,13 +224,13 @@ prepare_keeper() {
 }
 
 # The pinned server loads its pool allowlist on startup. PoolDomain is the
-# durable source; neither the launch template nor the role names any pool.
+# durable source, in RTDB's own registers bucket; neither the launch template nor the role names any pool.
 # The caller asks again after a failure, and Bash ignores `errexit` in such a
 # condition. So each step that can fail returns here: a list that was not read
 # must never look like an empty one.
 discover_pools() {
     local deployment=$1 work=$2 bucket prefix suffix domain prefixes pool key found
-    bucket=$(jq -er '.registers_bucket' "$deployment") &&
+    bucket=$(jq -er '.pool_bindings_bucket' "$deployment") &&
         prefix=$(jq -er '.pool_register_prefix' "$deployment") &&
         suffix=$(jq -er '.pool_binding_suffix' "$deployment") &&
         domain=$(jq -er '.storage_domain' "$deployment") || return 1
@@ -263,7 +263,7 @@ discover_pools() {
 # IPv6 only, R128, and the keeper refuses any IPv4 address):
 # - `data`: the WAL (`<data>/segments`) on the instance store;
 # - its TLS identity, which also signs fence replies;
-# - `hints`: its hint under `hint/<cell>/` in the cell's registers bucket,
+# - `hints`: its hint under `hint/<cell>/` in Logkeeper's registers bucket,
 #   from which nodes choose segment members;
 # - `key_buckets`: where it reads that a segment's key is retired, before a drop;
 # - `quiet_ms` (the cell's writer silence `q`, not below the nodes'),

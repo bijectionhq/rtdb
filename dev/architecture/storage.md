@@ -225,6 +225,9 @@ The provider still has to list the entire requested range.
 ## Home and serving accounts
 
 The cell home account owns one domain's registers, data objects, key buckets and KMS keys.
+Logkeeper has media of its own beside RTDB's (`deployment.cloud.log`): a registers bucket for its heads, hints and pool directories, and a key home of two buckets under a multi-Region KMS key for segment keys and the pool KEKs that wrap them.
+A keeper writes only in Logkeeper's registers bucket. In RTDB's it reads the domain bindings of the pools and nothing else.
+Workers and the control process hold no right on the log's key home.
 `RegisterSpace` supplies the qualified provider prefix and `RegisterFamily` derives its scope from its grant class.
 `RegisterNamespace` supplies the literal parts around that scope to the local key builder and the managed deployment policy compiler.
 Managed AWS IAM uses the bucket-root register mount.
@@ -246,7 +249,8 @@ RTDB does not choose it and keeps no table of it: the cell module takes it as `r
 ### What is replicated, and by whom
 
 Every key object the domain holds (publication keyrings, lineage keys and their KEKs, Logkeeper segment keys, token-key and due-signing generations) has a copy in the primary key bucket, in the serving region, and one in the replica key bucket, in the recovery region.
-Both copies are under the domain's own multi-Region KMS key, whose replica the module creates in the recovery region; it is RTDB's key, and the only key the module replicates.
+Segment keys and their KEKs lie in the log's key home, under the log's own multi-Region KMS key, and every other key in RTDB's, under the domain key.
+The module creates the replicas of these two keys in the recovery region and replicates no other key.
 KeyHome live envelopes use RKH4 with a revision, a random write identity and the payload.
 KeyHome does not read the payload.
 The inclusive generation floor of the swaps of an erase is a field of the keyring payload, whose format is RTDB's own.
@@ -288,7 +292,7 @@ Its keys last as long as that disk, and the disk may keep a readable copy of a d
 **Premise: only RTDB's own server roles write the key buckets, each on its own paths.**
 An erase mark and a retired key hold only while nobody else replaces or deletes the object that carries them.
 The owner approved on 2026-12-22 that everyone except RTDB's own servers is refused.
-A pool's node writes the key home, a pool's worker writes keyrings alone, and the control process creates due signing keys alone.
+A pool's node writes both key homes, a pool's worker writes keyrings alone, and the control process creates due signing keys alone.
 The key bucket policies enforce it (`rtdb-cell` `storage.tf`, `key_write_boundary`): they refuse every put from another role or on another role's paths, every put without a precondition, every delete or rewrite from anyone, and every lifecycle configuration, since an expiry rule deletes keys.
 A node that somebody takes over can still write what a node may write. That is the accepted limit.
 The role that applies the module can remove the policies, so the premise also covers that role.

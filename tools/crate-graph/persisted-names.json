@@ -10402,6 +10402,7 @@
    "Local=camelCase",
    "LocalListener=camelCase",
    "LocalProcess=camelCase",
+   "LogMedia=camelCase",
    "LossStage=snake_case",
    "Measurement=snake_case",
    "MemberBytes=snake_case",

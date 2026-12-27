@@ -10,7 +10,7 @@ source "$fleet/keeper.sh"
 scratch=$(cd -- "${1:?supply an empty scratch directory}" && pwd)
 [[ -z $(find "$scratch" -mindepth 1 -maxdepth 1 -print -quit) ]]
 keeper=13f27657-81a7-8dd1-88c4-043353d85520
-printf '%s\n' '{"cell":"cell-a","registers_bucket":"registers","group_prefix":"cell-a-keepers-","drain_hook":"logkeeper-drain","launch_hook":"logkeeper-serves"}' \
+printf '%s\n' '{"cell":"cell-a","registers_bucket":"log-registers","group_prefix":"cell-a-keepers-","drain_hook":"logkeeper-drain","launch_hook":"logkeeper-serves"}' \
     > "$scratch/deployment.json"
 
 # The case's inputs: `target`, the state that the instance goes to;
@@ -86,7 +86,7 @@ turns=6 told_at=1
 target=Terminated serves_at=1 permitted_at=3 accepted_at=1
 watch
 [[ $(count 'docker kill --signal USR1 logkeeper') == 1 ]]
-[[ $(count "leave --cell cell-a --keeper $keeper --bucket s3://registers ") == 3 ]]
+[[ $(count "leave --cell cell-a --keeper $keeper --bucket s3://log-registers ") == 3 ]]
 [[ $(count 'aws autoscaling complete-lifecycle-action') == 1 ]]
 grep -F -- '--instance-id i-1 --lifecycle-hook-name logkeeper-drain --auto-scaling-group-name cell-a-keepers-euw1-az1 --lifecycle-action-result CONTINUE' \
     "$scratch/calls" >/dev/null

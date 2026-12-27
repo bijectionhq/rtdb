@@ -27,7 +27,8 @@ pub enum Deployment {
 }
 
 /// A cell in the cloud: registers in an S3 bucket, the storage domain's objects in S3, Azure Blob or GCS, its key home in key
-/// buckets under a multi-Region AWS KMS key, and the CloudWatch namespace its nodes publish their metrics to.
+/// buckets under a multi-Region AWS KMS key, Logkeeper's own media, and the CloudWatch namespace its nodes publish their
+/// metrics to.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Cloud {
@@ -38,11 +39,15 @@ pub struct Cloud {
     pub retired_trust: Vec<RetiredCa>,
     #[serde(with = "serde_yaml::with::singleton_map")]
     pub identity: IdentitySource,
+    /// RTDB's control registers.
     pub registers: RegistersBucket,
     pub keepers: Keepers,
+    /// The buckets and the KMS key that belong to Logkeeper.
+    pub log: LogMedia,
     pub domain: String,
     #[serde(with = "serde_yaml::with::singleton_map")]
     pub objects: CloudObjects,
+    /// RTDB's own keys: lineages, keyrings, tokens, due signing and session state.
     pub keys: KmsKeyHome,
     pub recovery_history_bucket: String,
     pub recovery_witness: RecoveryWitnessTable,
@@ -240,7 +245,8 @@ impl MetricNamespace {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Local {
-    /// The cell's registers under `registers/`, and the storage domain's objects under `objects/<domain>/`.
+    /// The cell's registers under `registers/`, Logkeeper's under `logkeeper/`, and the storage domain's objects under
+    /// `objects/<domain>/`.
     pub directory: PathBuf,
     /// The cell CA's anchors, PEM.
     pub trust: PathBuf,
@@ -270,7 +276,17 @@ pub struct CertificateFiles {
     pub private_key: PathBuf,
 }
 
-/// The cell's register bucket. RTDB and Logkeeper mount their namespaces at its root.
+/// Logkeeper's own media. The keepers hold rights on these buckets, and RTDB keeps nothing of its own in them.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LogMedia {
+    /// The head of each log, the pools' directories and the keepers' hints.
+    pub registers: RegistersBucket,
+    /// The segment keys, and the pools' keys that wrap them.
+    pub keys: KmsKeyHome,
+}
+
+/// A bucket of registers, whose owner mounts its namespace at the root.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegistersBucket {
@@ -339,7 +355,7 @@ pub enum CloudObjects {
     Gcs { project_id: String, bucket: String, prefix: Option<String>, token_file: PathBuf, ca_certificate: String },
 }
 
-/// A cloud key home: two key buckets, each beside a replica of the domain's multi-Region KMS key; each medium's S3 and
+/// A cloud key home: two key buckets, each beside a replica of the home's multi-Region KMS key; each medium's S3 and
 /// KMS clients use the region its key's ARN names.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -350,8 +366,8 @@ pub struct KmsKeyHome {
     pub replica_kms_key_arn: KmsKeyArn,
 }
 
-/// A local key home: both key media and the file KMS in directories under one absolute path, durable on that one disk
-/// only. A destroyed key may still be readable on that disk, so an erasure settled in a local cell is no evidence of
+/// A local key home: both key media and the file KMS in directories under one absolute path, and those of the log under
+/// `log/` in it, durable on that one disk only. A destroyed key may still be readable on that disk, so an erasure settled in a local cell is no evidence of
 /// physical erasure (premise X-9).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -461,6 +477,9 @@ impl Cloud {
     fn bucket_roles(&self) -> Vec<(&'static str, &str)> {
         let mut roles = vec![
             ("registers.bucket", self.registers.bucket.as_str()),
+            ("log.registers.bucket", self.log.registers.bucket.as_str()),
+            ("log.keys.primaryBucket", self.log.keys.primary_bucket.as_str()),
+            ("log.keys.replicaBucket", self.log.keys.replica_bucket.as_str()),
             ("keys.primaryBucket", self.keys.primary_bucket.as_str()),
             ("keys.replicaBucket", self.keys.replica_bucket.as_str()),
             ("recoveryHistoryBucket", self.recovery_history_bucket.as_str()),
@@ -473,6 +492,9 @@ impl Cloud {
     fn validate(&self) -> Result<()> {
         self.objects.validate()?;
         own_buckets(&self.bucket_roles())?;
+        if self.log.keys.kms_key_arn == self.keys.kms_key_arn || self.log.keys.replica_kms_key_arn == self.keys.replica_kms_key_arn {
+            return Err(invalid("log.keys and keys both name one KMS key. Each needs its own"));
+        }
         retired_anchors(&self.retired_trust)?;
         self.recovery_witness.validate()?;
         if let Some(shipping) = &self.recovery_shipping {
@@ -545,21 +567,27 @@ impl Deployment {
                 },
                 primary_keys: place("s3", &[&cloud.keys.primary_bucket], None),
                 replica_keys: place("s3", &[&cloud.keys.replica_bucket], None),
+                log_registers: place("s3", &[&cloud.log.registers.bucket], None),
+                log_primary_keys: place("s3", &[&cloud.log.keys.primary_bucket], None),
+                log_replica_keys: place("s3", &[&cloud.log.keys.replica_bucket], None),
             },
             Self::Local(local) => {
                 let (cell, keys) = (resolved(&local.directory)?, resolved(&local.keys.directory)?);
                 let keys = keys.strip_prefix(&cell).unwrap_or(&keys);
                 let copy = |name: &str| format!("file:{}", keys.join(name).display());
-                MediaNames { objects: "file:objects".into(), primary_keys: copy("primary"), replica_keys: copy("secondary") }
+                MediaNames {
+                    objects: "file:objects".into(), primary_keys: copy("primary"), replica_keys: copy("secondary"),
+                    log_registers: "file:logkeeper".into(), log_primary_keys: copy("log/primary"), log_replica_keys: copy("log/secondary"),
+                }
             }
         };
         Ok(StorageBinding { domain: rtdb_store::register::Domain::new(self.domain()), media })
     }
 
-    /// Whether both documents name the registers that hold one set of bindings.
+    /// Whether both documents name the registers that hold one set of bindings and one set of log heads.
     pub fn same_registers(&self, other: &Self) -> Result<bool> {
         Ok(match (self, other) {
-            (Self::Cloud(one), Self::Cloud(other)) => one.registers == other.registers,
+            (Self::Cloud(one), Self::Cloud(other)) => one.registers == other.registers && one.log.registers == other.log.registers,
             (Self::Local(one), Self::Local(other)) => resolved(&one.directory)? == resolved(&other.directory)?,
             _ => false,
         })

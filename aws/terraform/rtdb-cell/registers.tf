@@ -1,24 +1,30 @@
-# The cell's registers bucket and its control role (Pass C §1.9, §3.6; Pass O §3.4).
+# The cell's registers bucket, Logkeeper's registers bucket, and the control role (Pass C §1.9, §3.6; Pass O §3.4).
+#
+# Logkeeper's heads, hints and pool directories (`head/`, `hint/`, `dir/`) lie in a bucket of their own, `log_registers`,
+# under a policy of its own. It holds no RTDB register, so the keepers write no bucket that holds one. Both buckets are
+# encrypted by S3's own key, so a keeper needs no KMS permission.
 #
 # Every RTDB register family is declared once in Rust via `rtdb_store::register::RegisterFamily`, whose constructor is
 # the sole key builder emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` relative to `registers/`.
 #
 # Terraform writes no statement of its own: `rtdb-deploy` renders the cell root's statements (ingress, control, the
-# control role's break-glass statement and the bucket policy) into `registers-policy.generated.json.tftpl`
+# control role's break-glass statement and the policies of the two buckets) into `registers-policy.generated.json.tftpl`
 # (`rtdb iam-policy cell`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
 # rendering. The member head grants use the cell's one storage domain.
 # A pool's own role statements are the pool root's (rtdb-pool, `rtdb iam-policy pool`).
 
 locals {
   registers_arn             = aws_s3_bucket.registers.arn
+  log_registers_arn         = aws_s3_bucket.log_registers.arn
   registers_policy_document = "${path.module}/registers-policy.generated.json.tftpl"
   registers_facts = {
-    registers    = local.registers_arn
-    cell         = var.cell
-    domain       = local.domain
-    node_roles   = local.node_pattern
-    control_role = aws_iam_role.control.arn
-    pool         = local.pool_tag
+    registers     = local.registers_arn
+    log_registers = local.log_registers_arn
+    cell          = var.cell
+    domain        = local.domain
+    node_roles    = local.node_pattern
+    control_role  = aws_iam_role.control.arn
+    pool          = local.pool_tag
   }
   registers_policy = jsondecode(templatefile(local.registers_policy_document, local.registers_facts))
   # The inline policies of each role. IAM limits their sum, without white space, and `jsonencode` writes none.
@@ -74,9 +80,11 @@ locals {
       roles    = jsonencode(sort(distinct([for grant in grants : grant.role])))
     }
   }
-  member_register_policy = [
+  # Each bucket's policy names only its own resources.
+  member_register_policy = { for name, arn in { registers = local.registers_arn, log_registers = local.log_registers_arn } : name => [
     for key, grants in {
       for grant in values(local.member_register_grant_roles) : jsonencode([grant.rule, grant.roles]) => grant...
+      if grant.resource == arn || startswith(grant.resource, "${arn}/")
       } : {
       Sid       = grants[0].sid
       Effect    = jsondecode(grants[0].rule).Effect
@@ -94,10 +102,10 @@ locals {
         ] } },
       )
     }
-  ]
-  bucket_register_policy = [
+  ] }
+  bucket_register_policy = { for name, statements in { registers = local.registers_policy.bucket, log_registers = local.registers_policy.log_bucket } : name => [
     for group_key, group in {
-      for statement in local.registers_policy.bucket :
+      for statement in statements :
       jsonencode({
         Effect    = statement.Effect
         Principal = statement.Principal
@@ -107,10 +115,14 @@ locals {
       } : merge(group[0], {
         Resource = distinct(flatten([for s in group : s.Resource]))
     })
-  ]
+  ] }
   registers_bucket_policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = concat(local.bucket_register_policy, local.member_register_policy)
+    Statement = concat(local.bucket_register_policy.registers, local.member_register_policy.registers)
+  })
+  log_registers_bucket_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = concat(local.bucket_register_policy.log_registers, local.member_register_policy.log_registers)
   })
 }
 
@@ -163,6 +175,60 @@ resource "aws_s3_bucket_policy" "registers" {
     precondition {
       condition     = length(local.registers_bucket_policy) <= 20480
       error_message = "The registers bucket policy would be longer than the 20480 bytes that S3 accepts. With cell_accounts it grows with name, cell and storage.domain. Shorten one of them."
+    }
+  }
+}
+
+# Logkeeper's registers bucket: the heads, the hints and the pool directories.
+resource "aws_s3_bucket" "log_registers" {
+  bucket = "${var.name}-log-reg-${local.bucket_suffix}"
+  tags   = var.tags
+}
+
+resource "aws_s3_bucket_public_access_block" "log_registers" {
+  bucket                  = aws_s3_bucket.log_registers.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "log_registers" {
+  bucket = aws_s3_bucket.log_registers.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "log_registers" {
+  bucket = aws_s3_bucket.log_registers.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "log_registers" {
+  bucket = aws_s3_bucket.log_registers.id
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "log_registers" {
+  bucket     = aws_s3_bucket.log_registers.id
+  policy     = local.log_registers_bucket_policy
+  depends_on = [aws_s3_bucket_public_access_block.log_registers]
+  lifecycle {
+    precondition {
+      condition     = length(local.log_registers_bucket_policy) <= 20480
+      error_message = "The policy of Logkeeper's registers bucket would be longer than the 20480 bytes that S3 accepts. With cell_accounts it grows with name, cell and storage.domain. Shorten one of them."
     }
   }
 }

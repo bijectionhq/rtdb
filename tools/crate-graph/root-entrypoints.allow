@@ -244,6 +244,7 @@ rtdb-host	rust/crates/host/src/lib.rs	mod providers	Assembles a process from its
 rtdb-host	rust/crates/host/src/lib.rs	mod spec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod tracing	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use resources::KeyHomeMedia	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/host/src/lib.rs	use resources::LogKeyMedia	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::HostedOptions	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerDriver	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	use runtime::ServerHandle	Exposes the shared host assembly and lifecycle API to launchers.
@@ -321,8 +322,10 @@ rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn domain	Carrie
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn due_signing_keys	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn session_state_keys	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn keyrings	Carries a storage domain's key home media and opens its key services for assembly.
-rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn segment_keys	Carries a storage domain's key home media and opens its key services for assembly.
-rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn home	Opens this domain's shared key home for assembly and fixtures.
+rtdb-host	rust/crates/host/src/resources.rs	struct LogKeyMedia	Opens the concrete storage, key or ingestion providers for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl LogKeyMedia > fn new	Carries the log's own key home media and opens its segment keys for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl LogKeyMedia > fn node_home	Carries the log's own key home media and opens its segment keys for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl LogKeyMedia > fn segment_keys	Carries the log's own key home media and opens its segment keys for assembly.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn close_without_run	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn open_hosted_application	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn run	Configures or drives the shared server lifecycle and listeners.

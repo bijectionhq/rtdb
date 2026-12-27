@@ -1,4 +1,4 @@
-//! Opens the cell's register namespace and the bucket-root Logkeeper objects over the shared S3 adapter.
+//! Opens the cell's control registers and Logkeeper's own registers, each in a bucket of its own.
 
 #[path = "registers_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -29,10 +29,10 @@ pub async fn bind_pool_domain(deployment: &Deployment, name: &str, effects: &Eff
 }
 
 /// Gives `from`'s storage domain the media `to` names, after the operator stopped every pool of it and copied the media.
-/// Both documents name the same registers.
+/// Both documents name the same registers of RTDB and of Logkeeper.
 pub async fn move_domain_media(from: &Deployment, to: &Deployment, effects: &Effects) -> Result<()> {
     if step::refuse_move(from.same_registers(to)?) {
-        return Err(crate::deployment::invalid("Both documents must name the registers that hold the pools' bindings"));
+        return Err(crate::deployment::invalid("Both documents must name the registers that hold the pools' bindings and the logs' heads"));
     }
     let bound = Bound::open(to, effects.clone()).await?;
     let records = ControlRecords::new(super::register_store(&bound).await?);
@@ -74,8 +74,11 @@ pub(super) async fn with_log_objects(
 ) -> Result<(rtdb_blob::RegisterSpace, Arc<dyn logkeeper_proto::Bucket>, Arc<dyn logkeeper::Objects>)> {
     match bound.deployment() {
         Deployment::Cloud(cloud) => {
-            let (controls, media) = aws_register_spaces(&cloud.registers, bound.effects(), bound.aws()?).await?;
-            Ok((controls, media.clone(), media))
+            let aws = bound.aws()?;
+            let controls = s3(&cloud.registers, bound.effects(), aws).await?;
+            let log = &cloud.log.registers;
+            let objects = log_objects(log, &aws.sdk_config(AwsService::S3 { bucket: &log.bucket }, aws.region()?)?);
+            Ok((controls, objects.clone(), objects))
         }
         Deployment::Local(local) => {
             let controls = super::register_store(bound).await?;
@@ -91,21 +94,10 @@ pub(super) async fn with_log_objects(
     }
 }
 
-async fn aws_register_spaces(
-    location: &RegistersBucket, effects: &Effects, aws: &Aws,
-) -> Result<(rtdb_blob::RegisterSpace, Arc<logkeeper_net::S3Objects>)> {
-    let scope = aws.scope(AwsService::S3 { bucket: &location.bucket }, aws.region()?)?;
-    register_spaces(location, effects, &scope, &rtdb_identity_aws::network::sdk_config(&scope)).await
-}
-
-/// RTDB's control registers and Logkeeper's bucket-root objects over one bound S3 scope and its SDK configuration.
-async fn register_spaces(
-    location: &RegistersBucket, effects: &Effects, scope: &AwsScope, sdk: &aws_config::SdkConfig,
-) -> Result<(rtdb_blob::RegisterSpace, Arc<logkeeper_net::S3Objects>)> {
-    let controls = controls(location, effects, scope, sdk.endpoint_url()).await?;
-    // Logkeeper's keepers and IAM use the bucket's head/ and hint/ namespaces.
-    let media = Arc::new(logkeeper_net::S3Objects::new(aws_sdk_s3::Client::new(sdk), &location.bucket));
-    Ok((controls, media))
+/// Logkeeper's objects at the root of its own bucket: the heads, which this process puts under a condition, and the
+/// keepers' hints. One handle serves both, so a head and the judge of its next version read one bucket.
+fn log_objects(location: &RegistersBucket, sdk: &aws_config::SdkConfig) -> Arc<logkeeper_net::S3Objects> {
+    Arc::new(logkeeper_net::S3Objects::new(aws_sdk_s3::Client::new(sdk), &location.bucket))
 }
 
 /// The RTDB control registers at the register bucket's root, in the process's region and scoped to that bucket.

@@ -61,5 +61,5 @@ mod reactors;
 mod resources;
 mod second_key_bucket;
 pub use runtime::{ServerDriver, ServerHandle, HostedOptions};
-pub use resources::{KeyHomeMedia, NodeKeyHome};
+pub use resources::{KeyHomeMedia, LogKeyMedia, NodeKeyHome};
 pub use second_key_bucket::SecondKeyBucket;

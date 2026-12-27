@@ -65,11 +65,12 @@ variables {
       worker   = "arn:aws:iam::123456789012:role/rtdb-test-worker-execution"
       follower = "arn:aws:iam::123456789012:role/rtdb-test-follower-execution"
     }
-    registers_arn  = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1"
-    node_roles     = "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node"
-    domain         = "main"
-    key_homes      = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1/keys/main", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1/keys/main"]
-    deployment     = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n"
+    registers_arn     = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1"
+    log_registers_arn = "arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1"
+    node_roles        = "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node"
+    domain            = "main"
+    key_homes         = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1/keys/main", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1/keys/main"]
+    deployment        = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n"
     trust          = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
     launcher       = "exec /usr/local/bin/rtdb run --config \"$PWD/config.yaml\""
     domain_storage = "domainStorage:\n  collectionInterval: PT10M\n  jobInterval: PT30S\n"
@@ -150,6 +151,7 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
         jsondecode(item.value)["eu-north-1a"] if item.name == "RTDB_ZONES"
       ]) == "eu-north-1b" &&
       strcontains(aws_iam_policy.node["registers"].policy, var.cell.registers_arn) &&
+      strcontains(aws_iam_policy.node["registers"].policy, var.cell.log_registers_arn) &&
       strcontains(aws_iam_role_policy.storage["node"].policy, "arn:aws:s3:::data/*")
     )
     error_message = "Member tasks translate zone names to home and retain home register and storage authority."
@@ -162,9 +164,9 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
         for statement in jsondecode(policy).Statement :
         statement.Effect == "Allow" && toset(statement.Action) == toset(["s3:GetObject"]) &&
         toset(statement.Resource) == toset([
-          "${var.cell.registers_arn}/head/main/*",
-          "${var.cell.registers_arn}/head-annex/main/*",
-          "${var.cell.registers_arn}/hint/cell-a/*",
+          "${var.cell.log_registers_arn}/head/main/*",
+          "${var.cell.log_registers_arn}/head-annex/main/*",
+          "${var.cell.log_registers_arn}/hint/cell-a/*",
         ]) && !can(statement.Condition)
         if statement.Sid == sid
       ])
@@ -274,9 +276,9 @@ run "a_node_reads_creates_and_swaps_heads_only_in_its_domain" {
   assert {
     condition = (
       toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Resource) ==
-      toset(["${var.cell.registers_arn}/head/main/*", "${var.cell.registers_arn}/head-annex/main/*"]) &&
+      toset(["${var.cell.log_registers_arn}/head/main/*", "${var.cell.log_registers_arn}/head-annex/main/*"]) &&
       toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Resource) ==
-      toset(["${var.cell.registers_arn}/head/main/*", "${var.cell.registers_arn}/head-annex/main/*"]) &&
+      toset(["${var.cell.log_registers_arn}/head/main/*", "${var.cell.log_registers_arn}/head-annex/main/*"]) &&
       local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Condition.StringEquals["s3:if-none-match"] == "*" &&
       local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Condition.Null["s3:if-match"] == "false"
     )

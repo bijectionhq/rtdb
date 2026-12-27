@@ -144,8 +144,8 @@ pub(crate) fn served_by_pool(
 /// member record names its peer address.
 pub(crate) async fn start_follower(sections: FollowerSections, providers: FollowerProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let FollowerProviders {
-        effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, storage,
-        due_keys, session_state, network,
+        effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, log_key_home,
+        storage, due_keys, session_state, network,
     } = providers;
     let FollowerSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, advertise_host, zone, cache_dir,
@@ -199,7 +199,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let adapter = Arc::new(FollowerAdapter::new(node.clone(), pool.as_str().to_owned(), Arc::clone(&memory)));
     let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
-    let placed = HostedOptions { pool_data: Some(pool_data), key_home: Some(storage.key_home.clone()), ..Default::default() };
+    let placed = HostedOptions { pool_data: Some(pool_data), key_homes: vec![storage.key_home.clone(), log_key_home], ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
     let ((server, mut server_driver), ()) = Box::pin(ServerDriver::open_hosted_application_with(
         configuration, allocation_limit_bytes, Arc::clone(&memory), session_state, effects.clone(), network.clone(),

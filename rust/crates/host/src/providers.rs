@@ -65,6 +65,8 @@ pub struct NodeProviders {
     pub keeper_verifier: Arc<dyn EvidenceVerifier>,
     /// Where the log client keeps each segment's data key.
     pub segment_keys: Arc<dyn SegmentKeys>,
+    /// The key home that holds those keys, which is Logkeeper's own.
+    pub log_key_home: crate::NodeKeyHome,
     /// The KEK generations that wrap those data keys, which Control may read and rotate through this node.
     pub pool_keks: Arc<dyn rtdb_cell::pool_kek::PoolKeks>,
     /// The pool's storage domain media.
@@ -109,6 +111,8 @@ pub struct FollowerProviders {
     pub keeper_verifier: Arc<dyn EvidenceVerifier>,
     /// Where the log client keeps each segment's data key.
     pub segment_keys: Arc<dyn SegmentKeys>,
+    /// The key home that holds those keys, which is Logkeeper's own.
+    pub log_key_home: crate::NodeKeyHome,
     /// The pool's storage domain objects and shared key service.
     pub storage: StorageMedia,
     /// The pool's due-ticket signing keys, which the grant-root follower opens.

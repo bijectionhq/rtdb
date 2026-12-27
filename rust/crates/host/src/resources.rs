@@ -119,24 +119,94 @@ pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_obse
     )
 }
 
-/// The key home that a node uses, and the state of its second bucket.
+/// A key home that a node uses, and the state of its second bucket.
 #[derive(Clone)]
 pub struct NodeKeyHome {
     pub home: Arc<keyhome::KeyHome>,
     pub second: Arc<SecondKeyBucket>,
 }
 
-/// A storage domain's key home: its two key buckets and its KMS. Every key-home service of the domain (lineage keys,
-/// due signing keys, session-state keys, segment keys) opens over the same media. `rtdb-deploy` opens a real key home;
-/// memory media hold a memory one.
+/// The two key buckets of one key home, which opens when it is first used.
 #[derive(Clone)]
-pub struct KeyHomeMedia {
+struct KeyBuckets {
     runtime: keyhome::KeyRuntime,
     domain: rtdb_keys::StorageDomain,
     home: Arc<tokio::sync::OnceCell<Arc<rtdb_keys::keyrings::PublicationKeyHome>>>,
     primary: Arc<dyn logkeeper_proto::Bucket>,
     secondary: Arc<SecondKeyBucket>,
     medium: rtdb_keys::keyrings::HomeMedium,
+}
+
+impl KeyBuckets {
+    fn new(
+        domain: rtdb_keys::StorageDomain,
+        primary: Arc<dyn logkeeper_proto::Bucket>,
+        secondary: Arc<dyn logkeeper_proto::Bucket>,
+        medium: rtdb_keys::keyrings::HomeMedium,
+        effects: &rtdb_effects::Effects,
+    ) -> Self {
+        let secondary = Arc::new(SecondKeyBucket::new(secondary, Arc::clone(effects.monotonic())));
+        Self { runtime: rtdb_keys::keyrings::key_runtime(effects), domain, home: Arc::default(), primary, secondary, medium }
+    }
+
+    /// Every service of the key home reaches the second bucket through here, so each of their requests is seen.
+    fn secondary(&self) -> Arc<dyn logkeeper_proto::Bucket> {
+        Arc::clone(&self.secondary) as Arc<dyn logkeeper_proto::Bucket>
+    }
+
+    async fn home(&self) -> Result<&Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
+        self.home.get_or_try_init(|| async {
+            rtdb_keys::keyrings::PublicationKeyHome::open_on(
+                self.domain.as_str(), Arc::clone(&self.primary), self.secondary(), &self.medium, self.runtime.clone(),
+            )
+                .await.map(Arc::new).map_err(key_home_error)
+        }).await
+    }
+
+    /// The home with what this process sees of its second bucket.
+    async fn node_home(&self) -> Result<NodeKeyHome> {
+        Ok(NodeKeyHome { home: Arc::clone(self.home().await?.storage()), second: Arc::clone(&self.secondary) })
+    }
+}
+
+/// The key home of a storage domain's log: Logkeeper's own two key buckets and KMS key. The segment keys and the pools' keys
+/// that wrap them lie there and no key of RTDB's does, so the keepers hold no right on [`KeyHomeMedia`]. Only a process that
+/// seals or opens log records opens it.
+#[derive(Clone)]
+pub struct LogKeyMedia {
+    buckets: KeyBuckets,
+    kms: Arc<dyn keyhome::Kms>,
+}
+
+impl LogKeyMedia {
+    /// The key home of `domain`'s log over its two key buckets, what `medium` says of them, and its KMS.
+    pub fn new(
+        domain: rtdb_keys::StorageDomain,
+        primary: Arc<dyn logkeeper_proto::Bucket>,
+        secondary: Arc<dyn logkeeper_proto::Bucket>,
+        medium: rtdb_keys::keyrings::HomeMedium,
+        kms: Arc<dyn keyhome::Kms>,
+        effects: &rtdb_effects::Effects,
+    ) -> Self {
+        Self { buckets: KeyBuckets::new(domain, primary, secondary, medium, effects), kms }
+    }
+
+    /// The key home of a node, with what this process sees of its second bucket.
+    pub async fn node_home(&self) -> Result<NodeKeyHome> { self.buckets.node_home().await }
+
+    /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in
+    /// this key home (IDEAL §0.1).
+    pub async fn segment_keys(&self) -> Result<Arc<keyhome::SegmentKeys>> {
+        Ok(Arc::new(keyhome::SegmentKeys::new(self.node_home().await?.home, Arc::clone(&self.kms))))
+    }
+}
+
+/// A storage domain's key home: its two key buckets and its KMS. Every key-home service of RTDB in the domain (lineage keys,
+/// due signing keys, session-state keys) opens over the same media. The segment keys of the log are in [`LogKeyMedia`].
+/// `rtdb-deploy` opens a real key home; memory media hold a memory one.
+#[derive(Clone)]
+pub struct KeyHomeMedia {
+    buckets: KeyBuckets,
     kms: Arc<dyn keyhome::Kms>,
 }
 
@@ -150,74 +220,45 @@ impl KeyHomeMedia {
         kms: Arc<dyn keyhome::Kms>,
         effects: &rtdb_effects::Effects,
     ) -> Self {
-        let secondary = Arc::new(SecondKeyBucket::new(secondary, Arc::clone(effects.monotonic())));
-        Self { runtime: rtdb_keys::keyrings::key_runtime(effects), domain, home: Arc::default(), primary, secondary, medium, kms }
+        Self { buckets: KeyBuckets::new(domain, primary, secondary, medium, effects), kms }
     }
 
     /// The storage domain this key home keeps the keys of.
-    pub fn domain(&self) -> &rtdb_keys::StorageDomain { &self.domain }
-
-    pub async fn home(&self) -> Result<Arc<keyhome::KeyHome>> {
-        Ok(Arc::clone(self.publication_home().await?.storage()))
-    }
+    pub fn domain(&self) -> &rtdb_keys::StorageDomain { &self.buckets.domain }
 
     /// The key home of a node, with what this process sees of its second bucket.
-    pub async fn node_home(&self) -> Result<NodeKeyHome> {
-        Ok(NodeKeyHome { home: self.home().await?, second: Arc::clone(&self.secondary) })
-    }
-
-    /// Every service of the key home reaches the second bucket through here, so each of their requests is seen.
-    fn secondary(&self) -> Arc<dyn logkeeper_proto::Bucket> {
-        Arc::clone(&self.secondary) as Arc<dyn logkeeper_proto::Bucket>
-    }
-
-    async fn publication_home(&self) -> Result<&Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
-        self.home.get_or_try_init(|| async {
-            rtdb_keys::keyrings::PublicationKeyHome::open_on(
-                self.domain.as_str(), Arc::clone(&self.primary), self.secondary(), &self.medium, self.runtime.clone(),
-            )
-                .await.map(Arc::new).map_err(key_home_error)
-        }).await
-    }
+    pub async fn node_home(&self) -> Result<NodeKeyHome> { self.buckets.node_home().await }
 
     /// The due-ticket signing keys of `cell`'s `pool`, kept in this key home.
     pub fn due_signing_keys(&self, cell: &str, pool: &str) -> Result<crate::due_signing::DueSigningCustody> {
-        let domain = rtdb_domain::names::DomainName::try_from(self.domain.as_str().to_owned())?;
+        let domain = rtdb_domain::names::DomainName::try_from(self.domain().as_str().to_owned())?;
         let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
         let keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
-            &domain, &cell, &pool, Arc::clone(&self.primary), self.secondary(), Arc::clone(&self.kms),
-            self.runtime.clone(),
+            &domain, &cell, &pool, Arc::clone(&self.buckets.primary), self.buckets.secondary(), Arc::clone(&self.kms),
+            self.buckets.runtime.clone(),
         );
         Ok(crate::due_signing::DueSigningCustody::new(keys))
     }
 
     /// The session-state keys of `cell`'s `pool`, kept in this key home.
     pub fn session_state_keys(&self, cell: &str, pool: &str) -> Result<rtdb_unit_store::crypt::session_state::SessionStateKeys> {
-        let domain = rtdb_domain::names::DomainName::try_from(self.domain.as_str().to_owned())?;
+        let domain = rtdb_domain::names::DomainName::try_from(self.domain().as_str().to_owned())?;
         let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
         Ok(rtdb_unit_store::crypt::session_state::SessionStateKeys::new(
-            &domain, &cell, &pool, Arc::clone(&self.primary), self.secondary(), Arc::clone(&self.kms),
-            self.runtime.clone(),
+            &domain, &cell, &pool, Arc::clone(&self.buckets.primary), self.buckets.secondary(), Arc::clone(&self.kms),
+            self.buckets.runtime.clone(),
         ))
     }
 
     /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
     pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
-        let clock = self.runtime.lease_clock();
+        let clock = self.buckets.runtime.lease_clock();
         let lineages = rtdb_keys::pool_lineage::PoolLineageKms::open(
-            Arc::clone(self.publication_home().await?), scope.to_string(), Arc::clone(&self.kms), Arc::clone(&clock),
+            Arc::clone(self.buckets.home().await?), scope.to_string(), Arc::clone(&self.kms), Arc::clone(&clock),
         ).map_err(key_home_error)?;
         Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::with_clock(lineages, clock)))
-    }
-
-    /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in
-    /// this key home (IDEAL §0.1).
-    pub async fn segment_keys(&self) -> Result<Arc<keyhome::SegmentKeys>> {
-        Ok(Arc::new(keyhome::SegmentKeys::new(
-            self.home().await?, Arc::clone(&self.kms),
-        )))
     }
 }
 

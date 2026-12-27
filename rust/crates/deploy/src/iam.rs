@@ -1,4 +1,4 @@
-//! The IAM statements of the cell's registers bucket, rendered from the register-family grant classes (Pass O §2, §3.4).
+//! The IAM statements of the cell's registers bucket and of Logkeeper's, rendered from the register-family grant classes (Pass O §2, §3.4).
 //!
 //! Each typed register key is relative to the provider register space (`registers/` at the bucket root).
 //! Its suffix is `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` (`rtdb_store::register::RegisterFamily`),
@@ -10,10 +10,11 @@
 //! root also renders the ingress and control role policies, the control role's break-glass statement and the bucket
 //! policy. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
 //! Cell-wide reads use a wildcard pool prefix.
-//! Head reads and conditional writes are confined to the registered storage domain.
+//! Head reads and conditional writes are confined to the registered storage domain. They name Logkeeper's own registers
+//! bucket, which holds no RTDB register, so no keeper holds a right on RTDB's.
 //!
 //! [`terraform_template`] is a root's statements as a Terraform template over the deployment's facts (`registers`,
-//! `cell`, `domain`, and `pool`, plus `node_roles` for the cell root); `aws/terraform/rtdb-cell` and
+//! `log_registers`, `cell`, `domain`, and `pool`, plus `node_roles` for the cell root); `aws/terraform/rtdb-cell` and
 //! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
@@ -138,21 +139,45 @@ fn typed_registers_path() -> String {
     format!("{}/{}/*", managed_register_prefix(), RegisterNamespace::ROOT)
 }
 
+/// A bucket of registers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Store {
+    /// RTDB's own.
+    Registers,
+    /// Logkeeper's own: the heads, the pools' directories and the hints.
+    Log,
+}
+
+impl Store {
+    fn arn(self, facts: &Facts) -> &str {
+        match self {
+            Self::Registers => &facts.registers,
+            Self::Log => &facts.log_registers,
+        }
+    }
+
+    /// The variable of the template that holds its ARN.
+    const fn variable(self) -> &'static str {
+        match self {
+            Self::Registers => "registers",
+            Self::Log => "log_registers",
+        }
+    }
+}
+
 /// One resource pattern of a statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Resource {
     /// The bucket itself.
-    Bucket,
+    Bucket(Store),
     /// `<path>` from the bucket's root.
-    Root(&'static str),
+    Root(Store, &'static str),
     /// All RTDB typed registers under the provider register space.
     TypedRegisters,
     Register(RegisterLocator),
     /// Every object in the physical Logkeeper head namespace.
     AllHeadObjects,
     AllHeadAnnexes,
-    /// The directory of every pool of the cell, `dir/<cell>/*`: the heads and deltas of the pool views.
-    AllPoolDirectories,
     /// Logkeeper heads in the node's registered storage domain.
     DomainHeads,
     DomainHeadAnnexes,
@@ -285,7 +310,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
     statements.push(Statement::allow(
         format!("{}RegistersBucketProfile", principal.sid()),
         vec!["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"],
-        vec![Resource::Bucket],
+        vec![Resource::Bucket(Store::Registers)],
         None,
     ));
     let heads = step::head_right(principal == Principal::Node, principal == Principal::Follower);
@@ -300,7 +325,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
     };
     if step::lists_bucket(prefixes.len()) {
         statements.push(Statement::allow(
-            format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket],
+            format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(prefixes)),
         ));
     }
@@ -332,11 +357,24 @@ fn node_protected() -> Vec<Resource> {
         .collect()
 }
 
+fn deny_insecure_transport(store: Store) -> Statement {
+    Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket(store), Resource::Root(store, "*")], Condition::InsecureTransport)
+}
+
+/// The own policy of Logkeeper's registers bucket. Each of its objects, a head, a directory or a hint, is created or replaces
+/// the version read.
+fn log_bucket_statements() -> Vec<Statement> {
+    vec![
+        deny_insecure_transport(Store::Log),
+        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::Root(Store::Log, "*")], Condition::Unconditional),
+    ]
+}
+
 /// The registers bucket's own policy.
 fn bucket_statements() -> Vec<Statement> {
     let mut statements = vec![
-        Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket, Resource::Root("*")], Condition::InsecureTransport),
-        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::AllHeadObjects, Resource::AllHeadAnnexes, Resource::AllPoolDirectories], Condition::Unconditional),
+        deny_insecure_transport(Store::Registers),
+        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters], Condition::Unconditional),
         Statement::deny("DenyNodeProtectedCompareAndSet", vec!["s3:PutObject"], node_protected(), Condition::NodeCompareAndSet),
         Statement::deny("DenyNodeProtectedDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], node_protected(), Condition::Node),
     ];
@@ -347,7 +385,7 @@ fn bucket_statements() -> Vec<Statement> {
 /// The Terraform root a section is rendered in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Root {
-    /// The cell root, `aws/terraform/rtdb-cell`: the cell-wide roles and the bucket policy, over no pool.
+    /// The cell root, `aws/terraform/rtdb-cell`: the cell-wide roles and the bucket policies, over no pool.
     Cell,
     /// A pool root, `aws/terraform/rtdb-pool`: that pool's node, worker and follower roles.
     Pool,
@@ -393,7 +431,7 @@ impl Root {
 }
 
 /// The sections `root` renders, in order: each of its roles' statements, then, for the cell, the control role's
-/// break-glass statement and the bucket policy.
+/// break-glass statement and the policies of both buckets.
 fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
     let mut sections = Principal::ALL.into_iter()
         .filter(|principal| step::hosts_role(root == Root::Pool, Root::of(*principal) == Root::Pool))
@@ -404,6 +442,7 @@ fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
             .for_each(|(_, statements)| statements.extend(register_access::control()));
         sections.push(("control_break_glass", register_access::break_glass()));
         sections.push(("bucket", bucket_statements()));
+        sections.push(("log_bucket", log_bucket_statements()));
         sections.push(("issuer", register_access::issuer()));
         sections.extend([
             ("member_node", role_statements(Principal::Node)),
@@ -422,6 +461,8 @@ const EVERY_POOL: &str = "*";
 pub struct Facts {
     /// The registers bucket's ARN.
     pub registers: String,
+    /// The ARN of Logkeeper's registers bucket.
+    pub log_registers: String,
     pub cell: CellName,
     pub domain: DomainName,
     /// The pool whose root renders the statements; `None` for the cell root.
@@ -446,15 +487,14 @@ fn concrete_binding<'a>(scope: RegisterScope, facts: &'a Facts, pool: Option<&'a
 impl Resource {
     fn paths(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
         match self {
-            Self::Bucket => Vec::new(),
-            Self::Root(path) => vec![(*path).to_owned()],
+            Self::Bucket(_) => Vec::new(),
+            Self::Root(_, path) => vec![(*path).to_owned()],
             Self::TypedRegisters => vec![typed_registers_path()],
             Self::Register(locator) => {
                 let binding = concrete_binding(locator.scope, facts, pool);
                 vec![locator.path(binding, str::to_owned)]
             }
-            Self::AllHeadObjects | Self::AllHeadAnnexes | Self::AllPoolDirectories | Self::DomainHeadAnnexes | Self::DomainHeads
-                | Self::Hints => self.keeper_paths(facts),
+            Self::AllHeadObjects | Self::AllHeadAnnexes | Self::DomainHeadAnnexes | Self::DomainHeads | Self::Hints => self.keeper_paths(facts),
         }
     }
 
@@ -466,18 +506,27 @@ impl Resource {
         match self {
             Self::AllHeadObjects => vec![cell_prefixes(Part::Id(&cell)).heads.pattern()],
             Self::AllHeadAnnexes => vec![cell_prefixes(Part::Id(&cell)).head_annexes.pattern()],
-            Self::AllPoolDirectories => vec![cell_prefixes(Part::Id(&cell)).directories.pattern()],
             Self::DomainHeadAnnexes => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).head_annexes.pattern()],
             Self::DomainHeads => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).heads.pattern()],
             Self::Hints => vec![cell_prefixes(Part::Id(&cell)).hints.pattern()],
-            Self::Bucket | Self::Root(_) | Self::TypedRegisters | Self::Register(_) => Vec::new(),
+            Self::Bucket(_) | Self::Root(..) | Self::TypedRegisters | Self::Register(_) => Vec::new(),
+        }
+    }
+
+    /// The bucket that this names or that holds it.
+    fn store(&self) -> Store {
+        match self {
+            Self::Bucket(store) | Self::Root(store, _) => *store,
+            Self::TypedRegisters | Self::Register(_) => Store::Registers,
+            Self::AllHeadObjects | Self::AllHeadAnnexes | Self::DomainHeadAnnexes | Self::DomainHeads | Self::Hints => Store::Log,
         }
     }
 
     fn arns(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
+        let bucket = self.store().arn(facts);
         match self {
-            Self::Bucket => vec![facts.registers.clone()],
-            _ => self.paths(facts, pool).into_iter().map(|path| format!("{}/{path}", facts.registers)).collect(),
+            Self::Bucket(_) => vec![bucket.to_owned()],
+            _ => self.paths(facts, pool).into_iter().map(|path| format!("{bucket}/{path}")).collect(),
         }
     }
 }
@@ -614,41 +663,40 @@ fn template_binding(scope: RegisterScope) -> &'static str {
     }
 }
 
-/// An HCL list of one string, with or without the bucket's ARN in front.
-fn single_expression(path: &str, arn: bool) -> String {
-    let front = if arn { "${registers}/" } else { "" };
+/// An HCL list of one string, with the ARN of `store` in front if there is one.
+fn single_expression(path: &str, store: Option<Store>) -> String {
+    let front = store.map(|store| format!("${{{}}}/", store.variable())).unwrap_or_default();
     format!(r#"["{front}{path}"]"#)
 }
 
 /// An HCL expression for the list of strings one resource expands to, with or without the bucket's ARN in front.
 fn resource_expression(resource: &Resource, arn: bool) -> String {
-    let one = |path: String| single_expression(&path, arn);
+    let one = |path: String| single_expression(&path, arn.then(|| resource.store()));
     match resource {
-        Resource::Bucket => "[registers]".into(),
-        Resource::Root(path) => one(literal(path)),
+        Resource::Bucket(store) => format!("[{}]", store.variable()),
+        Resource::Root(_, path) => one(literal(path)),
         Resource::TypedRegisters => one(typed_registers_path()),
         Resource::Register(locator) => {
             let binding = template_binding(locator.scope);
             one(locator.path(binding, literal))
         }
-        Resource::AllHeadObjects | Resource::AllHeadAnnexes | Resource::AllPoolDirectories | Resource::DomainHeadAnnexes
-            | Resource::DomainHeads | Resource::Hints => keeper_expression(resource, arn),
+        Resource::AllHeadObjects | Resource::AllHeadAnnexes | Resource::DomainHeadAnnexes | Resource::DomainHeads
+            | Resource::Hints => keeper_expression(resource, arn),
     }
 }
 
 /// [`resource_expression`] of Logkeeper's objects. The bucket and the registers hold none.
 fn keeper_expression(resource: &Resource, arn: bool) -> String {
-    let one = |path: String| single_expression(&path, arn);
+    let one = |path: String| single_expression(&path, arn.then(|| resource.store()));
     let cell = Part::Symbol("${cell}");
     let domain = Part::Symbol("${domain}");
     match resource {
         Resource::AllHeadObjects => one(cell_prefixes(cell).heads.pattern()),
         Resource::AllHeadAnnexes => one(cell_prefixes(cell).head_annexes.pattern()),
-        Resource::AllPoolDirectories => one(cell_prefixes(cell).directories.pattern()),
         Resource::DomainHeadAnnexes => one(domain_prefixes(cell, domain).head_annexes.pattern()),
         Resource::DomainHeads => one(domain_prefixes(cell, domain).heads.pattern()),
         Resource::Hints => one(cell_prefixes(cell).hints.pattern()),
-        Resource::Bucket | Resource::Root(_) | Resource::TypedRegisters | Resource::Register(_) => "[]".into(),
+        Resource::Bucket(_) | Resource::Root(..) | Resource::TypedRegisters | Resource::Register(_) => "[]".into(),
     }
 }
 
@@ -657,7 +705,7 @@ fn list_expression(resources: &[Resource], arn: bool) -> String {
     if step::stands_alone(resources.len()) { expressions } else { format!("concat({expressions})") }
 }
 
-/// `root`'s rendered statements as a Terraform template over `registers`, `cell`, `domain` and `pool`
+/// `root`'s rendered statements as a Terraform template over `registers`, `log_registers`, `cell`, `domain` and `pool`
 /// (and the cell root's role facts). Renders a JSON object of statement lists keyed by section.
 pub fn terraform_template(root: Root) -> String {
     let sections = sections(root).into_iter()

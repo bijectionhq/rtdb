@@ -8,7 +8,7 @@ use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, accounts::CELL
 use rtdb_log::scoped_head::HeadCensus;
 use rtdb_store::register::{GrantClass, RegisterFamily};
 
-use super::{Condition, Reach, RegisterNamespace, RegisterSelection, Resource, Statement, register_resource};
+use super::{Condition, Reach, RegisterNamespace, RegisterSelection, Resource, Statement, Store, register_resource};
 
 struct RegisterAccess {
     family: RegisterFamily,
@@ -62,7 +62,8 @@ pub(super) fn control() -> Vec<Statement> {
     [
         ("ReadPoolDomain", &["s3:GetObject"][..], bindings(), None),
         // The discovery of pools lists the scope of all pools at once, which no grant of a class within a pool covers.
-        ("ControlPoolList", &["s3:ListBucket"][..], vec![Resource::Bucket], Some(Condition::Prefixes(vec![Resource::Root("registers/rtdb/pool/")]))),
+        ("ControlPoolList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
+            Some(Condition::Prefixes(vec![Resource::Root(Store::Registers, "registers/rtdb/pool/")]))),
         ("BindPoolDomain", &["s3:PutObject"][..], bindings(), Some(Condition::CreateOnly)),
         ("ControlFenceLineage", &["s3:GetObject", "s3:PutObject", "s3:DeleteObject"][..],
             vec![cell_family(ControlFamily::FenceLineage.declaration()).resource()], None),
@@ -70,12 +71,13 @@ pub(super) fn control() -> Vec<Statement> {
             vec![cell_family(ControlFamily::FenceInstallation.declaration()).resource()], None),
         ("ControlFenceRecoveryHeads", &["s3:GetObject"][..], vec![Resource::AllHeadObjects], None),
         ("ControlTerminalHeadAnnex", &["s3:GetObject"][..], vec![Resource::AllHeadAnnexes], None),
-        ("ControlFenceRecoveryList", &["s3:ListBucket"][..], vec![Resource::Bucket], Some(Condition::Prefixes(vec![
-            Resource::Root(HeadCensus::PREFIX),
+        ("ControlHeadCensusList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Log)],
+            Some(Condition::Prefixes(vec![Resource::Root(Store::Log, HeadCensus::PREFIX)]))),
+        ("ControlFenceRecoveryList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)], Some(Condition::Prefixes(vec![
             RegisterAccess { selection: RegisterSelection::Exact, ..ENROLLMENT }.resource(),
             ENROLLMENT.resource(),
         ]))),
-        ("ControlTerminalPrincipalRevocationList", &["s3:ListBucket"][..], vec![Resource::Bucket],
+        ("ControlTerminalPrincipalRevocationList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(vec![REVOCATION.resource()]))),
     ].into_iter().map(|(sid, actions, resources, condition)| {
         Statement::allow(sid.into(), actions.to_vec(), resources, condition)

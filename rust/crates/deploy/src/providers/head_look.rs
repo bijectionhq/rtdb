@@ -13,7 +13,7 @@ use crate::secret::Environment;
 mod head_look_step;
 use head_look_step as step;
 
-/// Reads the head of `asked` from the registers bucket `bucket` in `region`. It uses the AWS settings of `environment`, takes no
+/// Reads the head of `asked` from Logkeeper's registers bucket `bucket` in `region`. It uses the AWS settings of `environment`, takes no
 /// configuration of a deployment and needs `s3:GetObject` on the one key.
 pub async fn look_at_head(
     bucket: &str, region: &str, asked: &AskedHead, named: NamedPlace, environment: &Environment, effects: &Effects,

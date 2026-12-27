@@ -14,7 +14,8 @@ pub struct PoolDomainRecord {
     pub domain: Domain,
 }
 
-/// Where a storage domain's objects and its two copies of keys are, as its deployment names them. The domain has one such
+/// Where a storage domain's objects, its two copies of keys, and Logkeeper's registers and copies of keys are, as its
+/// deployment names them. The domain has one such
 /// record for all of its pools, so no two of them open different media. Media under other names can be empty, and an empty
 /// store reads as a store that owes nothing, so a process opens none before its own names match these.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +24,9 @@ pub struct MediaNames {
     pub objects: String,
     pub primary_keys: String,
     pub replica_keys: String,
+    pub log_registers: String,
+    pub log_primary_keys: String,
+    pub log_replica_keys: String,
 }
 
 /// The storage domain a deployment names, with the names of its media.
@@ -38,8 +42,9 @@ impl std::fmt::Display for PoolDomainRecord {
 
 impl std::fmt::Display for MediaNames {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { objects, primary_keys, replica_keys } = self;
-        write!(f, "objects in {objects} and keys in {primary_keys} and {replica_keys}")
+        let Self { objects, primary_keys, replica_keys, log_registers, log_primary_keys, log_replica_keys } = self;
+        write!(f, "objects in {objects}, keys in {primary_keys} and {replica_keys}, log registers in {log_registers} and log keys in \
+            {log_primary_keys} and {log_replica_keys}")
     }
 }
 
@@ -56,6 +61,9 @@ impl StorageBinding {
             objects: step::memory_objects().into(),
             primary_keys: step::memory_keys(false).into(),
             replica_keys: step::memory_keys(true).into(),
+            log_registers: step::memory_log_registers().into(),
+            log_primary_keys: step::memory_log_keys(false).into(),
+            log_replica_keys: step::memory_log_keys(true).into(),
         };
         Self { domain: Domain::new(domain), media }
     }

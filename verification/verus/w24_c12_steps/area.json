@@ -26,6 +26,8 @@
     "proof::pool_domain_step::pool_format": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
     "proof::pool_domain_step::memory_objects": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
     "proof::pool_domain_step::memory_keys": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::memory_log_registers": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+    "proof::pool_domain_step::memory_log_keys": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
     "proof::recent_frames_step::offset": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
     "proof::recent_frames_step::inclusive_count": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
     "proof::recent_frames_step::slice_end": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
@@ -36,6 +38,7 @@
     "proof::recent_frames_step::rebuild": "rust/crates/writer/src/pipeline/recent_frames_step.rs",
     "proof::key_home_step::primary_directory": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::replica_directory": "rust/crates/deploy/src/providers/key_home_step.rs",
+    "proof::key_home_step::log_directory": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::kms_file": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::pair_media": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::history_route": "rust/crates/deploy/src/providers/key_home_step.rs",
@@ -134,7 +137,7 @@
       "mutate": [
         {
           "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
-          "find": "    1\n",
+          "find": "    2\n",
           "replace": "    3\n"
         }
       ],
@@ -227,6 +230,40 @@
         {
           "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
           "function": "memory_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_pool_domain_memory_log_registers": {
+      "defect": "Names RTDB's own objects as the log's registers.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    \"memory:logkeeper\"\n",
+          "replace": "    \"memory:objects\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "memory_log_registers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_pool_domain_memory_log_keys": {
+      "defect": "Reverses the log's primary and replica names.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "find": "    if replica { \"memory:log-secondary\" } else { \"memory:log-primary\" }\n",
+          "replace": "    if !replica { \"memory:log-secondary\" } else { \"memory:log-primary\" }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
+          "function": "memory_log_keys",
           "category": "postcondition not satisfied"
         }
       ]
@@ -397,6 +434,23 @@
         {
           "file": "rust/crates/deploy/src/providers/key_home_step.rs",
           "function": "replica_directory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c12_key_home_log_directory": {
+      "defect": "Puts the log's keys among RTDB's.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    \"log\"\n}\n",
+          "replace": "    \"primary\"\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "function": "log_directory",
           "category": "postcondition not satisfied"
         }
       ]

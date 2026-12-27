@@ -1,5 +1,6 @@
 # The cell's storage domain (one per cell, shared by every pool): data, the two key buckets, the recovery history
-# bucket, and the multi-Region domain key.
+# bucket, and the multi-Region domain key. Logkeeper's segment keys have a key home of their own: two more key buckets
+# and a multi-Region key, which no worker and no control process may use.
 
 data "aws_region" "replica" {
   provider = aws.replica
@@ -57,6 +58,11 @@ locals {
     ]
   ])
   key_policy = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], local.member_key_use) })
+  # The log's key: a member's node and follower alone use it. Nothing describes it.
+  log_key_policy = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], [
+    for statement in local.member_key_use : statement if contains(local.log_key_member_sids, statement.Sid)
+  ]) })
+  log_key_member_sids = flatten([for role in ["Node", "Follower"] : ["Member${role}DomainEnvelope", "Member${role}BucketEncryption"]])
 }
 
 resource "aws_kms_key" "domain" {
@@ -87,6 +93,24 @@ resource "aws_kms_replica_key" "domain" {
   tags = var.tags
 }
 
+resource "aws_kms_key" "log" {
+  description             = "${var.name} Logkeeper segment key home"
+  multi_region            = true
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+  policy                  = local.log_key_policy
+  tags                    = var.tags
+}
+
+resource "aws_kms_replica_key" "log" {
+  provider                = aws.replica
+  description             = "${var.name} Logkeeper segment key home replica"
+  primary_key_arn         = aws_kms_key.log.arn
+  deletion_window_in_days = 30
+  policy                  = local.log_key_policy
+  tags                    = var.tags
+}
+
 resource "aws_s3_bucket" "data" {
   bucket = "${var.name}-data-${local.bucket_suffix}"
   tags   = var.tags
@@ -103,6 +127,17 @@ resource "aws_s3_bucket" "replica_keys" {
   tags     = var.tags
 }
 
+resource "aws_s3_bucket" "primary_log_keys" {
+  bucket = "${var.name}-log-keys-${local.bucket_suffix}"
+  tags   = var.tags
+}
+
+resource "aws_s3_bucket" "replica_log_keys" {
+  provider = aws.replica
+  bucket   = "${var.name}-log-keys-${local.account}-${data.aws_region.replica.region}"
+  tags     = var.tags
+}
+
 resource "aws_s3_bucket" "recovery_history" {
   provider = aws.replica
   bucket   = "${var.name}-history-${local.account}-${data.aws_region.replica.region}"
@@ -110,14 +145,28 @@ resource "aws_s3_bucket" "recovery_history" {
 }
 
 locals {
-  primary_buckets = { for role in ["data", "keys"] : role => {
-    bucket = role == "data" ? aws_s3_bucket.data : aws_s3_bucket.primary_keys
-    key    = aws_kms_key.domain.arn
-  } }
+  primary_buckets = {
+    data = {
+      bucket = aws_s3_bucket.data
+      key    = aws_kms_key.domain.arn
+    }
+    keys = {
+      bucket = aws_s3_bucket.primary_keys
+      key    = aws_kms_key.domain.arn
+    }
+    log_keys = {
+      bucket = aws_s3_bucket.primary_log_keys
+      key    = aws_kms_key.log.arn
+    }
+  }
   replica_buckets = {
     keys = {
       bucket = aws_s3_bucket.replica_keys
       key    = aws_kms_replica_key.domain.arn
+    }
+    log_keys = {
+      bucket = aws_s3_bucket.replica_log_keys
+      key    = aws_kms_replica_key.log.arn
     }
     history = {
       bucket = aws_s3_bucket.recovery_history
@@ -125,7 +174,7 @@ locals {
     }
   }
   buckets = merge(
-    { for role, bucket in local.primary_buckets : "primary_${role}" => merge(bucket, { unversioned = role == "keys" }) },
+    { for role, bucket in local.primary_buckets : "primary_${role}" => merge(bucket, { unversioned = role != "data" }) },
     { for role, bucket in local.replica_buckets : "replica_${role}" => merge(bucket, { unversioned = true }) },
   )
 
@@ -198,8 +247,13 @@ locals {
   # Nobody is denied `s3:PutBucketPolicy` or `s3:DeleteBucketPolicy` on a key bucket. Whoever holds one of them can remove
   # these denials and the bucket's denials of versioning, replication and Object Lock, so premise X-9 (spec/rtdb.allium)
   # covers every such principal.
+  # Every key bucket of the cell, by its name in `buckets`, with the roles that may write in it. Only nodes write the log's.
+  written_key_buckets = merge(
+    { for name, arn in local.key_bucket_arns : "${name}_keys" => { arn = arn, writers = flatten(values(local.key_writer_roles)), log = false } },
+    { for name, arn in local.log_key_bucket_arns : "${name}_log_keys" => { arn = arn, writers = local.key_writer_roles.node, log = true } },
+  )
   key_write_boundary = {
-    for name, arn in local.key_bucket_arns : name => concat([
+    for name, home in local.written_key_buckets : name => concat([
       {
         # RTDB retires a key by a conditional put and never deletes one. `PutObject?*` is every action that rewrites what an
         # object carries beside its bytes: tags, access list, annotations, retention and legal hold.
@@ -210,7 +264,7 @@ locals {
           "s3:DeleteObject*", "s3:PutObject?*", "s3:UpdateObject*", "s3:RestoreObject", "s3:Replicate*",
           "s3:BypassGovernanceRetention",
         ]
-        Resource = ["${arn}/*"]
+        Resource = ["${home.arn}/*"]
       },
       {
         # S3 applies a lifecycle rule without asking this policy, and an expiry rule deletes keys. Whoever needs a rule
@@ -219,7 +273,7 @@ locals {
         Effect    = "Deny"
         Principal = "*"
         Action    = ["s3:PutLifecycleConfiguration"]
-        Resource  = [arn]
+        Resource  = [home.arn]
       },
       {
         # A create, or a replacement of the version just read.
@@ -227,7 +281,7 @@ locals {
         Effect    = "Deny"
         Principal = "*"
         Action    = ["s3:PutObject"]
-        Resource  = ["${arn}/*"]
+        Resource  = ["${home.arn}/*"]
         Condition = { Null = { "s3:if-match" = "true", "s3:if-none-match" = "true" } }
       },
       {
@@ -235,48 +289,51 @@ locals {
         Effect    = "Deny"
         Principal = "*"
         Action    = ["s3:PutObject"]
-        Resource  = ["${arn}/*"]
-        Condition = { ArnNotLike = { "aws:PrincipalArn" = flatten(values(local.key_writer_roles)) } }
+        Resource  = ["${home.arn}/*"]
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = home.writers } }
       },
-      {
-        # A worker's jobs publish keyrings and record erasures in them.
-        Sid         = "DenyWorkerPutOutsideKeyrings"
-        Effect      = "Deny"
-        Principal   = "*"
-        Action      = ["s3:PutObject"]
-        NotResource = ["${arn}/keys/${local.domain}/keyrings/*"]
-        Condition   = { ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.worker } }
-      },
-      {
-        # The control process creates the pools' due signing keys.
-        Sid         = "DenyControlPutOutsideDueSigning"
-        Effect      = "Deny"
-        Principal   = "*"
-        Action      = ["s3:PutObject"]
-        NotResource = ["${arn}/keys/${local.domain}/due-signing/v1/${var.cell}/*"]
-        Condition   = { ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.control } }
-      },
-      {
-        Sid       = "DenyControlReplacingKeys"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = ["s3:PutObject"]
-        Resource  = ["${arn}/*"]
-        Condition = {
-          ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.control }
-          Null    = { "s3:if-none-match" = "true" }
-        }
-      },
+      ], [
+      for statement in [
+        {
+          # A worker's jobs publish keyrings and record erasures in them.
+          Sid         = "DenyWorkerPutOutsideKeyrings"
+          Effect      = "Deny"
+          Principal   = "*"
+          Action      = ["s3:PutObject"]
+          NotResource = ["${home.arn}/keys/${local.domain}/keyrings/*"]
+          Condition   = { ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.worker } }
+        },
+        {
+          # The control process creates the pools' due signing keys.
+          Sid         = "DenyControlPutOutsideDueSigning"
+          Effect      = "Deny"
+          Principal   = "*"
+          Action      = ["s3:PutObject"]
+          NotResource = ["${home.arn}/keys/${local.domain}/due-signing/v1/${var.cell}/*"]
+          Condition   = { ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.control } }
+        },
+        {
+          Sid       = "DenyControlReplacingKeys"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = ["s3:PutObject"]
+          Resource  = ["${home.arn}/*"]
+          Condition = {
+            ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.control }
+            Null    = { "s3:if-none-match" = "true" }
+          }
+        },
+      ] : statement if !home.log
       ], [
       for sid, boundary in local.member_node_boundaries : {
         Sid       = "DenyKeyPutMember${sid}"
         Effect    = "Deny"
         Principal = "*"
         Action    = ["s3:PutObject"]
-        Resource  = ["${arn}/*"]
+        Resource  = ["${home.arn}/*"]
         Condition = merge(boundary, {
           ArnNotLike = { "aws:PrincipalArn" = [
-            for writer in flatten(values(local.key_writer_roles)) : writer if startswith(writer, "arn:${local.partition}:iam::${local.account}:")
+            for writer in home.writers : writer if startswith(writer, "arn:${local.partition}:iam::${local.account}:")
           ] }
         })
       } if var.cell_accounts != null
@@ -284,8 +341,9 @@ locals {
   }
   # What a member account's roles may do in a key bucket: the grants of the home roles, with each role's own pool keys.
   # `key_write_boundary` already holds the roles' own denials of writes and deletes.
-  member_session_keys = [for home in local.key_homes : "${home}/session-state/v1/${var.cell}/${local.pool_tag}/*"]
-  member_key_posture  = merge(local.key_posture, { Action = flatten([local.key_posture.Action, local.key_list.Action]) })
+  member_session_keys    = [for home in local.key_homes : "${home}/session-state/v1/${var.cell}/${local.pool_tag}/*"]
+  member_key_posture     = merge(local.key_posture, { Action = flatten([local.key_posture.Action, local.key_list.Action]) })
+  member_log_key_posture = merge(local.member_key_posture, { Resource = local.log_key_buckets })
   member_pool_key_read = {
     Sid    = "ReadPoolKeys"
     Effect = "Allow"
@@ -295,7 +353,7 @@ locals {
     )
   }
   member_key_grants = {
-    node = concat([local.member_key_posture], local.key_object_grants.node, local.key_retirement, [
+    node = concat([local.member_key_posture, local.member_log_key_posture], local.key_object_grants.node, local.key_retirement, [
       local.member_pool_key_read,
       {
         Sid       = "StagePoolSessionStateKey"
@@ -306,24 +364,25 @@ locals {
       },
     ])
     worker   = concat([local.member_key_posture], local.key_object_grants.worker)
-    follower = concat([local.member_key_posture], local.key_object_grants.follower, [local.member_pool_key_read])
+    follower = concat([local.member_key_posture, local.member_log_key_posture], local.key_object_grants.follower, [local.member_pool_key_read])
   }
   # S3 refuses a bucket policy over 20 KiB, and each statement repeats the member conditions. So a role's grants of one
   # action under one condition become one statement, under the first one's name, and roles with the same statement share it.
-  member_key_policy = { for name, arn in local.key_bucket_arns : name => [
+  member_key_policy = { for name, home in local.written_key_buckets : name => [
     for body, roles in {
       for entry in flatten([
         for role, statements in local.member_key_grants : [
           for rule, same in {
             for statement in statements :
             jsonencode([statement.Effect, sort(flatten([statement.Action])), try(statement.Condition, {})]) => statement...
+            if anytrue([for target in flatten([statement.Resource]) : target == home.arn || startswith(target, "${home.arn}/")])
             } : {
             role = role
             body = jsonencode({
               Sid       = same[0].Sid
               Effect    = same[0].Effect
               Action    = flatten([same[0].Action])
-              Resource  = sort(distinct([for target in flatten([for statement in same : statement.Resource]) : target if target == arn || startswith(target, "${arn}/")]))
+              Resource  = sort(distinct([for target in flatten([for statement in same : statement.Resource]) : target if target == home.arn || startswith(target, "${home.arn}/")]))
               Condition = try(same[0].Condition, {})
             })
           }
@@ -345,13 +404,15 @@ locals {
       )
     }
   ] }
-  # The bytes of each key bucket policy. The part that names the domain key is unknown until the key exists, so its room is
+  # The bytes of each key bucket policy. The part that names the bucket's KMS key is unknown until the key exists, so its room is
   # reserved: those statements vary only with the bucket's name and stay below the reserve for every name.
   key_policy_limit = 20480
   key_policy_bytes = {
     for name, statements in {
-      primary = [local.member_key_policy.primary, local.key_write_boundary.primary]
-      replica = [local.member_key_policy.replica, local.key_write_boundary.replica, local.recovery_partner_key_read]
+      primary_keys     = [local.member_key_policy.primary_keys, local.key_write_boundary.primary_keys]
+      replica_keys     = [local.member_key_policy.replica_keys, local.key_write_boundary.replica_keys, local.recovery_partner_key_read]
+      primary_log_keys = [local.member_key_policy.primary_log_keys, local.key_write_boundary.primary_log_keys]
+      replica_log_keys = [local.member_key_policy.replica_log_keys, local.key_write_boundary.replica_log_keys]
     } : name => 2560 + length(jsonencode(statements))
   }
   key_policy_too_long = <<-EOT
@@ -385,10 +446,7 @@ locals {
         ])
       ] if var.cell_accounts != null
     ]) if !endswith(name, "_keys")
-    }, {
-    primary_keys = local.member_key_policy.primary
-    replica_keys = local.member_key_policy.replica
-  })
+  }, local.member_key_policy)
 }
 
 data "aws_iam_policy_document" "bucket" {
@@ -598,12 +656,12 @@ resource "aws_s3_bucket_policy" "primary" {
     Statement = concat(
       jsondecode(data.aws_iam_policy_document.bucket["primary_${each.key}"].json).Statement,
       local.member_storage_policy["primary_${each.key}"],
-      [for statement in local.key_write_boundary.primary : statement if each.key == "keys"],
+      flatten([for name, statements in local.key_write_boundary : statements if name == "primary_${each.key}"]),
     )
   })
   lifecycle {
     precondition {
-      condition     = each.key != "keys" || local.key_policy_bytes.primary <= local.key_policy_limit
+      condition     = alltrue([for name, bytes in local.key_policy_bytes : bytes <= local.key_policy_limit if name == "primary_${each.key}"])
       error_message = local.key_policy_too_long
     }
   }
@@ -622,12 +680,12 @@ resource "aws_s3_bucket_policy" "replica" {
       [for statement in local.history_access_boundary : statement if each.key == "history"],
       [for statement in local.history_reader_policy : statement if each.key == "history"],
       [for statement in local.recovery_partner_key_read : statement if each.key == "keys"],
-      [for statement in local.key_write_boundary.replica : statement if each.key == "keys"],
+      flatten([for name, statements in local.key_write_boundary : statements if name == "replica_${each.key}"]),
     )
   })
   lifecycle {
     precondition {
-      condition     = each.key != "keys" || local.key_policy_bytes.replica <= local.key_policy_limit
+      condition     = alltrue([for name, bytes in local.key_policy_bytes : bytes <= local.key_policy_limit if name == "replica_${each.key}"])
       error_message = local.key_policy_too_long
     }
   }

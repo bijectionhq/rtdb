@@ -35,9 +35,10 @@ Usage: rtdb --build-info\n\
        rtdb iam-policy cell|pool\n\n\
 `run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\
-  deployment: {cloud: {trust, identity: {issued: {url, caCertificate}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
-    prefix}, keepers: {zones, quietMs}, domain, objects: {s3: {bucket, prefix}}, keys: {primaryBucket, replicaBucket,\n\
-    kmsKeyArn, replicaKmsKeyArn}, recoveryHistoryBucket, recoveryWitness: {table, clockErrorBoundMs}, metrics: {namespace}}}\n\
+  deployment: {cloud: {trust, identity: {issued: {url, caCertificate}} | {certificate: {certificate, privateKey}}, registers: {bucket},\n\
+    keepers: {zones, quietMs}, log: {registers: {bucket}, keys: KEYS}, domain, objects: {s3: {bucket, prefix}}, keys: KEYS,\n\
+    recoveryHistoryBucket, recoveryWitness: {table, clockErrorBoundMs}, metrics: {namespace}}}\n\
+    where KEYS is {primaryBucket, replicaBucket, kmsKeyArn, replicaKmsKeyArn},\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
   process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {peer, ...}} | {follower: {peer, cache,\n\
     ...}} | {ingress: {cell, listen, ...}} | {control: {peer, operator, legalErasureBound, ...}}\n\
@@ -48,7 +49,7 @@ A node's, a worker's and a follower's `engine` mapping holds their serving-engin
 loopback; only they take --ready-file (written once all configured hosts serve) and --parent-stdin (stop when stdin closes).\n\
 A local deployment's node serves plaintext pgwire and gRPC on the loopback addresses process.node.local: {pgwire, grpc}\n\
 names; engine.flightSql: null unmounts Flight SQL.\n\
-A node places segments on the keepers that advertise themselves under hint/<cell>/ in the registers; keepers.quietMs is\n\
+A node places segments on the keepers that advertise themselves under hint/<cell>/ in log.registers; keepers.quietMs is\n\
 the keepers' writer silence q, and keepers.zones the cell's keeper zones, where a node reads their hints.\n\
 OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\
 (a PKCS#8 DER key; the certificate is not renewed).\n\
@@ -202,7 +203,7 @@ On AWS, run both commands under the home control role. move-domain-media deletes
 may do only while the cell's Terraform input allow_domain_rebind is true. Without it the command is refused and changes\n\
 nothing. Set the input to false again after.\n\
 pool-domains reads each requested pool's binding and prints the cell's node_pools Terraform input as JSON.\n\
-head-look reads the head of one database in the registers bucket, head/<domain>/<hh>/<id>, with the AWS credentials of its\n\
+head-look reads the head of one database in Logkeeper's registers bucket, head/<domain>/<hh>/<id>, with the AWS credentials of its\n\
 own environment (RTDB_AWS_CREDENTIALS, RTDB_AWS_HTTPS_ORIGINS, RTDB_AWS_HTTPS_CA_PEM). It asks no pool and no node, so it is\n\
 the second look that a signed end (Cell/DatabaseEnd) requires before anything is deleted. Name the head version and the\n\
 position of the statement. It prints JSON and exits with 0 only if the database ended there. Every other code means: delete\n\

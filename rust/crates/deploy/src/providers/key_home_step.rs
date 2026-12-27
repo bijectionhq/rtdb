@@ -41,6 +41,13 @@ pub(crate) fn replica_directory() -> &'static str {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == "log"@,
+))]
+pub(crate) fn log_directory() -> &'static str {
+    "log"
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == "kms.key"@,
 ))]
 pub(crate) fn kms_file() -> &'static str {

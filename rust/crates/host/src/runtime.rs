@@ -29,7 +29,8 @@ pub struct HostedOptions {
     pub pool_data: Option<rtdb_adapter_server::data::service::PoolData>,
     pub control_lifecycle: Option<Arc<rtdb_cell::peer::control_client::ControlLifecycleClient>>,
     pub recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
-    pub key_home: Option<crate::NodeKeyHome>,
+    /// Every key home this process uses: RTDB's, and Logkeeper's where it opens logs.
+    pub key_homes: Vec<crate::NodeKeyHome>,
     /// The cell's principal-scoped key bindings, which every name-only keyed Native request resolves first.
     pub key_births: Option<Arc<dyn rtdb_session::key_births::KeyBirths>>,
     /// Live stateless analytical reader pool directory (Monitor Object) synced from `PoolView` membership.
@@ -167,7 +168,7 @@ pub struct ServerDriver {
     #[cfg(feature = "flight-sql")]
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     registrations: Vec<crate::metrics::MetricRegistration>,
-    second_key_bucket: Option<Arc<crate::SecondKeyBucket>>,
+    second_key_buckets: Vec<Arc<crate::SecondKeyBucket>>,
     exports: Exports,
     /// `None` once they run apart from the server.
     exporters: Option<Exporters>,
@@ -315,7 +316,7 @@ impl ServerDriver {
             pool_data,
             control_lifecycle,
             recovery_coverage,
-            key_home,
+            key_homes,
             key_births,
             analytical_directory,
             stateless_analytical,
@@ -349,10 +350,7 @@ impl ServerDriver {
         if let Some((handle, _)) = &tracing {
             registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
         }
-        if let Some(crate::NodeKeyHome { home, second }) = &key_home {
-            registrations.push(crate::metrics::register_key_home(&metrics, Arc::clone(home))?);
-            registrations.extend(crate::metrics::register_second_key_bucket(&metrics, second)?);
-        }
+        registrations.extend(crate::metrics::register_key_homes(&metrics, &key_homes)?);
         // Native Transact/TxStatus and every SQL commit resolve a client key's original birth through one port.
         let session_node = match key_births {
             Some(births) => node.clone().with_key_births(births),
@@ -507,10 +505,7 @@ impl ServerDriver {
                 if let Some((handle, _)) = &tracing {
                     registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
                 }
-                if let Some(crate::NodeKeyHome { home, second }) = &key_home {
-                    registrations.push(crate::metrics::register_key_home(&metrics, Arc::clone(home))?);
-                    registrations.extend(crate::metrics::register_second_key_bucket(&metrics, second)?);
-                }
+                registrations.extend(crate::metrics::register_key_homes(&metrics, &key_homes)?);
                 Ok(())
             })();
             if let Err(error) = setup {
@@ -547,7 +542,7 @@ impl ServerDriver {
         let ended = CancellationToken::new();
         let exporters = Exporters { tracing: trace_exporter, metrics: metrics_exporter, _ended: ended.clone().drop_guard() };
         let exports = Exports { tracing, metrics, ended };
-        let second_key_bucket = key_home.map(|home| home.second);
+        let second_key_buckets = key_homes.into_iter().map(|home| home.second).collect();
         Ok(((handle.clone(), Self {
             handle, node: driver,
             #[cfg(feature = "pgwire")]
@@ -556,7 +551,7 @@ impl ServerDriver {
             grpc,
             #[cfg(feature = "flight-sql")]
             flight,
-            registrations, second_key_bucket, exports, exporters: Some(exporters),
+            registrations, second_key_buckets, exports, exporters: Some(exporters),
         }), placement))
     }
 
@@ -590,7 +585,7 @@ impl ServerDriver {
         exporters.spawn(self.export());
         let _registrations = self.registrations;
         let mut probes = JoinSet::new();
-        if let Some(second) = self.second_key_bucket { probes.spawn(crate::second_key_bucket::probe(second)); }
+        for second in self.second_key_buckets { probes.spawn(crate::second_key_bucket::probe(second)); }
         let mut node = tokio::spawn(self.node.run());
         let mut listeners: JoinSet<Result<()>> = JoinSet::new();
         #[cfg(feature = "pgwire")]

@@ -1,18 +1,18 @@
-//! A storage domain's key home: its two key buckets and its KMS, cloud (S3 buckets under multi-Region AWS KMS keys) or
-//! local (directories under one path, with a file KMS).
+//! A storage domain's two key homes, RTDB's and that of the log. Each has two key buckets and a KMS of its own, cloud (S3
+//! buckets under multi-Region AWS KMS keys) or local (directories under one path, with a file KMS).
 
 use std::sync::Arc;
 
 use keyhome::{AwsKms, Kms};
 use logkeeper_net::S3Objects;
 use logkeeper_proto::{Bucket, Versioning};
-use rtdb_host::KeyHomeMedia;
+use rtdb_host::{KeyHomeMedia, LogKeyMedia};
 use rtdb_identity_aws::network::{Aws, AwsService};
 use rtdb_keys::{BucketKeyService, KeyBucket, StorageDomain, keyrings::HomeMedium};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::Bound;
-use crate::deployment::{Cloud, Deployment, KmsKeyArn};
+use crate::deployment::{Cloud, Deployment, KmsKeyArn, KmsKeyHome};
 
 #[path = "key_home_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,14 +28,29 @@ pub(super) async fn open(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
 }
 
 pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Result<KeyHomeMedia> {
-    let (primary, secondary, medium, kms) = match bound.deployment() {
+    let (primary, secondary, medium, kms) = distinct(match bound.deployment() {
         Deployment::Local(local) => local_home(bound, &local.keys.directory)?,
-        Deployment::Cloud(cloud) => cloud_home(bound.aws()?, cloud, &domain).await?,
-    };
-    if let Some(reason) = step::bucket_conflict(primary.name(), secondary.name()) {
-        return Err(key_home_error(keyhome::Error::Invalid(reason.into())));
-    }
+        Deployment::Cloud(cloud) => cloud_home(bound.aws()?, &cloud.keys, &domain).await?,
+    })?;
     Ok(KeyHomeMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
+}
+
+/// The key home of the log of `deployment`'s storage domain. Only a process that seals or opens log records has rights
+/// there, so no other one calls this.
+pub(super) async fn open_log(bound: &Bound<'_>) -> Result<LogKeyMedia> {
+    let domain = StorageDomain::new(bound.deployment().domain())?;
+    let (primary, secondary, medium, kms) = distinct(match bound.deployment() {
+        Deployment::Local(local) => local_home(bound, &local.keys.directory.join(step::log_directory()))?,
+        Deployment::Cloud(cloud) => cloud_home(bound.aws()?, &cloud.log.keys, &domain).await?,
+    })?;
+    Ok(LogKeyMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
+}
+
+fn distinct(home: Home) -> Result<Home> {
+    match step::bucket_conflict(home.0.name(), home.1.name()) {
+        Some(reason) => Err(key_home_error(keyhome::Error::Invalid(reason.into()))),
+        None => Ok(home),
+    }
 }
 
 type Home = (Arc<dyn Bucket>, Arc<dyn Bucket>, HomeMedium, Arc<dyn Kms>);
@@ -52,13 +67,12 @@ fn local_home(bound: &Bound<'_>, path: &std::path::Path) -> Result<Home> {
 
 type Route<'a> = (&'a str, &'a KmsKeyArn);
 
-fn routes(cloud: &Cloud) -> (Route<'_>, Route<'_>) {
-    let keys = &cloud.keys;
+fn routes(keys: &KmsKeyHome) -> (Route<'_>, Route<'_>) {
     step::pair_media(keys.primary_bucket.as_str(), keys.replica_bucket.as_str(), &keys.kms_key_arn, &keys.replica_kms_key_arn)
 }
 
-async fn cloud_home(aws: &Aws, cloud: &Cloud, domain: &StorageDomain) -> Result<Home> {
-    let ((primary, key), (replica, backup)) = routes(cloud);
+async fn cloud_home(aws: &Aws, keys: &KmsKeyHome, domain: &StorageDomain) -> Result<Home> {
+    let ((primary, key), (replica, backup)) = routes(keys);
     let kms = AwsKms::with_replica(
         kms_client(aws, key)?, key.as_str().to_owned(),
         kms_client(aws, backup)?, backup.as_str().to_owned(), domain.as_str(),
@@ -73,7 +87,7 @@ async fn cloud_home(aws: &Aws, cloud: &Cloud, domain: &StorageDomain) -> Result<
 
 /// Recovery history uses the replica key home's region, scoped to its own bucket's origins.
 pub(super) fn recovery_history(cloud: &Cloud, aws: &Aws) -> Result<rtdb_log::recovery_history::RecoveryHistory> {
-    let (name, key) = step::history_route(cloud.recovery_history_bucket.as_str(), routes(cloud));
+    let (name, key) = step::history_route(cloud.recovery_history_bucket.as_str(), routes(&cloud.keys));
     let bucket = S3Objects::new(s3_client(aws, name, key)?, name);
     Ok(rtdb_log::recovery_history::RecoveryHistory::new(Arc::new(bucket)))
 }
@@ -99,7 +113,7 @@ pub(super) async fn key_service(bound: &Bound<'_>) -> Result<BucketKeyService> {
         Deployment::Local(local) => BucketKeyService::files(domain, local.keys.directory.clone(), bound.effects()).await,
         Deployment::Cloud(cloud) => {
             let aws = bound.aws()?;
-            let ((name, key), (other, backup)) = routes(cloud);
+            let ((name, key), (other, backup)) = routes(&cloud.keys);
             let primary = medium(aws, name, key)?;
             let replica = medium(aws, other, backup)?;
             BucketKeyService::open(domain, primary, replica, bound.effects()).await

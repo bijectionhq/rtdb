@@ -120,6 +120,16 @@ override_resource {
 }
 
 override_resource {
+  target = aws_s3_bucket.primary_log_keys
+  values = { arn = "arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-north-1" }
+}
+
+override_resource {
+  target = aws_s3_bucket.replica_log_keys
+  values = { arn = "arn:aws:s3:::rtdb-test-log-keys-123456789012-eu-west-1" }
+}
+
+override_resource {
   target = aws_s3_bucket.recovery_history
   values = { arn = "arn:aws:s3:::rtdb-test-history-123456789012-eu-west-1" }
 }
@@ -229,6 +239,29 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       !contains(flatten([statement.Action]), "kms:*"), false) if startswith(statement.Sid, "Member")
     ]) && aws_kms_key.domain.policy == aws_kms_replica_key.domain.policy
     error_message = "Both key policies limit member roles to use in the cell OU and reserve administration for home."
+  }
+  assert {
+    condition = (
+      toset([for statement in jsondecode(aws_kms_key.log.policy).Statement : statement.Sid]) == toset([
+        "AccountAdministers", "MemberNodeDomainEnvelope", "MemberNodeBucketEncryption", "MemberFollowerDomainEnvelope", "MemberFollowerBucketEncryption",
+      ]) && aws_kms_key.log.policy == aws_kms_replica_key.log.policy
+    )
+    error_message = "Only the nodes and followers of member accounts use the log's key, and no worker does."
+  }
+  assert {
+    condition = alltrue([
+      for policy in [aws_s3_bucket_policy.primary["log_keys"].policy, aws_s3_bucket_policy.replica["log_keys"].policy] : {
+        for statement in jsondecode(policy).Statement : statement.Sid => length(statement.Condition.ArnLike["aws:PrincipalArn"])
+        if startswith(statement.Sid, "Member")
+        } == {
+        MemberFollowerNodeKeyBucketPosture        = 2
+        MemberFollowerNodeKeyObjectsRead          = 2
+        MemberNodeKeyObjectsCreateOnly            = 1
+        MemberNodeSegmentKeyTombstone             = 1
+        MemberWorkerWorkersReadNoLogOrCustodyKeys = 1
+      }
+    ])
+    error_message = "Of the member roles, nodes and followers alone use the log's key buckets."
   }
   assert {
     condition = (
@@ -344,7 +377,7 @@ run "the_longest_names_leave_room_in_the_key_bucket_policies" {
     }
   }
   assert {
-    condition     = alltrue([for bytes in values(local.key_policy_bytes) : bytes > 10000 && bytes <= local.key_policy_limit])
+    condition     = alltrue([for name, bytes in local.key_policy_bytes : (bytes > 10000 || endswith(name, "_log_keys")) && bytes <= local.key_policy_limit])
     error_message = "Members, three recovery partners and the longest names fit in the 20 KiB that S3 accepts."
   }
 }
@@ -636,6 +669,10 @@ run "member_head_access_uses_the_cell_storage_domain" {
   command = apply
   # The generated mock names are shorter than real ones, and this run measures the policy.
   override_resource {
+    target = aws_s3_bucket.log_registers
+    values = { arn = "arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1" }
+  }
+  override_resource {
     target = aws_s3_bucket.registers
     values = { arn = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1" }
   }
@@ -699,7 +736,7 @@ run "member_head_access_uses_the_cell_storage_domain" {
       statement.Action == "s3:PutObject" && try(statement.Condition == local.key_if_match, false)]) == 3 &&
       one([for statement in local.grants.node_disposal : statement.Effect if statement.Sid == "KeyHomesNeverDelete"]) == "Deny" &&
       toset(one([for statement in local.grants.node_disposal : statement.Resource if statement.Sid == "KeyHomesNeverDelete"])) ==
-      toset([for home in local.key_homes : "${home}/*"])
+      toset([for home in concat(local.key_homes, local.log_key_homes) : "${home}/*"])
     )
     error_message = "Node disposal can only retire key-home objects by conditional tombstone and cannot delete their paths."
   }
@@ -726,14 +763,14 @@ run "member_head_access_uses_the_cell_storage_domain" {
   }
   assert {
     condition = (
-      length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement if statement.Sid == "FollowerKeeperHeadsAndHints"]) == 1 &&
-      length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement if contains(["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"], statement.Sid)]) == 2 &&
+      length([for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement : statement if statement.Sid == "FollowerKeeperHeadsAndHints"]) == 1 &&
+      length([for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement : statement if contains(["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"], statement.Sid)]) == 2 &&
       alltrue([
-        for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement :
+        for statement in jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement :
         statement.Effect == "Allow" && statement.Principal == "*" &&
         toset(statement.Resource) == toset(concat(
-          ["${local.registers_arn}/head/${var.storage.domain}/*", "${local.registers_arn}/head-annex/${var.storage.domain}/*"],
-          statement.Sid == "FollowerKeeperHeadsAndHints" ? ["${local.registers_arn}/hint/${var.cell}/*"] : []
+          ["${local.log_registers_arn}/head/${var.storage.domain}/*", "${local.log_registers_arn}/head-annex/${var.storage.domain}/*"],
+          statement.Sid == "FollowerKeeperHeadsAndHints" ? ["${local.log_registers_arn}/hint/${var.cell}/*"] : []
         )) &&
         toset(statement.Condition.ArnLike["aws:PrincipalArn"]) == toset(["arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${statement.Sid == "FollowerKeeperHeadsAndHints" ? "follower" : "node"}"]) &&
         statement.Condition.StringEquals["aws:PrincipalOrgID"] == "o-abcdefghij" &&
@@ -746,13 +783,13 @@ run "member_head_access_uses_the_cell_storage_domain" {
         try(statement.Condition.Null["s3:if-match"] == "false", false)))
         if contains(["FollowerKeeperHeadsAndHints", "NodeKeeperHeadCreate", "NodeKeeperHeadSwap"], statement.Sid)
       ]) &&
-      length(aws_s3_bucket_policy.registers.policy) <= 20480
+      length(aws_s3_bucket_policy.log_registers.policy) <= 20480
     )
     error_message = "The bucket grants account-scoped pool roles access to the cell's domain with constant-size statements and conditional writes."
   }
   assert {
     condition = toset(flatten([
-      for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : [
+      for statement in concat(jsondecode(aws_s3_bucket_policy.registers.policy).Statement, jsondecode(aws_s3_bucket_policy.log_registers.policy).Statement) : [
         for resource in statement.Resource : [
           for action in statement.Action : [
             for principal in try(flatten([statement.Condition.ArnLike["aws:PrincipalArn"]]), []) :
@@ -771,6 +808,19 @@ run "member_head_access_uses_the_cell_storage_domain" {
       ]
     ]))
     error_message = "The shared statements give each member role exactly the grants that its own section names."
+  }
+  assert {
+    condition = alltrue(flatten([
+      for bucket in [
+        { arn = local.registers_arn, policy = aws_s3_bucket_policy.registers.policy },
+        { arn = local.log_registers_arn, policy = aws_s3_bucket_policy.log_registers.policy },
+        ] : [
+        for statement in jsondecode(bucket.policy).Statement : [
+          for resource in statement.Resource : resource == bucket.arn || startswith(resource, "${bucket.arn}/")
+        ]
+      ]
+    ])) && !strcontains(aws_s3_bucket_policy.registers.policy, "/head/") && !strcontains(aws_s3_bucket_policy.registers.policy, "/hint/")
+    error_message = "Each registers bucket policy names its own bucket alone, and RTDB's holds no head and no hint."
   }
   assert {
     condition = (
@@ -832,6 +882,7 @@ run "an_empty_cell_needs_no_named_pool_grants" {
   assert {
     condition = alltrue([for policy in [
       aws_s3_bucket_policy.registers.policy,
+      aws_s3_bucket_policy.log_registers.policy,
       aws_iam_role_policy.control_registers.policy,
       aws_iam_role_policy.control_due_signing.policy,
       aws_iam_role_policy.ingress_registers.policy,
@@ -856,6 +907,9 @@ run "the_cell_pins_aws_api_origins_for_tasks_and_the_issuer" {
       strcontains(output.pool_contract.launcher, base64encode(var.aws_https_ca_pem)) &&
       strcontains(output.pool_contract.launcher, "https://s3.eu-north-1.amazonaws.com") &&
       strcontains(output.pool_contract.launcher, "https://${aws_s3_bucket.recovery_history.bucket}.s3.eu-west-1.amazonaws.com") &&
+      strcontains(output.pool_contract.launcher, "https://${aws_s3_bucket.log_registers.bucket}.s3.eu-north-1.amazonaws.com") &&
+      strcontains(output.pool_contract.launcher, "https://${aws_s3_bucket.primary_log_keys.bucket}.s3.eu-north-1.amazonaws.com") &&
+      strcontains(output.pool_contract.launcher, "https://${aws_s3_bucket.replica_log_keys.bucket}.s3.eu-west-1.amazonaws.com") &&
       strcontains(output.pool_contract.launcher, "https://kms.eu-west-1.amazonaws.com") &&
       strcontains(output.pool_contract.launcher, "https://monitoring.eu-north-1.amazonaws.com") &&
       strcontains(output.pool_contract.launcher, "export RTDB_AWS_CREDENTIALS=ecs") &&
@@ -928,6 +982,25 @@ run "the_cell_composes_logkeeper_by_zone" {
       grant.Resource if grant.Sid == "ReadKeeperPoolBindings"]) == "${local.registers_arn}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"
     )
     error_message = "The cell gives the fleet's role the reads of its pool bindings and nothing else."
+  }
+  assert {
+    condition = (
+      local.keeper_pool_bindings.bucket == aws_s3_bucket.registers.bucket &&
+      length(toset([
+        aws_s3_bucket.registers.bucket, aws_s3_bucket.log_registers.bucket, aws_s3_bucket.primary_keys.bucket, aws_s3_bucket.replica_keys.bucket,
+        aws_s3_bucket.primary_log_keys.bucket, aws_s3_bucket.replica_log_keys.bucket,
+      ])) == 6 &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.log == {
+        registers = { bucket = aws_s3_bucket.log_registers.bucket }
+        keys = {
+          primaryBucket    = aws_s3_bucket.primary_log_keys.bucket
+          replicaBucket    = aws_s3_bucket.replica_log_keys.bucket
+          kmsKeyArn        = aws_kms_key.log.arn
+          replicaKmsKeyArn = aws_kms_replica_key.log.arn
+        }
+      }
+    )
+    error_message = "Logkeeper's registers and segment keys have buckets and a KMS key of their own, and every process is told them."
   }
   assert {
     condition     = length(output.role_patterns.members) == 0
@@ -1079,9 +1152,9 @@ run "the_cell_provisions_its_storage_domain" {
   }
   assert {
     condition = (
-      keys(aws_s3_bucket_policy.primary) == ["data", "keys"] && keys(aws_s3_bucket_policy.replica) == ["history", "keys"] &&
-      contains([for statement in data.aws_iam_policy_document.bucket["primary_keys"].statement : statement.sid], "DenyRetainedCopies") &&
-      contains([for statement in data.aws_iam_policy_document.bucket["replica_keys"].statement : statement.sid], "DenyRetainedCopies") &&
+      keys(aws_s3_bucket_policy.primary) == ["data", "keys", "log_keys"] && keys(aws_s3_bucket_policy.replica) == ["history", "keys", "log_keys"] &&
+      alltrue([for name in ["primary_keys", "replica_keys", "primary_log_keys", "replica_log_keys"] :
+      contains([for statement in data.aws_iam_policy_document.bucket[name].statement : statement.sid], "DenyRetainedCopies")]) &&
       toset(flatten([
         for statement in data.aws_iam_policy_document.bucket["replica_history"].statement : statement.actions
         if statement.sid == "DenyRetainedCopies" && statement.effect == "Deny"
@@ -1097,7 +1170,7 @@ run "every_storage_bucket_admits_a_put_that_takes_its_default_encryption" {
   command = apply
   assert {
     condition = (
-      keys(data.aws_iam_policy_document.bucket) == ["primary_data", "primary_keys", "replica_history", "replica_keys"] &&
+      keys(data.aws_iam_policy_document.bucket) == ["primary_data", "primary_keys", "primary_log_keys", "replica_history", "replica_keys", "replica_log_keys"] &&
       alltrue(flatten([
         for document in data.aws_iam_policy_document.bucket : [
           for sid, header in {
@@ -1140,15 +1213,15 @@ run "every_storage_bucket_admits_a_put_that_takes_its_default_encryption" {
   assert {
     condition = (
       alltrue([
-        for role, key in { data = aws_kms_key.domain.arn, keys = aws_kms_key.domain.arn } :
+        for role, key in { data = aws_kms_key.domain.arn, keys = aws_kms_key.domain.arn, log_keys = aws_kms_key.log.arn } :
         one(one(aws_s3_bucket_server_side_encryption_configuration.primary[role].rule).apply_server_side_encryption_by_default).kms_master_key_id == key
       ]) &&
       alltrue([
-        for role, key in { history = aws_kms_replica_key.domain.arn, keys = aws_kms_replica_key.domain.arn } :
+        for role, key in { history = aws_kms_replica_key.domain.arn, keys = aws_kms_replica_key.domain.arn, log_keys = aws_kms_replica_key.log.arn } :
         one(one(aws_s3_bucket_server_side_encryption_configuration.replica[role].rule).apply_server_side_encryption_by_default).kms_master_key_id == key
       ])
     )
-    error_message = "Every storage bucket encrypts by default under the domain key of its own region."
+    error_message = "Every storage bucket encrypts by default under the domain key of its own region, and the log's key buckets under the log's key."
   }
 }
 
@@ -1156,7 +1229,7 @@ run "the_cell_forbids_s3_replication_on_every_storage_bucket" {
   command = apply
   assert {
     condition = (
-      keys(data.aws_iam_policy_document.bucket) == ["primary_data", "primary_keys", "replica_history", "replica_keys"] &&
+      keys(data.aws_iam_policy_document.bucket) == ["primary_data", "primary_keys", "primary_log_keys", "replica_history", "replica_keys", "replica_log_keys"] &&
       alltrue([for name, document in data.aws_iam_policy_document.bucket : contains(
         flatten([for statement in document.statement : statement.actions if statement.sid == "DenyReplication" && statement.effect == "Deny"]),
         "s3:PutReplicationConfiguration",
@@ -1166,14 +1239,14 @@ run "the_cell_forbids_s3_replication_on_every_storage_bucket" {
   }
   assert {
     condition = (
-      keys(aws_s3_bucket_policy.replica) == ["history", "keys"] &&
+      keys(aws_s3_bucket_policy.replica) == ["history", "keys", "log_keys"] &&
       aws_s3_bucket.replica_keys.bucket == "rtdb-test-keys-123456789012-eu-west-1"
     )
     error_message = "The recovery region holds the replica key and history buckets."
   }
   assert {
-    condition     = aws_kms_replica_key.domain.primary_key_arn == aws_kms_key.domain.arn
-    error_message = "The only multi-Region key the cell replicates is RTDB's own domain key: no caller's KMS root is replicated."
+    condition     = aws_kms_replica_key.domain.primary_key_arn == aws_kms_key.domain.arn && aws_kms_replica_key.log.primary_key_arn == aws_kms_key.log.arn
+    error_message = "The multi-Region keys the cell replicates are its own domain key and the log's key: no caller's KMS root is replicated."
   }
 }
 
@@ -1231,6 +1304,16 @@ run "only_rtdb_servers_write_the_key_buckets" {
       ]) == 1
     ])
     error_message = "Both key buckets refuse a put from every principal but this cell's nodes, workers and control process."
+  }
+  assert {
+    condition = alltrue([
+      for policy in [aws_s3_bucket_policy.primary["log_keys"].policy, aws_s3_bucket_policy.replica["log_keys"].policy] :
+      toset([for statement in jsondecode(policy).Statement : statement.Sid if startswith(statement.Sid, "DenyKey") || startswith(statement.Sid, "DenyUnconditional")]) ==
+      toset(["DenyKeyObjectRemoval", "DenyKeyLifecycleRules", "DenyUnconditionalKeyPut", "DenyKeyPutOutsideWriterRoles"]) &&
+      one([for statement in jsondecode(policy).Statement : statement.Condition.ArnNotLike["aws:PrincipalArn"] if statement.Sid == "DenyKeyPutOutsideWriterRoles"]) ==
+      ["arn:aws:iam::123456789012:role/rtdb.cell-a.*.node"]
+    ])
+    error_message = "This cell's nodes alone write the log's key buckets."
   }
   assert {
     condition = alltrue([
@@ -1301,7 +1384,7 @@ run "only_rtdb_servers_write_the_key_buckets" {
   # The boundary restates no grant, and the role that applies the module can still change or remove the policy.
   assert {
     condition = alltrue(flatten([
-      for statement in concat(local.key_write_boundary.primary, local.key_write_boundary.replica) : [
+      for statement in flatten(values(local.key_write_boundary)) : [
         statement.Effect == "Deny",
         [for action in statement.Action : !strcontains(action, "Bucket") && action != "s3:*"],
       ]

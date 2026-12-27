@@ -27,10 +27,11 @@ locals {
   }
   inline_policy_bytes = { for role, policies in local.inline_policies : role => sum(concat([0], [for policy in policies : length(policy)])) }
   registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", {
-    registers  = var.cell.registers_arn
-    cell       = local.cell
-    domain     = var.cell.domain
-    pool       = var.pool
+    registers     = var.cell.registers_arn
+    log_registers = var.cell.log_registers_arn
+    cell          = local.cell
+    domain        = var.cell.domain
+    pool          = var.pool
   }))
   # The task role identifies a pool shared by its replicas. Member records are keyed by certificate identity.
   task_trust = jsonencode({

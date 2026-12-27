@@ -6,9 +6,10 @@
 //! - `verification/storage_rights.py` reads this file and the Terraform text. An act without a grant is an error, because it
 //!   fails for ever. A grant without an act is an error too, because it is more right than the process needs. A difference
 //!   that stays has its reason in that script.
-//! - The registers bucket is here for a keeper only. For every other role [`crate::iam`] is its table, and the policies are
+//! - The registers buckets, RTDB's and Logkeeper's, are here for a keeper only. For every other role [`crate::iam`] is its table, and the policies are
 //!   rendered from it.
-//! - S3 uses the domain key for every object that it writes or reads in these buckets. The script derives those two rights.
+//! - S3 uses the KMS key of a bucket for every object that it writes or reads there: the log's key in the log's key buckets,
+//!   and the domain key in every other. The script derives those two rights.
 //!
 //! - What `logkeeper-server` itself sends is Logkeeper's to say, in its `server/src/storage_rights.rs`. [`LOGKEEPER_KEEPER`]
 //!   repeats those rows and nothing else does. The script compares the two at the revision that `keeper-fleet/UPSTREAM` pins.
@@ -43,17 +44,19 @@ pub enum Role {
 pub enum Place {
     /// The data bucket and the objects of the storage domain.
     Data,
-    /// The two key buckets themselves.
+    /// The two buckets of RTDB's key home themselves.
     KeyBuckets,
+    /// The two buckets of the log's key home themselves.
+    LogKeyBuckets,
     /// `lineage/<lineage>`.
     LineageKeys,
     /// `lineage/<lineage>/custody/<origin>/<group>`.
     CustodyKeys,
     /// `keyrings/<lineage>/<keyring>`.
     Keyrings,
-    /// `db/<database>/seg/<segment>`.
+    /// `db/<database>/seg/<segment>` in the log's key home.
     SegmentKeys,
-    /// `kek/<pool>` and its generations.
+    /// `kek/<pool>` and its generations in the log's key home.
     PoolKeks,
     /// `lineage-kek/<cell>/<pool>`.
     LineageKeks,
@@ -67,6 +70,8 @@ pub enum Place {
     SessionStateKeys,
     /// The KMS key of the storage domain, in both regions.
     DomainKey,
+    /// The KMS key of the log's key home, in both regions.
+    LogKey,
     /// The recovery history bucket, in the recovery region.
     History,
     /// The serving region's recovery bucket.
@@ -87,11 +92,11 @@ pub enum Place {
     SourceWitnessCell,
     /// The restore exposures of the source cell in its witness.
     SourceWitnessExposures,
-    /// `hint/<cell>/...` in the registers bucket: a keeper's own hints, its zone's directory and the cell's admission.
+    /// `hint/<cell>/...` in Logkeeper's registers bucket: a keeper's own hints, its zone's directory and the cell's admission.
     KeeperHints,
-    /// `dir/<cell>/<domain>/<pool>/...` in the registers bucket.
+    /// `dir/<cell>/<domain>/<pool>/...` in Logkeeper's registers bucket.
     KeeperDirectories,
-    /// The names of the cell's pools in the registers bucket, which `keeper.sh` lists.
+    /// The names of the cell's pools in RTDB's registers bucket, which `keeper.sh` lists.
     PoolNames,
     /// The domain binding of a pool, which `keeper.sh` looks for and reads.
     PoolBindings,
@@ -103,7 +108,7 @@ const READ_STORE: &[Act] = &[Act::GetObject, Act::HeadObject, Act::ListObjects];
 const WRITE_STORE: &[Act] = &[Act::CreateObject, Act::ReplaceObject, Act::CreateMultipartUpload, Act::UploadPart, Act::CompleteMultipartUpload, Act::AbortMultipartUpload, Act::ListParts];
 /// `BlobRetirement::erase` lists every version of the name and deletes each. A register is deleted by its tag.
 const ERASE_STORE: &[Act] = &[Act::ListObjectVersions, Act::DeleteObjectVersion, Act::DeleteObjectTagged, Act::GetObjectRetention];
-/// What `BucketKeyService::open` asks of both key buckets.
+/// What `BucketKeyService::open` asks of both key buckets, and a process of the buckets of the log's key home.
 const OPEN_KEYS: &[Act] = &[Act::HeadBucket, Act::GetBucketVersioning, Act::GetBucketReplication, Act::GetObjectLockConfiguration];
 /// What the key home alone asks of both key buckets.
 const OPEN_HOME: &[Act] = &[Act::GetBucketVersioning];
@@ -132,6 +137,8 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Node, Place::Data, ERASE_STORE),
     (Role::Node, Place::KeyBuckets, OPEN_KEYS),
     (Role::Node, Place::KeyBuckets, LIST),
+    (Role::Node, Place::LogKeyBuckets, OPEN_KEYS),
+    (Role::Node, Place::LogKeyBuckets, LIST),
     (Role::Node, Place::LineageKeys, REPLACE),
     (Role::Node, Place::CustodyKeys, REPLACE),
     (Role::Node, Place::Keyrings, REPLACE),
@@ -144,6 +151,7 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Node, Place::SessionStateKeys, CREATE),
     (Role::Node, Place::DomainKey, DESCRIBE),
     (Role::Node, Place::DomainKey, WRAP),
+    (Role::Node, Place::LogKey, WRAP),
     (Role::Node, Place::History, OPEN_HISTORY),
     (Role::Node, Place::History, LIST),
     (Role::Node, Place::History, REPLACE),
@@ -165,6 +173,8 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Follower, Place::Data, READ_STORE),
     (Role::Follower, Place::KeyBuckets, OPEN_KEYS),
     (Role::Follower, Place::KeyBuckets, LIST),
+    (Role::Follower, Place::LogKeyBuckets, OPEN_KEYS),
+    (Role::Follower, Place::LogKeyBuckets, LIST),
     (Role::Follower, Place::LineageKeys, READ),
     (Role::Follower, Place::CustodyKeys, READ),
     (Role::Follower, Place::Keyrings, READ),
@@ -176,6 +186,7 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Follower, Place::SessionStateKeys, READ),
     (Role::Follower, Place::DomainKey, DESCRIBE),
     (Role::Follower, Place::DomainKey, UNWRAP),
+    (Role::Follower, Place::LogKey, UNWRAP),
     (Role::Control, Place::KeyBuckets, OPEN_HOME),
     (Role::Control, Place::KeyBuckets, LIST),
     (Role::Control, Place::DueSigningKeys, CREATE),

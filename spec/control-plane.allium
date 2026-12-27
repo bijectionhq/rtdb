@@ -4001,7 +4001,7 @@ rule RouteAndNameRegistersCreateOnlyForNodes {
 
 rule CellRootGrantsNameNoPool {
     -- A cell deploys as one cell root and one root per pool; the cell root takes no pool and lists none.
-    -- Every statement the cell root renders (its registers bucket policy, the control and ingress roles, the control role's due signing keys) reaches pools only through the wildcard pool scope of the cell's own registers bucket, and recognises a pool's node role only by the pattern `rtdb.<cell>.*.node`, so its size is independent of the pool count.
+    -- Every statement the cell root renders (the policies of its two registers buckets, the control and ingress roles, the control role's due signing keys) reaches pools only through the wildcard pool scope of the cell's own registers buckets, and recognises a pool's node role only by the pattern `rtdb.<cell>.*.node`, so its size is independent of the pool count.
     -- A pool root's statements write only its own pool's pool-scoped registers.
     when: CellRootRendered(cell, statements)
     requires: (for s in statements: not s.names_pool)

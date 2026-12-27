@@ -9,7 +9,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::error::Result;
 
-use crate::SecondKeyBucket;
+use crate::{NodeKeyHome, SecondKeyBucket};
 
 const SECONDARY_REPAIR_STUCK_TOTAL: &str = "keyhome_secondary_repair_stuck_total";
 /// `monitoring/rtdb-alerts.yml` names both series.
@@ -21,33 +21,34 @@ fn counter_series(counter: step::Counter) -> Vec<crate::metrics::ObservedSeries>
     step::single_row(crate::metrics::ObservedSeries { name, tags: Default::default() })
 }
 
-pub(crate) fn register_key_home(
-    metrics: &crate::metrics::Registry, home: Arc<keyhome::KeyHome>,
-) -> Result<crate::metrics::MetricRegistration> {
-    metrics.register_observed_counters(
+/// Exports what this process sees of the second bucket of each of its key homes. One series counts for all of them: any
+/// second bucket that does not answer stops a writer at its next new key, so the longest silence is the one that matters.
+pub(crate) fn register_key_homes(
+    metrics: &crate::metrics::Registry, homes: &[NodeKeyHome],
+) -> Result<Vec<crate::metrics::MetricRegistration>> {
+    if homes.is_empty() { return Ok(Vec::new()); }
+    let stuck = homes.iter().map(|home| Arc::clone(&home.home)).collect::<Vec<_>>();
+    let seconds: Arc<[Arc<SecondKeyBucket>]> = homes.iter().map(|home| Arc::clone(&home.second)).collect();
+    let counted = Arc::clone(&seconds);
+    let repairs = metrics.register_observed_counters(
         counter_series(step::repair_counter()),
-        Arc::new(move || step::sample(home.stuck_secondary_repairs()).into()),
-        crate::metrics::MetricScope::Process,
-    )
-}
-
-/// Exports how many requests the second bucket of the key home failed, and how long it has given this process no answer.
-pub(crate) fn register_second_key_bucket(
-    metrics: &crate::metrics::Registry, second: &Arc<SecondKeyBucket>,
-) -> Result<[crate::metrics::MetricRegistration; 2]> {
-    let counted = Arc::clone(second);
-    let failures = metrics.register_observed_counters(
-        counter_series(step::failure_counter()),
-        Arc::new(move || step::sample(counted.reading().failures).into()),
+        Arc::new(move || step::sample(total(stuck.iter().map(|home| home.stuck_secondary_repairs()))).into()),
         crate::metrics::MetricScope::Process,
     )?;
-    let silence = SecondBucketSilence { second: Arc::clone(second), memory: Arc::clone(metrics.memory()) };
+    let failures = metrics.register_observed_counters(
+        counter_series(step::failure_counter()),
+        Arc::new(move || step::sample(total(counted.iter().map(|second| second.reading().failures))).into()),
+        crate::metrics::MetricScope::Process,
+    )?;
+    let silence = SecondBucketSilence { seconds, memory: Arc::clone(metrics.memory()) };
     let provider = metrics.register_provider(Arc::new(silence), crate::metrics::MetricScope::Process)?;
-    Ok(step::registrations(failures, provider))
+    Ok(std::iter::once(repairs).chain(step::registrations(failures, provider)).collect())
 }
 
+fn total(counts: impl Iterator<Item = u64>) -> u64 { counts.fold(0, u64::saturating_add) }
+
 struct SecondBucketSilence {
-    second: Arc<SecondKeyBucket>,
+    seconds: Arc<[Arc<SecondKeyBucket>]>,
     memory: Arc<MemoryBudget>,
 }
 
@@ -59,7 +60,7 @@ impl CatalogMetrics for SecondBucketSilence {
         );
         Ok(CatalogRows::new(step::single_row(CatalogMetric::Gauge {
             name: name.into(), tags: BTreeMap::new(), unit: None,
-            value: self.second.reading().silent.as_secs_f64(),
+            value: self.seconds.iter().map(|second| second.reading().silent).max().unwrap_or_default().as_secs_f64(),
         }), reservation))
     }
 }
@@ -77,19 +78,25 @@ mod tests {
         let memory = MemoryBudget::new(1 << 22);
         let registry = crate::metrics::Registry::new("node-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
         det.block_on(async {
-            let home = keyhome::KeyHome::open("test",
-                Arc::new(keyhome::MemoryKeyBucket::new("primary")),
-                Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
-                keyhome::KeyRuntime::host(),
-            ).await.unwrap();
-            let _registration = register_key_home(&registry, Arc::new(home)).unwrap();
-            let second = Arc::new(SecondKeyBucket::new(
-                Arc::new(keyhome::MemoryKeyBucket::new("secondary")), Arc::clone(det.effects().monotonic()),
-            ));
-            let _registrations = register_second_key_bucket(&registry, &second).unwrap();
+            let mut homes = Vec::new();
+            for name in ["rtdb", "log"] {
+                let home = keyhome::KeyHome::open(name,
+                    Arc::new(keyhome::MemoryKeyBucket::new("primary")),
+                    Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+                    keyhome::KeyRuntime::host(),
+                ).await.unwrap();
+                homes.push(NodeKeyHome {
+                    home: Arc::new(home),
+                    second: Arc::new(SecondKeyBucket::new(
+                        Arc::new(keyhome::MemoryKeyBucket::new("secondary")), Arc::clone(det.effects().monotonic()),
+                    )),
+                });
+            }
+            assert!(register_key_homes(&registry, &[]).unwrap().is_empty());
+            let _registrations = register_key_homes(&registry, &homes).unwrap();
             let rows = registry.metrics().unwrap();
             for name in [SECONDARY_REPAIR_STUCK_TOTAL, SECONDARY_FAILURES_TOTAL, SECONDARY_SILENT_SECONDS] {
-                assert!(rows.rows().iter().any(|metric| metric.name() == name), "{name}");
+                assert_eq!(rows.rows().iter().filter(|metric| metric.name() == name).count(), 1, "{name}");
             }
         });
     }

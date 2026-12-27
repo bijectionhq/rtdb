@@ -41,7 +41,7 @@ locals {
   }
 
   # The cell's deployment, the same for every process of every pool: its trust anchors and identity, the registers
-  # bucket, the keepers' zones and `q`, the storage domain's media, its recovery shipping and designated recovery pool
+  # bucket, Logkeeper's own registers bucket and key home, the keepers' zones and `q`, the storage domain's media, its recovery shipping and designated recovery pool
   # and a partner Cell's source (recovery_node.tf), and the nodes' CloudWatch destination.
   # A node presents its own identity to clients: its certificate names `<pool>.<ingress hostname>` (identity.tf).
   deployment = <<-YAML
@@ -51,6 +51,13 @@ locals {
         %{if length(var.retired_ca_pem) > 0}retiredTrust: ${jsonencode([for ca in var.retired_ca_pem : { caPem = ca.pem, retiredAt = local.retirement_times[tostring(ca.retired_at_ms)] }])}
         %{endif}identity: {issued: {url: ${jsonencode(local.identity_url)}, caCertificate: ${jsonencode(var.issuer_https_ca_pem)}}}
         registers: {bucket: ${aws_s3_bucket.registers.bucket}}
+        log:
+          registers: {bucket: ${aws_s3_bucket.log_registers.bucket}}
+          keys:
+            primaryBucket: ${aws_s3_bucket.primary_log_keys.bucket}
+            replicaBucket: ${aws_s3_bucket.replica_log_keys.bucket}
+            kmsKeyArn: ${aws_kms_key.log.arn}
+            replicaKmsKeyArn: ${aws_kms_replica_key.log.arn}
         keepers:
           zones: [${join(", ", local.keeper_zones)}]
           quietMs: ${var.keepers.q_ms}
@@ -110,8 +117,11 @@ locals {
     local.s3_replica,
     "${aws_s3_bucket.data.bucket}.${local.s3_primary}",
     "${aws_s3_bucket.registers.bucket}.${local.s3_primary}",
+    "${aws_s3_bucket.log_registers.bucket}.${local.s3_primary}",
     "${aws_s3_bucket.primary_keys.bucket}.${local.s3_primary}",
     "${aws_s3_bucket.replica_keys.bucket}.${local.s3_replica}",
+    "${aws_s3_bucket.primary_log_keys.bucket}.${local.s3_primary}",
+    "${aws_s3_bucket.replica_log_keys.bucket}.${local.s3_replica}",
     "${aws_s3_bucket.recovery_history.bucket}.${local.s3_replica}",
     "kms.${local.region}.${local.aws_suffix}",
     "kms.${var.recovery_region}.${local.aws_suffix}",

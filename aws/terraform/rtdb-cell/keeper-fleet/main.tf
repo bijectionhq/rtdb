@@ -176,6 +176,7 @@ locals {
     pool                 = local.keeper_pool
     registers_bucket     = var.registers_bucket_name
     storage_domain       = var.storage_domain
+    pool_bindings_bucket = var.pool_bindings.bucket
     pool_register_prefix = var.pool_bindings.prefix
     pool_binding_suffix  = var.pool_bindings.suffix
     log_group            = aws_cloudwatch_log_group.keeper.name

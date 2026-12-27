@@ -307,13 +307,13 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
 /// Destructures exhaustively over every role variant, with no `..`, so a new role or handle stops this compiling until
 /// it is decorated or passed through deliberately. Passed through: the effects (the scheduler's own), the identity,
 /// trust and certification (obtained before decoration), the keeper verifier and observers
-/// (no port calls), and the pool KEKs, due keys, keyrings, session-state keys, control head census and provider retirement handle
+/// (no port calls), and the pool KEKs, the log's key home, due keys, keyrings, session-state keys, control head census and provider retirement handle
 /// (no decorator yet).
 pub fn decorate(providers: Providers, consultation: &Consultation, process: ProcessIdentity) -> Providers {
     match providers {
         Providers::Node(NodeProviders {
             effects, cloudwatch, identity, certification, registers, heads, log, keeper_verifier, segment_keys, pool_keks,
-            domain, region_recovery, network,
+            log_key_home, domain, region_recovery, network,
         }) => {
             let KeeperBoundary::Standard { port, placement } = log else {
                 panic!("expected an in-process keeper port");
@@ -333,6 +333,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                     placement,
                 ),
                 keeper_verifier,
+                log_key_home,
                 pool_keks,
                 domain: DomainMedia { storage, due_keys, session_state },
                 region_recovery,
@@ -353,8 +354,8 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             })
         }
         Providers::Follower(FollowerProviders {
-            effects, cloudwatch, identity, certification, registers, heads, log, keeper_verifier, segment_keys, storage,
-            due_keys, session_state, network,
+            effects, cloudwatch, identity, certification, registers, heads, log, keeper_verifier, segment_keys, log_key_home,
+            storage, due_keys, session_state, network,
         }) => {
             let KeeperBoundary::Standard { port, placement } = log else {
                 panic!("expected an in-process keeper port");
@@ -373,6 +374,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                     placement,
                 ),
                 keeper_verifier,
+                log_key_home,
                 storage,
                 due_keys,
                 session_state,

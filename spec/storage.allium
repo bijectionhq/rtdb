@@ -656,16 +656,19 @@ value KeyGeneration {
 
 -- A hosted cell's storage domain has one home account and one serving region in a residency regime.
 -- The home account owns the registers, data bucket, key buckets and domain KMS key including its recovery replica.
+-- Logkeeper's heads, hints and pool directories lie in a registers bucket of their own, and segment keys and their pool KEKs in a key home of their own under its own multi-Region KMS key.
+-- A keeper writes hints and directories in Logkeeper's registers bucket, reads segment key objects in the log's key home, and in RTDB's registers bucket reads the pools' domain bindings alone.
+-- Workers and Control hold no grant on the log's key home or its KMS key.
 -- Each member account uses the home domain under the same conditional-write and process-role restrictions.
 -- Direct member access is scoped by the exact cell OU account set and the owning account's pool namespace.
 -- The home issuer reads the account admission register in the physical register space and cannot write it.
 -- The home issuer holds point-read grants only, with no list grant, so a denied read is a definite storage denial and never confirmed absent.
 -- Only the home Control role can conditionally write a member account record, and closure records cannot be deleted.
--- Only home administers the domain KMS key.
--- Nodes read, create if absent and replace if the tag matches under head/<cell-domain>/* and head-annex/<cell-domain>/*.
--- The registers bucket refuses every principal a put that carries neither If-None-Match nor If-Match under registers/rtdb/*, head/*, head-annex/* and dir/<cell>/*.
+-- Only home administers the domain KMS key and the log's KMS key.
+-- Nodes read, create if absent and replace if the tag matches under head/<cell-domain>/* and head-annex/<cell-domain>/* in Logkeeper's registers bucket.
+-- The registers bucket refuses every principal a put that carries neither If-None-Match nor If-Match under registers/rtdb/*, and Logkeeper's registers bucket refuses it for every object.
 -- Member bucket grants bind the caller's role and pool tag to the owning account and cover the single storage domain of the cell.
--- The fence-recovery grants for the cell Control role list at the physical Logkeeper census prefix `head/` and read objects under it.
+-- The fence-recovery grants for the cell Control role list at the census prefix `head/` of Logkeeper's registers bucket and read objects under it.
 -- A typed register family's grant class determines its cell, pool or domain scope.
 -- Managed AWS object resources and typed listing conditions project the same register namespace used by the mounted storage port.
 -- The managed register mount has an empty storage root, so typed register paths begin with `registers/rtdb/`.

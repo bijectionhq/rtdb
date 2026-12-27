@@ -201,6 +201,9 @@ mod tests {
             other(|named| named.media.objects = "empty".into()),
             other(|named| named.media.primary_keys = "empty".into()),
             other(|named| named.media.replica_keys = "empty".into()),
+            other(|named| named.media.log_registers = "empty".into()),
+            other(|named| named.media.log_primary_keys = "empty".into()),
+            other(|named| named.media.log_replica_keys = "empty".into()),
         ] {
             assert_eq!(records.confirm_pool_domain(&pool, &named).await.unwrap_err().code, crate::errors::POOL_DOMAIN, "{named}");
             assert_eq!(records.bind_pool_domain(&pool, &named).await.unwrap_err().code, crate::errors::POOL_DOMAIN, "{named}");

@@ -17,9 +17,10 @@ use rtdb_store::register::{Register, RegisterStore};
 use rtdb_domain::names::{AvailabilityZoneId, NodeId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use super::{RegistersBucket, register_spaces};
+use super::{RegistersBucket, controls, log_objects};
 
 const BUCKET: &str = "cell.registers";
+const LOG: &str = "cell.log";
 const REGION: &str = "eu-north-1";
 const ORIGIN: &str = "https://s3.example.test";
 const LIST: &str = "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
@@ -36,15 +37,15 @@ struct SignedRequest {
 }
 
 impl SignedRequest {
-    fn assert_object(&self, method: &str, key: &str) {
+    fn assert_object(&self, method: &str, bucket: &str, key: &str) {
         assert_eq!(self.method, method);
-        assert_eq!(self.target.split('?').next().unwrap(), format!("/{BUCKET}/{key}"));
+        assert_eq!(self.target.split('?').next().unwrap(), format!("/{bucket}/{key}"));
     }
 
-    fn assert_list(&self, prefix: &str) {
+    fn assert_list(&self, bucket: &str, prefix: &str) {
         assert_eq!(self.method, "GET");
         let (path, query) = self.target.split_once('?').unwrap();
-        assert_eq!(path.trim_end_matches('/'), format!("/{BUCKET}"));
+        assert_eq!(path.trim_end_matches('/'), format!("/{bucket}"));
         assert!(query.split('&').any(|pair| pair == "list-type=2"), "{query}");
         let received = query.split('&').find_map(|pair| pair.strip_prefix("prefix=")).unwrap();
         assert_eq!(received.replace("%2F", "/").replace("%2f", "/"), prefix);
@@ -66,7 +67,7 @@ fn fixture_db() -> DbRef {
 }
 
 #[tokio::test]
-async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces() {
+async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
     let db = fixture_db();
     let head = head_key(&db);
     let annex = control_record_key(&db, [0; 32]);
@@ -83,9 +84,10 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
         delta_append, advance_swap, missing_bucket, unavailable_directory,
     ] = <[SignedRequest; 19]>::try_from(requests).ok().unwrap();
     let register_key = format!("registers/{}", enrollment.as_str());
-    register_read.assert_object("GET", &register_key);
+    register_read.assert_object("GET", BUCKET, &register_key);
     let facts = crate::iam::Facts {
         registers: format!("arn:aws:s3:::{BUCKET}"),
+        log_registers: format!("arn:aws:s3:::{LOG}"),
         cell: "c1".to_owned().try_into().unwrap(),
         pool: None,
         domain: "d1".to_owned().try_into().unwrap(),
@@ -96,38 +98,38 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     let control = policy["control"].as_array().unwrap();
     for (sid, key) in [
         ("ControlCellCreateRead", format!("{}/registers/rtdb/cell/c1/cell-create/*", facts.registers)),
-        ("ControlFenceRecoveryHeads", format!("{}/head/*", facts.registers)),
-        ("ControlTerminalHeadAnnex", format!("{}/head-annex/*", facts.registers)),
+        ("ControlFenceRecoveryHeads", format!("{}/head/*", facts.log_registers)),
+        ("ControlTerminalHeadAnnex", format!("{}/head-annex/*", facts.log_registers)),
     ] {
         let statement = control.iter().find(|statement| statement["Sid"] == sid).unwrap();
         assert_eq!(statement["Resource"], serde_json::json!([key]));
     }
-    list_family.assert_list(&format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/"));
-    list_namespace.assert_list(&format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/ns/"));
-    head_create.assert_object("PUT", &head);
+    list_family.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/"));
+    list_namespace.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/ns/"));
+    head_create.assert_object("PUT", LOG, &head);
     assert_eq!(head_create.headers["if-none-match"], "*");
     assert!(!head_create.headers.contains_key("if-match"));
-    stale_swap.assert_object("PUT", &head);
+    stale_swap.assert_object("PUT", LOG, &head);
     assert_eq!(stale_swap.headers["if-match"], "\"stale\"");
     assert!(!stale_swap.headers.contains_key("if-none-match"));
-    annex_read.assert_object("GET", &annex);
-    hint_read.assert_object("GET", &hint);
-    census.assert_list(HEAD_ROOT);
-    hint_write.assert_object("PUT", &hint);
+    annex_read.assert_object("GET", LOG, &annex);
+    hint_read.assert_object("GET", LOG, &hint);
+    census.assert_list(LOG, HEAD_ROOT);
+    hint_write.assert_object("PUT", LOG, &hint);
     assert_eq!(hint_write.headers["if-none-match"], "*");
     let scope = Scope { cell: db.cell.clone(), pool: db.pool.clone() };
     let directory = directory_head_key(&scope);
-    advance_provision.assert_object("PUT", &directory);
-    advance_read.assert_object("GET", &directory);
-    advance_create_check.assert_object("GET", &directory);
+    advance_provision.assert_object("PUT", LOG, &directory);
+    advance_read.assert_object("GET", LOG, &directory);
+    advance_create_check.assert_object("GET", LOG, &directory);
     assert_eq!(advance_create_check.headers["if-none-match"], "\"empty\"");
-    delta_create.assert_object("PUT", &directory_delta_key(&scope, 1));
-    advance_create.assert_object("PUT", &directory);
+    delta_create.assert_object("PUT", LOG, &directory_delta_key(&scope, 1));
+    advance_create.assert_object("PUT", LOG, &directory);
     assert_eq!(advance_create.headers["if-match"], "\"empty\"");
-    advance_swap_check.assert_object("GET", &directory);
+    advance_swap_check.assert_object("GET", LOG, &directory);
     assert_eq!(advance_swap_check.headers["if-none-match"], "\"view-1\"");
-    delta_append.assert_object("PUT", &directory_delta_key(&scope, 2));
-    advance_swap.assert_object("PUT", &directory);
+    delta_append.assert_object("PUT", LOG, &directory_delta_key(&scope, 2));
+    advance_swap.assert_object("PUT", LOG, &directory);
     for create in [&advance_provision, &delta_create, &delta_append] {
         assert_eq!(create.headers["if-none-match"], "*");
         assert!(!create.headers.contains_key("if-match"));
@@ -135,8 +137,8 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     assert_eq!(advance_swap.headers["if-match"], "\"view-1\"");
     assert!(!advance_swap.headers.contains_key("if-none-match"));
     let other = Scope { pool: PoolId::new(db.pool.domain.clone(), PoolName::new("p2").unwrap()), ..scope };
-    missing_bucket.assert_object("GET", &directory_head_key(&other));
-    unavailable_directory.assert_object("GET", &directory_head_key(&other));
+    missing_bucket.assert_object("GET", LOG, &directory_head_key(&other));
+    unavailable_directory.assert_object("GET", LOG, &directory_head_key(&other));
     assert!(head.starts_with("head/d1/"));
     assert!(annex.starts_with("head-annex/d1/"));
     assert!(hint.starts_with("hint/c1/"));
@@ -178,7 +180,7 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<S
         .endpoint_url(ORIGIN)
         .http_client(http.clone())
         .build();
-    let location = RegistersBucket { bucket: BUCKET.into() };
+    let [location, log] = [BUCKET, LOG].map(|bucket| RegistersBucket { bucket: bucket.into() });
 
     let scope = Scope { cell: db.cell.clone(), pool: db.pool.clone() };
     let fixture = logkeeper::MemoryRegisters::new();
@@ -240,7 +242,8 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<S
         requests.into_iter().skip(3).collect()
     };
     let exercise = async {
-        let (registers, media) = register_spaces(&location, &effects, &aws_scope, &sdk).await.unwrap();
+        let registers = controls(&location, &effects, &aws_scope, sdk.endpoint_url()).await.unwrap();
+        let media = log_objects(&log, &sdk);
         assert!(registers.namespace().as_str().contains(&format!("{REGION}:{BUCKET}")));
         let key = ObjectKey::new(enrollment).unwrap();
         assert_eq!(registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap().0, "register");

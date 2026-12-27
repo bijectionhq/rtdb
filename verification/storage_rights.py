@@ -40,11 +40,11 @@ OUTSIDE = {
 # Logkeeper's client sends its own requests, so `acts.rs` does not see them. Each place that makes such a client or asks a bucket's
 # versioning through one is here, with the rows of the table that hold what it sends. A new one is an error until it is here.
 WRAPPED = {
-    ("rust/crates/deploy/src/providers/key_home.rs", "S3Objects::new"): (2, "History and the key buckets"),
+    ("rust/crates/deploy/src/providers/key_home.rs", "S3Objects::new"): (2, "History and the buckets of both key homes"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", "S3Objects::new"): (1, "the key buckets, for BucketKeyService"),
     ("rust/crates/deploy/src/providers/recovery.rs", "S3Objects::new"): (2, "SourceHistory, ServingRecovery and History"),
-    ("rust/crates/deploy/src/providers/registers.rs", "S3Objects::new"): (1, "the registers bucket, whose table is iam.rs"),
-    ("rust/crates/deploy/src/providers/head_look.rs", "S3Objects::new"): (1, "the registers bucket, whose table is iam.rs"),
+    ("rust/crates/deploy/src/providers/registers.rs", "S3Objects::new"): (1, "RTDB's and Logkeeper's registers buckets, whose table is iam.rs"),
+    ("rust/crates/deploy/src/providers/head_look.rs", "S3Objects::new"): (1, "Logkeeper's registers bucket, whose table is iam.rs"),
     ("rust/crates/deploy/src/providers/key_home.rs", ".versioning"): (1, "OPEN_HOME"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", ".versioning"): (1, "OPEN_KEYS"),
     ("rust/crates/host/src/second_key_bucket.rs", ".versioning"): (2, "OPEN_KEYS, for a node's second key bucket"),
@@ -196,7 +196,7 @@ class Cell:
         local = self.module.local
         self.contract = {
             "account": account, "home_account": account, "cell": variables["cell"], "name": variables["name"], "region": region, "domain": "main",
-            "registers_arn": local("registers_arn"), "node_roles": local("node_pattern"), "key_homes": local("key_homes"),
+            "registers_arn": local("registers_arn"), "log_registers_arn": local("log_registers_arn"), "node_roles": local("node_pattern"), "key_homes": local("key_homes"),
             "recovery_pool": local("recovery_pool"), "node_configuration_secret": None, "metrics": None,
             "deployment": "metrics", "grants": {
                 **{role: json.dumps(local("grants")[role]) for role in ("node", "node_keys", "worker", "follower", "node_disposal")},
@@ -324,9 +324,9 @@ def world(root):
 
     storage = lambda name: of("resource", "aws_s3_bucket", name).get("bucket")
     fleet = Module(root / "aws/terraform/rtdb-cell/keeper-fleet", {
-        **names, "registers_bucket_name": storage("registers"), "storage_domain": "main", "image_repository_name": "keeper", "metrics": None,
+        **names, "registers_bucket_name": storage("log_registers"), "storage_domain": "main", "image_repository_name": "keeper", "metrics": None,
         "issuer": {"function_arn": f"arn:aws:lambda:{SERVING}:{HOME}:function:issuer"},
-        "key_buckets": {"primary": storage("primary_keys"), "secondary": storage("replica_keys"), "secondary_region": RECOVERY},
+        "key_buckets": {"primary": storage("primary_log_keys"), "secondary": storage("replica_log_keys"), "secondary_region": RECOVERY},
     }, computed(HOME, SERVING, RECOVERY))
     cell, keepers = role_policies(source.module), role_policies(fleet)
     # The cell adds its own policy to the fleet's role.
@@ -367,27 +367,30 @@ def places(source, pool):
     of = lambda kind, name: source.module.instances("resource", kind, name)
     data, keys, replica, history = (of("aws_s3_bucket", name).get("bucket") for name in ("data", "primary_keys", "replica_keys", "recovery_history"))
     serving = of("aws_s3_bucket", "recovery_serving")[0].get("bucket")
-    registers = of("aws_s3_bucket", "registers").get("bucket")
-    domain_keys = source.module.local("domain_keys")
+    log_primary, log_replica = (of("aws_s3_bucket", name).get("bucket") for name in ("primary_log_keys", "replica_log_keys"))
+    registers, log_registers = (of("aws_s3_bucket", name).get("bucket") for name in ("registers", "log_registers"))
+    domain_keys, log_keys = source.module.local("domain_keys"), source.module.local("log_keys")
     tables = source.module.local("witness_tables")
     home = lambda path: [(bucket, f"keys/main/{path}") for bucket in (keys, replica)]
+    log_home = lambda path: [(bucket, f"keys/main/{path}") for bucket in (log_primary, log_replica)]
     lost = lambda path: [(replica, f"keys/main/{path}")]
     exposure = source.module.local("witness_exposure_keys").replace("*", "op/db")
     return {
-        "Data": [(data, "data/main/units/one")], "KeyBuckets": home("db/one/seg/"),
+        "Data": [(data, "data/main/units/one")], "KeyBuckets": home("lineage/"), "LogKeyBuckets": log_home("db/one/seg/"),
         "LineageKeys": home("lineage/" + "a" * 32), "CustodyKeys": home("lineage/" + "a" * 32 + "/custody/one/two"),
-        "Keyrings": home("keyrings/one/two"), "SegmentKeys": home("db/one/seg/two"), "PoolKeks": home(f"kek/{pool}/g1"),
+        "Keyrings": home("keyrings/one/two"), "SegmentKeys": log_home("db/one/seg/two"), "PoolKeks": log_home(f"kek/{pool}/g1"),
         "LineageKeks": home(f"lineage-kek/cell-a/{pool}"), "TokenKeys": home("b" * 64 + "/00000000000000000001"),
         "RecoveryKeys": home("recovery/" + "c" * 64 + "/00000000000000000001"),
         "DueSigningKeys": home(f"due-signing/v1/cell-a/{pool}/1"), "SessionStateKeys": home(f"session-state/v1/cell-a/{pool}/1"),
-        "DomainKey": [(arn, None) for arn in domain_keys], "History": [(history, "history/one")], "ServingRecovery": [(serving, "history/one")],
+        "DomainKey": [(arn, None) for arn in domain_keys], "LogKey": [(arn, None) for arn in log_keys],
+        "History": [(history, "history/one")], "ServingRecovery": [(serving, "history/one")],
         "Witness": [(table, key) for table in tables for key in (source.module.local("witness_cell_key"), exposure)],
         "SourceKeyBucket": lost(""), "SourceLineageKeys": lost("lineage/" + "a" * 32),
         "SourceRecoveryKeys": lost("recovery/" + "c" * 64 + "/00000000000000000001"), "SourceDomainKey": [(domain_keys[1], None)],
         "SourceHistory": [(history, "family/main/one")], "SourceWitnessCell": [(tables[1], source.module.local("witness_cell_key"))],
         "SourceWitnessExposures": [(tables[1], exposure)],
-        "KeeperHints": [(registers, f"hint/cell-a/{name}") for name in ("_admission", "_clocks/one", "_keepers/one", "zone/b/_members")],
-        "KeeperDirectories": [(registers, f"dir/cell-a/main/app/{name}") for name in ("head", "v/1")],
+        "KeeperHints": [(log_registers, f"hint/cell-a/{name}") for name in ("_admission", "_clocks/one", "_keepers/one", "zone/b/_members")],
+        "KeeperDirectories": [(log_registers, f"dir/cell-a/main/app/{name}") for name in ("head", "v/1")],
         "PoolNames": [(registers, "registers/rtdb/pool/")],
         "PoolBindings": [(registers, "registers/rtdb/pool/app/pool-create/rtdb-cell/pool-domain/domain")],
     }
@@ -400,7 +403,7 @@ OBJECT_ACTS = {
 
 
 def requests(role, act, right, target, principal, regions):
-    """The requests that AWS judges for one act: the act itself, and what S3 asks of the domain key for the caller."""
+    """The requests that AWS judges for one act: the act itself, and what S3 asks of the bucket's KMS key for the caller."""
     where, name = target
     context = dict(principal["context"])
     if right.startswith("s3:"):
@@ -416,7 +419,7 @@ def requests(role, act, right, target, principal, regions):
         # HEAD asks for no checksum, so S3 opens nothing for it.
         opens = {"s3:PutObject": ("kms:GenerateDataKey", "kms:Decrypt"), "s3:GetObject": () if act == "HeadObject" else ("kms:Decrypt",)}
         region, key = regions.get(where, (None, None))
-        # The registers bucket has no domain key.
+        # The registers buckets have no KMS key.
         for use in opens.get(right, ()) if key else ():
             yield {"action": use, "resource": key, "context": {
                 **principal["context"], "kms:ViaService": f"s3.{region}.amazonaws.com", "kms:EncryptionContext:aws:s3:arn": bucket_arn(where),
@@ -436,23 +439,26 @@ def right_faults(root, rights, rows):
     source, principals = world(root)
     of = lambda kind, name: source.module.instances("resource", kind, name)
     policies, regions = {}, {}
-    domain_keys = source.module.local("domain_keys")
+    domain_keys, log_keys = source.module.local("domain_keys"), source.module.local("log_keys")
     for kind, bucket_kind in (("primary", "primary_buckets"), ("replica", "replica_buckets")):
         for name, resource in of("aws_s3_bucket_policy", kind).items():
             bucket = source.module.local(bucket_kind)[name]["bucket"].get("bucket")
             policies[bucket_arn(bucket)] = json.loads(resource.get("policy"))["Statement"]
-            regions[bucket] = (SERVING, domain_keys[0]) if kind == "primary" else (RECOVERY, domain_keys[1])
+            keys = log_keys if name == "log_keys" else domain_keys
+            regions[bucket] = (SERVING, keys[0]) if kind == "primary" else (RECOVERY, keys[1])
     serving = of("aws_s3_bucket", "recovery_serving")[0].get("bucket")
     policies[bucket_arn(serving)] = json.loads(of("aws_s3_bucket_policy", "recovery_serving")[0].get("policy"))["Statement"]
     regions[serving] = (SERVING, domain_keys[0])
-    policies[of("aws_s3_bucket", "registers").get("arn")] = json.loads(of("aws_s3_bucket_policy", "registers").get("policy"))["Statement"]
-    for key, resource in zip(domain_keys, (of("aws_kms_key", "domain"), of("aws_kms_replica_key", "domain"))):
+    for name in ("registers", "log_registers"):
+        policies[of("aws_s3_bucket", name).get("arn")] = json.loads(of("aws_s3_bucket_policy", name).get("policy"))["Statement"]
+    for key, resource in zip([*domain_keys, *log_keys], [of(kind, name) for name in ("domain", "log") for kind in ("aws_kms_key", "aws_kms_replica_key")]):
         policies[key] = json.loads(resource.get("policy"))["Statement"]
     for table, policy in zip(source.module.local("witness_tables"), source.module.local("witness_policy")):
         policies[table] = json.loads(policy)["Statement"]
     registers = {statement["Sid"] for name in ("node", "worker", "follower", "member_node", "member_worker", "member_follower", "control")
                  for statement in source.module.local("registers_policy").get(name, [])}
-    registers |= {statement["Sid"] for statement in [*pool_registers(root), *policies[of("aws_s3_bucket", "registers").get("arn")]]}
+    registers |= {statement["Sid"] for statement in [
+        *pool_registers(root), *(one for name in ("registers", "log_registers") for one in policies[of("aws_s3_bucket", name).get("arn")])]}
 
     object_rights = {rights[act] for act in OBJECT_ACTS} | {"s3:GetObjectVersion"}
     faults = {}
@@ -476,7 +482,7 @@ def right_faults(root, rights, rows):
 
 @cache
 def pool_registers(root):
-    module = Module(root / "aws/terraform/rtdb-pool", {"cell": {"registers_arn": "arn:aws:s3:::reg", "domain": "main", "cell": "cell-a", "name": "x"}, "pool": "app"}, computed(HOME, SERVING, RECOVERY))
+    module = Module(root / "aws/terraform/rtdb-pool", {"cell": {"registers_arn": "arn:aws:s3:::reg", "log_registers_arn": "arn:aws:s3:::log-reg", "domain": "main", "cell": "cell-a", "name": "x"}, "pool": "app"}, computed(HOME, SERVING, RECOVERY))
     module.memo["cell"] = "cell-a"
     return [statement for statements in module.local("registers_policy").values() for statement in statements]
 
