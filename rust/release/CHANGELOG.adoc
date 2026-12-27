@@ -47,7 +47,7 @@ A writer flushes a database that takes no more writes about a minute after its o
 If a database does not open after the step back, start a node of the new build again: its records are whole.
 Let that node open the database and flush it, and then go back. Do not declare a loss and do not drop the database.
 
-A deployment outside Terraform applies the output of `rtdb iam-policy cell` and `rtdb iam-policy pool` of the new build before the first process of it starts, and then replaces the processes in the same order.
+A deployment outside Terraform applies the output of `rtdb iam-policy cell` and `rtdb iam-policy pool` of the new build, each for `registers` and for `key-home`, before the first process of it starts, and then replaces the processes in the same order.
 
 A process of an earlier build refuses these records with an error, and it deletes nothing because of them:
 

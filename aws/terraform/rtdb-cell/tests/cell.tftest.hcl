@@ -778,10 +778,10 @@ run "member_head_access_uses_the_cell_storage_domain" {
     condition = (
       length([for statement in local.grants.node_disposal : statement
         if contains(["SegmentKeyTombstone", "LineageTombstone", "GenerationTombstone"], statement.Sid) &&
-      statement.Action == "s3:PutObject" && try(statement.Condition == local.key_if_match, false)]) == 3 &&
+      statement.Action == ["s3:PutObject"] && try(statement.Condition == { Null = { "s3:if-match" = "false" } }, false)]) == 3 &&
       one([for statement in local.grants.node_disposal : statement.Effect if statement.Sid == "KeyHomesNeverDelete"]) == "Deny" &&
       toset(one([for statement in local.grants.node_disposal : statement.Resource if statement.Sid == "KeyHomesNeverDelete"])) ==
-      toset([for home in concat(local.key_homes, local.log_key_homes) : "${home}/*"])
+      toset([for bucket in concat(local.key_buckets, local.log_key_buckets) : "${bucket}/keys/main/*"])
     )
     error_message = "Node disposal can only retire key-home objects by conditional tombstone and cannot delete their paths."
   }

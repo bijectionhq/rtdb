@@ -1,0 +1,110 @@
+{
+  "control": [
+    {"Sid": "KeyBucketVersioning", "Effect": "Allow", "Action": ["s3:GetBucketVersioning"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "KeyBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "ReadDueSigningKeys", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/due-signing/v1/${cell}/*"])}},
+    {"Sid": "CreateDueSigningKeys", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/due-signing/v1/${cell}/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
+    {"Sid": "WrapDueSigningKeys", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}, "StringLike": {"kms:EncryptionContext:keyhome-context": "727464622f6b6579686f6d652f6475652d7369676e696e672f763100*"}}}
+  ],
+  "node_open": [
+    {"Sid": "KeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "KeyBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "DomainKeyDescribe", "Effect": "Allow", "Action": ["kms:DescribeKey"], "Resource": ${jsonencode(domain_keys)}},
+    {"Sid": "LogKeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"], "Resource": ${jsonencode(log_key_buckets)}},
+    {"Sid": "LogKeyBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode(log_key_buckets)}}
+  ],
+  "node": [
+    {"Sid": "DomainKeyUse", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:domain": ${jsonencode(domain)}}}},
+    {"Sid": "KeyHomeKeyUse", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}},
+    {"Sid": "LogKeyUse", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"], "Resource": ${jsonencode(log_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}},
+    {"Sid": "KeyObjectsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/log/*/seg/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}},
+    {"Sid": "KeyObjectsCreateOnly", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/log/*/seg/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
+    {"Sid": "KeyringCompareAndSwap", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}},
+    {"Sid": "CustodyTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*/custody/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}}
+  ],
+  "node_retirement": [
+    {"Sid": "LineageTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}},
+    {"Sid": "SegmentKeyTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in log_key_buckets : "${bucket}/keys/${domain}/log/*/seg/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}},
+    {"Sid": "GenerationTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}, "Condition": {"Null": {"s3:if-match": "false"}}},
+    {"Sid": "KeyHomesNeverDelete", "Effect": "Deny", "Action": ["s3:DeleteObject", "s3:DeleteObjectVersion"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/*"]))}}
+  ],
+  "worker": [
+    {"Sid": "KeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "KeyBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "DomainKeyDescribe", "Effect": "Allow", "Action": ["kms:DescribeKey"], "Resource": ${jsonencode(domain_keys)}},
+    {"Sid": "LineageKekUnwrap", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}},
+    {"Sid": "TokenKeyUnwrap", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:domain": ${jsonencode(domain)}}}},
+    {"Sid": "KeyObjectsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"]))}},
+    {"Sid": "WorkersReadNoLogOrCustodyKeys", "Effect": "Deny", "Action": ["s3:GetObject", "s3:GetObjectVersion"], "Resource": ${jsonencode(concat([for bucket in log_key_buckets : "${bucket}/keys/${domain}/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*/custody/*"]))}},
+    {"Sid": "KeyringCreateOnly", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
+    {"Sid": "KeyringCompareAndSwap", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}}
+  ],
+  "follower": [
+    {"Sid": "KeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "KeyBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "DomainKeyDescribe", "Effect": "Allow", "Action": ["kms:DescribeKey"], "Resource": ${jsonencode(domain_keys)}},
+    {"Sid": "LogKeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"], "Resource": ${jsonencode(log_key_buckets)}},
+    {"Sid": "LogKeyBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode(log_key_buckets)}},
+    {"Sid": "DomainKeyUnwrap", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:domain": ${jsonencode(domain)}}}},
+    {"Sid": "KeyHomeKeyUnwrap", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}},
+    {"Sid": "LogKeyUnwrap", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(log_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}},
+    {"Sid": "KeyObjectsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/log/*/seg/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}}
+  ],
+  "put_boundary": [
+    {"Sid": "DenyWorkerPutOutsideKeyrings", "Effect": "Deny", "Principal": "*", "Action": ["s3:PutObject"], "NotResource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"ArnLike": {"aws:PrincipalArn": ${jsonencode(key_workers)}}}},
+    {"Sid": "DenyControlPutOutsideDueSigning", "Effect": "Deny", "Principal": "*", "Action": ["s3:PutObject"], "NotResource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/due-signing/v1/${cell}/*"])}, "Condition": {"ArnLike": {"aws:PrincipalArn": ${jsonencode(key_control)}}}}
+  ],
+  "member_node": [
+    {"Sid": "KeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration", "s3:ListBucket"], "Resource": ${jsonencode(concat(key_buckets, log_key_buckets))}},
+    {"Sid": "KeyObjectsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/log/*/seg/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}},
+    {"Sid": "KeyObjectsCreateOnly", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/log/*/seg/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
+    {"Sid": "KeyringCompareAndSwap", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}},
+    {"Sid": "CustodyTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*/custody/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}},
+    {"Sid": "LineageTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}},
+    {"Sid": "SegmentKeyTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in log_key_buckets : "${bucket}/keys/${domain}/log/*/seg/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}},
+    {"Sid": "GenerationTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}, "Condition": {"Null": {"s3:if-match": "false"}}},
+    {"Sid": "ReadPoolKeys", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/due-signing/v1/${cell}/${pool}/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/session-state/v1/${cell}/${pool}/*"]))}},
+    {"Sid": "StagePoolSessionStateKey", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/session-state/v1/${cell}/${pool}/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}}
+  ],
+  "member_worker": [
+    {"Sid": "KeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration", "s3:ListBucket"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "KeyObjectsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"]))}},
+    {"Sid": "WorkersReadNoLogOrCustodyKeys", "Effect": "Deny", "Action": ["s3:GetObject", "s3:GetObjectVersion"], "Resource": ${jsonencode(concat([for bucket in log_key_buckets : "${bucket}/keys/${domain}/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*/custody/*"]))}},
+    {"Sid": "KeyringCreateOnly", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
+    {"Sid": "KeyringCompareAndSwap", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"])}, "Condition": {"Null": {"s3:if-match": "false"}}}
+  ],
+  "member_follower": [
+    {"Sid": "KeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration", "s3:ListBucket"], "Resource": ${jsonencode(concat(key_buckets, log_key_buckets))}},
+    {"Sid": "KeyObjectsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/keyrings/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/log/*/seg/*"], [for bucket in log_key_buckets : "${bucket}/keys/${domain}/kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/lineage-kek/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/????????????????????????????????????????????????????????????????/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}},
+    {"Sid": "ReadPoolKeys", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/due-signing/v1/${cell}/${pool}/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/session-state/v1/${cell}/${pool}/*"]))}}
+  ],
+  "member_node_use": [
+    {"Sid": "KeyDescribe", "Effect": "Allow", "Action": ["kms:DescribeKey"], "Resource": ${jsonencode(domain_keys)}},
+    {"Sid": "DomainEnvelope", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:domain": ${jsonencode(domain)}}}},
+    {"Sid": "KeyHomeEnvelope", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}}
+  ],
+  "member_worker_use": [
+    {"Sid": "KeyDescribe", "Effect": "Allow", "Action": ["kms:DescribeKey"], "Resource": ${jsonencode(domain_keys)}},
+    {"Sid": "DomainEnvelope", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:domain": ${jsonencode(domain)}}}},
+    {"Sid": "KeyHomeEnvelope", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}}
+  ],
+  "member_follower_use": [
+    {"Sid": "KeyDescribe", "Effect": "Allow", "Action": ["kms:DescribeKey"], "Resource": ${jsonencode(domain_keys)}},
+    {"Sid": "DomainEnvelope", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:domain": ${jsonencode(domain)}}}},
+    {"Sid": "KeyHomeEnvelope", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}}
+  ],
+  "recovery_source": [
+    {"Sid": "OpenSourceKeyBucket", "Effect": "Allow", "Action": ["s3:GetBucketVersioning"], "Resource": ${jsonencode(key_buckets)}},
+    {"Sid": "ReadSourceRecoveryKeys", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}},
+    {"Sid": "DecryptSourceKeyEnvelopes", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:domain": ${jsonencode(domain)}}}},
+    {"Sid": "DecryptSourceKeyHome", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}}
+  ],
+  "partner_bucket": [
+    {"Sid": "RecoveryPartnersReadSourceKeys", "Effect": "Allow", "Principal": "*", "Action": ["s3:GetObject", "s3:GetBucketVersioning"], "Resource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"], key_buckets))}, "Condition": {"ArnLike": {"aws:PrincipalArn": ${jsonencode(partner_nodes)}}}},
+    {"Sid": "DenyRecoveryPartnersOutsideSourceKeys", "Effect": "Deny", "Principal": "*", "Action": ["s3:GetObject"], "NotResource": ${jsonencode(concat([for bucket in key_buckets : "${bucket}/keys/${domain}/lineage/*"], [for bucket in key_buckets : "${bucket}/keys/${domain}/recovery/*"]))}, "Condition": {"ArnLike": {"aws:PrincipalArn": ${jsonencode(partners)}}}}
+  ],
+  "partner_key": [
+    {"Sid": "RecoveryPartnersDecryptSourceEnvelopes", "Effect": "Allow", "Principal": "*", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"ArnLike": {"aws:PrincipalArn": ${jsonencode(partner_nodes)}}, "StringEquals": {"kms:EncryptionContext:domain": ${jsonencode(domain)}}}},
+    {"Sid": "RecoveryPartnersDecryptSourceKeyHome", "Effect": "Allow", "Principal": "*", "Action": ["kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, "Condition": {"ArnLike": {"aws:PrincipalArn": ${jsonencode(partner_nodes)}}, "StringEquals": {"kms:EncryptionContext:scope": ${jsonencode(domain)}}}}
+  ]
+}

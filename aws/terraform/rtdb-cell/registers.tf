@@ -9,9 +9,9 @@
 #
 # Terraform writes no statement of its own: `rtdb-deploy` renders the cell's statements (ingress, control, the
 # control role's break-glass statement and the policies of the two buckets) into `registers-policy.generated.json.tftpl`
-# (`rtdb iam-policy cell`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
+# (`rtdb iam-policy cell registers`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
 # rendering. The member head grants use the cell's one storage domain.
-# A pool's own role statements are rtdb-pool's (`rtdb iam-policy pool`).
+# A pool's own role statements are rtdb-pool's (`rtdb iam-policy pool registers`).
 
 locals {
   registers_arn             = aws_s3_bucket.registers.arn
@@ -255,39 +255,10 @@ resource "aws_iam_role_policy" "control_issuance" {
   policy = jsonencode({ Version = "2012-10-17", Statement = [local.issuance] })
 }
 
-# The control role creates and reads every pool's due signing keys, `keys/<domain>/due-signing/v1/<cell>/<pool>/...`,
-# in both key buckets: one prefix per key bucket, whatever the pool count.
+# The control role creates and reads every pool's due signing keys in both key buckets, by one prefix for each bucket
+# whatever the pool count, and may wrap nothing else.
 resource "aws_iam_role_policy" "control_due_signing" {
   name = "rtdb-due-signing"
   role = aws_iam_role.control.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = concat([
-      local.key_versioning,
-      local.key_list,
-      {
-        Sid      = "ReadDueSigningKeys"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = local.due_signing_objects
-      },
-      {
-        Sid       = "CreateDueSigningKeys"
-        Effect    = "Allow"
-        Action    = "s3:PutObject"
-        Resource  = local.due_signing_objects
-        Condition = { StringEquals = { "s3:if-none-match" = "*" } }
-      },
-      {
-        Sid      = "WrapDueSigningKeys"
-        Effect   = "Allow"
-        Action   = ["kms:Encrypt", "kms:Decrypt"]
-        Resource = local.domain_keys
-        Condition = {
-          StringEquals = { "kms:EncryptionContext:scope" = local.domain }
-          StringLike   = { "kms:EncryptionContext:keyhome-context" = "${local.due_signing_context_hex}*" }
-        }
-      },
-    ], local.bucket_encryption_write)
-  })
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat(local.key_home_policy.control, local.bucket_encryption_write) })
 }

@@ -22,49 +22,28 @@ locals {
   # A member can use the key through a pool role and can never administer the key.
   member_key_use = flatten([
     for role, conditions in local.member_conditions : [
-      {
-        Sid       = "Member${title(role)}KeyDescribe"
-        Effect    = "Allow"
+      for statement in concat(local.key_home_resource_policy["member_${role}_use"], [
+        {
+          Sid      = "BucketEncryption"
+          Effect   = "Allow"
+          Action   = role == "follower" ? ["kms:Decrypt"] : ["kms:GenerateDataKey", "kms:Decrypt"]
+          Resource = ["*"]
+          Condition = { StringEquals = { "kms:ViaService" = [
+            "s3.${local.region}.${data.aws_partition.current.dns_suffix}",
+            "s3.${data.aws_region.replica.region}.${data.aws_partition.current.dns_suffix}",
+          ] } }
+        },
+        ]) : {
+        Sid       = "Member${title(role)}${statement.Sid}"
+        Effect    = statement.Effect
         Principal = "*"
-        Action    = "kms:DescribeKey"
-        Resource  = "*"
-        Condition = conditions
-      },
-      {
-        Sid       = "Member${title(role)}DomainEnvelope"
-        Effect    = "Allow"
-        Principal = "*"
-        Action    = role == "node" ? ["kms:Encrypt", "kms:Decrypt"] : ["kms:Decrypt"]
-        Resource  = "*"
-        Condition = merge(conditions, {
-          StringEquals = merge(conditions.StringEquals, { "kms:EncryptionContext:domain" = local.domain })
-        })
-      },
-      {
-        Sid       = "Member${title(role)}KeyHomeEnvelope"
-        Effect    = "Allow"
-        Principal = "*"
-        Action    = role == "node" ? ["kms:Encrypt", "kms:Decrypt"] : ["kms:Decrypt"]
-        Resource  = "*"
-        Condition = merge(conditions, {
-          StringEquals = merge(conditions.StringEquals, { "kms:EncryptionContext:scope" = local.domain })
-        })
-      },
-      {
-        Sid       = "Member${title(role)}BucketEncryption"
-        Effect    = "Allow"
-        Principal = "*"
-        Action    = role == "follower" ? ["kms:Decrypt"] : ["kms:GenerateDataKey", "kms:Decrypt"]
-        Resource  = "*"
-        Condition = merge(conditions, {
-          StringEquals = merge(conditions.StringEquals, {
-            "kms:ViaService" = [
-              "s3.${local.region}.${data.aws_partition.current.dns_suffix}",
-              "s3.${data.aws_region.replica.region}.${data.aws_partition.current.dns_suffix}",
-            ]
-          })
-        })
-      },
+        Action    = statement.Action
+        Resource  = statement.Resource
+        Condition = {
+          for op in setunion(keys(conditions), keys(try(statement.Condition, {}))) :
+          op => merge(try(conditions[op], {}), try(statement.Condition[op], {}))
+        }
+      }
     ]
   ])
   key_policy = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], local.member_key_use) })
@@ -251,17 +230,27 @@ locals {
     }, {
     control = ["arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.control"]
   })
+  # Every key bucket of the cell, by its name in `buckets`, with the roles that may write in it. Only nodes write the log's.
+  written_key_buckets = merge(
+    { for name, arn in local.key_bucket_arns : "${name}_keys" => { arn = arn, writers = flatten(values(local.key_writer_roles)), log = false } },
+    { for name, arn in local.log_key_bucket_arns : "${name}_log_keys" => { arn = arn, writers = local.key_writer_roles.node, log = true } },
+  )
+  # The generated statements name the buckets of both regions, and a bucket's policy may name only its own.
+  key_bucket_sections = { for name, home in local.written_key_buckets : name => {
+    for section in ["put_boundary", "partner_bucket"] : section => [
+      for statement in local.key_home_resource_policy[section] : merge(statement, {
+        for field in ["Resource", "NotResource"] : field => [
+          for target in statement[field] : target if target == home.arn || startswith(target, "${home.arn}/")
+        ] if can(statement[field])
+      })
+    ]
+  } }
   # Each explicit denial holds over every IAM grant in the account. Of the bucket's own settings they refuse lifecycle rules
   # alone, so the role that applies this module can still remove the policy. The denials allow nothing: a writer keeps the
   # limits of its own grants.
   # Nobody is denied `s3:PutBucketPolicy` or `s3:DeleteBucketPolicy` on a key bucket. Whoever holds one of them can remove
   # these denials and the bucket's denials of versioning, replication and Object Lock, so premise X-9 (spec/rtdb.allium)
   # covers every such principal.
-  # Every key bucket of the cell, by its name in `buckets`, with the roles that may write in it. Only nodes write the log's.
-  written_key_buckets = merge(
-    { for name, arn in local.key_bucket_arns : "${name}_keys" => { arn = arn, writers = flatten(values(local.key_writer_roles)), log = false } },
-    { for name, arn in local.log_key_bucket_arns : "${name}_log_keys" => { arn = arn, writers = local.key_writer_roles.node, log = true } },
-  )
   key_write_boundary = {
     for name, home in local.written_key_buckets : name => concat([
       {
@@ -303,25 +292,8 @@ locals {
         Condition = { ArnNotLike = { "aws:PrincipalArn" = home.writers } }
       },
       ], [
-      for statement in [
-        {
-          # A worker's jobs publish keyrings and record erasures in them.
-          Sid         = "DenyWorkerPutOutsideKeyrings"
-          Effect      = "Deny"
-          Principal   = "*"
-          Action      = ["s3:PutObject"]
-          NotResource = ["${home.arn}/keys/${local.domain}/keyrings/*"]
-          Condition   = { ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.worker } }
-        },
-        {
-          # The control process creates the pools' due signing keys.
-          Sid         = "DenyControlPutOutsideDueSigning"
-          Effect      = "Deny"
-          Principal   = "*"
-          Action      = ["s3:PutObject"]
-          NotResource = ["${home.arn}/keys/${local.domain}/due-signing/v1/${var.cell}/*"]
-          Condition   = { ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.control } }
-        },
+      # A worker's jobs publish keyrings and record erasures in them, and the control process creates the pools' due signing keys.
+      for statement in concat(local.key_bucket_sections[name].put_boundary, [
         {
           Sid       = "DenyControlReplacingKeys"
           Effect    = "Deny"
@@ -333,7 +305,7 @@ locals {
             Null    = { "s3:if-none-match" = "true" }
           }
         },
-      ] : statement if !home.log
+      ]) : statement if !home.log
       ], [
       for sid, boundary in local.member_node_boundaries : {
         Sid       = "DenyKeyPutMember${sid}"
@@ -351,30 +323,8 @@ locals {
   }
   # What a member account's roles may do in a key bucket: the grants of the home roles, with each role's own pool keys.
   # `key_write_boundary` already holds the roles' own denials of writes and deletes.
-  member_session_keys    = [for home in local.key_homes : "${home}/session-state/v1/${var.cell}/${local.pool_tag}/*"]
-  member_key_posture     = merge(local.key_posture, { Action = flatten([local.key_posture.Action, local.key_list.Action]) })
-  member_log_key_posture = merge(local.member_key_posture, { Resource = local.log_key_buckets })
-  member_pool_key_read = {
-    Sid    = "ReadPoolKeys"
-    Effect = "Allow"
-    Action = ["s3:GetObject"]
-    Resource = concat(
-      [for home in local.key_homes : "${home}/due-signing/v1/${var.cell}/${local.pool_tag}/*"], local.member_session_keys,
-    )
-  }
   member_key_grants = {
-    node = concat([local.member_key_posture, local.member_log_key_posture], local.key_object_grants.node, local.key_retirement, [
-      local.member_pool_key_read,
-      {
-        Sid       = "StagePoolSessionStateKey"
-        Effect    = "Allow"
-        Action    = ["s3:PutObject"]
-        Resource  = local.member_session_keys
-        Condition = local.key_create_only
-      },
-    ])
-    worker   = concat([local.member_key_posture], local.key_object_grants.worker)
-    follower = concat([local.member_key_posture, local.member_log_key_posture], local.key_object_grants.follower, [local.member_pool_key_read])
+    for role in ["node", "worker", "follower"] : role => local.key_home_resource_policy["member_${role}"]
   }
   # S3 refuses a bucket policy over 20 KiB, and each statement repeats the member conditions. So a role's grants of one
   # action under one condition become one statement, under the first one's name, and roles with the same statement share it.

@@ -164,8 +164,8 @@ locals {
     for member in values(var.member_accounts) : [for name in keys(member.pools) : "m-${member.account}-${name}"]
   ])))
 
-  # Everything a pool or a member network takes from the cell, and nothing outside this module reads it. `key_homes` is
-  # RTDB's key home in each of its two buckets (a pool's due signing keys live under `due-signing/v1/<cell>/<pool>/`),
+  # Everything a pool or a member network takes from the cell, and nothing outside this module reads it. `key_buckets` is
+  # the two buckets of RTDB's key home, where a pool has its due signing keys and its session-state key,
   # `recovery_pool` the pool of the designated recovery node or null, `configured_access` the one access policy that
   # Control records and every node takes as its engine `authn`, and `grants` the storage statements of every pool's roles.
   pool_contract = {
@@ -196,7 +196,7 @@ locals {
     log_registers_arn         = local.log_registers_arn
     node_roles                = local.node_pattern
     domain                    = local.domain
-    key_homes                 = local.key_homes
+    key_buckets               = local.key_buckets
     deployment                = local.deployment
     recovery_pool             = local.recovery_pool
     trust                     = local.trust

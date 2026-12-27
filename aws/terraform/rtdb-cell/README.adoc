@@ -223,8 +223,19 @@ Head swaps use an explicit pool-to-storage-domain map:
 * Pool tasks join the node, worker or follower security group in their own VPC.
 * The edge uses the same wildcard name, `*.<hostname>`, in every client VPC.
 
-Terraform consumes the checked-in `registers-policy.generated.json.tftpl`.
-After changing the IAM owner, regenerate the template from the repository root with `rtdb iam-policy cell > aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl`.
+`rtdb-deploy` renders every statement that names a register, a key or the encryption context of a key, and Terraform attaches it.
+Each module has two checked-in templates, `registers-policy.generated.json.tftpl` and `key-home-policy.generated.json.tftpl`.
+After changing `rust/crates/deploy/src/iam.rs` or a module below it, regenerate the four from the repository root:
+
+[source,bash]
+----
+for root in cell pool; do
+  for policy in registers key-home; do
+    rtdb iam-policy $root $policy > aws/terraform/rtdb-$root/$policy-policy.generated.json.tftpl
+  done
+done
+----
+
 The member statements use the task role's `rtdb_pool` tag where a pool of the home account uses its own name.
 The issuer verifies that each data pool has a durable binding to `storage.domain` before issuing its certificate.
 Head grants use that same cell domain and the member account and pool role conditions, so adding or retiring a pool leaves the cell policy and existing pool roles unchanged.
@@ -718,11 +729,11 @@ A key object holds a wrapped key, and anyone who holds a copy and may use the do
 The policies do not stop a principal who may read the objects and use the domain key, so this is a rule for the operators of the account.
 The same holds for the folder of a file key bucket: keep it out of file-system snapshots and backups, which nothing checks.
 The module replicates no key but the domain key and the log's key: a caller's KMS keys, such as the secrets keys in `secrets_kms_key_arns`, stay in their own region.
-`grants.tf` renders the node and worker storage statements once, for every pool: object access to `data/` and the key home, use of both regions' domain keys, for nodes and followers the log's key home and its key, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
+`grants.tf` gives the node and worker storage statements once, for every pool: its own over the data bucket and the generated ones over the key homes. They are object access to `data/` and the key home, use of both regions' domain keys, for nodes and followers the log's key home and its key, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
 IAM accepts 10,240 characters of inline policy for one role, all its policies together, and a node's statements are longer.
 A pool therefore attaches the node's key home (`grants.node_keys`) and registers as managed policies, of at most 6,144 characters each, and the rest inline.
 The module refuses a role whose policies are above a limit. On the first apply of a cell the ARNs are unknown while it plans, so it can refuse only during that apply.
-It renders the read follower's statements too: a node's reads, `kms:Decrypt` only, and an explicit deny of every write and delete in the data and key buckets.
+It gives the read follower's statements too: a node's reads, `kms:Decrypt` only, and an explicit deny of every write and delete in the data and key buckets.
 
 == Network
 

@@ -18,7 +18,7 @@ variable "cell" {
     log_registers_arn          = string
     node_roles                 = string
     domain                     = string
-    key_homes                  = list(string)
+    key_buckets                = list(string)
     deployment                 = string
     recovery_pool              = optional(string)
     trust                      = string

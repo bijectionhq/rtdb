@@ -14,9 +14,11 @@
 //! bucket, which holds no RTDB register. In RTDB's a keeper only finds and reads the pools' domains.
 //! What RTDB writes beside a head, the [`KEEPER_SIDECARS`], lies in RTDB's own bucket.
 //!
-//! [`terraform_template`] is a root's statements as a Terraform template over the deployment's facts (`registers`,
-//! `log_registers`, `cell`, `domain`, and `pool`, plus `node_roles` for the cell root); `aws/terraform/rtdb-cell` and
-//! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
+//! The key homes have a [`Policy`] of their own ([`key_home`]): who reads, creates, replaces and unwraps which key.
+//!
+//! [`terraform_template`] is one policy of a root as a Terraform template over the deployment's facts, the fields of [`Facts`];
+//! `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` render theirs with `templatefile`, and
+//! `rtdb iam-policy cell|pool registers|key-home` prints them.
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
 use logkeeper::locator::{Part, cluster_prefixes, scope_prefixes};
@@ -28,9 +30,11 @@ use serde_json::{Map, Value, json};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iam_step;
+mod key_home;
 mod register_access;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod right_step;
+pub use key_home::KeyHomeFacts;
 pub use right_step::{Grant, Principal, Reach, Write, grant};
 use iam_step::{self as step, HeadRight, PutTag, SectionPool, WriteForm};
 use right_step::{RegisterScope, may_list, scope_of, shields};
@@ -200,6 +204,8 @@ enum Resource {
     DomainKeeperSidecars,
     /// The evidence of every database, each object named by the digest of its bytes.
     AllKeeperEvidence,
+    /// A part of a key home.
+    KeyHome(key_home::Place),
 }
 
 /// The condition of a statement.
@@ -225,6 +231,12 @@ enum Condition {
     Prefixes(Vec<Resource>),
     /// The same, one path segment at a time: `s3:delimiter = "/"`.
     Segments(Vec<Resource>),
+    /// The wrapped key is of this kind.
+    Wraps(key_home::Wrapping),
+    /// Any of these callers.
+    From(Callers),
+    /// Any of these callers, over a wrapped key of this kind.
+    WrapsFrom(key_home::Wrapping, Callers),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,17 +263,22 @@ struct Statement {
     pub every_principal: bool,
     pub actions: Vec<&'static str>,
     pub resources: Vec<Resource>,
+    /// The statement covers every resource but `resources` (`NotResource`).
+    pub all_but: bool,
     pub condition: Option<Condition>,
 }
 
 impl Statement {
     fn allow(sid: String, actions: Vec<&'static str>, resources: Vec<Resource>, condition: Option<Condition>) -> Self {
-        Self { sid, effect: Effect::Allow, every_principal: false, actions, resources, condition }
+        Self { sid, effect: Effect::Allow, every_principal: false, actions, resources, all_but: false, condition }
     }
 
+    /// A denial in a bucket's own policy.
     fn deny(sid: &str, actions: Vec<&'static str>, resources: Vec<Resource>, condition: impl Into<Option<Condition>>) -> Self {
-        Self { sid: sid.to_owned(), effect: Effect::Deny, every_principal: true, actions, resources, condition: condition.into() }
+        Self { effect: Effect::Deny, every_principal: true, ..Self::allow(sid.to_owned(), actions, resources, condition.into()) }
     }
+
+    const fn resource_key(&self) -> &'static str { if self.all_but { "NotResource" } else { "Resource" } }
 }
 
 fn register_resource(namespace: RegisterNamespace, reach: Reach, selection: RegisterSelection) -> Resource {
@@ -419,8 +436,6 @@ pub enum Root {
 
 impl Root {
     pub const ALL: [Self; 2] = [Self::Cell, Self::Pool];
-    /// The template's name in each root's module.
-    pub const TEMPLATE_FILE: &'static str = "registers-policy.generated.json.tftpl";
 
     /// The name `rtdb iam-policy` takes.
     pub const fn as_str(self) -> &'static str {
@@ -451,9 +466,49 @@ impl Root {
     }
 }
 
-/// The sections `root` renders, in order: each of its roles' statements, then, for the cell, the control role's
-/// break-glass statement and the policies of both buckets.
-fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
+/// What a template covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Policy {
+    /// RTDB's registers bucket and Logkeeper's.
+    Registers,
+    /// The two key homes, each with its two buckets and its KMS key.
+    KeyHome,
+}
+
+impl Policy {
+    pub const ALL: [Self; 2] = [Self::Registers, Self::KeyHome];
+
+    /// The name `rtdb iam-policy` takes.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Registers => "registers",
+            Self::KeyHome => "key-home",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|policy| policy.as_str() == name)
+    }
+
+    /// The template's name in each root's module.
+    pub const fn template_file(self) -> &'static str {
+        match self {
+            Self::Registers => "registers-policy.generated.json.tftpl",
+            Self::KeyHome => "key-home-policy.generated.json.tftpl",
+        }
+    }
+}
+
+fn sections(root: Root, policy: Policy) -> Vec<(&'static str, Vec<Statement>)> {
+    match policy {
+        Policy::Registers => register_sections(root),
+        Policy::KeyHome => key_home::sections(root),
+    }
+}
+
+/// The sections `root` renders for the registers, in order: each of its roles' statements, then, for the cell, the control
+/// role's break-glass statement and the policies of both buckets.
+fn register_sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
     let mut sections = Principal::ALL.into_iter()
         .filter(|principal| step::hosts_role(root == Root::Pool, Root::of(*principal) == Root::Pool))
         .map(|principal| (principal.role(), role_statements(principal)))
@@ -493,6 +548,7 @@ pub struct Facts {
     pub node_roles: String,
     /// The one home role that may change cell account records.
     pub control_role: String,
+    pub key_home: KeyHomeFacts,
 }
 
 /// The name that `scope` takes in a locator of this deployment.
@@ -509,7 +565,7 @@ fn concrete_binding<'a>(scope: RegisterScope, facts: &'a Facts, pool: Option<&'a
 impl Resource {
     fn paths(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
         match self {
-            Self::Bucket(_) => Vec::new(),
+            Self::Bucket(_) | Self::KeyHome(_) => Vec::new(),
             Self::Root(_, path) => vec![(*path).to_owned()],
             Self::TypedRegisters => vec![typed_registers_path()],
             Self::Register(locator) => {
@@ -541,21 +597,25 @@ impl Resource {
             Self::DomainHeads => vec![scope_prefixes(cluster, scope).heads.pattern()],
             Self::Hints => vec![cluster_prefixes(cluster).hints.pattern()],
             Self::Bucket(_) | Self::Root(..) | Self::TypedRegisters | Self::Register(_) | Self::DomainKeeperSidecars
-                | Self::AllKeeperEvidence => Vec::new(),
+                | Self::AllKeeperEvidence | Self::KeyHome(_) => Vec::new(),
         }
     }
 
-    /// The bucket that this names or that holds it.
-    fn store(&self) -> Store {
+    /// The registers bucket that this names or that holds it, or the part of a key home that it is.
+    fn store(&self) -> std::result::Result<Store, key_home::Place> {
         match self {
-            Self::Bucket(store) | Self::Root(store, _) => *store,
-            Self::TypedRegisters | Self::Register(_) | Self::DomainKeeperSidecars | Self::AllKeeperEvidence => Store::Registers,
-            Self::AllHeadObjects | Self::DomainMaintenanceCursors | Self::DomainHeads | Self::Hints => Store::Log,
+            Self::Bucket(store) | Self::Root(store, _) => Ok(*store),
+            Self::TypedRegisters | Self::Register(_) | Self::DomainKeeperSidecars | Self::AllKeeperEvidence => Ok(Store::Registers),
+            Self::AllHeadObjects | Self::DomainMaintenanceCursors | Self::DomainHeads | Self::Hints => Ok(Store::Log),
+            Self::KeyHome(place) => Err(*place),
         }
     }
 
     fn arns(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
-        let bucket = self.store().arn(facts);
+        let bucket = match self.store() {
+            Ok(store) => store.arn(facts),
+            Err(place) => return place.arns(facts, pool),
+        };
         match self {
             Self::Bucket(_) => vec![bucket.to_owned()],
             _ => self.paths(facts, pool).into_iter().map(|path| format!("{bucket}/{path}")).collect(),
@@ -564,19 +624,31 @@ impl Resource {
 }
 
 /// The callers that a condition tells apart by the ARN of their role.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Callers {
     /// Every pool's node role.
     Nodes,
     Control,
+    /// Every pool's worker role, as the key buckets know it.
+    KeyWorkers,
+    /// The control role, as the key buckets know it.
+    KeyControl,
+    /// The designated recovery node of each partner cell.
+    PartnerNodes,
+    /// Every role of the partner cells.
+    Partners,
 }
 
 impl Callers {
-    /// The ARN, or its pattern, in this deployment.
-    fn arn(self, facts: &Facts) -> &str {
+    /// The ARN, its pattern, or a list of patterns in this deployment.
+    fn arns(self, facts: &Facts) -> Value {
         match self {
-            Self::Nodes => &facts.node_roles,
-            Self::Control => &facts.control_role,
+            Self::Nodes => json!(facts.node_roles),
+            Self::Control => json!(facts.control_role),
+            Self::KeyWorkers => json!(facts.key_home.key_workers),
+            Self::KeyControl => json!(facts.key_home.key_control),
+            Self::PartnerNodes => json!(facts.key_home.partner_nodes),
+            Self::Partners => json!(facts.key_home.partners),
         }
     }
 
@@ -585,6 +657,10 @@ impl Callers {
         match self {
             Self::Nodes => "node_roles",
             Self::Control => "control_role",
+            Self::KeyWorkers => "key_workers",
+            Self::KeyControl => "key_control",
+            Self::PartnerNodes => "partner_nodes",
+            Self::Partners => "partners",
         }
     }
 }
@@ -592,16 +668,21 @@ impl Callers {
 /// An operator of a policy condition, and the value that it compares each key of the request with.
 type RequestTest = (&'static str, &'static [(&'static str, &'static str)]);
 
-/// One condition is the test of its callers, that of its prefixes and those of the request, in this order. A policy and a
-/// template render the same tests.
+/// One condition is the test of its callers, those of the wrapped key, that of its prefixes and those of the request, in this
+/// order. A policy and a template render the same tests.
 impl Condition {
     fn callers(&self) -> Option<(&'static str, Callers)> {
         match self {
             Self::Node | Self::NodeCompareAndSet => Some(("ArnLike", Callers::Nodes)),
             Self::OutsideControl => Some(("ArnNotEquals", Callers::Control)),
+            Self::From(callers) | Self::WrapsFrom(_, callers) => Some(("ArnLike", *callers)),
             Self::CreateOnly | Self::CompareAndSwap | Self::TaggedDelete | Self::InsecureTransport | Self::Unconditional
-                | Self::Prefixes(_) | Self::Segments(_) => None,
+                | Self::Prefixes(_) | Self::Segments(_) | Self::Wraps(_) => None,
         }
+    }
+
+    fn wrapping(&self) -> Option<key_home::Wrapping> {
+        if let Self::Wraps(wrapping) | Self::WrapsFrom(wrapping, _) = self { Some(*wrapping) } else { None }
     }
 
     fn prefixes(&self) -> Option<&[Resource]> {
@@ -616,14 +697,15 @@ impl Condition {
             Self::InsecureTransport => &[("Bool", &[("aws:SecureTransport", "false")])],
             Self::Unconditional => &[("Null", &[("s3:if-none-match", "true"), ("s3:if-match", "true")])],
             Self::Segments(_) => &[("StringEquals", &[("s3:delimiter", "/")])],
-            Self::Node | Self::OutsideControl | Self::Prefixes(_) => &[],
+            Self::Node | Self::OutsideControl | Self::Prefixes(_) | Self::Wraps(_) | Self::From(_) | Self::WrapsFrom(..) => &[],
         }
     }
 
     fn concrete(&self, facts: &Facts, pool: Option<&str>) -> Value {
         let callers = self.callers().map(|(operator, callers)| {
-            (operator.to_owned(), json!({"aws:PrincipalArn": callers.arn(facts)}))
+            (operator.to_owned(), json!({"aws:PrincipalArn": callers.arns(facts)}))
         });
+        let wrapping = self.wrapping().into_iter().flat_map(|wrapping| wrapping.concrete(facts));
         let prefixes = self.prefixes().map(|prefixes| {
             let paths = prefixes.iter().flat_map(|prefix| prefix.paths(facts, pool)).collect::<Vec<_>>();
             ("StringLike".to_owned(), json!({"s3:prefix": paths}))
@@ -631,13 +713,14 @@ impl Condition {
         let request = self.request().iter().map(|(operator, keys)| {
             ((*operator).to_owned(), Value::Object(keys.iter().map(|(key, value)| ((*key).to_owned(), json!(value))).collect()))
         });
-        Value::Object(callers.into_iter().chain(prefixes).chain(request).collect())
+        Value::Object(callers.into_iter().chain(wrapping).chain(prefixes).chain(request).collect())
     }
 
     fn template(&self) -> String {
         let callers = self.callers().map(|(operator, callers)| {
             format!(r#""{operator}": {{"aws:PrincipalArn": ${{jsonencode({})}}}}"#, callers.variable())
         });
+        let wrapping = self.wrapping().into_iter().flat_map(|wrapping| wrapping.template());
         let prefixes = self.prefixes().map(|prefixes| {
             format!(r#""StringLike": {{"s3:prefix": ${{jsonencode({})}}}}"#, list_expression(prefixes, false))
         });
@@ -645,7 +728,7 @@ impl Condition {
             let keys = keys.iter().map(|(key, value)| format!(r#""{key}": "{value}""#)).collect::<Vec<_>>().join(", ");
             format!(r#""{operator}": {{{keys}}}"#)
         });
-        format!("{{{}}}", callers.into_iter().chain(prefixes).chain(request).collect::<Vec<_>>().join(", "))
+        format!("{{{}}}", callers.into_iter().chain(wrapping).chain(prefixes).chain(request).collect::<Vec<_>>().join(", "))
     }
 }
 
@@ -659,7 +742,7 @@ impl Statement {
             statement.insert("Principal".into(), json!("*"));
         }
         statement.insert("Action".into(), json!(self.actions));
-        statement.insert("Resource".into(), json!(self.resources.iter().flat_map(|resource| resource.arns(facts, pool)).collect::<Vec<_>>()));
+        statement.insert(self.resource_key().into(), json!(self.resources.iter().flat_map(|resource| resource.arns(facts, pool)).collect::<Vec<_>>()));
         if let Some(condition) = &self.condition {
             statement.insert("Condition".into(), condition.concrete(facts, pool));
         }
@@ -672,7 +755,9 @@ impl Statement {
         if self.every_principal {
             line.push_str(r#", "Principal": "*""#);
         }
-        line.push_str(&format!(r#", "Action": [{actions}], "Resource": ${{jsonencode({})}}"#, list_expression(&self.resources, true)));
+        line.push_str(&format!(
+            r#", "Action": [{actions}], "{}": ${{jsonencode({})}}"#, self.resource_key(), list_expression(&self.resources, true),
+        ));
         if let Some(condition) = &self.condition {
             line.push_str(&format!(r#", "Condition": {}"#, condition.template()));
         }
@@ -705,10 +790,15 @@ fn paths_expression(paths: &[String], store: Option<Store>) -> String {
 
 /// An HCL expression for the list of strings one resource expands to, with or without the bucket's ARN in front.
 fn resource_expression(resource: &Resource, arn: bool) -> String {
-    let list = |paths: &[String]| paths_expression(paths, arn.then(|| resource.store()));
+    let store = match resource.store() {
+        Ok(store) => store,
+        Err(place) => return place.template(),
+    };
+    let list = |paths: &[String]| paths_expression(paths, arn.then_some(store));
     let one = |path: String| list(&[path]);
     match resource {
-        Resource::Bucket(store) => format!("[{}]", store.variable()),
+        Resource::Bucket(_) => format!("[{}]", store.variable()),
+        Resource::KeyHome(place) => place.template(),
         Resource::Root(_, path) => one(literal(path)),
         Resource::TypedRegisters => one(typed_registers_path()),
         Resource::Register(locator) => {
@@ -728,10 +818,10 @@ fn list_expression(resources: &[Resource], arn: bool) -> String {
     if step::stands_alone(resources.len()) { expressions } else { format!("concat({expressions})") }
 }
 
-/// `root`'s rendered statements as a Terraform template over `registers`, `log_registers`, `cell`, `domain` and `pool`
-/// (and the cell root's role facts). Renders a JSON object of statement lists keyed by section.
-pub fn terraform_template(root: Root) -> String {
-    let sections = sections(root).into_iter()
+/// One policy of `root` as a Terraform template over the fields of [`Facts`] that its statements name. Renders a JSON object
+/// of statement lists keyed by section.
+pub fn terraform_template(root: Root, policy: Policy) -> String {
+    let sections = sections(root, policy).into_iter()
         .map(|(name, statements)| {
             let statements = statements.iter().map(|statement| format!("    {}", statement.template())).collect::<Vec<_>>().join(",\n");
             format!("  \"{name}\": [\n{statements}\n  ]")
@@ -741,12 +831,12 @@ pub fn terraform_template(root: Root) -> String {
     format!("{{\n{sections}\n}}\n")
 }
 
-/// `root`'s rendered statements over one deployment's facts, as the JSON object its template renders to.
-pub fn concrete(root: Root, facts: &Facts) -> Result<Value> {
+/// One policy of `root` over one deployment's facts, as the JSON object its template renders to.
+pub fn concrete(root: Root, policy: Policy, facts: &Facts) -> Result<Value> {
     if step::lacks_pool(root == Root::Pool, facts.pool.is_some()) {
         return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "A pool policy requires a bound pool"));
     }
-    Ok(Value::Object(sections(root).into_iter()
+    Ok(Value::Object(sections(root, policy).into_iter()
         .map(|(name, statements)| {
             let pool = match step::section_pool(name.starts_with("member_")) {
                 SectionPool::Caller => Some(MEMBER_POOL),

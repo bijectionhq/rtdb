@@ -538,7 +538,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-deploy` owns the configuration document `Config { deployment, process }` and the sealed `Deployment::{Cloud, Local}`.
   It opens S3 and filesystem storage providers over the process's bound AWS composition (`providers::Bound`) and owns the bound-provider, static and token-file S3 credential sources.
   `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
-  `rtdb-deploy` also renders registers-bucket IAM from the register-family grant classes, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
+  `rtdb-deploy` also renders the IAM statements of the registers buckets from the register-family grant classes, and those of the key homes from the key directories and the pool keys of `rtdb-keys`, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
   The host assembles memory media, and a node presents its own identity on client listeners.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
   It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.

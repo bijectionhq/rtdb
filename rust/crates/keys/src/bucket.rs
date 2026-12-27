@@ -597,7 +597,7 @@ mod tests {
         assert_eq!(service.state(generation).await.unwrap(), GenerationState::Absent);
     }
 
-    /// The grants of the key buckets name these paths (`rtdb-cell/grants.tf`, `recovery_partners.tf`).
+    /// The grants of the key buckets name these paths (`rust/crates/deploy/src/iam/key_home.rs`).
     #[test]
     fn the_keys_of_recovery_buckets_have_a_path_of_their_own() {
         let domain = StorageDomain::new("d").unwrap();

@@ -4,7 +4,7 @@
 #
 # Each role carries the cell's storage grants for its process role (rtdb-cell grants.tf, passed in `cell.grants`),
 # which name the storage domain and never a pool, and the statements scoped to this pool: its registers
-# (`rtdb iam-policy pool`, rendered over this pool), its due signing keys and its retry receipts.
+# and its keys (`rtdb iam-policy pool registers|key-home`, each rendered over this pool).
 # A node also swaps heads within its storage domain under an ETag.
 
 locals {
@@ -32,6 +32,14 @@ locals {
     cell          = local.cell
     domain        = var.cell.domain
     pool          = var.pool
+  }))
+  # The pool's own keys: its due signing keys, which Control creates, and its session-state key, which the first node of the
+  # pool stages and every node and follower opens.
+  key_home_policy = jsondecode(templatefile("${path.module}/key-home-policy.generated.json.tftpl", {
+    key_buckets = var.cell.key_buckets
+    cell        = local.cell
+    domain      = var.cell.domain
+    pool        = var.pool
   }))
   # The task role identifies a pool shared by its replicas. Member records are keyed by certificate identity.
   task_trust = jsonencode({
@@ -120,10 +128,7 @@ resource "aws_iam_role_policy" "registers" {
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy[each.key] })
 }
 
-# The path `due-signing/v1/<cell>/<pool>/` of these statements is the one under which Control creates the keys (rtdb-cell
-# grants.tf, `due_signing_objects`). Control's KMS grant is also tied to their wrapping context (`due_signing_context_hex`).
-# The node's statements scoped to its own pool: its due signing keys in both key buckets, its pool's session-state
-# key, which the first node of the pool stages (create-only) and every node opens.
+# The node's statements scoped to its own pool: its keys in both key buckets.
 # It publishes its metrics, its pool's read demand among them (R13b), to the one CloudWatch namespace the follower
 # service's scaling alarms read.
 resource "aws_iam_role_policy" "node_pool" {
@@ -131,26 +136,7 @@ resource "aws_iam_role_policy" "node_pool" {
   role = aws_iam_role.unit["node"].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "ReadPoolDueSigningKeys"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = [for home in var.cell.key_homes : "${home}/due-signing/v1/${local.cell}/${var.pool}/*"]
-      },
-      {
-        Sid      = "ReadPoolSessionStateKey"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
-      },
-      {
-        Sid       = "StagePoolSessionStateKey"
-        Effect    = "Allow"
-        Action    = "s3:PutObject"
-        Resource  = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
-        Condition = { StringEquals = { "s3:if-none-match" = "*" } }
-      },
+    Statement = concat(local.key_home_policy.node, [
       {
         Sid       = "PublishReadDemand"
         Effect    = "Allow"
@@ -158,7 +144,7 @@ resource "aws_iam_role_policy" "node_pool" {
         Resource  = "*"
         Condition = { StringEquals = { "cloudwatch:namespace" = local.metrics_namespace } }
       },
-    ]
+    ])
   })
 }
 
@@ -169,19 +155,7 @@ resource "aws_iam_role_policy" "follower_pool" {
   role   = aws_iam_role.unit["follower"].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "ReadPoolDueSigningKeys"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = [for home in var.cell.key_homes : "${home}/due-signing/v1/${local.cell}/${var.pool}/*"]
-      },
-      {
-        Sid      = "ReadPoolSessionStateKey"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
-      },
+    Statement = concat(local.key_home_policy.follower, [
       {
         Sid       = "PublishFollowerMetrics"
         Effect    = "Allow"
@@ -189,7 +163,7 @@ resource "aws_iam_role_policy" "follower_pool" {
         Resource  = "*"
         Condition = { StringEquals = { "cloudwatch:namespace" = local.metrics_namespace } }
       },
-    ]
+    ])
   })
 }
 

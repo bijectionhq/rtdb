@@ -1,0 +1,11 @@
+{
+  "node": [
+    {"Sid": "ReadPoolDueSigningKeys", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/due-signing/v1/${cell}/${pool}/*"])}},
+    {"Sid": "ReadPoolSessionStateKey", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/session-state/v1/${cell}/${pool}/*"])}},
+    {"Sid": "StagePoolSessionStateKey", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/session-state/v1/${cell}/${pool}/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}}
+  ],
+  "follower": [
+    {"Sid": "ReadPoolDueSigningKeys", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/due-signing/v1/${cell}/${pool}/*"])}},
+    {"Sid": "ReadPoolSessionStateKey", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/session-state/v1/${cell}/${pool}/*"])}}
+  ]
+}

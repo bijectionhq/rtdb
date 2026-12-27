@@ -150,12 +150,15 @@ fn print_build_info() -> Result<()> {
 }
 
 fn run_iam_policy(arguments: &[String]) -> Result<()> {
-    let root = match arguments {
-        [root] => rtdb_deploy::iam::Root::parse(root),
+    use rtdb_deploy::iam::{Policy, Root, terraform_template};
+    let named = match arguments {
+        [root, policy] => Root::parse(root).zip(Policy::parse(policy)),
         _ => None,
     };
-    let Some(root) = root else { return Err(usage("iam-policy takes one root, cell or pool".into())) };
-    print!("{}", rtdb_deploy::iam::terraform_template(root));
+    let Some((root, policy)) = named else {
+        return Err(usage("iam-policy takes a root, cell or pool, and a policy, registers or key-home".into()));
+    };
+    print!("{}", terraform_template(root, policy));
     Ok(())
 }
 

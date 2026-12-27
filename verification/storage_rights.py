@@ -194,7 +194,7 @@ class Cell:
         local = self.module.local
         self.contract = {
             "account": account, "home_account": account, "cell": variables["cell"], "name": variables["name"], "region": region, "domain": "main",
-            "registers_arn": local("registers_arn"), "log_registers_arn": local("log_registers_arn"), "node_roles": local("node_pattern"), "key_homes": local("key_homes"),
+            "registers_arn": local("registers_arn"), "log_registers_arn": local("log_registers_arn"), "node_roles": local("node_pattern"), "key_buckets": local("key_buckets"),
             "recovery_pool": local("recovery_pool"), "node_configuration_secret": None, "metrics": None,
             "deployment": "metrics", "grants": {
                 **{role: json.dumps(local("grants")[role]) for role in ("node", "node_keys", "worker", "follower", "node_disposal")},

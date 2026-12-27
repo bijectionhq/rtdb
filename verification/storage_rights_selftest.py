@@ -12,30 +12,39 @@ import storage_rights  # noqa: E402
 
 CELL, POOL = "aws/terraform/rtdb-cell", "aws/terraform/rtdb-pool"
 STORE = "rust/crates/s3/src/blob_store.rs"
-SESSION = '"${home}/session-state/v1/${local.cell}/${var.pool}/*"]\n      },\n      {\n        Sid       = "StagePoolSessionStateKey"'
+KEYS = "key-home-policy.generated.json.tftpl"
+_KEY = '${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/'
+LINEAGE = '"Sid": "LineageTombstone", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ' + _KEY + 'lineage/*"])}, "Condition": '
+KEY_HOME_USE = ('"Sid": "KeyHomeKeyUse", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"], "Resource": ${jsonencode(domain_keys)}, '
+                '"Condition": {"StringEquals": {')
+PARTNER_USE = ('"Sid": "RecoveryPartnersDecryptSourceKeyHome", "Effect": "Allow", "Principal": "*", "Action": ["kms:Decrypt"], '
+               '"Resource": ${jsonencode(domain_keys)}, "Condition": {"ArnLike": {"aws:PrincipalArn": ${jsonencode(partner_nodes)}}, "StringEquals": {')
+_POSTURE = ('"Sid": "KeyBucketPosture", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetReplicationConfiguration", '
+            '"s3:GetBucketObjectLockConfiguration"], "Resource": ${jsonencode(key_buckets)}},\n    {')
+WORKER_LIST = '"worker": [\n    {' + _POSTURE + '"Sid": "KeyBucketList", "Effect": "Allow", "Action": '
+LINEAGE_KEK = '"Sid": "LineageKekUnwrap", "Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": ${jsonencode('
+SESSION = '"Sid": "ReadPoolSessionStateKey", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ' + _KEY
 # (file, text, replacement, a part of the fault that must follow)
 PLANTED = [
     (f"{CELL}/grants.tf", '"s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"]', '"s3:GetBucketObjectLockConfiguration"]',
      "Node GetBucketLifecycleConfiguration Data"),
     (f"{CELL}/grants.tf", 'Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]\n        Resource = local.data_objects',
      'Action   = ["s3:DeleteObject"]\n        Resource = local.data_objects', "Node DeleteObjectVersion Data"),
-    (f"{CELL}/grants.tf", 'Resource = local.key_paths.lineage, Condition = local.key_if_match', 'Resource = local.key_paths.lineage, Condition = local.key_create_only',
-     "Node ReplaceObject LineageKeys"),
-    (f"{CELL}/grants.tf", 'Action = ["kms:Encrypt", "kms:Decrypt"]', 'Action = ["kms:Decrypt"]', "Node Encrypt DomainKey"),
-    (f"{CELL}/grants.tf", '"kms:EncryptionContext:scope" = local.domain', '"kms:EncryptionContext:domain" = local.domain', "Node Encrypt KeyHomeKey"),
-    (f"{CELL}/recovery_partners.tf", '"kms:EncryptionContext:scope" = local.domain', '"kms:EncryptionContext:pool" = local.domain',
-     "RecoveryNode Decrypt SourceKeyHomeKey"),
-    (f"{CELL}/grants.tf", 'Action   = "s3:ListBucket"\n    Resource = local.key_buckets',
-     'Action   = ["s3:ListBucket", "s3:GetBucketLocation"]\n    Resource = local.key_buckets', "Worker s3:GetBucketLocation KeyBucketList"),
-    (f"{CELL}/grants.tf", '{ Sid = "LogKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"]', '{ Sid = "LogKeyUse", Effect = "Allow", Action = ["kms:Decrypt"]',
-     "Node Encrypt LogKey"),
-    (f"{CELL}/grants.tf", 'Action = "kms:Decrypt", Resource = local.domain_keys', 'Action = "kms:Decrypt", Resource = concat(local.domain_keys, local.log_keys)',
-     "Worker kms:Decrypt LineageKekUnwrap"),
+    (f"{CELL}/{KEYS}", LINEAGE + '{"Null": {"s3:if-match": "false"}}', LINEAGE + '{"StringEquals": {"s3:if-none-match": "*"}}', "Node ReplaceObject LineageKeys"),
+    (f"{CELL}/{KEYS}", '"Sid": "DomainKeyUse", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"]',
+     '"Sid": "DomainKeyUse", "Effect": "Allow", "Action": ["kms:Decrypt"]', "Node Encrypt DomainKey"),
+    (f"{CELL}/{KEYS}", KEY_HOME_USE + '"kms:EncryptionContext:scope"', KEY_HOME_USE + '"kms:EncryptionContext:domain"', "Node Encrypt KeyHomeKey"),
+    (f"{CELL}/{KEYS}", PARTNER_USE + '"kms:EncryptionContext:scope"', PARTNER_USE + '"kms:EncryptionContext:pool"', "RecoveryNode Decrypt SourceKeyHomeKey"),
+    (f"{CELL}/{KEYS}", WORKER_LIST + '["s3:ListBucket"]', WORKER_LIST + '["s3:ListBucket", "s3:GetBucketLocation"]',
+     "Worker s3:GetBucketLocation KeyBucketList"),
+    (f"{CELL}/{KEYS}", '"Sid": "LogKeyUse", "Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt"]',
+     '"Sid": "LogKeyUse", "Effect": "Allow", "Action": ["kms:Decrypt"]', "Node Encrypt LogKey"),
+    (f"{CELL}/{KEYS}", LINEAGE_KEK + "domain_keys", LINEAGE_KEK + "concat(domain_keys, log_keys)", "Worker kms:Decrypt LineageKekUnwrap"),
     (f"{CELL}/recovery_node.tf", 'Sid       = "MemberNode${statement.Sid}"\n        Effect    = "Allow"',
      'Sid       = "MemberNode${statement.Sid}"\n        Effect    = "Deny"', "Node CreateObject ServingRecovery"),
     (f"{CELL}/recovery_partners.tf", 'NotAction = ["s3:GetObject", "s3:GetBucketVersioning"]', 'NotAction = ["s3:GetObject"]',
      "RecoveryNode GetBucketVersioning SourceKeyBucket"),
-    (f"{POOL}/iam.tf", SESSION, SESSION.replace("session-state", "sessions"), "Node GetObject SessionStateKeys"),
+    (f"{POOL}/{KEYS}", SESSION + "session-state", SESSION + "sessions", "Node GetObject SessionStateKeys"),
     (storage_rights.TABLE, "    (Role::Node, Place::Data, ERASE_STORE),\n", "", "Node s3:DeleteObjectVersion DisposalAndDestroy"),
     (storage_rights.TABLE, "Place::DueSigningKeys, CREATE),", "Place::DueSigningKeys, REPLACE),", "Control ReplaceObject DueSigningKeys"),
     (storage_rights.ACTS, "pub fn list_parts(", "pub fn list_all_parts(", "ListParts has no function"),

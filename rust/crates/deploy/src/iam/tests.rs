@@ -2,32 +2,35 @@ use rtdb_cell_records::records::{ControlFamily, CreateOnlyScope};
 use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind, WriteDiscipline};
 use serde_json::{Value, json};
 
-use super::{CLASSES, Facts, MEMBER_POOL, Principal, Reach, RegisterSelection, Root, Write, concrete, grant, register_resource, terraform_template};
+use super::{
+    CLASSES, Facts, KeyHomeFacts, MEMBER_POOL, Policy, Principal, Reach, RegisterSelection, Root, Write, concrete, grant, register_resource,
+    terraform_template,
+};
 
 const REGISTERS: &str = "arn:aws:s3:::cell-reg";
 const LOG: &str = "arn:aws:s3:::cell-log-reg";
 const CONTROL_ROLE: &str = "arn:aws:iam::1:role/rtdb.c1.control";
 const NODE_ROLES: &str = "arn:aws:iam::1:role/rtdb.c1.*.node";
 
-fn facts(pool: Option<&str>) -> Facts {
+pub(super) fn facts(pool: Option<&str>) -> Facts {
     Facts {
         registers: REGISTERS.into(), log_registers: LOG.into(), cell: "c1".to_owned().try_into().unwrap(), domain: "d1".to_owned().try_into().unwrap(),
         pool: pool.map(|pool| pool.to_owned().try_into().unwrap()),
-        node_roles: NODE_ROLES.into(), control_role: CONTROL_ROLE.into(),
+        node_roles: NODE_ROLES.into(), control_role: CONTROL_ROLE.into(), key_home: KeyHomeFacts::example(),
     }
 }
 
 /// A section rendered in its own root: a pool's sections over `pool`, the cell's over none.
 fn section(pool: Option<&str>, name: &str) -> Vec<Value> {
     let root = if pool.is_some() { Root::Pool } else { Root::Cell };
-    concrete(root, &facts(pool)).unwrap()[name].as_array().unwrap_or_else(|| panic!("no section {name} in {root:?}")).clone()
+    concrete(root, Policy::Registers, &facts(pool)).unwrap()[name].as_array().unwrap_or_else(|| panic!("no section {name} in {root:?}")).clone()
 }
 
-fn statement(statements: &[Value], sid: &str) -> Value {
+pub(super) fn statement(statements: &[Value], sid: &str) -> Value {
     statements.iter().find(|statement| statement["Sid"] == sid).unwrap_or_else(|| panic!("no statement {sid}")).clone()
 }
 
-fn strings(value: &Value) -> Vec<String> {
+pub(super) fn strings(value: &Value) -> Vec<String> {
     match value {
         Value::String(one) => vec![one.clone()],
         Value::Array(many) => many.iter().map(|one| one.as_str().expect("a string").to_owned()).collect(),
@@ -91,8 +94,8 @@ fn retired_seat_hints_have_no_register_family_or_iam_grants() {
         assert_ne!(declaration.family(), "domain-seat-hint");
     }
     assert_eq!(grant(Principal::Ingress, GrantClass::PoolMutable).read, None);
-    assert!(!terraform_template(Root::Pool).contains("NodeShardPoolDiscovery"));
-    assert!(!terraform_template(Root::Pool).contains("NodePoolSeatHintsRead"));
+    assert!(!terraform_template(Root::Pool, Policy::Registers).contains("NodeShardPoolDiscovery"));
+    assert!(!terraform_template(Root::Pool, Policy::Registers).contains("NodePoolSeatHintsRead"));
 }
 
 #[test]
@@ -179,19 +182,13 @@ fn no_other_node_statement_allows_a_write_or_delete_over_cell_create() {
 }
 
 /// Whether the IAM resource pattern `pattern` (`*` matches any run of characters) matches `key`.
-fn covers(pattern: &str, key: &str) -> bool {
-    let mut parts = pattern.split('*');
-    let first = parts.next().unwrap_or_default();
-    let Some(mut rest) = key.strip_prefix(first) else { return false };
-    let parts = parts.collect::<Vec<_>>();
-    for (index, part) in parts.iter().enumerate() {
-        if index + 1 == parts.len() {
-            return rest.ends_with(part);
-        }
-        let Some(at) = rest.find(part) else { return false };
-        rest = &rest[at + part.len()..];
+pub(super) fn covers(pattern: &str, key: &str) -> bool {
+    let Some(first) = pattern.chars().next() else { return key.is_empty() };
+    let below = &pattern[first.len_utf8()..];
+    if first == '*' {
+        return key.char_indices().map(|(at, _)| at).chain([key.len()]).any(|at| covers(below, &key[at..]));
     }
-    rest.is_empty()
+    key.chars().next().is_some_and(|next| (first == '?' || first == next) && covers(below, &key[next.len_utf8()..]))
 }
 
 #[test]
@@ -522,9 +519,9 @@ fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
 
 #[test]
 fn member_head_grants_use_the_domain_selected_by_terraform() {
-    let template = terraform_template(Root::Cell);
+    let template = terraform_template(Root::Cell, Policy::Registers);
     assert!(!template.contains("node_pools"));
-    for (name, statements) in concrete(Root::Cell, &facts(None)).unwrap().as_object().expect("sections") {
+    for (name, statements) in concrete(Root::Cell, Policy::Registers, &facts(None)).unwrap().as_object().expect("sections") {
         if name.ends_with("_heads") { continue; }
         for statement in statements.as_array().expect("a statement list") {
             let statement = statement.to_string();
@@ -537,7 +534,7 @@ fn member_head_grants_use_the_domain_selected_by_terraform() {
 fn every_section_is_rendered_in_exactly_one_root() {
     let names = |root| {
         let pool = (root == Root::Pool).then_some("p1");
-        let mut names = concrete(root, &facts(pool)).unwrap().as_object().expect("sections").keys().cloned().collect::<Vec<_>>();
+        let mut names = concrete(root, Policy::Registers, &facts(pool)).unwrap().as_object().expect("sections").keys().cloned().collect::<Vec<_>>();
         names.sort();
         names
     };
@@ -550,8 +547,8 @@ fn every_section_is_rendered_in_exactly_one_root() {
 
 #[test]
 fn member_resource_grants_use_the_same_scope_as_pool_identity_grants() {
-    let cell = concrete(Root::Cell, &facts(None)).unwrap();
-    let pool = concrete(Root::Pool, &facts(Some("p1"))).unwrap();
+    let cell = concrete(Root::Cell, Policy::Registers, &facts(None)).unwrap();
+    let pool = concrete(Root::Pool, Policy::Registers, &facts(Some("p1"))).unwrap();
     let pool: Value = serde_json::from_str(&pool.to_string().replace("/pool/p1/", &format!("/pool/{MEMBER_POOL}/"))).unwrap();
     for role in ["node", "worker", "follower"] {
         let section = format!("member_{role}");
@@ -569,7 +566,7 @@ fn member_resource_grants_use_the_same_scope_as_pool_identity_grants() {
 fn concrete_register_policy_refuses_unbound_or_invalid_data_pool_slots() {
     use rtdb_domain::names::{CellName, DomainName, PoolName};
 
-    assert_eq!(concrete(Root::Pool, &facts(None)).unwrap_err().code, rtdb_value::errors::INVALID_POOL_NAME);
+    assert_eq!(concrete(Root::Pool, Policy::Registers, &facts(None)).unwrap_err().code, rtdb_value::errors::INVALID_POOL_NAME);
     for invalid in ["*", "${scope}", "p1/p2", "."] {
         assert!(PoolName::try_from(invalid.to_owned()).is_err());
         assert!(CellName::try_from(invalid.to_owned()).is_err());
@@ -723,14 +720,32 @@ fn control_can_list_and_read_the_physical_heads() {
 }
 
 #[test]
-fn each_roots_terraform_template_is_its_rendered_policy() {
-    for root in Root::ALL {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(root.module()).join(Root::TEMPLATE_FILE);
+fn each_terraform_template_is_its_rendered_policy() {
+    for (root, policy) in Root::ALL.into_iter().flat_map(|root| Policy::ALL.map(|policy| (root, policy))) {
+        let file = format!("{}/{}", root.module(), policy.template_file());
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(&file);
         let checked_in = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         assert_eq!(
-            checked_in, terraform_template(root),
-            "regenerate with `rtdb iam-policy {} > {}/{}`", root.as_str(), root.module(), Root::TEMPLATE_FILE,
+            checked_in, terraform_template(root, policy),
+            "regenerate with `rtdb iam-policy {} {} > {file}`", root.as_str(), policy.as_str(),
         );
+        assert_eq!((Root::parse(root.as_str()), Policy::parse(policy.as_str())), (Some(root), Some(policy)));
+    }
+}
+
+/// Terraform writes no path and no wrapping context of a register or a key of RTDB. The keepers' module is Logkeeper's.
+#[test]
+fn the_terraform_text_names_no_register_and_no_key() {
+    let terraform = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../aws/terraform");
+    let modules = ["rtdb-cell", "rtdb-cell/modules/member-account", "rtdb-pool", "rtdb-pool/modules/member-network"];
+    for file in modules.iter().flat_map(|module| std::fs::read_dir(terraform.join(module)).unwrap()).map(|entry| entry.unwrap().path()) {
+        if file.extension().is_none_or(|extension| extension != "tf") { continue; }
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (number, line) in text.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with('#')) {
+            for named in ["registers/rtdb", "/keys/", "due-signing/", "session-state/", "EncryptionContext:domain", "EncryptionContext:scope", "keyhome-context"] {
+                assert!(!line.contains(named), "{}:{}: `{named}` belongs to rtdb-deploy", file.display(), number + 1);
+            }
+        }
     }
 }
 

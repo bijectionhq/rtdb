@@ -57,29 +57,8 @@ locals {
       "arn:${local.partition}:iam::${partner.account}:role/rtdb.${partner.cell}.*.node",
     ]
   ])
-  recovery_partner_key_objects = [
-    "${local.key_bucket_arns.replica}/keys/${local.domain}/lineage/*",
-    "${local.key_bucket_arns.replica}/keys/${local.domain}/recovery/*",
-  ]
-
   # The recovery-region key bucket: lineage keys and bucket generations, read only.
-  recovery_partner_key_read = [for statement in [
-    {
-      Sid       = "RecoveryPartnersReadSourceKeys"
-      Effect    = "Allow"
-      Principal = "*"
-      Action    = ["s3:GetObject", "s3:GetBucketVersioning"]
-      Resource  = concat(local.recovery_partner_key_objects, [local.key_bucket_arns.replica])
-      Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes } }
-    },
-    {
-      Sid         = "DenyRecoveryPartnersOutsideSourceKeys"
-      Effect      = "Deny"
-      Principal   = "*"
-      Action      = ["s3:GetObject"]
-      NotResource = local.recovery_partner_key_objects
-      Condition   = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
-    },
+  recovery_partner_key_read = [for statement in concat(local.key_bucket_sections.replica_keys.partner_bucket, [
     {
       Sid       = "DenyRecoveryPartnersOtherKeyAccess"
       Effect    = "Deny"
@@ -88,32 +67,10 @@ locals {
       Resource  = [local.key_bucket_arns.replica, "${local.key_bucket_arns.replica}/*"]
       Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
     },
-  ] : statement if length(var.recovery_partners) > 0]
+  ]) : statement if length(var.recovery_partners) > 0]
 
   # The domain key's recovery-region replica: Decrypt only, of this domain's envelopes and of the key bucket's objects.
-  recovery_partner_key_use = [for statement in [
-    {
-      Sid       = "RecoveryPartnersDecryptSourceEnvelopes"
-      Effect    = "Allow"
-      Principal = "*"
-      Action    = ["kms:Decrypt"]
-      Resource  = "*"
-      Condition = {
-        ArnLike      = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes }
-        StringEquals = { "kms:EncryptionContext:domain" = local.domain }
-      }
-    },
-    {
-      Sid       = "RecoveryPartnersDecryptSourceKeyHome"
-      Effect    = "Allow"
-      Principal = "*"
-      Action    = ["kms:Decrypt"]
-      Resource  = "*"
-      Condition = {
-        ArnLike      = { "aws:PrincipalArn" = local.recovery_partner_designated_nodes }
-        StringEquals = { "kms:EncryptionContext:scope" = local.domain }
-      }
-    },
+  recovery_partner_key_use = [for statement in concat(local.key_home_resource_policy.partner_key, [
     {
       Sid       = "RecoveryPartnersDecryptSourceKeyBucket"
       Effect    = "Allow"
@@ -136,7 +93,7 @@ locals {
       Resource  = "*"
       Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
     },
-  ] : statement if length(var.recovery_partners) > 0]
+  ]) : statement if length(var.recovery_partners) > 0]
 
   # The recovery witness's recovery-region replica: a partner Control's conditional puts of this Cell's record alone.
   recovery_partner_fence_write = [for statement in [

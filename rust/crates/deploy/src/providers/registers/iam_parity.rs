@@ -104,8 +104,9 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
         domain: "d1".to_owned().try_into().unwrap(),
         node_roles: "arn:aws:iam::123456789012:role/rtdb.c1.*.node".into(),
         control_role: "arn:aws:iam::123456789012:role/rtdb.c1.control".into(),
+        key_home: crate::iam::KeyHomeFacts::example(),
     };
-    let policy = crate::iam::concrete(crate::iam::Root::Cell, &facts).unwrap();
+    let policy = crate::iam::concrete(crate::iam::Root::Cell, crate::iam::Policy::Registers, &facts).unwrap();
     let control = policy["control"].as_array().unwrap();
     for (sid, key) in [
         ("ControlCellCreateRead", format!("{}/registers/rtdb/cell/c1/cell-create/*", facts.registers)),

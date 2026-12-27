@@ -69,7 +69,7 @@ variables {
     log_registers_arn = "arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1"
     node_roles        = "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node"
     domain            = "main"
-    key_homes         = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1/keys/main", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1/keys/main"]
+    key_buckets       = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1"]
     deployment        = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n"
     trust          = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
     launcher       = "exec /usr/local/bin/rtdb run --config \"$PWD/config.yaml\""

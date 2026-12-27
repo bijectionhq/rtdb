@@ -107,7 +107,7 @@ locals {
       Effect    = "Allow"
       Action    = ["s3:PutObject"]
       Resource  = "${bucket}/*"
-      Condition = local.key_create_only
+      Condition = { StringEquals = { "s3:if-none-match" = "*" } }
     },
   ]])
 
@@ -118,10 +118,6 @@ locals {
   # The source Cell's restore exposures (witness.tf `witness_exposure_keys`), which the designated node registers.
   source_witness_exposure_keys = var.recovery_source == null ? null : "exposure/${local.source_witness_cell_hex}/*"
   source_key_bucket      = var.recovery_source == null ? null : "arn:${local.partition}:s3:::${local.recovery_source.replica_key_bucket}"
-  source_key_objects = var.recovery_source == null ? [] : [
-    "${local.source_key_bucket}/keys/${local.recovery_source.domain}/lineage/*",
-    "${local.source_key_bucket}/keys/${local.recovery_source.domain}/recovery/*",
-  ]
 
   # The partner half of the source's grants, for Control and the designated node: the source witness replica here.
   recovery_source_witness_read = var.recovery_source == null ? [] : [
@@ -135,39 +131,12 @@ locals {
   # The designated node alone: the source's restore exposures, its recovery-region key objects, their Decrypt, and the
   # declared-loss reader.
   recovery_source_node_grants = flatten([for src in var.recovery_source == null ? [] : [local.recovery_source] : concat(local.recovery_source_witness_read, [
-    # keyhome opens no bucket before it knows that the bucket keeps no versions.
-    {
-      Sid      = "OpenSourceKeyBucket"
-      Effect   = "Allow"
-      Action   = ["s3:GetBucketVersioning"]
-      Resource = local.source_key_bucket
-    },
     {
       Sid       = "RegisterSourceRestoreExposures"
       Effect    = "Allow"
       Action    = ["dynamodb:PutItem"]
       Resource  = local.source_witness_replica
       Condition = { "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = [local.source_witness_exposure_keys] } }
-    },
-    {
-      Sid      = "ReadSourceRecoveryKeys"
-      Effect   = "Allow"
-      Action   = ["s3:GetObject"]
-      Resource = local.source_key_objects
-    },
-    {
-      Sid       = "DecryptSourceKeyEnvelopes"
-      Effect    = "Allow"
-      Action    = ["kms:Decrypt"]
-      Resource  = src.replica_kms_key_arn
-      Condition = { StringEquals = { "kms:EncryptionContext:domain" = src.domain } }
-    },
-    {
-      Sid       = "DecryptSourceKeyHome"
-      Effect    = "Allow"
-      Action    = ["kms:Decrypt"]
-      Resource  = src.replica_kms_key_arn
-      Condition = { StringEquals = { "kms:EncryptionContext:scope" = src.domain } }
     },
     {
       Sid      = "DecryptSourceKeyBucket"
@@ -185,7 +154,11 @@ locals {
       Action   = ["sts:AssumeRole"]
       Resource = src.reader_role_arn
     },
-  ])])
+    ], jsondecode(templatefile(local.key_home_document, merge(local.key_home_facts, {
+      domain      = src.domain
+      key_buckets = [local.source_key_bucket]
+      domain_keys = [src.replica_kms_key_arn]
+  }))).recovery_source)])
 
   # Statements of a partner Cell's designated pool's node role (rtdb-pool `cell.grants.recovery_node`).
   recovery_node_statements = local.recovery_source_node_grants
