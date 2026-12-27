@@ -1,0 +1,96 @@
+{
+  "summary": "Put projections preserve update identity, keyed inserts reject supplied IDs, locality evidence keeps its IID, and Flight refuses conflicting credentials.",
+  "caller_sources": [
+    "rust/crates/resolve/src/lower/dml.rs",
+    "rust/crates/resolve/src/resolver/mutation_encoding.rs",
+    "rust/crates/resolve/src/resolver/writer_batch.rs",
+    "rust/crates/flight-sql/src/service.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::dml_w50_step::read_iid": "rust/crates/resolve/src/lower/dml_w50_step.rs",
+    "proof::mutation_encoding_w50_step::refuse_id": "rust/crates/resolve/src/resolver/mutation_encoding_w50_step.rs",
+    "proof::writer_batch_w50_step::located": "rust/crates/resolve/src/resolver/writer_batch_w50_step.rs",
+    "proof::service_w50_step::conflict": "rust/crates/flight-sql/src/service_w50_step.rs",
+    "proof::laws::supplied_key_needs_an_update_source": "verification/verus/w50_a18_steps/laws.rs",
+    "proof::laws::located_update_preserves_identity": "verification/verus/w50_a18_steps/laws.rs",
+    "proof::laws::forwarding_never_reuses_a_session": "verification/verus/w50_a18_steps/laws.rs",
+    "proof::laws::conflicting_session_names_take_precedence": "verification/verus/w50_a18_steps/laws.rs"
+  },
+  "controls": {
+    "w50-a18-insert-iid": {
+      "defect": "Carries the source IID into an insert.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_w50_step.rs",
+          "find": "    if update { source } else { None }\n}",
+          "replace": "    source\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/dml_w50_step.rs",
+          "function": "read_iid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a18-supplied-id": {
+      "defect": "Allows a keyed insert to supply its identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_w50_step.rs",
+          "find": "    supplied && !has_previous",
+          "replace": "    supplied && has_previous"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_encoding_w50_step.rs",
+          "function": "refuse_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a18-lost-locality": {
+      "defect": "Drops a known locality instead of pairing it with its IID.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_w50_step.rs",
+          "find": "        Some(value) => Some((iid, value)),\n        None => None,\n    }\n}",
+          "replace": "        Some(_) => None,\n        None => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_w50_step.rs",
+          "function": "located",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a18-forwarded-login": {
+      "defect": "Accepts a non-session bearer alongside forwarded proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_w50_step.rs",
+          "find": "            if cookie || forwarded { return Some(Conflict::Ambiguous); }",
+          "replace": "            if cookie { return Some(Conflict::Ambiguous); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_w50_step.rs",
+          "function": "conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

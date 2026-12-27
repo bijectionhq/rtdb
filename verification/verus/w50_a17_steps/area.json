@@ -1,0 +1,76 @@
+{
+  "summary": "Handoffs require the authenticated writer, only serving nodes report load, and block sums respect range and version admission.",
+  "caller_sources": [
+    "rust/crates/cell/src/peer.rs",
+    "rust/crates/cell-membership/src/membership/agent.rs",
+    "rust/crates/index/src/section.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::peer_w50_step::source_writer": "rust/crates/cell/src/peer/peer_w50_step.rs",
+    "proof::agent_w50_step::reports_load": "rust/crates/cell-membership/src/membership/agent/agent_w50_step.rs",
+    "proof::section_w50_step::block_use": "rust/crates/index/src/section/section_w50_step.rs",
+    "proof::laws::a_different_byte_excludes_the_source": "verification/verus/w50_a17_steps/laws.rs",
+    "proof::laws::waiting_for_entry_suppresses_load": "verification/verus/w50_a17_steps/laws.rs",
+    "proof::laws::whole_block_requires_admission": "verification/verus/w50_a17_steps/laws.rs"
+  },
+  "controls": {
+    "w50-a17-source-writer": {
+      "defect": "Accept a handoff with a different writer key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_w50_step.rs",
+          "find": "if peer[i] != writer[i] { return false; }",
+          "replace": "if peer[i] != writer[i] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/peer_w50_step.rs",
+          "function": "source_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a17-load": {
+      "defect": "Publish load from a draining node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent/agent_w50_step.rs",
+          "find": "Some(draining) => !draining,",
+          "replace": "Some(draining) => draining,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/agent/agent_w50_step.rs",
+          "function": "reports_load",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a17-whole-block": {
+      "defect": "Use a full sum for a partial block.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/section_w50_step.rs",
+          "find": "if !whole { return BlockUse::Entries; }",
+          "replace": "if !whole { return BlockUse::Sum; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/section_w50_step.rs",
+          "function": "block_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

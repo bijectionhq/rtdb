@@ -1,0 +1,115 @@
+{
+  "summary": "Parent identity, retention page search, admission guards, row boundary insertion and COPY metadata termination.",
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs",
+    "rust/crates/pg-codec/src/copy_input.rs",
+    "rust/crates/unit-store/src/lineage.rs",
+    "rust/crates/unit-store/src/lineage/fork_retention.rs",
+    "rust/crates/unit-store/src/retirement.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::lineage_w50_step::distinct": "rust/crates/unit-store/src/lineage/lineage_w50_step.rs",
+    "proof::fork_retention_w50_step::visit": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w50_step.rs",
+    "proof::retirement_w50_step::write": "rust/crates/unit-store/src/retirement/retirement_w50_step.rs",
+    "proof::mask_w50_step::insertion": "rust/crates/fold-core/src/erasure/mask/mask_w50_step.rs",
+    "proof::copy_input_w50_step::metadata_size": "rust/crates/pg-codec/src/copy_input/copy_input_w50_step.rs",
+    "proof::laws::new_edge_needs_a_distinct_parent_and_a_complete_miss": "verification/verus/w50_a19_steps/laws.rs",
+    "proof::laws::a_hit_never_inserts_twice": "verification/verus/w50_a19_steps/laws.rs",
+    "proof::laws::replacement_preserves_guard_and_body": "verification/verus/w50_a19_steps/laws.rs",
+    "proof::laws::only_a_terminator_skips_the_metadata_charge": "verification/verus/w50_a19_steps/laws.rs"
+  },
+  "controls": {
+    "w50-a19-distinct": {
+      "defect": "Reverses the self-parent refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_w50_step.rs",
+          "find": "    parent != child",
+          "replace": "    parent == child"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_w50_step.rs",
+          "function": "distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a19-visit": {
+      "defect": "Walks past a child already present on a newer page.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w50_step.rs",
+          "find": "    if found { return Visit::Found; }",
+          "replace": "    if found && ordinal == 0 { return Visit::Found; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w50_step.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a19-write": {
+      "defect": "Drops the sampled revision and creates instead of replacing.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_w50_step.rs",
+          "find": "Some(tag) => Write::Replace(tag, bytes),",
+          "replace": "Some(_) => Write::Create(bytes),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/retirement_w50_step.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a19-insertion": {
+      "defect": "Inserts every absent boundary at the front.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_w50_step.rs",
+          "find": "Err(index) => Some(index),",
+          "replace": "Err(_) => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_w50_step.rs",
+          "function": "insertion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a19-metadata-size": {
+      "defect": "Treats a one-byte metadata block as a terminator.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/copy_input/copy_input_w50_step.rs",
+          "find": "if length > 0 { Some(length) } else { None }",
+          "replace": "if length > 1 { Some(length) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/copy_input/copy_input_w50_step.rs",
+          "function": "metadata_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

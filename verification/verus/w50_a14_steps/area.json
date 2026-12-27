@@ -1,0 +1,115 @@
+{
+  "summary": "Embedded feed order, read expiry, definition and erase effects, and fresh reservation admission.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/typed-memory/src/memory/reads.rs",
+    "rust/crates/typed-memory/src/memory/state.rs",
+    "rust/crates/typed-memory/src/memory/submissions.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::memory_w50_step::schema_first": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
+    "proof::memory_w50_step::new_group": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
+    "proof::reads_w50_step::expiry_time": "rust/crates/typed-memory/src/memory/reads/reads_w50_step.rs",
+    "proof::state_w50_step::stats_action": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
+    "proof::state_w50_step::carry_source": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
+    "proof::state_w50_step::same_rows": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
+    "proof::submissions_w50_step::fresh_route": "rust/crates/typed-memory/src/memory/submissions/submissions_w50_step.rs",
+    "proof::laws::generation_change_precedes_rows": "verification/verus/w50_a14_steps/laws.rs",
+    "proof::laws::later_expiry_cannot_revive_a_carried_image": "verification/verus/w50_a14_steps/laws.rs",
+    "proof::laws::resolution_requires_fresh_scope": "verification/verus/w50_a14_steps/laws.rs"
+  },
+  "controls": {
+    "w50-a14-memory-schema-first": {
+      "defect": "Lets schema win a tie at the same event position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
+          "find": "if a == b { i < j } else { a < b }",
+          "replace": "if a == b { i <= j } else { a < b }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
+          "function": "schema_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a14-memory-new-group": {
+      "defect": "Splits a commit and merges distinct commits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
+          "find": "Some(previous) => previous != at,",
+          "replace": "Some(previous) => previous == at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
+          "function": "new_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a14-state-stats-action": {
+      "defect": "Retains sketches for an ineligible table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
+          "find": "if !eligible { return StatsAction::Clear; }",
+          "replace": "if !eligible { return StatsAction::Keep; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
+          "function": "stats_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a14-state-carry-source": {
+      "defect": "Allows a second image to replace the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
+          "find": "    !taken && ends_visible && valid && live",
+          "replace": "    ends_visible && valid && live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
+          "function": "carry_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a14-state-same-rows": {
+      "defect": "Suppresses a schema notice across generations.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
+          "find": "    generation && visibility && shape",
+          "replace": "    visibility && shape"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/state/state_w50_step.rs",
+          "function": "same_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

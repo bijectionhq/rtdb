@@ -1,0 +1,210 @@
+{
+  "summary": "Collection, disposal and erase decisions for the erasure passes.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/erasure/src/passes/erasure.rs",
+    "rust/crates/erasure/src/passes/collector.rs",
+    "rust/crates/erasure/src/passes/erasure/swap.rs",
+    "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::collection_w50_step::retire_checkpoint": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::separate_batch": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::release_ring": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::probe_upload": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::log_complete": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::erasure_w50_step::attach_overlay": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
+    "proof::erasure_w50_step::missing_patch": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
+    "proof::erasure_w50_step::contended": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
+    "proof::erasure_w50_step::made_progress": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
+    "proof::erasure_w50_step::archive_stands": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
+    "proof::collector_w50_step::destroys": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
+    "proof::swap_w50_step::conflicts": "rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs",
+    "proof::swap_w50_step::check_sections": "rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs",
+    "proof::disposal_evidence_w50_step::sweep_phase": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
+    "proof::laws::leased_upload_still_waits": "verification/verus/w50_a01_steps/laws.rs",
+    "proof::laws::sweep_precedes_completion": "verification/verus/w50_a01_steps/laws.rs",
+    "proof::laws::completion_needs_review": "verification/verus/w50_a01_steps/laws.rs",
+    "proof::laws::clean_sections_do_not_release_a_dependency": "verification/verus/w50_a01_steps/laws.rs"
+  },
+  "controls": {
+    "w50-a01-retire-checkpoint": {
+      "defect": "Skips an owed retirement at the recorded floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    owed || through < checkpoint\n",
+          "replace": "    through < checkpoint\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "retire_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-separate-batch": {
+      "defect": "Probes records that share a name in the same batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    shared || named > limit || added > limit - named\n",
+          "replace": "    named > limit || added > limit - named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "separate_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-claim-waits": {
+      "defect": "Ignores a leased claim on a final retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    recorded || leased || changed\n",
+          "replace": "    recorded || changed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "claim_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-release-ring": {
+      "defect": "Withholds a claim on a fully retired ring.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    retired || unopened\n",
+          "replace": "    retired && unopened\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "release_ring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-probe-upload": {
+      "defect": "Keeps an expired receipt upload in a living database.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    expired || disposed || !receipt\n",
+          "replace": "    disposed || !receipt\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "probe_upload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-log-complete": {
+      "defect": "Completes a disposal while its log is still present.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    prepared && gone\n",
+          "replace": "    prepared || gone\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "log_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-destroys": {
+      "defect": "Skips the hold check before a sweep.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
+          "find": "    gone || retire || sweep\n",
+          "replace": "    gone || retire\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
+          "function": "destroys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-conflicts": {
+      "defect": "Admits a puncture that a retained page still reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs",
+          "find": "    whole || page\n",
+          "replace": "    whole && page\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs",
+          "function": "conflicts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-check-sections": {
+      "defect": "Lets a retired router take the clean-view shortcut.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs",
+          "find": "    no_data && !routed\n",
+          "replace": "    no_data\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs",
+          "function": "check_sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-sweep-phase": {
+      "defect": "Sweeps a patch with progress before checking its readers.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
+          "find": "    if patch { SweptWith::Ledger } else if progress { SweptWith::Progress } else { SweptWith::Objects }\n",
+          "replace": "    if patch { SweptWith::Progress } else if progress { SweptWith::Progress } else { SweptWith::Objects }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
+          "function": "sweep_phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
