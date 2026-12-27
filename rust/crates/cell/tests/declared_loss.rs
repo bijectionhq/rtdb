@@ -247,7 +247,7 @@ fn evidence() -> LossEvidence {
 fn harness(effects: &rtdb_effects::Effects) -> (Arc<QuietHeads>, Arc<LifecycleActs>, ControlRecords) {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let heads = Arc::new(QuietHeads::new(Arc::clone(effects.monotonic())));
-    let acts = Arc::new(LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
         Cell::new("c"),
         Pool::new("p"),
         Arc::new(Residency::new(16, 8)),

@@ -150,16 +150,18 @@ impl SourceRecovery {
             active, witness, authority, custody, heads: _, generations, keeper: _, domain: _, schedule, class: _,
             placement, designated: _, shipper_period, bucket_period,
         } = ports;
+        let monotonic = Arc::clone(own.monotonic());
         let clock = Arc::new(PoolKeeperClock::new(own));
         let ((lifecycle, coverage), shipping) = assembly_step::source_periods(shipper_period, bucket_period);
         let buckets = RecoveryBuckets::new(
             witness.clone(), cell.clone(), schedule, generations, lifecycle, coverage, logs.clone(),
-            databases.clone(), records.clone(), clock.clone(),
+            databases.clone(), records.clone(), clock.clone(), Arc::clone(&monotonic),
         )?;
         let barriers = WitnessBarriers::new(
             witness.clone(), cell.clone(), placement, logs, databases, records, holders.clone(), clock,
         )?;
         let shipper = ImageShipper::new(active, cell.as_str().to_owned(), shipping, ShipperPorts {
+            monotonic,
             barriers: Arc::new(barriers),
             journal: witness.clone(),
             publications: witness.clone(),

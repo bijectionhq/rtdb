@@ -677,6 +677,7 @@ pub(crate) enum ActDispatch {
 }
 
 pub struct LifecycleActs {
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     cell: Cell,
     pool: Pool,
     residency: Arc<Residency>,
@@ -690,6 +691,7 @@ pub struct LifecycleActs {
 
 impl LifecycleActs {
     pub fn new(
+        monotonic: Arc<dyn logkeeper_effects::Monotonic>,
         cell: Cell,
         pool: Pool,
         residency: Arc<Residency>,
@@ -698,7 +700,7 @@ impl LifecycleActs {
         heads: Arc<dyn HeadAuthority>,
         legal_erasure_bound: Duration,
     ) -> Self {
-        Self { cell, pool, residency, records, due_reporter, heads, legal_erasure_bound, started: StartedActs::default() }
+        Self { monotonic, cell, pool, residency, records, due_reporter, heads, legal_erasure_bound, started: StartedActs::default() }
     }
 
     pub(crate) fn started(&self) -> &StartedActs { &self.started }

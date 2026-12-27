@@ -248,13 +248,14 @@ async fn arm_member_drops(registers: &DueStore, cell: &Cell, here: &Pool, member
 }
 
 pub(crate) async fn restore_segment_collections(
+    clock: &dyn logkeeper_effects::Monotonic,
     records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>,
     registers: &DueStore, cell: &Cell, pool: &Pool,
 ) -> Result<()> {
     use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
     let timers = registers.timers();
     let pass = timers.collection_pass(pool).await?;
-    let listed = tokio::time::timeout(BUCKET_REVIEW_EVERY, records.segment_lease_page(pass.after())).await
+    let listed = logkeeper_effects::within(clock, BUCKET_REVIEW_EVERY, records.segment_lease_page(pass.after())).await.ok_or(())
         .unwrap_or_else(|_| Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "Segment demand listing timed out")));
     let (databases, next) = match listed {
         Ok(page) => page,
@@ -277,7 +278,7 @@ pub(crate) async fn restore_segment_collections(
             arm_member_drops(registers, cell, pool, db, db, &[DueKind::Collect]).await
         };
         // Cleanup is fenced by both tags. Fire checks its own current claim.
-        match tokio::time::timeout(BUCKET_REVIEW_EVERY, restore).await {
+        match logkeeper_effects::within(clock, BUCKET_REVIEW_EVERY, restore).await.ok_or(()) {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::warn!(%db, code = %error.code, "Could not restore segment collection"),
             Err(_) => tracing::warn!(%db, "Segment collection nomination timed out"),
@@ -1757,10 +1758,10 @@ mod tests {
         assert!(timers.markers_of(&pool, &target.to_string()).await.unwrap().is_empty());
         for _ in 0..2 {
             let reopened = CollectionRecords::new(&store);
-            restore_segment_collections(&reopened, &registers, &cell, &pool).await.unwrap();
+            restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &reopened, &registers, &cell, &pool).await.unwrap();
             assert!(timers.collection_pass(&pool).await.unwrap().after().is_some());
             let restarted = CollectionRecords::new(&store);
-            restore_segment_collections(&restarted, &registers, &cell, &pool).await.unwrap();
+            restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &restarted, &registers, &cell, &pool).await.unwrap();
             assert!(timers.collection_pass(&pool).await.unwrap().after().is_none());
             assert_eq!(timers.markers_of(&pool, &target.to_string()).await.unwrap(),
                 [DueMarker::of_db(pool.clone(), 0, DueKind::Collect, target)]);
@@ -1775,7 +1776,7 @@ mod tests {
         let claim = timers.retime(&work, 0, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
         let reopened = CollectionRecords::new(&store);
         for _ in 0..2 {
-            restore_segment_collections(&reopened, &registers, &cell, &pool).await.unwrap();
+            restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &reopened, &registers, &cell, &pool).await.unwrap();
         }
         timers.settle(&claim.work, 1).await.unwrap();
         timers.settle(&claim.work, 2).await.unwrap();
@@ -1808,7 +1809,8 @@ mod tests {
             let registers = DueStore::in_memory();
             let (cell, pool) = (Cell::new("cell"), Pool::new("here"));
             let target = Db(Uuid::from_u128(3));
-            let pass = restore_segment_collections(&records, &registers, &cell, &pool);
+            let clock = rtdb_effects::system::monotonic();
+            let pass = restore_segment_collections(clock.as_ref(), &records, &registers, &cell, &pool);
             tokio::pin!(pass);
             assert!(tokio::time::timeout(BUCKET_REVIEW_EVERY / 2, &mut pass).await.is_err());
             assert_eq!(registers.timers().markers_of(&pool, &target.to_string()).await.unwrap(),
@@ -1842,9 +1844,9 @@ mod tests {
         assert!(result.is_err());
         control.put_name(&to, "orders", None, &NameRecord::bound(db)).await.unwrap();
         control.route_name_to(&cell, "orders", &to, db).await.unwrap();
-        restore_segment_collections(&records, &registers, &cell, &from).await.unwrap();
+        restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &records, &registers, &cell, &from).await.unwrap();
         assert!(registers.timers().markers_of(&from, &db.to_string()).await.unwrap().is_empty());
-        restore_segment_collections(&records, &registers, &cell, &to).await.unwrap();
+        restore_segment_collections(rtdb_effects::system::monotonic().as_ref(), &records, &registers, &cell, &to).await.unwrap();
         assert_eq!(registers.timers().markers_of(&to, &db.to_string()).await.unwrap(),
             [DueMarker::of_db(to.clone(), 0, DueKind::Collect, db)]);
         assert!(records.segment_collection_due(db.0).await.unwrap());

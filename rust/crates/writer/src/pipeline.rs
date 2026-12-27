@@ -904,7 +904,7 @@ impl WriterCore {
 
     /// Watches the log position this database has applied, and the log past it.
     pub fn watch_applied(&self) -> AppliedWatch {
-        self.db_log.watch_applied(self.applied.subscribe())
+        self.db_log.watch_applied(self.monotonic(), self.applied.subscribe())
     }
 
     /// Watches the restorable floor position this writer raised its head to: it changes on every raise, never on a

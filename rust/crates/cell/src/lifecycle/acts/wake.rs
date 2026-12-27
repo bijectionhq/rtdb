@@ -322,7 +322,7 @@ impl LifecycleActs {
                 }
             }
             Act::Wait(wait) => {
-                tokio::time::sleep(wait).await;
+                self.monotonic.sleep(wait).await;
                 Told::Waited
             }
             Act::Quarantine(report) => {

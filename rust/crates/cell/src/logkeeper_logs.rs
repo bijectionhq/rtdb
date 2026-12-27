@@ -504,7 +504,7 @@ impl LogkeeperLogs {
     pub fn wall_gap(&self) -> &Arc<rtdb_log::wall_gap::WallGap> { &self.wall_gap }
 
     pub fn pool_feed(self: &Arc<Self>) -> Arc<crate::pool_feed::PoolFeed> {
-        Arc::new(crate::pool_feed::PoolFeed::new(Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
+        Arc::new(crate::pool_feed::PoolFeed::new(self.tier.shared_monotonic(), Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
     }
 
     pub fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs {

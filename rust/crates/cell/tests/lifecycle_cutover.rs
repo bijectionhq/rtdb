@@ -467,7 +467,7 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let heads = Arc::new(FakeHeads::default());
     let residency = Arc::new(Residency::new(64, 16));
-    let acts = Arc::new(LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
         Cell::new("c1"),
         Pool::new("p1"),
         residency,
@@ -2011,7 +2011,7 @@ fn due_harness_recording(
 ) -> DueHarness {
     let records = registers.control_records();
     let heads = Arc::new(FakeHeads::default());
-    let acts = Arc::new(LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
         Cell::new("c1"),
         Pool::new("p1"),
         Arc::new(Residency::new(64, 16)),

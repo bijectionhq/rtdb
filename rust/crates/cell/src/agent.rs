@@ -113,6 +113,7 @@ impl DisplacedDrain for NodeDisplacedDrain {
 /// Thin node-side presence handle delegating advertisement to [`MembershipAgent`] and lookups to
 /// [`Membership`] / [`ControlRecords`].
 pub(super) struct NodePresence {
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     wall: Arc<dyn WallClock>,
     pool: Pool,
     node: MemberNode,
@@ -151,7 +152,7 @@ impl NodePresence {
         let drain = Arc::new(NodeDisplacedDrain::new(Arc::clone(&due_claims)));
         let agent = Arc::new(MembershipAgent::new(
             entropy,
-            monotonic,
+            Arc::clone(&monotonic),
             Arc::clone(&wall),
             pool.clone(),
             node.clone(),
@@ -162,7 +163,7 @@ impl NodePresence {
             registers.control_records(),
             Arc::clone(&drain) as Arc<dyn DisplacedDrain>,
         )?.with_opened(opened).with_append_capacity(append_capacity).with_read_placement(read_placement));
-        Ok(Self { wall, pool, node, rank_id, membership, registers, agent, drain, ttl, due_claims })
+        Ok(Self { monotonic, wall, pool, node, rank_id, membership, registers, agent, drain, ttl, due_claims })
     }
 
     pub(super) fn bind_residency(&self, residency: Weak<NodeServing>) {
@@ -264,7 +265,7 @@ impl NodePresence {
                     break run_fut.await;
                 }
                 outcome = &mut run_fut => break outcome,
-                _ = tokio::time::sleep(refresh) => {}
+                _ = self.monotonic.sleep(refresh) => {}
             }
         };
         if let Err(error) = outcome {
@@ -505,7 +506,7 @@ impl Agent {
             let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), Arc::clone(&logs.pools), registers.control_records());
             let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic), Arc::clone(&wall)));
             let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), cell_id.clone(), pool.clone(), presence.node().as_str());
-            let acts = Arc::new(LifecycleActs::new(
+            let acts = Arc::new(LifecycleActs::new(Arc::clone(&monotonic),
                 cell_id.clone(), pool.clone(), Arc::clone(&tenancies),
                 registers.control_records().with_route_control(Arc::clone(&route_control) as Arc<dyn rtdb_cell_records::records::RoutePublication>), reporter, node_heads,
                 databases.opener().legal_erasure_bound(),
@@ -613,9 +614,9 @@ impl Agent {
         let restore = Ticked::new(BUCKET_REVIEW_EVERY, || async move {
             if self.presence.is_draining() { return; }
             let pass = crate::node_dues::restore_segment_collections(
-                records, seats.registers(), seats.cell(), seats.pool(),
+                self.residency.monotonic(), records, seats.registers(), seats.cell(), seats.pool(),
             );
-            match tokio::time::timeout(3 * BUCKET_REVIEW_EVERY, pass).await {
+            match logkeeper_effects::within(self.residency.monotonic(), 3 * BUCKET_REVIEW_EVERY, pass).await.ok_or(()) {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => tracing::warn!(code = %error.code, "Could not restore segment demand"),
                 Err(_) => tracing::warn!("Segment demand pass timed out"),

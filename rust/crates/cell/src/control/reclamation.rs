@@ -59,7 +59,7 @@ struct CellReclamation<'a> {
 
 impl Job for CellReclamation<'_> {
     async fn due(&mut self) -> Due {
-        if let Some(rest) = self.rest { tokio::time::sleep(rest).await; }
+        if let Some(rest) = self.rest { self.plane.dialer.monotonic().sleep(rest).await; }
         Due::Pass
     }
 

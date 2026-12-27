@@ -885,7 +885,7 @@ impl ControlPlane {
             let Some(wait) = genesis_retry_wait(&error) else { return Err(error) };
             tracing::debug!(code = %error.code, name = %database.name, pool = %database.pool,
                 "Waiting to commission a genesis database");
-            tokio::time::sleep(wait).await;
+            self.dialer.monotonic().sleep(wait).await;
         }
     }
 
@@ -1505,7 +1505,7 @@ impl ControlPlane {
         let request = &request;
         stream::iter(addresses)
             .map(|address| async move {
-                tokio::time::timeout(ROOT_NOTIFY_TIMEOUT, self.dialer.request(&address, request)).await
+                logkeeper_effects::within(self.dialer.monotonic().as_ref(), ROOT_NOTIFY_TIMEOUT, self.dialer.request(&address, request)).await
             })
             .buffer_unordered(ROOT_NOTIFIERS)
             .for_each(|_| async {})

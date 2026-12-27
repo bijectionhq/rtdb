@@ -3180,3 +3180,5 @@ entity ReadWithVersions {
 -- A memory admission proves coordinate agreement and live token possession at the issuer.
 -- A ready local disk writer may additionally attest that this read names a cut retained on its durable line.
 -- Neither of these local receipts authenticates answer contents or establishes keeper replication.
+
+-- Reopen waits, applied progress and answer egress use the monotonic clock of their owner.

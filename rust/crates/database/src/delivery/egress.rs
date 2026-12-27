@@ -165,7 +165,7 @@ fn transport(error: io::Error) -> Anomaly {
 /// Dropping it, with the body, closes the stream's egress and releases the grants it admitted.
 pub struct EgressGate {
     egress: Arc<StreamEgress>,
-    timer: Option<Pin<Box<tokio::time::Sleep>>>,
+    timer: Option<(logkeeper_effects::Tick, Pin<Box<dyn Future<Output = ()> + Send>>)>,
 }
 
 impl EgressGate {
@@ -176,14 +176,16 @@ impl EgressGate {
     /// Whether the stream may still hand a frame to HTTP/2; registers `cx` to be woken when its cutoff passes.
     pub fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if let Some(cutoff) = self.egress.cutoff(cx)? {
-            let cutoff = tokio::time::Instant::from_std(cutoff.instant().into_std());
-            let armed = self.timer.as_ref().map(|timer| timer.deadline() == cutoff);
-            let timer = self.timer.get_or_insert_with(|| Box::pin(tokio::time::sleep_until(cutoff)));
+            let deadline = cutoff.instant();
+            let armed = self.timer.as_ref().map(|(at, _)| *at == deadline);
             match egress_step::timer_act(armed) {
-                TimerAct::Reset => timer.as_mut().reset(cutoff),
-                TimerAct::Arm | TimerAct::Keep => {}
+                TimerAct::Arm | TimerAct::Reset => {
+                    let clock = Arc::clone(cutoff.0.monotonic());
+                    self.timer = Some((deadline, Box::pin(async move { clock.sleep_until(deadline).await })));
+                }
+                TimerAct::Keep => {}
             }
-            if timer.as_mut().poll(cx).is_ready() {
+            if self.timer.as_mut().is_some_and(|(_, timer)| timer.as_mut().poll(cx).is_ready()) {
                 return Err(expired());
             }
         }

@@ -1859,3 +1859,5 @@ invariant DeclaredLossCoversSuffix {
 -- A seal or retained frame read pins evidence only through the authority that selected it.
 -- A destination adopting a move reads its own register and compares the complete source record before using its control.
 -- Hot and final segment geneses belong to the requested database across pool moves.
+
+-- Probe timeouts and applied watches use the injected monotonic clock.

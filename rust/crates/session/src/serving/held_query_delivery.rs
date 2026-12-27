@@ -55,14 +55,14 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
             return Ok(attachment);
         }
         let token = &self.token;
-        let deadline = tokio::time::Instant::from_std(self.monotonic.now().saturating_add(REOPEN_WAIT).into_std());
+        let deadline = self.monotonic.now().saturating_add(REOPEN_WAIT);
         loop {
             if let Ok(current) = self.catalog.database(&self.name)
                 && current.attachment_generation().continues(token)
             {
                 return Ok(current);
             }
-            if !self.catalog.reopen_settled(&self.name, token, deadline).await {
+            if !self.catalog.reopen_settled(&self.name, token, self.monotonic.as_ref(), deadline).await {
                 return Err(rtdb_attachment::errors::not_held(&self.name));
             }
         }

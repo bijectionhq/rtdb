@@ -308,6 +308,8 @@ impl LogTier {
         tier_w33_step::is_own_scope(self.cell == scope.cell, self.pool == scope.pool).then(|| inspection.clone())
     }
 
+    pub fn shared_monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { Arc::clone(&self.ports.monotonic) }
+
     /// Host jobs over this tier use the same timeline as its client.
     pub fn monotonic(&self) -> &dyn logkeeper_effects::Monotonic { self.ports.monotonic.as_ref() }
 

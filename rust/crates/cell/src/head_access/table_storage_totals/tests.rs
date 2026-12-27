@@ -491,7 +491,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
             heads, seats.clone(), logs.clone(), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
         ));
         let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "node");
-        (Arc::new(LifecycleActs::new(
+        (Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
             Cell::new("cell"),
             pool.clone(),
             residency,

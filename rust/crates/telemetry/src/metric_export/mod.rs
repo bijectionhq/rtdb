@@ -110,7 +110,7 @@ impl MetricsExporter {
         let mut cumulative = Vec::new();
         for (index, module) in modules.iter().enumerate() {
             let value = match module {
-                ModuleSettings::CloudWatch { namespace } => open_cloudwatch(namespace, memory, cloudwatch)?,
+                ModuleSettings::CloudWatch { namespace } => open_cloudwatch(namespace, memory, cloudwatch, &monotonic)?,
                 ModuleSettings::Otlp(settings) => {
                     let endpoint = settings.endpoint();
                     let lease = memory.reserve(stream_bytes(endpoint.url.len(), &metrics, &process)?)?;
@@ -333,15 +333,16 @@ fn open_cloudwatch(
     namespace: &str,
     memory: &Arc<MemoryBudget>,
     scope: Option<&rtdb_outbound::AwsScope>,
+    monotonic: &Arc<dyn Monotonic>,
 ) -> Result<Arc<dyn MetricPublisher>> {
     #[cfg(feature = "cloudwatch")]
     {
         let scope = scope.ok_or_else(|| invalid("A CloudWatch module is missing its bound AWS use"))?;
-        Ok(Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(memory), scope)?))
+        Ok(Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(memory), scope, Arc::clone(monotonic))?))
     }
     #[cfg(not(feature = "cloudwatch"))]
     {
-        let _ = (namespace, memory, scope);
+        let _ = (namespace, memory, scope, monotonic);
         Err(Anomaly::from_code(crate::errors::CLOUDWATCH_NOT_COMPILED, "CloudWatch metrics require the cloudwatch server feature"))
     }
 }

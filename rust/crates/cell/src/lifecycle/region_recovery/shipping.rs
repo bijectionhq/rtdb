@@ -198,6 +198,7 @@ impl CertifyPark for HeldImages {
 }
 
 pub struct ShipperPorts {
+    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     pub barriers: Arc<dyn BarrierReservation>,
     pub journal: Arc<dyn CoverageJournal>,
     pub publications: Arc<dyn PublicationJournal>,
@@ -231,7 +232,7 @@ impl ImageShipper {
         let this = &self;
         run_job(Ticked::new(this.period, || async move {
             // The rest of the period confirms and publishes what arrived.
-            match tokio::time::timeout(this.period, this.ship_once(this.period * 3 / 4)).await {
+            match logkeeper_effects::within(this.ports.monotonic.as_ref(), this.period, this.ship_once(this.period * 3 / 4)).await.ok_or(()) {
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => {
                     tracing::warn!(
@@ -252,7 +253,8 @@ impl ImageShipper {
     /// or gives no confirmed cut `within` the start of the pass, keeps the cut it had, and the log names it. A pass that
     /// certified no database publishes nothing.
     pub async fn ship_once(&self, within: Duration) -> Result<CellCertificate> {
-        let until = tokio::time::Instant::now() + within;
+        let clock = self.ports.monotonic.as_ref();
+        let until = clock.now().saturating_add(within);
         let ShipperPorts { barriers, journal, publications, .. } = &self.ports;
         let barrier_id = barriers.reserve(&self.cell).await?;
         let barrier = journal.barrier(&self.cell, barrier_id).await?;
@@ -263,8 +265,11 @@ impl ImageShipper {
         let newest = journal.newest(&self.cell).await?;
         let newest = newest.as_ref();
         let answers = futures::future::join_all(barrier.databases.iter().map(|at| async move {
-            let confirmed = tokio::time::timeout_at(until, self.certify(barrier, at, newest))
-                .await.unwrap_or_else(|_| Err(unanswered()));
+            let confirmed = tokio::select! {
+                biased;
+                _ = clock.sleep_until(until) => Err(unanswered()),
+                answer = self.certify(barrier, at, newest) => answer,
+            };
             if let Err(error) = &confirmed {
                 tracing::warn!(
                     cell = %self.cell, database = %at.database, code = %error.code.name,
@@ -303,7 +308,7 @@ impl ImageShipper {
     /// The same after a pass that published nothing: every database has the image it had at the newest point, or none again. A
     /// database that was born after that point is in no manifest, so the birth records say which ones there are.
     async fn tell_unpublished(&self) {
-        let told = tokio::time::timeout(self.period, async {
+        let told = logkeeper_effects::within(self.ports.monotonic.as_ref(), self.period, async {
             let Some(point) = self.ports.journal.newest(&self.cell).await? else {
                 tracing::error!(
                     target: "rtdb::incident", cell = %self.cell,
@@ -323,7 +328,7 @@ impl ImageShipper {
             }
             Ok::<_, Anomaly>(())
         }).await;
-        if !matches!(told, Ok(Ok(()))) {
+        if !matches!(told, Some(Ok(()))) {
             tracing::warn!(cell = %self.cell, "it is not known which databases of the cell a loss of the region would bring back");
         }
     }

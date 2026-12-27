@@ -40,7 +40,7 @@ enum Applied {
     Seat(AppliedWatch),
     /// A replica drives its own log reads and publishes what it applied. A record that it has not published is no progress
     /// here: a waiter that asked the log for one would find it again at once, for as long as the replica holds it back.
-    Replica { applied: watch::Receiver<AppliedHead>, seen: (Lsn, bool) },
+    Replica { clock: std::sync::Arc<dyn logkeeper_effects::Monotonic>, applied: watch::Receiver<AppliedHead>, seen: (Lsn, bool) },
 }
 
 /// What a waiter for a replica can notice: the position it published, and that it follows no further.
@@ -51,31 +51,34 @@ impl AppliedProgress {
         Self(Applied::Seat(applied))
     }
 
-    pub(crate) fn follow(applied: watch::Receiver<AppliedHead>) -> Self {
+    pub(crate) fn follow(clock: std::sync::Arc<dyn logkeeper_effects::Monotonic>, applied: watch::Receiver<AppliedHead>) -> Self {
         let seen = published(&applied.borrow());
-        Self(Applied::Replica { applied, seen })
+        Self(Applied::Replica { clock, applied, seen })
     }
 
     pub fn mark_seen(&mut self) {
         match &mut self.0 {
             Applied::Seat(applied) => applied.mark_seen(),
-            Applied::Replica { applied, seen } => *seen = published(&applied.borrow()),
+            Applied::Replica { applied, seen, .. } => *seen = published(&applied.borrow()),
         }
     }
 
     pub async fn changed(&mut self, until: Instant) -> Result<()> {
-        if let Applied::Seat(applied) = &mut self.0 { return applied.changed(until).await; }
+        let clock = match &mut self.0 {
+            Applied::Seat(applied) => return applied.changed(until).await,
+            Applied::Replica { clock, .. } => clock.clone(),
+        };
         tokio::select! {
             biased;
             changed = self.local_changed() => changed,
-            () = tokio::time::sleep_until(until) => Ok(()),
+            () = clock.sleep_until(Tick::from_std(until.into_std())) => Ok(()),
         }
     }
 
     pub async fn local_changed(&mut self) -> Result<()> {
         match &mut self.0 {
             Applied::Seat(applied) => applied.local_changed().await,
-            Applied::Replica { applied, seen } => applied.wait_for(|head| {
+            Applied::Replica { applied, seen, .. } => applied.wait_for(|head| {
                 let (pos, ended) = published(head);
                 read_progress_step::replica_progress_changed(pos.0, ended, seen.0.0, seen.1)
             }).await

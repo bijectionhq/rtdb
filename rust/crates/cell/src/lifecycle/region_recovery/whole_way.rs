@@ -248,6 +248,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     ).unwrap();
     let asked = Arc::new(AtomicUsize::new(0));
     let shipper = ImageShipper::new(active.clone(), SOURCE_CELL.into(), PERIOD, ShipperPorts {
+        monotonic: rtdb_effects::system::monotonic(),
         barriers: Arc::new(Barriers { storage: source.storage().clone(), logs, witness: witness.clone(), clock: clock.clone() }),
         journal: witness.clone(), publications: witness.clone(),
         holders: Arc::new(Holder(held, asked.clone())), families: witness.clone(), custody, authority,

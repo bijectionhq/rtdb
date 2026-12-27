@@ -304,7 +304,7 @@ impl Admission {
             let notify = Arc::clone(notify);
             // A pace refills with time, not with a release: look again within a tick even if nothing notifies.
             let tick = Duration::from_millis(50).min(deadline - now);
-            let _ = tokio::time::timeout(tick, notify.notified()).await;
+            let _ = logkeeper_effects::within(self.monotonic.as_ref(), tick, notify.notified()).await;
         }
     }
 

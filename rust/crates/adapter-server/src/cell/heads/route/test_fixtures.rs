@@ -356,7 +356,7 @@ impl Fixture {
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap());
         scoped_heads.bind_log(&log, placed(), rtdb_log::scoped_head::LogRecords::Frames).unwrap();
-        let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source));
+        let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(rtdb_effects::system::monotonic(), source));
         let destination = Arc::new(std::sync::OnceLock::new());
         let cell_fence = Arc::new(std::sync::OnceLock::new());
         let logs: Arc<dyn PoolLogs> = Arc::new(RouteLogs {

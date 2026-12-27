@@ -626,7 +626,7 @@ pub fn node(
         Arc::clone(effects.wall()),
     ));
     let reporter = CellDueReporter::new(registers.clone(), cell.clone(), pool.clone(), name);
-    let acts = Arc::new(LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
         cell.clone(),
         pool.clone(),
         tenancies,

@@ -521,9 +521,9 @@ impl Mover {
     /// finds it at once and not when its claim runs out.
     async fn end_acts(&self) {
         let (started, dues) = (self.residency.acts().started(), self.presence.due_claims());
-        if tokio::time::timeout(ACTS_END_WITHIN, async { tokio::join!(started.finish(), dues.ended()) }).await.is_ok() { return; }
+        if logkeeper_effects::within(self.dialer.monotonic().as_ref(), ACTS_END_WITHIN, async { tokio::join!(started.finish(), dues.ended()) }).await.is_some() { return; }
         tracing::warn!("Acts that this node started still run; the drain goes on beside them");
-        if tokio::time::timeout(CLAIMS_BACK_WITHIN, dues.give_back()).await.is_err() {
+        if logkeeper_effects::within(self.dialer.monotonic().as_ref(), CLAIMS_BACK_WITHIN, dues.give_back()).await.is_none() {
             tracing::warn!("Dues that this node claimed are not given back; another node takes them once their claims run out");
         }
     }
@@ -602,7 +602,7 @@ impl Mover {
         let failed = in_groups(by_node.into_values(), MOVES_PER_NODE, |db_id| async move {
             {
                 let _turn = turn.lock().await;
-                tokio::time::sleep(self.pace).await;
+                self.dialer.monotonic().sleep(self.pace).await;
             }
             self.move_one(db_id, stayed).await.then_some(db_id)
         }).await;

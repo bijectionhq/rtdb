@@ -3887,3 +3887,5 @@ entity ScopeDueAdvance {
 
 -- ForkTime production rejects offline keeper evidence before serializing the interval.
 -- Transport validation checks interval and bounds consistency and relies on a faithful authenticated same-cell producer for online provenance.
+
+-- Cell lifecycle, drain, recovery, pool feed and demand waits use the supplied monotonic clock.

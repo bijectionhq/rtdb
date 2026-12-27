@@ -74,8 +74,8 @@ impl Node {
                     self.authorize_attachment(&previous, needed, principal)?;
                     Arc::clone(previous.attachment_generation())
                 };
-                let deadline = tokio::time::Instant::from_std(self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_std());
-                if !self.catalog().reopen_settled(database, &placement, deadline).await {
+                let deadline = self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT);
+                if !self.catalog().reopen_settled(database, &placement, self.monotonic().as_ref(), deadline).await {
                     return Err(lost_placement(database));
                 }
                 self.catalog().database(database).map_err(|_| lost_placement(database))?
@@ -534,7 +534,7 @@ impl SessionPlacement {
             {
                 return false;
             }
-            catalog.reopen_settled(database, token, deadline).await
+            catalog.reopen_settled(database, token, self.node.monotonic().as_ref(), logkeeper_effects::Tick::from_std(deadline.into_std())).await
         });
         self.node.cancellation().run_until_cancelled(wait).await.is_some_and(|result| result.unwrap_or(false))
     }

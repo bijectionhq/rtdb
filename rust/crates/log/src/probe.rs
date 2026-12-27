@@ -115,9 +115,9 @@ impl NodeProbe {
         let began = HeldSince::now(self.clock.as_ref());
         // Noted before the roll, so one whose question is cut off counts as failed and is not tried again at once.
         *self.last.lock() = Some(probe_step::started(began));
-        let rolled = match tokio::time::timeout(ROLL_WITHIN, self.log.roll()).await {
-            Ok(rolled) => rolled,
-            Err(_) => Err(no_word("The probe of the keepers took too long")),
+        let rolled = match logkeeper_effects::within(self.clock.as_ref(), ROLL_WITHIN, self.log.roll()).await {
+            Some(rolled) => rolled,
+            None => Err(no_word("The probe of the keepers took too long")),
         };
         if let Err(error) = rolled {
             tracing::warn!(code = %error.code.name, "The keepers did not take a segment of this node's probe log");

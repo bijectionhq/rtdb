@@ -748,7 +748,7 @@ async fn acts_executes_cover_seal_records_exact_hygiene_and_amendment_8_suspend_
     });
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let residency = Arc::new(Residency::new(8, 4));
-    let acts = Arc::new(LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
         Cell::new("c1"),
         Pool::new("p1"),
         residency.clone(),
@@ -1202,7 +1202,7 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
     });
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let residency = Arc::new(Residency::new(8, 4));
-    let acts = Arc::new(LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
         Cell::new("c1"),
         Pool::new("p1"),
         residency.clone(),
@@ -1258,7 +1258,7 @@ fn harness_for_pool(
 ) -> (Arc<Trace>, Arc<LifecycleActs>, Arc<Residency>) {
     let trace = Arc::new(Trace { standing: Mutex::new(standing), epoch: Mutex::new(3), ..Default::default() });
     let residency = Arc::new(Residency::new(8, 4));
-    let acts = Arc::new(LifecycleActs::new(
+    let acts = Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
         Cell::new("c1"),
         pool,
         residency.clone(),

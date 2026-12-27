@@ -1186,10 +1186,24 @@ mod tests {
         assert!(started.elapsed() < READ_CUT_WAIT + last_second);
     }
 
+    #[test]
+    fn replica_progress_expires_on_its_injected_clock() {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        let runtime = DeterministicEffects::new(Seed(9), FaultPlan::empty()).unwrap();
+        let clock = runtime.effects().monotonic().clone();
+        runtime.block_on(async {
+            let (_head, watch) = watch::channel(applied(1, false));
+            let mut progress = AppliedProgress::follow(clock.clone(), watch);
+            let deadline = clock.now().saturating_add(READ_CUT_WAIT);
+            progress.changed(tokio::time::Instant::from_std(deadline.into_std())).await.unwrap();
+            assert!(clock.now() >= deadline);
+        });
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_feed_waits_for_what_the_replica_publishes_and_not_for_what_the_log_holds() {
         let (head, watch) = watch::channel(applied(1, false));
-        let mut progress = AppliedProgress::follow(watch);
+        let mut progress = AppliedProgress::follow(rtdb_effects::system::monotonic(), watch);
         progress.mark_seen();
         let until = tokio::time::Instant::now() + READ_CUT_WAIT;
         let mut waiting = Box::pin(progress.changed(until));

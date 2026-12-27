@@ -700,12 +700,13 @@ fn decode_advances(
 
 /// The single cell pool-feed reader (Pass C §1.8, §2, §3.3, §3.5, I05-19, I09-50).
 pub struct PoolFeed {
+    clock: Arc<dyn logkeeper_effects::Monotonic>,
     source: Arc<dyn KeeperAdvanceSource>,
 }
 
 impl PoolFeed {
-    pub fn new(source: Arc<dyn KeeperAdvanceSource>) -> Self {
-        Self { source }
+    pub fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, source: Arc<dyn KeeperAdvanceSource>) -> Self {
+        Self { clock, source }
     }
 
     fn map_wait_outcome(
@@ -729,7 +730,7 @@ impl PoolFeed {
         bound: Duration,
     ) -> std::result::Result<AdvanceWait, FeedPollError> {
         if !page_step::waits_on_range(position.cursors.len()) {
-            tokio::time::sleep(bound).await;
+            self.clock.sleep(bound).await;
             return Ok(AdvanceWait::Elapsed);
         }
         if rtdb_buggify::buggify!("pool_feed::delay_advance_subscription") {
@@ -1068,17 +1069,17 @@ where
                 }
             }
             FeedAct::Pause { refusals } => {
-                sleep_pause(*config, refusals).await;
+                sleep_pause(feed.clock.as_ref(), *config, refusals).await;
                 FeedNews::Paused
             }
         }
     }
 }
 
-async fn sleep_pause(config: SubscriptionConfig, refusals: u32) {
+async fn sleep_pause(clock: &dyn logkeeper_effects::Monotonic, config: SubscriptionConfig, refusals: u32) {
     let factor = page_step::pause_factor(feed_step::backoff_shift(refusals));
     let pause = config.initial_backoff.saturating_mul(factor).min(config.max_backoff);
-    tokio::time::sleep(pause).await;
+    clock.sleep(pause).await;
 }
 
 impl<F> FeedDesk<F> {
@@ -1669,7 +1670,7 @@ mod tests {
         let mut map = BTreeMap::new();
         map.insert(p.clone(), MockRange::new(1, vec![advance(b"\x10", 1, 1, 1)]));
         let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
-        let feed = Arc::new(PoolFeed::new(src.clone()));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src.clone()));
         let sub = FeedSubscription::new(
             feed,
             vec![client_interval],
@@ -1707,7 +1708,7 @@ mod tests {
         let mut map = BTreeMap::new();
         map.insert(p.clone(), MockRange::new(1, Vec::new()));
         let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
-        let feed = Arc::new(PoolFeed::new(src.clone()));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src.clone()));
         let sub = FeedSubscription::new(
             feed,
             vec![client_interval],
@@ -1731,7 +1732,7 @@ mod tests {
         let mut map = BTreeMap::new();
         map.insert(p.clone(), MockRange::new(1, Vec::new()));
         let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
-        let feed = Arc::new(PoolFeed::new(src.clone()));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src.clone()));
         let sub = FeedSubscription::new(
             feed,
             vec![client_interval],
@@ -1759,7 +1760,7 @@ mod tests {
         let mut source = MockSource::new(vec![range_ref(&range, 1)], BTreeMap::new());
         source.stall_reads = true;
         let source = Arc::new(source);
-        let feed = Arc::new(PoolFeed::new(source.clone()));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), source.clone()));
         let subscription = FeedSubscription::new(
             feed, vec![interval(b"", None)], Some(start), SubscriptionConfig::default(),
         );
@@ -1781,7 +1782,7 @@ mod tests {
             BTreeMap::from([(id.clone(), MockRange::new(1, vec![advance(b"a", 1, 1, 1)]))]),
         ));
         let subscription = FeedSubscription::new(
-            Arc::new(PoolFeed::new(source.clone())), vec![interval(b"", None)], None,
+            Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), source.clone())), vec![interval(b"", None)], None,
             SubscriptionConfig { page_limit: 1, ..SubscriptionConfig::default() },
         );
         let cancellation = CancellationToken::new();
@@ -1879,7 +1880,7 @@ mod tests {
             (ready.clone(), MockRange::new(9, Vec::new())),
             (live.clone(), MockRange::new(6, Vec::new())),
         ])));
-        let feed = PoolFeed::new(source.clone());
+        let feed = PoolFeed::new(rtdb_effects::system::monotonic(), source.clone());
         let selection = [interval(b"b", Some(b"d"))];
         let page = feed.read_page(&selection, Some(&start), 1).await.unwrap();
         assert_eq!(start.encode().unwrap(), saved);
@@ -1999,7 +2000,7 @@ mod tests {
         refs.push(range_ref(&ids[0], 99));
         let ranges = ids.iter().map(|id| (id.clone(), MockRange::new(7, Vec::new()))).collect();
         let source = Arc::new(MockSource::new(refs, ranges));
-        let feed = PoolFeed::new(source.clone());
+        let feed = PoolFeed::new(rtdb_effects::system::monotonic(), source.clone());
         let selection = [interval(b"", None)];
         let page = feed.read_page(&selection, None, 1).await.unwrap();
         assert_eq!(page.end, FeedPageEnd::CaughtUp);
@@ -2031,7 +2032,7 @@ mod tests {
                 (tail.clone(), MockRange::new(1, vec![advance(b"d", 2, 2, 1)])),
             ]),
         ));
-        let page = PoolFeed::new(source.clone()).read_page(&[interval(b"", None)], None, 2).await.unwrap();
+        let page = PoolFeed::new(rtdb_effects::system::monotonic(), source.clone()).read_page(&[interval(b"", None)], None, 2).await.unwrap();
         assert_eq!(*source.read_log.lock(), vec![
             (idle.clone(), 1), (drained, 1), (early.clone(), 9), (early.clone(), 10), (tail.clone(), 1),
         ]);
@@ -2071,7 +2072,7 @@ mod tests {
         map.insert(outside.clone(), o_range);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&parent, 1)], map));
-        let feed = PoolFeed::new(src.clone());
+        let feed = PoolFeed::new(rtdb_effects::system::monotonic(), src.clone());
 
         // Page limit 6 drains parent mid-page (2 entries) and continues into left (2) and mid (1),
         // skipping `outside` because it does not intersect `client_interval`.
@@ -2117,7 +2118,7 @@ mod tests {
         map.insert(merged.clone(), rm);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&p1, 1), range_ref(&p2, 1)], map));
-        let feed = PoolFeed::new(src.clone());
+        let feed = PoolFeed::new(rtdb_effects::system::monotonic(), src.clone());
 
         // First read: P1 drains completely, P2 delivers 1 entry and stays open (`More`).
         // `merged` MUST stay in `pending_merges` and MUST NOT be read yet.
@@ -2175,7 +2176,7 @@ mod tests {
         map.insert(s2.clone(), r_s2);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&pred, 1)], map));
-        let feed = Arc::new(PoolFeed::new(src.clone()));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src.clone()));
         let initial = FeedPosition::new(vec![cursor(&pred, 2)]);
         let sub = FeedSubscription::new(
             feed,
@@ -2225,7 +2226,7 @@ mod tests {
         map.insert(pred.clone(), r_pred);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&pred, 1)], map));
-        let feed = Arc::new(PoolFeed::new(src));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src));
         let stuck_cursor = cursor(&pred, 3);
         let sub = FeedSubscription::new(
             feed,
@@ -2321,7 +2322,7 @@ mod tests {
         map.insert(merged.clone(), r_merged);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&root, 1)], map));
-        let feed = Arc::new(PoolFeed::new(src));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src));
         let sub = FeedSubscription::new(
             feed,
             vec![client_interval],
@@ -2362,7 +2363,7 @@ mod tests {
             ReadRangeError::KeeperRefused(Refusal::NotInScope),
             ReadRangeError::MalformedFrame { detail: "second read".into() },
         ]);
-        let feed = Arc::new(PoolFeed::new(src.clone()));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src.clone()));
         let sub = FeedSubscription::new(
             feed,
             vec![interval(b"", None)],
@@ -2387,7 +2388,7 @@ mod tests {
         let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
         src.scripted_errors.lock().push_back(ReadRangeError::KeeperRefused(Refusal::Unreachable));
         src.scripted_errors.lock().push_back(ReadRangeError::KeeperRefused(Refusal::Unreachable));
-        let feed = Arc::new(PoolFeed::new(src));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src));
         let sub = FeedSubscription::new(
             feed,
             vec![client_interval.clone()],
@@ -2412,7 +2413,7 @@ mod tests {
         src.scripted_errors
             .lock()
             .push_back(ReadRangeError::MalformedFrame { detail: "corrupt".into() });
-        let feed = Arc::new(PoolFeed::new(src));
+        let feed = Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), src));
         let sub = FeedSubscription::new(feed, vec![client_interval], Some(pos), SubscriptionConfig::default());
         assert_eq!(
             sub.run(CancellationToken::new(), |_| async { true }).await,
@@ -2436,7 +2437,7 @@ mod tests {
         map.insert(right.clone(), r_right);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&left, 1), range_ref(&right, 1)], map));
-        let feed = PoolFeed::new(src);
+        let feed = PoolFeed::new(rtdb_effects::system::monotonic(), src);
         let start_pos = FeedPosition::new(vec![cursor(&left, 1), cursor(&right, 2)]);
 
         // First page delivers the continuous change consumed from `left` before hitting `right`'s
@@ -2480,7 +2481,7 @@ mod tests {
             BTreeMap::from([(left.clone(), kept), (right.clone(), lost)]),
         ));
         let start = FeedPosition::new(vec![cursor(&left, 1), cursor(&right, 1)]);
-        let feed = PoolFeed::new(source.clone());
+        let feed = PoolFeed::new(rtdb_effects::system::monotonic(), source.clone());
 
         let prefix = feed.read_page(&selection, Some(&start), 10).await.unwrap();
         assert!(prefix.changes.is_empty());
@@ -2511,7 +2512,7 @@ mod tests {
             ]),
         ));
         let sub = FeedSubscription::new(
-            Arc::new(PoolFeed::new(source.clone())),
+            Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), source.clone())),
             vec![idle.interval.clone(), interval(b"c", None)],
             None,
             SubscriptionConfig { page_limit: 1, max_consecutive_failures: 1, ..SubscriptionConfig::default() },
@@ -2534,7 +2535,7 @@ mod tests {
             vec![range_ref(&range, 1)], BTreeMap::from([(range.clone(), malformed)]),
         ));
         let start = FeedPosition::new(vec![cursor(&range, 1)]);
-        let feed = PoolFeed::new(source.clone());
+        let feed = PoolFeed::new(rtdb_effects::system::monotonic(), source.clone());
 
         assert_eq!(
             feed.read_page(&selection, Some(&start), 1).await,
@@ -2555,7 +2556,7 @@ mod tests {
         );
         range.complete_through_us = Some(40);
         let src = Arc::new(MockSource::new(vec![range_ref(&only, 1)], BTreeMap::from([(only.clone(), range)])));
-        let feed = PoolFeed::new(src);
+        let feed = PoolFeed::new(rtdb_effects::system::monotonic(), src);
 
         let cut = feed.read_page(std::slice::from_ref(&client_interval), None, 2).await.unwrap();
         assert_eq!(cut.end, FeedPageEnd::More);
@@ -2582,7 +2583,7 @@ mod tests {
             vec![range_ref(&left, 1), range_ref(&gap, 1), range_ref(&right, 1)],
             BTreeMap::from([(left.clone(), fast), (right.clone(), slow)]),
         ));
-        let feed = PoolFeed::new(source.clone());
+        let feed = PoolFeed::new(rtdb_effects::system::monotonic(), source.clone());
         let wider = FeedPosition::new(vec![cursor(&left, 1), cursor(&gap, 1), cursor(&right, 1)]);
         let page = feed.read_page(&[left.interval.clone(), right.interval.clone()], Some(&wider), 3).await.unwrap();
         assert_eq!(page.horizons, FeedHorizons::from([(left.clone(), OwnerWord::new(Some(120))), (right.clone(), OwnerWord::new(None))]));
@@ -2596,7 +2597,7 @@ mod tests {
         range.complete_through_us = Some(40);
         let source = Arc::new(MockSource::new(vec![range_ref(&shard, 1)], BTreeMap::from([(shard.clone(), range)])));
         let sub = FeedSubscription::new(
-            Arc::new(PoolFeed::new(source)),
+            Arc::new(PoolFeed::new(rtdb_effects::system::monotonic(), source)),
             vec![shard.interval.clone()],
             None,
             SubscriptionConfig::default(),

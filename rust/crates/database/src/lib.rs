@@ -325,7 +325,7 @@ impl DatabaseHandle {
         let head = self.confirmed_heads.run(false, |_| async {
             ConfirmedHead::of(&self.writes).await.map_err(not_held)
         }).await;
-        tracing::debug!(target: "rtdb::session::commit",
+        tracing::debug!(target: "rtdb::database::commit",
             writer_head_us = self.monotonic.now().saturating_duration_since(start).as_micros() as u64);
         head
     }
@@ -342,7 +342,7 @@ impl DatabaseHandle {
     /// Wakes a waiter as the writer applies, or as a followed database's replica applies, a new log position.
     pub async fn watch_applied(&self) -> AppliedProgress {
         match self.followed() {
-            Some(followed) => AppliedProgress::follow(followed.replica.watch_head()),
+            Some(followed) => AppliedProgress::follow(self.monotonic(), followed.replica.watch_head()),
             None => AppliedProgress::watch(self.writes.watch_applied()),
         }
     }

@@ -107,7 +107,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     }
     /// Waits, until `deadline`, for a reopen of an attachment that continues `placement` to end.
     /// Answers whether such a reopen was under way and ended in time.
-    pub async fn reopen_settled(&self, name: &str, placement: &AttachmentGeneration, deadline: tokio::time::Instant) -> bool {
+    pub async fn reopen_settled(&self, name: &str, placement: &AttachmentGeneration, clock: &dyn logkeeper_effects::Monotonic, deadline: logkeeper_effects::Tick) -> bool {
         let mut waited = false;
         loop {
             let notified = self.reopened.notified();
@@ -115,7 +115,11 @@ impl<A: LocalAttachment> LocalCatalog<A> {
             notified.as_mut().enable();
             if !self.reopens(name, placement) { return waited; }
             waited = true;
-            if tokio::time::timeout_at(deadline, notified).await.is_err() { return false; }
+            tokio::select! {
+                biased;
+                _ = notified => {}
+                _ = clock.sleep_until(deadline) => return false,
+            }
         }
     }
     pub fn with_current_attachment<T>(&self, attachment: &Arc<impl LocalAttachment + ?Sized>, operation: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -181,22 +185,22 @@ mod placement_tests {
     #[tokio::test]
     async fn a_reopen_waits_only_for_the_sessions_exact_placement() {
         use std::{future::poll_fn, task::Poll, time::Duration};
-        use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
         let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1).into(), writer_epoch: 1 };
         let original = Arc::new(placed);
         let replacement = Arc::new(AttachmentGeneration { writer_epoch: 2, ..placed });
-        let deadline = Instant::now() + Duration::from_secs(10);
-        assert!(!catalog.reopen_settled("orders", &original, deadline).await);
+        let clock = rtdb_effects::system::monotonic();
+        let deadline = clock.now().saturating_add(Duration::from_secs(10));
+        assert!(!catalog.reopen_settled("orders", &original, clock.as_ref(), deadline).await);
 
         catalog.insert_open(Arc::new(Attachment(Arc::clone(&replacement)))).unwrap();
         let reopening = catalog.reopen("orders");
         catalog.detach("orders").unwrap();
-        let mut stale = std::pin::pin!(catalog.reopen_settled("orders", &original, deadline));
+        let mut stale = std::pin::pin!(catalog.reopen_settled("orders", &original, clock.as_ref(), deadline));
         assert_eq!(poll_fn(|cx| Poll::Ready(stale.as_mut().poll(cx))).await, Poll::Ready(false));
 
-        let mut current = std::pin::pin!(catalog.reopen_settled("orders", &replacement, deadline));
+        let mut current = std::pin::pin!(catalog.reopen_settled("orders", &replacement, clock.as_ref(), deadline));
         assert_eq!(poll_fn(|cx| Poll::Ready(current.as_mut().poll(cx))).await, Poll::Pending);
         drop(reopening);
         assert!(current.await);
@@ -205,7 +209,6 @@ mod placement_tests {
     #[tokio::test]
     async fn a_departed_reopen_cannot_end_the_replacements_wait() {
         use std::{future::poll_fn, task::Poll, time::Duration};
-        use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
         let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1).into(), writer_epoch: 1 };
@@ -213,8 +216,9 @@ mod placement_tests {
         let replacement = Arc::new(AttachmentGeneration { database: uuid::Uuid::from_u128(2).into(), ..placed });
         catalog.insert_open(Arc::new(Attachment(Arc::clone(&original)))).unwrap();
         let departed = catalog.reopen("orders");
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut old_wait = std::pin::pin!(catalog.reopen_settled("orders", &original, deadline));
+        let clock = rtdb_effects::system::monotonic();
+        let deadline = clock.now().saturating_add(Duration::from_secs(10));
+        let mut old_wait = std::pin::pin!(catalog.reopen_settled("orders", &original, clock.as_ref(), deadline));
         assert_eq!(poll_fn(|cx| Poll::Ready(old_wait.as_mut().poll(cx))).await, Poll::Pending);
 
         catalog.detach("orders").unwrap();
@@ -232,15 +236,15 @@ mod placement_tests {
     #[tokio::test]
     async fn a_claim_held_across_a_takeover_does_not_join_the_tenures() {
         use std::{future::poll_fn, task::Poll, time::Duration};
-        use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
         let before = AttachmentGeneration { database: uuid::Uuid::from_u128(1).into(), writer_epoch: 3 };
         catalog.insert_open(Arc::new(Attachment(Arc::new(before)))).unwrap();
         let claim = catalog.reopen("orders");
         catalog.detach("orders").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut stale_wait = std::pin::pin!(catalog.reopen_settled("orders", &before, deadline));
+        let clock = rtdb_effects::system::monotonic();
+        let deadline = clock.now().saturating_add(Duration::from_secs(10));
+        let mut stale_wait = std::pin::pin!(catalog.reopen_settled("orders", &before, clock.as_ref(), deadline));
         assert_eq!(poll_fn(|cx| Poll::Ready(stale_wait.as_mut().poll(cx))).await, Poll::Pending);
 
         catalog.insert_open(Arc::new(Attachment(Arc::new(AttachmentGeneration { writer_epoch: 8, ..before })))).unwrap();

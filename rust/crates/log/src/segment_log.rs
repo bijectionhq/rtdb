@@ -27,6 +27,7 @@ use crate::served::ServedStanding;
 /// It never holds the database, so the waiter reads afresh after each wake.
 #[derive(Clone)]
 pub struct AppliedWatch {
+    clock: std::sync::Arc<dyn logkeeper_effects::Monotonic>,
     applied: tokio::sync::watch::Receiver<Lsn>,
     db_log: SegmentLog,
 }
@@ -46,7 +47,7 @@ impl AppliedWatch {
             biased;
             changed = self.applied.changed() => changed.map_err(|_| Anomaly::from_code(crate::errors::DATABASE_CLOSED, "The database closed")),
             held = self.db_log.wait_after(applied, logkeeper_effects::Tick::from_std(until.into_std())), if self.db_log.seat().is_some() => held,
-            _ = tokio::time::sleep_until(until) => Ok(()),
+            _ = self.clock.sleep_until(logkeeper_effects::Tick::from_std(until.into_std())) => Ok(()),
         }
     }
 
@@ -1118,8 +1119,8 @@ impl SegmentLog {
         Ok(Page { floor, head: page.committed, active, records, ends, tail })
     }
 
-    pub fn watch_applied(&self, applied: tokio::sync::watch::Receiver<Lsn>) -> AppliedWatch {
-        AppliedWatch { applied, db_log: self.clone() }
+    pub fn watch_applied(&self, clock: std::sync::Arc<dyn logkeeper_effects::Monotonic>, applied: tokio::sync::watch::Receiver<Lsn>) -> AppliedWatch {
+        AppliedWatch { clock, applied, db_log: self.clone() }
     }
 
     /// Waits until `until` for a committed record after `applied`, sharing one

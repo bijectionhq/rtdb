@@ -415,7 +415,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
         let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());
         let node_heads = Arc::new(NodeHeads::new(heads, seats, logs.clone(), Arc::clone(&monotonic), Arc::clone(&wall)));
         let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "node");
-        Arc::new(LifecycleActs::new(
+        Arc::new(LifecycleActs::new(rtdb_effects::system::monotonic(),
             Cell::new("cell"),
             pool.clone(),
             residency,
