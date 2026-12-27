@@ -1,5 +1,5 @@
 //! The passive tonic gRPC service `rtdb.data.v1.Data` (Pass N §3.3): typed-table reads, submits, the typed change
-//! feed, holds, writer handoff, erase status, and the data directory reads, served on the pool's one HTTP/2 listener
+//! feed, holds, erase status, and the data directory reads, served on the pool's one HTTP/2 listener
 //! behind the shared admission ([`rtdb_grpc::admission`]).
 //!
 //! Each RPC decodes its typed request, resolves the database its `database` field names (on this node's catalog, or
@@ -97,7 +97,7 @@ use tonic::{
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, right_of};
-use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
 use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
 
@@ -116,7 +116,7 @@ type SubmitReplies = BoxStream<'static, Result<proto::SubmitReply, WriteStatus>>
 #[derive(Clone)]
 pub enum DataRoutes {
     /// A node serving only its own catalog: a request is served on the database its catalog attaches under the name,
-    /// the data directory reads are refused `Unsupported`, and a handoff places nothing.
+    /// the data directory reads are refused `Unsupported`.
     Catalog,
     /// A pool member.
     Pool(PoolData),
@@ -129,9 +129,6 @@ pub struct PoolData {
     pub ingress: Arc<dyn AdapterIngress>,
     /// The batched directory reads: sealed changes, pending row dues, retained footprint, logical census.
     pub heads: Arc<NodeHeads>,
-    /// Where the deployment places a handed-off writer's successor; absent, a handoff places nothing and the
-    /// deployment's own timers wake the database again.
-    pub successor: Option<Arc<rtdb_cell::handoff::HandToSuccessor>>,
 }
 
 struct Inner {
@@ -213,7 +210,7 @@ impl AdmittedRoutes for DataService {
             data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::FamilyMember),
             data_paths::SUBMIT
             | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
-            | data_paths::READ_PIN_REGISTER | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
+            | data_paths::READ_PIN_REGISTER | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
                 => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
@@ -1852,28 +1849,6 @@ impl DataService {
         ).await
     }
 
-    async fn handoff(&self, request: Request<proto::HandoffRequest>) -> Result<Response<proto::HandoffReply>, WriteStatus> {
-        let before = |status| WriteStatus::before(Verb::Handoff, status);
-        let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
-        let body = &request.body;
-        let route = WriterRoute { verb: WriterVerb::Handoff, name: body.database.clone(), epoch: None };
-        self.unary_write(
-            request, route,
-            move |call, body, _, _| async move {
-                let bound = call.database_id();
-                let successor = match &self.0.routes {
-                    DataRoutes::Pool(pool) => pool.successor.as_deref(),
-                    DataRoutes::Catalog => None,
-                };
-                let request = DecodedHandoff::try_from(&body).map_err(before)?;
-                let handed = verbs::handoff(bound, request, |predecessor| call.handoff(predecessor, successor));
-                let answered = handed.await.map_err(|status| WriteStatus::of_handler(Verb::Handoff, status))?;
-                Ok(answered.reply)
-            },
-            |mut client, request| async move { client.handoff(request).await },
-        ).await
-    }
-
     async fn erase_status(&self, request: Request<proto::EraseStatusRequest>) -> Result<Response<proto::EraseStatusReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let body = &request.body;
@@ -2244,7 +2219,7 @@ fn route_group_code(path: &str) -> u8 {
         | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS
         | data_paths::LOOKUP_REACTION_LAYOUT | data_paths::LOOKUP_REACTION_LANE => 2,
         data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
-        | data_paths::READ_PIN_REGISTER | data_paths::HANDOFF | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
+        | data_paths::READ_PIN_REGISTER | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
         | data_paths::RAISE_FLOOR | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS
         | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS | data_paths::CAPABILITIES => 3,
         _ => 0,
@@ -2271,7 +2246,7 @@ fn lifecycle_ops_subgroup(path: &str) -> u8 {
     match path {
         data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT | data_paths::PIN_FEED
         | data_paths::RELEASE_FEED_PIN | data_paths::READ_PIN_REGISTER => 1,
-        data_paths::HANDOFF | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::RAISE_FLOOR => 2,
+        data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::RAISE_FLOOR => 2,
         _ => 3,
     }
 }
@@ -2401,7 +2376,6 @@ impl DataService {
     fn dispatch_lifecycle(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
-            data_paths::HANDOFF => unary_route!(service, request, handoff, proto::HandoffRequest, proto::HandoffReply),
             data_paths::ERASE_STATUS => {
                 unary_route!(service, request, erase_status, proto::EraseStatusRequest, proto::EraseStatusReply)
             }
@@ -2843,7 +2817,7 @@ mod tests {
         for path in [
             data_paths::SUBMIT,
             data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
-            data_paths::READ_PIN_REGISTER, data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
+            data_paths::READ_PIN_REGISTER, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }

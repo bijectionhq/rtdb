@@ -1602,8 +1602,6 @@ rust/crates/adapter-server/src/data/adapter.rs	erased_late	shell	thin adapter da
 rust/crates/adapter-server/src/data/adapter.rs	family_member_routing	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	floor_holder_to_wire	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	global_generations	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
-rust/crates/adapter-server/src/data/adapter.rs	handoff	shell	runs the checks of a change, then hands off; open callees: permit_change (this file), handoff_bound (this file)
-rust/crates/adapter-server/src/data/adapter.rs	handoff_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	held	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	key_applied	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	lookup_wakeup_layout	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -2411,7 +2409,6 @@ rust/crates/adapter-server/src/verbs.rs	floors_rose	shell	thin verb dispatch wra
 rust/crates/adapter-server/src/verbs.rs	fork	shell	decodes the fork, renders the authenticated child end separately from a refusal and passes each birth through lifecycle::forked
 rust/crates/adapter-server/src/verbs.rs	fork_filter_opening	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	grant_roots	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	handoff	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	heads	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	keep	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	lane_cursor_for_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2460,7 +2457,6 @@ rust/crates/adapter-server/src/verbs/data.rs	applied	shell	checks the cut and fe
 rust/crates/adapter-server/src/verbs/data.rs	change_page	shell	Binds the database and feed terms to page_fits and admit_page, dispatches live_proof to the corresponding witness check and uses change_groups for disclosure.
 rust/crates/adapter-server/src/verbs/data.rs	erased_late	shell	filters by names_erasures then delegates to the applied frame verifier
 rust/crates/adapter-server/src/verbs/data.rs	fence_noop	shell	checks the cut and fence values with their decoders and projects all other Applied fields into fence_only
-rust/crates/adapter-server/src/verbs/data.rs	handoff_cut	shell	passes the handoff through outcome_cut and valid_read_cut
 rust/crates/adapter-server/src/verbs/data.rs	page_cut	shell	decodes the named cut and optional speculative header and projects evidence presence
 rust/crates/adapter-server/src/verbs/data.rs	raised_floor	shell	passes the requested database and floor to admit_raise and preserves the unsettled effect on rejection
 rust/crates/adapter-server/src/verbs/data.rs	read_page	shell	projects counts into page_is_whole and each original work slot into answer_work then runs the plan and clock decoders
@@ -5599,15 +5595,12 @@ rust/crates/cell/src/fresh.rs	of	shell	holds the map lock across weak upgrades, 
 rust/crates/cell/src/handoff.rs	default	shell	supplies the configured pre-warm limits
 rust/crates/cell/src/handoff.rs	discard_for	shell	drops a staged seat only for a matching origin
 rust/crates/cell/src/handoff.rs	execute	shell	warms the target and invokes cutover after the cancellation check
-rust/crates/cell/src/handoff.rs	fmt	shell	Debug projects the successor pool and member to the formatter
 rust/crates/cell/src/handoff.rs	from_read	shell	maps the selected read failure to the pre-warm abort
-rust/crates/cell/src/handoff.rs	handed_off	shell	requests a successor seal and logs any refusal
 rust/crates/cell/src/handoff.rs	into_anomaly	shell	renders the pre-warm abort as a typed anomaly
 rust/crates/cell/src/handoff.rs	is_writer	shell	reads the role of the staged handle
 rust/crates/cell/src/handoff.rs	matches_origin	shell	compares log identity and observed head through the handoff rules
 rust/crates/cell/src/handoff.rs	new	shell	binds the handoff endpoints and configuration
 rust/crates/cell/src/handoff.rs	pre_warm	shell	installs the staged reader and shuts down its predecessor
-rust/crates/cell/src/handoff.rs	seal_successor	shell	asks the ranked successor to seal and translates its response
 rust/crates/cell/src/handoff.rs	take_staged_for	shell	removes the seat only for a matching origin
 rust/crates/cell/src/head_access.rs	admitted	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	admitted_birth_feed_key	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
@@ -9756,7 +9749,6 @@ rust/crates/database/src/serving.rs	adapter_exact_seal	shell	runs the call of th
 rust/crates/database/src/serving.rs	adapter_feed_definition	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_feed_family_advanced	shell	inherited_unit_masks_advanced_since decides; open callees: inherited_unit_masks_advanced_since (fold-core/src/erasure/mask.rs)
 rust/crates/database/src/serving.rs	adapter_feed_family_basis	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	adapter_handoff	shell	passes the call to the handle
 rust/crates/database/src/serving.rs	adapter_indexed_interest	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_keyed_changes	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_live_witness	shell	thin serving wrapper delegating pure decisions to serving_step

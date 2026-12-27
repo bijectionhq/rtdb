@@ -51,7 +51,6 @@ pub mod data_paths {
     pub const PIN_FEED: &str = "/rtdb.data.v1.Data/PinFeed";
     pub const RELEASE_FEED_PIN: &str = "/rtdb.data.v1.Data/ReleaseFeedPin";
     pub const READ_PIN_REGISTER: &str = "/rtdb.data.v1.Data/ReadPinRegister";
-    pub const HANDOFF: &str = "/rtdb.data.v1.Data/Handoff";
     pub const ERASE_STATUS: &str = "/rtdb.data.v1.Data/EraseStatus";
     pub const READ_RECOVERY_CERTIFICATE: &str = "/rtdb.data.v1.Data/ReadRecoveryCertificate";
     pub const RETAINED_FOOTPRINT: &str = "/rtdb.data.v1.Data/RetainedFootprint";
@@ -201,7 +200,7 @@ macro_rules! client {
 }
 
 client!(
-    /// The client of `rtdb.data.v1.Data`: byte-table reads, submits, the typed change feed, holds, handoff, erase
+    /// The client of `rtdb.data.v1.Data`: byte-table reads, submits, the typed change feed, holds, erase
     /// status and census.
     DataClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
@@ -329,7 +328,6 @@ where
         /// One database's pin register: each class's budget and live members (R45 `ReadPinRegister`).
         read_pin_register, data_paths::READ_PIN_REGISTER, data::ReadPinRegisterRequest, data::ReadPinRegisterReply
     );
-    unary!(handoff, data_paths::HANDOFF, data::HandoffRequest, data::HandoffReply);
     unary!(erase_status, data_paths::ERASE_STATUS, data::EraseStatusRequest, data::EraseStatusReply);
     unary!(read_recovery_certificate, data_paths::READ_RECOVERY_CERTIFICATE, data::ReadRecoveryCertificateRequest, data::ReadRecoveryCertificateReply);
     unary!(retained_footprint, data_paths::RETAINED_FOOTPRINT, data::RetainedFootprintRequest, data::RetainedFootprintReply);
@@ -532,7 +530,6 @@ mod tests {
         client.pin_feed(data::PinFeedRequest::default()).await.unwrap_err();
         client.release_feed_pin(data::ReleaseFeedPinRequest::default()).await.unwrap_err();
         client.read_pin_register(data::ReadPinRegisterRequest::default()).await.unwrap_err();
-        client.handoff(data::HandoffRequest::default()).await.unwrap_err();
         client.erase_status(data::EraseStatusRequest::default()).await.unwrap_err();
         client.read_recovery_certificate(data::ReadRecoveryCertificateRequest::default()).await.unwrap_err();
         client.read_index(data::ReadIndexRequest::default()).await.unwrap_err();
@@ -548,7 +545,7 @@ mod tests {
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
             data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::REACTION_DEBT, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::READ_PIN_REGISTER,
-            data_paths::HANDOFF, data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,
+            data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,
             data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,
             data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES, data_paths::READ_FENCE_ACTOR,

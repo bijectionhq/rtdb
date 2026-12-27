@@ -14,10 +14,10 @@ Home writer lookup gives the idle time client a Membership projection bound to t
 It can inspect exact advertisements in the local pool and uses a joined publication for a different pool.
 The client checks the selected identity and the earlier of the lease expiry and any publication refresh deadline after TLS, before writing the owner opening.
 The idle requester shares its deadline across the Home route and head reads, membership, the owner opening, and all Mark attempts and retry waits.
-An adapter handoff uses the same membership evidence for its ranked successor and excludes the source node.
-The successor of a handoff or a drain is a node that advertises every schema the database has admitted (`Membership::handoff_successor`), and a drain parks a database that no such node can take.
+The successor of a drain is a node of the pool other than the source that advertises every schema the database has admitted (`Membership::handoff_successor`), and a drain parks a database that no such node can take.
 A move to a node that the caller names is not ranked. There the look before the seal refuses, and the next request or due wakes the database.
-A planned handoff stops the source, settles its admitted writes and waits for the keeper fence of its checked Hot segment before opening the same private `SealHandoff` as the adapter.
+A planned handoff stops the source, settles its admitted writes and waits for the keeper fence of its checked Hot segment before opening the private `SealHandoff`.
+No RPC lets a caller ask for a handoff: RTDB alone moves a writer.
 No process runs a pre-warmed handoff: nothing calls `Mover::move_to_prewarmed` or `Mover::hand_over_prewarmed`, only the tests of `handoff.rs` run its phases, and nothing carries a `PreWarmPort` between two nodes.
 There, the installed Hot genesis must continue the staged segment through its applied prefix.
 The predecessor end fixes the handoff delta even when the source committed again after staging or the successor appended its own boundary during open.

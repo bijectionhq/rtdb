@@ -1430,11 +1430,6 @@ impl HostedDatabase {
             .await.ok_or_else(interrupted)?
     }
 
-    /// The adapter's handoff of the writer epoch from `from_epoch`.
-    pub async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_typed::submit::AdapterHandoff> {
-        self.handle.adapter_handoff(from_epoch).await
-    }
-
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity,
         requirement: rtdb_history::commit_proof::CommitRequirement, cancellation: &CancellationToken,

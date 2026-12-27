@@ -22,9 +22,9 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The six gRPC services declare 106 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 36, `rtdb.cell.v1.Cell` 31, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 107.
+The six gRPC services declare 105 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 35, `rtdb.cell.v1.Cell` 31, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 106.
 
 ## The six primitives
 
@@ -57,7 +57,6 @@ No primitive names a pool, a member, a shard or a route.
 | `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
 | `Changes`, `SubscribeGlobalChanges`, `SealedChanges`, `ObserveTransitions` | Watch. |
 | `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer. The router joins the members of a family below Read. |
-| `Handoff` | Peer. |
 | `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |
 | `ReadRecoveryCertificate` | Attest. |
 | `LookupReactionLane`, `LookupReactionLayout`, `ReactionDebt` | Bijection. A lane, its cursor and its debt are ordinary rows of the scheduler. RTDB keeps the declared interest whose matching commit arms a deadline. |

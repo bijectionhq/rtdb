@@ -20,7 +20,6 @@ pub(super) enum WriterVerb {
     PinFeed,
     ReleaseFeedPin,
     ReadPinRegister,
-    Handoff,
     /// `at_epoch` says that the request names a writer epoch.
     EraseStatus { at_epoch: bool },
     RaiseFloor,
@@ -35,7 +34,6 @@ pub(super) enum WriterVerb {
 pub(super) enum Grant {
     Read,
     Write,
-    HandoffWriter,
     Erase,
 }
 
@@ -56,7 +54,7 @@ pub enum WriterPurpose {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Needs {
     pub(super) grant: Grant,
-    /// The call moves the writer, or tells or changes what every reader holds, so it needs a caller that sees every row.
+    /// The call tells or changes what every reader holds, so it needs a caller that sees every row.
     pub(super) whole: bool,
     pub(super) opens: WriterPurpose,
 }
@@ -82,7 +80,6 @@ pub(super) fn verb_of(call: WriterVerb) -> Verb {
         WriterVerb::PinFeed => Verb::PinFeed,
         WriterVerb::ReleaseFeedPin => Verb::ReleaseFeedPin,
         WriterVerb::ReadPinRegister => Verb::ReadPinRegister,
-        WriterVerb::Handoff => Verb::Handoff,
         WriterVerb::EraseStatus { .. } => Verb::EraseStatus,
         WriterVerb::RaiseFloor => Verb::RaiseFloor,
         WriterVerb::SwapFenceLineage => Verb::SwapFenceLineage,
@@ -100,7 +97,6 @@ pub(super) fn needs(call: WriterVerb) -> Needs {
         // The pin register lists what every reader of the database holds.
         WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>
             Needs { grant: Grant::Write, whole: true, opens: WriterPurpose::Serving },
-        WriterVerb::Handoff => Needs { grant: Grant::HandoffWriter, whole: true, opens: WriterPurpose::Serving },
         // Under the authority of the database, the status wakes a suspended one for its erasure. A writer epoch asks the
         // writer that serves.
         WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, opens: if at_epoch { WriterPurpose::Serving } else { WriterPurpose::Erasure } },
@@ -179,7 +175,7 @@ mod tests {
     #[test]
     fn a_writer_call_has_the_verb_of_its_name() {
         for call in [
-            WriterVerb::Place { binds_unit: true }, WriterVerb::PinFeed, WriterVerb::ReleaseFeedPin, WriterVerb::ReadPinRegister, WriterVerb::Handoff,
+            WriterVerb::Place { binds_unit: true }, WriterVerb::PinFeed, WriterVerb::ReleaseFeedPin, WriterVerb::ReadPinRegister,
             WriterVerb::EraseStatus { at_epoch: true }, WriterVerb::RaiseFloor, WriterVerb::SwapFenceLineage,
             WriterVerb::Submit { writes: true },
         ] {

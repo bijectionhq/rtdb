@@ -989,10 +989,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), qos, agent: Default::default(), demand: Arc::clone(&demand),
         monotonic: Arc::clone(effects.monotonic()), wall: Arc::clone(effects.wall()),
     });
-    #[cfg(feature = "servers")]
-    let successor = Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
-        settings.network.clone(), &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
-    )?);
     let control_lifecycle = Arc::new(rtdb_cell::peer::control_client::ControlLifecycleClient::new(
         settings.registers.control_records(),
         rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
@@ -1123,7 +1119,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let placed = HostedOptions {
                     #[cfg(feature = "servers")]
                     pool_data: Some(rtdb_adapter_server::data::service::PoolData {
-                        ingress: adapter.clone(), heads: Arc::clone(&heads), successor: Some(successor),
+                        ingress: adapter.clone(), heads: Arc::clone(&heads),
                     }),
                     key_births: Some(Arc::new(crate::key_births::ControlKeyBirths::new(
                         Arc::clone(&control_lifecycle), settings.registers.control_records(), cell.clone(),
@@ -1761,7 +1757,7 @@ async fn stateless_analytical_node(
                 configuration.cell_trust = Some(crate::config::CellTrust { realm, roots: heads.clone() });
                 let placed = HostedOptions {
                     pool_data: Some(rtdb_adapter_server::data::service::PoolData {
-                        ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None,
+                        ingress: adapter.clone(), heads: Arc::clone(&heads),
                     }),
                     key_homes,
                     stateless_analytical: Some(stateless_analytical),

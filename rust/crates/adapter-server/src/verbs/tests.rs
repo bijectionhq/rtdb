@@ -1,4 +1,3 @@
-use proto::handoff_request::Predecessor;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError};
 use crate::protocol::interests::SealedInterests;
 use rtdb_value::scope::ScopeFilter;
@@ -130,7 +129,6 @@ struct TestBackend {
     changed_read_cut: bool,
     erase_status: Option<EraseAnswer>,
     recorded_hold: proto::Cut,
-    handed_off: proto::Handoff,
     writer_epoch: Arc<AtomicU64>,
 }
 
@@ -144,11 +142,6 @@ impl TestBackend {
             changed_read_cut: false,
             erase_status: None,
             recorded_hold: cut(2),
-            handed_off: proto::Handoff {
-                cut: Some(cut(2)),
-                epoch: 8,
-                last_writer: None,
-            },
             writer_epoch: Arc::new(AtomicU64::new(7)),
         }
     }
@@ -234,26 +227,6 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn handoff(&self, predecessor: Option<WriterEpoch>) -> WriteOutcome<(WriterEpoch, proto::Handoff)> {
-        let current = self.writer_epoch.load(Ordering::Acquire);
-        if predecessor.is_some_and(|epoch| epoch.0 != current) {
-            return Err(WriteRefused::settled(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
-                fence: None,
-                current: None,
-                raised_at: None,
-                epoch: Some(current),
-            })));
-        }
-        if current == u64::MAX {
-            return Err(WriteRefused::open(proto::refusal::Reason::EpochExhausted(proto::Empty {})));
-        }
-        self.writer_epoch
-            .store(self.handed_off.epoch, Ordering::Release);
-        Ok((WriterEpoch(current), self.handed_off.clone()))
-    }
-}
-
-impl TestBackend {
     async fn pin_feed(&self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms) -> WriteOutcome<proto::Cut> {
         use rtdb_value::{timestamp::Timestamp, coord::Version};
 
@@ -292,10 +265,6 @@ impl TestBackend {
             let backend = backend.clone();
             async move { backend.submit(writer, request, wire_bytes).await }
         }, requests)
-    }
-
-    async fn handoff_verb(&self, request: proto::HandoffRequest) -> Result<Answered<proto::HandoffReply>, Status> {
-        verbs::handoff(BOUND, DecodedHandoff::try_from(&request)?, |predecessor| self.handoff(predecessor)).await
     }
 
     async fn pin_feed_verb(&self, request: proto::PinFeedRequest) -> Result<Answered<proto::PinFeedReply>, Status> {
@@ -627,9 +596,8 @@ async fn no_request_of_a_submit_session_follows_one_that_a_retry_can_still_apply
 }
 
 #[tokio::test]
-async fn adapter_writer_binding_does_not_follow_a_handoff() {
-    let mut backend = TestBackend::new();
-    backend.handed_off.cut = Some(cut(54));
+async fn adapter_writer_binding_does_not_follow_a_later_epoch() {
+    let backend = TestBackend::new();
     let open = |times: [i64; 2]| backend.clone().submit_session(times.map(submit));
     let mut idle = open([55, 56]);
     let mut active = open([52, 53]);
@@ -639,17 +607,7 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
         Some(proto::submit_reply::Outcome::Validated(_))
     ));
 
-    let handoff = proto::HandoffRequest {
-        database_id: Bytes::from_static(&DATABASE),
-        predecessor: Some(Predecessor::FromEpoch(7)),
-        ..Default::default()
-    };
-    let reply = backend.handoff_verb(handoff).await.unwrap().reply;
-    assert!(matches!(
-        reply.outcome,
-        Some(proto::handoff_reply::Outcome::HandedOff(handoff))
-            if handoff.epoch == 8 && handoff.cut == Some(cut(54))
-    ));
+    backend.writer_epoch.store(8, Ordering::Release);
 
     for stream in [&mut active, &mut idle] {
         let reply = stream.next().await.unwrap().unwrap();
@@ -740,120 +698,6 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     ).await.unwrap().reply;
     assert_eq!(unhold.database_id, to_wire(BOUND));
     assert_eq!(unhold.outcome, Some(proto::release_feed_pin_reply::Outcome::Released(proto::Empty {})));
-    let handoff = backend.handoff_verb(proto::HandoffRequest {
-            database_id: Bytes::from_static(&DATABASE),
-            predecessor: Some(Predecessor::FromEpoch(7)),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap()
-    .reply;
-    assert!(matches!(handoff.outcome,
-        Some(proto::handoff_reply::Outcome::HandedOff(result))
-        if result.epoch == 8 && result.cut == Some(cut(2))
-    ));
-}
-
-#[tokio::test]
-async fn adapter_handoff_initial_request_uses_the_authenticated_epoch() {
-    let mut backend = TestBackend::new();
-    backend.writer_epoch.store(42, Ordering::Release);
-    backend.handed_off.epoch = 43;
-    for (from_epoch, expected) in [(Some(7), 42), (None, 43)] {
-        let request = proto::HandoffRequest {
-            database_id: Bytes::from_static(&DATABASE),
-            predecessor: Some(from_epoch.map_or(Predecessor::Current(proto::Empty {}), Predecessor::FromEpoch)),
-            ..Default::default()
-        };
-        let reply = backend.handoff_verb(request).await.unwrap().reply;
-        match (from_epoch, reply.outcome) {
-            (None, Some(proto::handoff_reply::Outcome::HandedOff(handoff))) => {
-                assert_eq!(handoff.epoch, expected);
-                assert_eq!(handoff.cut, Some(cut(2)));
-            }
-            (
-                Some(_),
-                Some(proto::handoff_reply::Outcome::Refusal(proto::Refusal {
-                    reason: Some(proto::refusal::Reason::Fenced(fenced)),
-                    ..
-                })),
-            ) => assert_eq!(fenced.epoch, Some(expected)),
-            (_, outcome) => panic!("unexpected handoff outcome {outcome:?}"),
-        }
-    }
-}
-
-#[test]
-fn a_handoff_that_leaves_out_its_predecessor_is_refused() {
-    let request = proto::HandoffRequest { database_id: to_wire(BOUND), ..Default::default() };
-    assert_eq!(DecodedHandoff::try_from(&request).err().unwrap().code(), tonic::Code::InvalidArgument);
-}
-
-#[tokio::test]
-async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
-    for epoch in [42, 44] {
-        let mut backend = TestBackend::new();
-        backend.writer_epoch.store(42, Ordering::Release);
-        backend.handed_off.epoch = epoch;
-        let request = proto::HandoffRequest {
-            database_id: Bytes::from_static(&DATABASE),
-            predecessor: Some(Predecessor::Current(proto::Empty {})),
-            ..Default::default()
-        };
-        let error = backend.handoff_verb(request).await.err().unwrap();
-        assert_eq!(error.code(), tonic::Code::Internal);
-        assert_eq!(
-            error.message(),
-            "adapter handoff did not claim the next epoch"
-        );
-    }
-}
-
-#[tokio::test]
-async fn adapter_handoff_checks_the_observed_epoch_against_the_decoded_predecessor() {
-    let request = DecodedHandoff::try_from(&proto::HandoffRequest {
-        database_id: to_wire(BOUND), predecessor: Some(Predecessor::FromEpoch(41)), ..Default::default()
-    }).unwrap();
-    let error = verbs::handoff(BOUND, request, |predecessor| async move {
-        assert_eq!(predecessor, Some(WriterEpoch(41)));
-        Ok((WriterEpoch(42), proto::Handoff { cut: Some(cut(2)), epoch: 43, ..Default::default() }))
-    }).await.err().unwrap();
-    assert_eq!(error.code(), tonic::Code::Internal);
-    assert_eq!(error.message(), "adapter handoff did not claim the next epoch");
-}
-
-#[tokio::test]
-async fn adapter_handoff_rejects_a_genesis_cut_with_an_assigned_time() {
-    let mut backend = TestBackend::new();
-    backend.handed_off.cut = Some(cut(0));
-    let request = proto::HandoffRequest {
-        database_id: Bytes::from_static(&DATABASE),
-        predecessor: Some(Predecessor::Current(proto::Empty {})),
-        ..Default::default()
-    };
-    let error = backend.handoff_verb(request).await.err().unwrap();
-    assert_eq!(error.code(), tonic::Code::Internal);
-    assert_eq!(error.message(), "invalid adapter handoff cut");
-}
-
-#[tokio::test]
-async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
-    let backend = TestBackend::new();
-    backend.writer_epoch.store(u64::MAX, Ordering::Release);
-    let request = proto::HandoffRequest {
-        database_id: Bytes::from_static(&DATABASE),
-        predecessor: Some(Predecessor::Current(proto::Empty {})),
-        ..Default::default()
-    };
-    let reply = backend.handoff_verb(request).await.unwrap().reply;
-    assert!(matches!(
-        reply.outcome,
-        Some(proto::handoff_reply::Outcome::Refusal(proto::Refusal {
-            reason: Some(proto::refusal::Reason::EpochExhausted(_)),
-            ..
-        }))
-    ));
 }
 
 #[tokio::test]
@@ -889,29 +733,6 @@ async fn adapter_control_replies_reject_a_feed_pin_at_or_before_its_cursor() {
     let error = backend.pin_feed_verb(request).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(error.message(), "adapter feed pin did not follow its cursor");
-}
-
-#[tokio::test]
-async fn adapter_control_replies_reject_handoffs_for_another_database_or_epoch() {
-    let request = proto::HandoffRequest {
-        database_id: Bytes::from_static(&DATABASE),
-        predecessor: Some(Predecessor::FromEpoch(7)),
-        ..Default::default()
-    };
-    let mut backend = TestBackend::new();
-    backend.handed_off.cut.as_mut().unwrap().database_id = Bytes::from_static(&[19; 16]);
-    let error = backend.handoff_verb(request.clone()).await.err().unwrap();
-    assert_eq!(error.code(), tonic::Code::Internal);
-    assert_eq!(error.message(), "adapter outcome has the wrong database");
-
-    let mut backend = TestBackend::new();
-    backend.handed_off.epoch = 7;
-    let error = backend.handoff_verb(request).await.err().unwrap();
-    assert_eq!(error.code(), tonic::Code::Internal);
-    assert_eq!(
-        error.message(),
-        "adapter handoff did not claim the next epoch"
-    );
 }
 
 fn items() -> proto::Table {

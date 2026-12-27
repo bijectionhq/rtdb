@@ -4829,7 +4829,6 @@
         "rtdb_adapter_server::verbs::answer_step::completes": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::erased_evidence": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::fence_only": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-        "rtdb_adapter_server::verbs::answer_step::handoff_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::outcome_position": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::pin_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::proceed": "rust/crates/adapter-server/src/verbs/answer_step.rs",

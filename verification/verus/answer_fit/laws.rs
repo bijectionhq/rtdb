@@ -2,7 +2,7 @@ use vstd::prelude::*;
 
 use crate::acknowledge_step::{covered, Reach};
 use crate::admission_step::{Raise, raise_fits};
-use crate::answer_step::{completes, handoff_fits, proceed, progress, restore_meets, rose, Met, Next};
+use crate::answer_step::{completes, proceed, progress, restore_meets, rose, Met, Next};
 
 verus! {
 
@@ -29,13 +29,6 @@ pub(crate) fn a_feed_closes_on_a_delivered_page(after: u64, through: u64, reach:
     let moved = progress(after, through, reach, false);
     let within = completes(moved, Some(through), through, false);
     assert(!within);
-}
-
-/// Two handoffs from one epoch claim the same epoch, and it lies above the one that they end.
-pub(crate) fn a_handoff_claims_one_epoch(named: Option<u64>, observed: u64, first: u64, second: u64) {
-    if handoff_fits(named, observed, first) && handoff_fits(named, observed, second) {
-        assert(first == second && first > observed);
-    }
 }
 
 /// A raise never goes above what was asked for.

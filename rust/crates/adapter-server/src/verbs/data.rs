@@ -1,4 +1,4 @@
-//! Checks on data replies (`rtdb.data.v1`), including submit receipts, read and change feed pages, and handoff cuts.
+//! Checks on data replies (`rtdb.data.v1`), including submit receipts, and read and change feed pages.
 
 use rtdb_log::physical::Lsn;
 use rtdb_history::writer_evidence::VerifiedSeal;
@@ -89,14 +89,6 @@ pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), 
         return Err(internal(
             "adapter refusal is missing its recorded position or time",
         ));
-    }
-    Ok(())
-}
-
-pub(crate) fn handoff_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(), Status> {
-    outcome_cut(cut, database)?;
-    if !cut.is_some_and(valid_read_cut) {
-        return Err(internal("invalid adapter handoff cut"));
     }
     Ok(())
 }

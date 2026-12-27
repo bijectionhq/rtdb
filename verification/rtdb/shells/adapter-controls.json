@@ -86,7 +86,6 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "handoff dispatches the admitted predecessor and checks the returned successor": "(?s)let predecessor = request\\.predecessor;\\s*let \\(handed_off, after_handoff\\) = write_at_bound\\(bound, Some\\(request\\.database\\), \\|\\| hand_off\\(predecessor\\)\\)\\.await;.*?data::handoff_cut\\(handoff\\.cut\\.as_ref\\(\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if !handoff_fits\\(predecessor\\.map\\(\\|epoch\\| epoch\\.0\\), observed\\.0, handoff\\.epoch\\)",
         "erase status dispatches on the decoded database": "at_bound\\(bound, Some\\(request\\.database\\), \\|\\| status\\(request\\)\\)\\.await;",
         "raise floor dispatches the admitted cut and checks the same decoded request": "let \\(answered, _\\) = write_at_bound\\(bound, Some\\(request\\.database\\), \\|\\| raise\\(request\\.floor\\)\\)\\.await;\\s*let outcome = match answered \\{\\s*Ok\\(raised\\) => \\{\\s*data::raised_floor\\(request, &raised\\)\\?;"
       }

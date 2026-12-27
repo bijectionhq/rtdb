@@ -35,7 +35,7 @@ import public "data/types.proto";
 //                                       one typed change feed over a
 //                                       persistent interest index
 //   /rtdb.data.v1.Data/SealedChanges, SealedRead, PendingRowDues, ReactionDebt,
-//     Handoff, EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, LogicalCensus
+//     EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, LogicalCensus
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
 //   /rtdb.data.v1.Data/ReadFenceActor   unary: the caller's own stable fence actor
@@ -79,7 +79,7 @@ import public "data/types.proto";
 // directory reads carry the writer_epoch field. The named epoch must match the current writer epoch. A
 // retired epoch is refused Gone. Any other mismatch is refused
 // WriterEpochStale. An otherwise matching writer-scoped request while suspended
-// is refused Suspended. Handoff and seal orders are refused Suspended.
+// is refused Suspended. Seal orders are refused Suspended.
 //
 // RTDB assigns every Submit batch its history time from the keeper-witnessed
 // clock; no client time reaches the write seam. A batch may carry an optional
@@ -128,7 +128,6 @@ service Data {
   rpc PinFeed(PinFeedRequest) returns (PinFeedReply);
   rpc ReleaseFeedPin(ReleaseFeedPinRequest) returns (ReleaseFeedPinReply);
   rpc ReadPinRegister(ReadPinRegisterRequest) returns (ReadPinRegisterReply);
-  rpc Handoff(HandoffRequest) returns (HandoffReply);
   rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
   rpc ReadRecoveryCertificate(ReadRecoveryCertificateRequest) returns (ReadRecoveryCertificateReply);
   rpc RetainedFootprint(RetainedFootprintRequest) returns (RetainedFootprintReply);

@@ -84,7 +84,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::SpanBusy(_) | Reason::NoBirthPool(_) | Reason::ReadOvertaken(_) => return PASSES,
 
         Reason::Internal(_) | Reason::UnrecordableDecision(_) | Reason::ReplicationDiffers(_) | Reason::KeyMissing(_)
-        | Reason::ConfigurationDrift(_) | Reason::ClockExhausted(_) | Reason::EpochExhausted(_) => return STAYS,
+        | Reason::ConfigurationDrift(_) | Reason::ClockExhausted(_) => return STAYS,
     })
 }
 

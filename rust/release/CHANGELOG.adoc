@@ -235,6 +235,11 @@ A caller that attaches a fork hears from `Attach` itself whether the fork was st
 RTDB plans the queries that it runs, and the `PlanReceipt` in the work of a read still tells the choice.
 A caller that prepares an index reads the coverage of its stage from a `Describe` query of `Read`, and repeats the query while the stage is incomplete.
 
+=== RTDB alone hands a writer over
+
+`Handoff` is gone from `rtdb.data.v1.Data`, with its messages, the refusal `epoch_exhausted` and the codes `rtdb.multi/handoff-seal` and `rtdb.multi/handoff-successor`.
+A drain or a planned move of RTDB still hands a database to another node, and no caller asks for it.
+
 === A family's erasure fence is stored under new keys
 
 The step is a reset for a cell whose databases have forked, or have placed or lost a retention hold.

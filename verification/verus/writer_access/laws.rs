@@ -9,7 +9,7 @@ verus! {
 pub(crate) fn a_change_asks_for_a_writing_grant(call: WriterVerb) {
     let out = needs(call);
     let changes = is_mutating(verb_of(call));
-    assert(changes ==> out.grant is Write || out.grant is HandoffWriter || (call == (WriterVerb::Submit { writes: false }) && out.grant is Erase));
+    assert(changes ==> out.grant is Write || (call == (WriterVerb::Submit { writes: false }) && out.grant is Erase));
 }
 
 /// The Read grant opens nothing at a writer but the place of a row.
@@ -49,10 +49,10 @@ pub(crate) fn no_writer_verb_opens_speculatively(call: WriterVerb) {
     assert(!(out.opens is Speculative) && !(read.opens is Speculative));
 }
 
-/// A caller that sees only some rows neither moves the writer nor reads or changes the holds of others, whatever its grant
+/// A caller that sees only some rows neither reads nor changes the holds of others, whatever its grant
 /// gives and at every door.
-pub(crate) fn holds_and_handoff_are_for_the_whole_database(call: WriterVerb)
-    requires call is PinFeed || call is ReleaseFeedPin || call is ReadPinRegister || call is Handoff,
+pub(crate) fn holds_are_for_the_whole_database(call: WriterVerb)
+    requires call is PinFeed || call is ReleaseFeedPin || call is ReadPinRegister,
 {
     let out = needs(call);
     let named: Option<bool> = None;
@@ -72,13 +72,6 @@ pub(crate) fn nothing_passes_without_its_grant(whole: bool, every_row: bool, nam
 pub(crate) fn a_capability_of_another_pool_is_refused(holds: bool, whole: bool, every_row: bool, named: bool) {
     let out = enter(holds, whole, every_row, Some(named), false);
     assert(!(out is Admitted));
-}
-
-/// The right to move the writer opens the handoff, and nothing else opens it.
-pub fn only_the_handoff_asks_to_move_the_writer(call: WriterVerb) {
-    let out = needs(call);
-    let verb = verb_of(call);
-    assert((out.grant is HandoffWriter) == (verb is Handoff));
 }
 
 }

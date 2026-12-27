@@ -19,8 +19,8 @@ enum PinClass {
 }
 
 message Refusal {
-  reserved 55, 96, 111;
-  reserved "pool_head_replay_history_lost", "invalid_reservation_descriptor", "escrow_denied";
+  reserved 26, 55, 96, 111;
+  reserved "pool_head_replay_history_lost", "invalid_reservation_descriptor", "escrow_denied", "epoch_exhausted";
   reserved 125 to 128, 130 to 133;
   reserved "slice_coordinate_malformed", "iid_collision", "shard_moved", "tenancy_cut",
       "tenancy_tenure", "tenancy_unseated", "tenancy_claim_missing", "tenancy_claim_outside";
@@ -796,7 +796,6 @@ message Refusal {
     Empty clock_exhausted = 22;
     BasisAfterPredecessor basis_after_predecessor = 23;
     CounterType counter_type = 24;
-    Empty epoch_exhausted = 26;
     Overloaded overloaded = 27;
     // The database is no longer served under the requested name and id: it was
     // dropped, declared lost, or the name binds another database (SPEC §9.2),

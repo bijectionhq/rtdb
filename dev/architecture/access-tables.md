@@ -176,7 +176,6 @@ The rows say what a call asks for beyond that, and what is marked.
 | `Submit` | A grant to write. A submit that only erases needs the right to erase | Nothing, and not whether a receipt exists under the key |
 | `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister` | A grant to write the whole name. A capability has to see every row, as an account does | Nothing |
 | `SwapFenceLineage` | A configured grant to write the whole name, or a capability with Read and Write on all rows of the next ledger, audience first | Nothing |
-| `Handoff` | The right to hand off the writer, for the whole name. A capability has to see every row, as an account does | Nothing |
 | `EraseStatus` | The right to erase the name | Nothing |
 | `RaiseFloor` | A proved configured account that controls the name, or an assigned RaiseFloor grant with Read and Write on every row of exactly this database | Audience and exact birth for a grant. The writer clamps the raise and seals the reply under the pool signer |
 | `SealedRead`, `SealedChanges`, `PendingRowDues`, `WakeupDebt` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |

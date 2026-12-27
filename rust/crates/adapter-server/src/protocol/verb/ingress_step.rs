@@ -297,7 +297,7 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
         | Verb::ReadIndex | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage
         | Verb::DescendantBindingProbe | Verb::Place | Verb::Submit | Verb::Changes | Verb::SealedChanges | Verb::SealedRead
         | Verb::PendingRowDues | Verb::WakeupDebt | Verb::PinFeed | Verb::ReleaseFeedPin | Verb::ReadPinRegister
-        | Verb::Handoff | Verb::EraseStatus | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor
+        | Verb::EraseStatus | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor
         | Verb::RaiseFloor | Verb::LogicalCensus | Verb::Capabilities | Verb::ReadCellRecovery
         | Verb::ReadSurvivingRecoveryCertificate | Verb::FenceRegionLoss | Verb::ImportRegionLoss
         | Verb::RecordDestroyedRegion | Verb::ReleaseRegionImport | Verb::SetCellAccount | Verb::GetCellAccount | Verb::ListCellAccounts

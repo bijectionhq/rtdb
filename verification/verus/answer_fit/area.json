@@ -1,5 +1,5 @@
 {
-  "summary": "What an answer of a port must say to be the answer to the question of its caller: the restore that a cursor meets, the epoch that a handoff claims, the cut of a pin, the end of a raise, and the page that a feed may deliver. An answer that does not fit is an error of the server and leaves as no answer.",
+  "summary": "What an answer of a port must say to be the answer to the question of its caller: the restore that a cursor meets, the cut of a pin, the end of a raise, and the page that a feed may deliver. An answer that does not fit is an error of the server and leaves as no answer.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/floors.rs",
     "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
@@ -13,7 +13,6 @@
   ],
   "required_functions": {
     "proof::answer_step::restore_meets": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-    "proof::answer_step::handoff_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::answer_step::pin_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::admission_step::clamp_pins": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::raise_fits": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -22,7 +21,6 @@
     "proof::answer_step::rose": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::laws::a_delivered_page_never_goes_back": "verification/verus/answer_fit/laws.rs",
     "proof::laws::a_feed_closes_on_a_delivered_page": "verification/verus/answer_fit/laws.rs",
-    "proof::laws::a_handoff_claims_one_epoch": "verification/verus/answer_fit/laws.rs",
     "proof::laws::a_raise_ends_at_or_below_the_asked_floor": "verification/verus/answer_fit/laws.rs",
     "proof::laws::a_restore_that_meets_a_cursor_undid_what_follows_it": "verification/verus/answer_fit/laws.rs",
     "proof::laws::a_new_writer_raises_nothing": "verification/verus/answer_fit/laws.rs",
@@ -48,40 +46,6 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
           "function": "restore_meets",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_handoff_from_another_epoch_fits": {
-      "defect": "A handoff took over from another epoch than the caller named.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "find": "        Some(named) => named == observed,",
-          "replace": "        Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "function": "handoff_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_handoff_skips_an_epoch": {
-      "defect": "A handoff claims an epoch that does not follow the last one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "find": "observed < u64::MAX && claimed == observed + 1",
-          "replace": "observed < u64::MAX && claimed > observed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-          "function": "handoff_fits",
           "category": "postcondition not satisfied"
         }
       ]

@@ -347,28 +347,6 @@ impl TryFrom<&proto::ReleaseFeedPinRequest> for DecodedReleaseFeedPin {
     }
 }
 
-pub struct DecodedHandoff {
-    pub database: DatabaseId,
-    /// None only where the sender said that the current epoch is meant, whichever it is.
-    pub predecessor: Option<WriterEpoch>,
-}
-
-impl TryFrom<&proto::HandoffRequest> for DecodedHandoff {
-    type Error = Status;
-
-    fn try_from(request: &proto::HandoffRequest) -> std::result::Result<Self, Status> {
-        use proto::handoff_request::Predecessor;
-        let told = request.predecessor.as_ref().map(|predecessor| match predecessor {
-            Predecessor::FromEpoch(epoch) => Reach::To(WriterEpoch(*epoch)),
-            Predecessor::Current(_) => Reach::Everything,
-        });
-        Ok(Self {
-            database: database(&request.database_id)?,
-            predecessor: limit_of("handoff.predecessor", told).map_err(field_refused)?,
-        })
-    }
-}
-
 pub struct DecodedEraseStatus {
     pub database: DatabaseId,
     /// None only where the sender said that the call is bound to no writer epoch.

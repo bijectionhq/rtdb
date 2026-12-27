@@ -10971,3 +10971,11 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Earlier entries that owe a check of `PlanJoinOrder`, `WatchIndexCoverage`, `index_coverage.rs` or their tests are void for that check.
   Open: `feeds::plan_join_order_at` has no caller in production until RTDB runs a join of typed tables itself. It stays because it is RTDB's own planner over durable statistics.
   Open: Bijection calls both RPCs from its client. It must drop these calls in the commit that moves its RTDB pin.
+- **refactor(adapter)!: Handoff left the data service (2026-12-27, by reading).** The RPC, its messages, its handler and relay, the refusal `epoch_exhausted`, the grant that it asked for and `HandToSuccessor`, the hook that asked the ranked node to seal, are gone. The moves of a drain keep their own path, `SealHandoff` between two nodes. Nothing was compiled, generated, tested or proved.
+  Owes the build and tests of `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-cell`, `rtdb-cell-records`, `rtdb-database` and `rtdb-host`.
+  Owes `run_area.py` of `answer_fit`, `ingress_route` and `writer_access`, the in-place proofs of `rtdb-adapter-server`, and the shells `adapter-controls` and `membership` with their mutants.
+  Owes `persisted.py --check`, `proof_index.py --write`, `allium check` of `control-plane`, `log` and `writer`, and the regeneration of the census and the inventory.
+  Earlier entries that owe a check of the `Handoff` RPC or its tests are void for that check.
+  Open: `SeatLifecycle::adapter_handoff` and `DatabaseHandle::adapter_handoff` are reached only by tests of `rtdb-writer` and `rtdb-host`, which end an epoch with them. The phase `HandedOff` stays for a quarantine.
+  Open: `Right::HandoffWriter` and the access `READ_AND_HANDOFF_WRITER` stay. They still admit a Describe at no writer epoch, and stored grant roots carry the right.
+  Open: Bijection has an entry for `Handoff` in its table of calls, and matches `EpochExhausted`. Both must go in the commit that moves its RTDB pin.

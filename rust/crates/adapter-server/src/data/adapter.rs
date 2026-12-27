@@ -48,7 +48,6 @@ use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_value::scope::ScopeFilter;
 use rtdb_value::admission::ClientAdmissionTag;
 use rtdb_domain::admission::WriteAdmission;
-use rtdb_cell::handoff::HandToSuccessor;
 use bijection_effects::{WallClock, WallTime};
 use rtdb_database::delivery::cleared::Cleared;
 use rtdb_database::feeds::AdapterReadDelivery;
@@ -282,7 +281,6 @@ pub(super) fn right_of(grant: Grant) -> Right {
     match grant {
         Grant::Read => Right::Read,
         Grant::Write => Right::Write,
-        Grant::HandoffWriter => Right::HandoffWriter,
         Grant::Erase => Right::Erase,
     }
 }
@@ -1566,30 +1564,6 @@ impl WriteCall {
         rtdb_adapter_api::evidence::purge::seal(receipt, capability.cell().as_str(), capability.pool().as_str(), &signer)
             .map_err(|error| refusal_of(&error))
     }
-
-    /// The departing epoch flushes and publishes its head, fences its segment and stops appending, so a submission
-    /// still bound to it refuses `Fenced`. The reply names the departing writer's key and the successor's epoch, the
-    /// head version the claim's seal installs. With `successor`, the deployment places that claim before the reply:
-    /// the adapter client never chooses placement. The handoff stands whatever the claim's fate: a database whose
-    /// successor never claims is woken again by the deployment's own timers.
-    async fn handoff_bound(&self, _change: Change, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> WriteOutcome<(WriterEpoch, proto::Handoff)> {
-        let handed = self.attachment()
-            .adapter_handoff(predecessor.map(|epoch| epoch.0), &self.cancellation).await
-            .map_err(|error| write_refused(&error))?;
-        let next = handed.version.checked_add(1).ok_or_else(|| WriteRefused::open(Reason::EpochExhausted(proto::Empty {})))?;
-        if let Some(successor) = successor {
-            successor.handed_off(self.database_id().0, handed.version, handed.last_writer, &handed.schemas).await;
-        }
-        Ok((WriterEpoch(handed.epoch), proto::Handoff {
-            cut: Some(proto::Cut {
-                database_id: to_wire(self.database_id()),
-                position: Some(handed.cut.basis.position()),
-                time_micros: (handed.cut.basis.position() > 0).then_some(handed.cut.system_time.0),
-            }),
-            epoch: next,
-            last_writer: Some(bytes::Bytes::copy_from_slice(&handed.last_writer)),
-        }))
-    }
 }
 
 /// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
@@ -1713,12 +1687,6 @@ impl WriteCall {
             Ok(held) => Ok((visibility, held.map(|(provenance, client_tag)| WriteAdmission { provenance, client_tag }))),
             Err(TagWithoutGrant) => Err(Reason::Unavailable(proto::Empty {})),
         }
-    }
-
-    /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
-    pub(crate) async fn handoff(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> WriteOutcome<(WriterEpoch, proto::Handoff)> {
-        let change = self.admit_change().await?;
-        self.handoff_bound(change, predecessor, successor).await
     }
 
     /// The history pin runs from the feed cursor's batch until `until`, named by the authenticated

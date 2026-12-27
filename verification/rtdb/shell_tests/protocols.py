@@ -769,16 +769,6 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 
-    def test_handoff_binds_the_database_predecessor_and_successor(self):
-        law = "handoff dispatches the admitted predecessor and checks the returned successor"
-        for original, mutants in (
-            ("at_bound(bound, Some(request.database), || hand_off(", ("at_bound(bound, Some(bound), || hand_off(",)),
-            ("hand_off(predecessor)).await", ("hand_off(None)).await",)),
-            ("handoff_fits(predecessor.map(|epoch| epoch.0), observed.0, handoff.epoch)",
-             ("handoff_fits(None, observed.0, handoff.epoch)", "handoff_fits(predecessor.map(|epoch| epoch.0), observed.0, observed.0 + 1)")),
-        ):
-            self.check_rejected_replacements("adapter-controls", law, original, mutants)
-
     def test_erase_status_binds_the_database_and_decoded_ledger_position(self):
         for law, original, mutants in (
             ("erase status dispatches on the decoded database",

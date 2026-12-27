@@ -55,7 +55,6 @@ verbs! {
     PinFeed,
     ReleaseFeedPin,
     ReadPinRegister,
-    Handoff,
     EraseStatus,
     ReadRecoveryCertificate,
     RetainedFootprint,

@@ -1414,7 +1414,7 @@ rule ReactionToSegmentFenced {
 enum SeatOccupancy {
     -- A writer at the seat's epoch holds it: serving, or recovering an interrupted write that it retries itself.
     occupied
-    -- An adapter handoff or a quarantine withdrew the writer; requests follow the successor the head names.
+    -- The writer's own handoff or a quarantine withdrew the writer; requests follow the successor the head names.
     handed_off
     -- No writer will append on the seat again without a fresh open.
     vacated

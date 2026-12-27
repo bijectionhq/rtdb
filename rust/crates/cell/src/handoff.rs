@@ -1,6 +1,5 @@
-//! The adapter handoff's placement. Storage's handoff on this node fences and withdraws the writer
-//! (`SeatLifecycle::adapter_handoff`); this hook then asks the database's `rank` successor in the pool to seal over it
-//! (`Request::SealHandoff`, `LifecycleActs::handoff`), so the adapter client never chooses where it lands.
+//! A pre-warmed handoff of a writer within a pool: the target stages the database's prefix while the source serves, and
+//! activates it once the source is fenced. No process runs it: only the tests here drive its phases.
 
 #[path = "handoff_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -9,14 +8,11 @@ use handoff_step as step;
 
 use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 
-use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, Predecessor, SegmentId};
+use logkeeper_contract::{Head, HeadVersion, Lsn, Predecessor, SegmentId};
 use parking_lot::Mutex;
 use rtdb_cell_records::standing::Standing;
-use bijection_effects::WallClock;
-use rtdb_history::admission::AdmittedSchemas;
-use rtdb_identity::NodeIdentity;
 use rtdb_log::{FreshProbe, PoolLog, log_error};
-use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
+use rtdb_store::register::Db;
 use rtdb_value::{
     coord::{DatabaseId, WriterEpoch},
     error::{Anomaly, ConflictKind, Kind, Result},
@@ -24,11 +20,7 @@ use rtdb_value::{
 use rtdb_writer::{DatabaseOpener, Role, SeatGrant, WriterHandle, recovery::Won};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
 use crate::lifecycle::tenure;
-use crate::peer::{Answer, Dialer, Request, Verdict};
-
-const SEAL_WITHIN: Duration = Duration::from_secs(30);
 
 /// Default maximum batch lag `ε` allowed before Target Node B signals `PreWarmReady`.
 pub const DEFAULT_PREWARM_MAX_LAG_BATCHES: u64 = 8;
@@ -38,58 +30,6 @@ pub const DEFAULT_PREWARM_MAX_LAG_DURATION: Duration = Duration::from_millis(5);
 pub const DEFAULT_PREWARM_TIMEOUT: Duration = Duration::from_secs(15);
 /// Default poll pause between incremental Phase-1 tail catch-up passes while Node A is actively committing.
 pub const DEFAULT_PREWARM_POLL_INTERVAL: Duration = Duration::from_millis(2);
-
-/// Asks a handed-off database's `rank` successor in this node's pool to seal over it. If it does not, the next request or due
-/// for the database wakes it, on this node or on another one.
-pub struct HandToSuccessor {
-    wall: Arc<dyn WallClock>,
-    membership: Arc<Membership>,
-    pool: Pool,
-    member: MemberNode,
-    dialer: Dialer,
-}
-
-impl HandToSuccessor {
-    pub fn new(network: Arc<dyn rtdb_net::Network>, identity: &NodeIdentity, membership: Arc<Membership>, wall: Arc<dyn WallClock>) -> Result<Self> {
-        Ok(Self {
-            membership,
-            pool: crate::peer::own_pool(&identity.scope())?,
-            member: MemberNode::new(identity.node().to_string()),
-            dialer: Dialer::new(network, identity.clone(), SEAL_WITHIN, Arc::clone(&wall))?,
-            wall,
-        })
-    }
-
-    /// `schemas` are those that the database has admitted, so its successor reads them.
-    pub async fn handed_off(&self, database: [u8; 16], version: u64, last_writer: KeyDigest, schemas: &AdmittedSchemas) {
-        let database = DatabaseId(database);
-        if let Err(error) = self.seal_successor(database, version, last_writer, schemas).await {
-            tracing::warn!(code = %error.code.name, "A handoff's successor did not seal over it; the next request wakes the database");
-        }
-    }
-
-    async fn seal_successor(&self, db_id: DatabaseId, handed: u64, last_writer: KeyDigest, schemas: &AdmittedSchemas) -> Result<()> {
-        let budget = &DispatchBudget::within(self.dialer.monotonic(), SEAL_WITHIN);
-        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
-        let key = Db(db_id.uuid()).to_string();
-        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        let successor = self.membership.handoff_successor(&cell, &self.pool, &key, &self.member, now, Some(schemas))
-            .ok_or_else(|| Anomaly::from_code(
-                rtdb_cell_records::errors::HANDOFF_SUCCESSOR, "No other node of the pool that reads its schemas ranks for the database",
-            ))?;
-        let request = Request::SealHandoff { db_id, handed, last_writer };
-        match self.dialer.request_writer_peer(&successor, &request, budget).await? {
-            Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
-            other => Err(Anomaly::from_code(rtdb_cell_records::errors::HANDOFF_SEAL, format!("{} did not seal over {db_id} ({other:?})", successor.addr()))),
-        }
-    }
-}
-
-impl std::fmt::Debug for HandToSuccessor {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("HandToSuccessor").field("pool", &self.pool).field("member", &self.member).finish_non_exhaustive()
-    }
-}
 
 /// Convergence and timeout parameters for Phase 1 of a two-phase [`PreWarmedHandoff`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -569,13 +509,19 @@ impl<'a> PreWarmedHandoff<'a> {
 mod tests {
     use std::sync::Arc;
 
+    use bijection_effects::WallClock;
     use parking_lot::Mutex;
+    use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
     use rtdb_cell_records::records::{MemberRecord, MemberRole};
+    use rtdb_identity::NodeIdentity;
     use rtdb_net::Network;
+    use rtdb_store::register::{Cell, NodeId as MemberNode, Pool};
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::peer::{Handler, write_frame};
+    use crate::peer::{Answer, Dialer, Handler, Request, Verdict, write_frame};
+
+    const SEAL_WITHIN: Duration = Duration::from_secs(30);
 
     #[derive(Default)]
     struct Recorded(Mutex<Vec<Request>>);
@@ -622,54 +568,6 @@ mod tests {
             placement_load: None,
             evidence: None,
         }
-    }
-
-    #[tokio::test]
-    async fn handoff_releases_the_pinned_frame_only_to_the_authenticated_rank_successor() {
-        let wall = rtdb_effects::system::wall();
-        let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
-        let (old, successor, other) = (certified(&authority, wall.as_ref(), 1).await, certified(&authority, wall.as_ref(), 2).await, certified(&authority, wall.as_ref(), 3).await);
-        let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
-        let listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();
-        let addr = listener.local_addr().to_string();
-        let recorded = Arc::new(Recorded::default());
-        let cancellation = CancellationToken::new();
-        let server = tokio::spawn(crate::peer::serve(listener, Arc::default(), network.monotonic().clone(), successor.clone(), Arc::clone(&wall), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
-
-        let database = DatabaseId::from_log_number(0x77);
-        let membership = Arc::new(Membership::default());
-        let hook = HandToSuccessor::new(network, &old, Arc::clone(&membership), Arc::clone(&wall)).unwrap();
-        let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
-        let expires = now + 60_000;
-        let pool = Pool::new("pool");
-        let source = member(&old, "[::1]:1".into(), expires);
-        let correct = member(&successor, addr.clone(), expires);
-        let last_writer = old.key().digest();
-        let mut wrong_key = correct.clone();
-        let MemberRole::Node { writer_key, .. } = &mut wrong_key.role else { unreachable!() };
-        *writer_key = other.key().digest();
-        for (index, wrong) in [member(&other, addr, expires), wrong_key].into_iter().enumerate() {
-            let held = membership.pool(&pool);
-            let view = rtdb_cell_membership::membership::PoolView::published(&pool, index as u64 + 1, now, expires, vec![source.clone(), wrong]);
-            membership.install_fixture(&pool, held.as_deref(), view);
-            let error = hook.seal_successor(database, 7, last_writer, &AdmittedSchemas::default()).await.unwrap_err();
-            assert_eq!(error.code, rtdb_cell_records::errors::WRITER_MOVING);
-            assert!(recorded.0.lock().is_empty());
-        }
-        let held = membership.pool(&pool);
-        let view = rtdb_cell_membership::membership::PoolView::published(&pool, 3, now, expires, vec![source, correct]);
-        membership.install_fixture(&pool, held.as_deref(), view);
-        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
-        let admission = AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
-        let unread = AdmittedSchemas::default().apply(admission, &inventory).unwrap();
-        let refused = hook.seal_successor(database, 7, last_writer, &unread).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_records::errors::HANDOFF_SUCCESSOR);
-        assert!(recorded.0.lock().is_empty());
-        hook.seal_successor(database, 7, last_writer, &AdmittedSchemas::default()).await.unwrap();
-        assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: database, handed: 7, last_writer }]);
-
-        cancellation.cancel();
-        server.await.unwrap().unwrap();
     }
 
     #[tokio::test]

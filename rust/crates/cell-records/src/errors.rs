@@ -77,8 +77,6 @@ pub const FRAME_SIZE: Code = Code::new("rtdb.peer/frame-size", Kind::Incorrect(I
 pub const GENESIS_DATABASE_CONFLICT: Code = Code::new("rtdb.cell/genesis-database-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const GRANT_ROOTS: Code = Code::new("rtdb.directory/grant-roots", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GRANT_ROOT_WRITE: Code = Code::new("rtdb.cell/grant-root-write", Kind::Busy(BusyKind::Busy));
-pub const HANDOFF_SEAL: Code = Code::new("rtdb.multi/handoff-seal", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const HANDOFF_SUCCESSOR: Code = Code::new("rtdb.multi/handoff-successor", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const HEAD_CHANGING: Code = Code::new("rtdb.census/head-changing", Kind::Busy(BusyKind::Busy));
 pub const IO: Code = Code::new("rtdb.peer/io", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code a node refuses a fork, restore, rewind or declared loss of an immutable lineage with.

@@ -6,7 +6,7 @@
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
 use acknowledge_step::{Event, Reach, may_acknowledge};
-use answer_step::{Met, Next, Progress, handoff_fits, pin_fits, proceed, progress, restore_meets, rose};
+use answer_step::{Met, Next, Progress, pin_fits, proceed, progress, restore_meets, rose};
 use submitted::submit_reply;
 use verbs_step::PinFeedDispatch;
 use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
@@ -36,12 +36,12 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope, SignedEnd};
 use crate::cell::lifecycle::{BoundLifecycle, BoundLifecycleReads, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
-    DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, FeedCursor, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
+    DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, FeedCursor, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use bijection_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, FeedPinRequest};
 use rtdb_typed::changes::WriterChangeCursor;
-use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
+use rtdb_value::coord::{DatabaseId, Version};
 
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, EraseStatus, Outcome, PoolFeedSubscription,
@@ -976,43 +976,6 @@ async fn set_authority<P: ChangeFeedPort>(
         return Err(proto::refusal::Reason::Internal(proto::Empty {}));
     }
     Ok(lapses_at)
-}
-
-/// The writer handoff on the route bound to `bound`, through the epoch-fenced writer port `hand_off`: it returns the
-/// ordered operation's authenticated predecessor epoch and committed handoff, resolving an omitted epoch against that
-/// predecessor and claiming its successor.
-pub async fn handoff<F>(
-    bound: DatabaseId,
-    request: DecodedHandoff,
-    hand_off: impl FnOnce(Option<WriterEpoch>) -> F,
-) -> Result<Answered<proto::HandoffReply>, Status>
-where
-    F: Future<Output = WriteOutcome<(WriterEpoch, proto::Handoff)>>,
-{
-    use proto::handoff_reply::Outcome;
-    let predecessor = request.predecessor;
-    let (handed_off, after_handoff) = write_at_bound(bound, Some(request.database), || hand_off(predecessor)).await;
-    let post = |error| status_after_handoff(Verb::Handoff, error);
-    let outcome = match handed_off {
-        Ok((observed, handoff)) => {
-            data::handoff_cut(handoff.cut.as_ref(), &bound.0).map_err(post)?;
-            if !handoff_fits(predecessor.map(|epoch| epoch.0), observed.0, handoff.epoch) {
-                return Err(internal_status(
-                    "adapter handoff did not claim the next epoch",
-                    RefusalEffect::MayHaveApplied,
-                ));
-            }
-            Outcome::HandedOff(handoff)
-        }
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_write(Verb::Handoff, refused)),
-    };
-    Ok(Answered {
-        reply: proto::HandoffReply {
-            database_id: to_wire(request.database),
-            outcome: Some(outcome),
-        },
-        handed_off: after_handoff,
-    })
 }
 
 fn pin_feed_refusal_reason(bound: DatabaseId, dispatch: PinFeedDispatch) -> proto::refusal::Reason {

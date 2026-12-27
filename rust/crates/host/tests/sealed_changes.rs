@@ -75,7 +75,7 @@ async fn serve_directory(
         rules: vec![MethodRule::any(Method::Password)],
         grants: grants.iter().map(|(name, grant)| ((*name).into(), [("orders".into(), grant.clone())].into())).collect(),
     };
-    let data = DataRoutes::Pool(PoolData { ingress: Arc::new(DirectoryIngress), heads, successor: None });
+    let data = DataRoutes::Pool(PoolData { ingress: Arc::new(DirectoryIngress), heads });
     let running = serving_fixture::Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
         serving_fixture::Grpc { data: Some(data), auth: Some(auth), ..Default::default() }, &[],

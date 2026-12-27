@@ -1,7 +1,7 @@
 //! What an answer must say to be the answer to its question. Verus area `answer_fit`.
 //!
-//! The port that answers a verb holds the state. The verb holds the question, and gives no answer of another one: a page, a
-//! handoff, a pin or a raise that does not fit is an error of this server, and never a wrong answer to the caller.
+//! The port that answers a verb holds the state. The verb holds the question, and gives no answer of another one: a page,
+//! a pin or a raise that does not fit is an error of this server, and never a wrong answer to the caller.
 
 #![allow(unexpected_cfgs)]
 
@@ -16,18 +16,6 @@ use super::acknowledge_step::covered;
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cap <= after && after < at)))]
 pub(super) fn restore_meets(cap: u64, at: u64, after: u64) -> bool {
     cap <= after && after < at
-}
-
-/// Whether a handoff took over from the epoch that the caller named, and claimed the one that follows it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == ((named is None || named->0 == observed) && claimed == observed + 1),
-))]
-pub(super) fn handoff_fits(named: Option<u64>, observed: u64, claimed: u64) -> bool {
-    let predecessor = match named {
-        None => true,
-        Some(named) => named == observed,
-    };
-    predecessor && observed < u64::MAX && claimed == observed + 1
 }
 
 /// Whether the cut that records a pin follows the cursor that it holds.

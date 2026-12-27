@@ -198,7 +198,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     configuration.node_options(allocation_limit_bytes)?;
     let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let adapter = Arc::new(FollowerAdapter::new(node.clone(), pool.as_str().to_owned(), Arc::clone(&memory)));
-    let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
+    let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads) };
     let placed = HostedOptions { pool_data: Some(pool_data), key_homes: vec![storage.key_home.clone(), log_key_home], ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
     let ((server, mut server_driver), ()) = Box::pin(ServerDriver::open_hosted_application_with(

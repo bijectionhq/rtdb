@@ -806,7 +806,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(),
         DataRoutes::Pool(PoolData {
             ingress: Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) }),
-            heads, successor: None,
+            heads,
         }), &[]).await;
     let mut client = Data::connect(&receiver.server, Some("rtdb:secret")).await;
     let table = proto::Table { schema: "app".into(), name: "owner_rows".into() };
@@ -862,7 +862,6 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) }),
         heads: unread_heads(None),
-        successor: None,
     }), &[]).await;
     let client = Data::connect(&receiver.server, Some("rtdb:secret")).await;
     let reads = reader_ids.map(|id| {
@@ -1003,12 +1002,10 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
             qos: rtdb_budget::qos::SharedQosGovernor::new(1_024),
         }),
         heads: unread_heads(None),
-        successor: None,
     }), &[]).await;
     let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: Arc::new(RelayToFollower { follower: follower.server.clone() }),
         heads: unread_heads(None),
-        successor: None,
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
     let read = |min_cut: Option<u64>| proto::ReadRequest {
@@ -1108,7 +1105,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
 
     let certifier = Arc::new(CertifiedRoute::default());
     let writer = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
-        ingress: certifier.clone(), heads: unread_heads(None), successor: None,
+        ingress: certifier.clone(), heads: unread_heads(None),
     }), &["tenant"]).await;
     let seat = writer.seat("tenant");
     seat.maintenance().set_history_window(Duration::from_secs(90)).await.unwrap();
@@ -1118,11 +1115,11 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     let qos = rtdb_budget::qos::SharedQosGovernor::new(1_024);
     let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
         ingress: Arc::new(FollowerRoute { revoked: Default::default(), readers: Arc::clone(&writer.cell), qos: Arc::clone(&qos) }),
-        heads: unread_heads(None), successor: None,
+        heads: unread_heads(None),
     }), &[]).await;
     let ingress = Arc::new(CertifiedRoute { writer: Some(writer.server.clone()), follower: Some(follower.server.clone()), advance: Some(seat.clone()), ..Default::default() });
     let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
-        ingress: ingress.clone(), heads: unread_heads(None), successor: None,
+        ingress: ingress.clone(), heads: unread_heads(None),
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
     // Before the first follower appears the writer already sees demand.
@@ -1210,7 +1207,7 @@ async fn a_head_read_without_an_epoch_is_served_from_the_parked_head_of_a_suspen
     let committed = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
     let ingress = Arc::new(SuspendedRoute { readers: Arc::clone(&writer.cell), revoked: Default::default() });
     let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
-        ingress: ingress.clone(), heads: unread_heads(None), successor: None,
+        ingress: ingress.clone(), heads: unread_heads(None),
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
 
@@ -1272,7 +1269,6 @@ async fn writer_and_counting_node() -> (Running, Running, Arc<CountingNode>) {
     let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: ingress.clone(),
         heads: unread_heads(None),
-        successor: None,
     }), &[]).await;
     (writer, node, ingress)
 }

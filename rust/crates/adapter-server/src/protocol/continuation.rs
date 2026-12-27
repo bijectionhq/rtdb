@@ -49,7 +49,7 @@ fn page_event(reason: &Reason) -> Event {
         | LeadsTooFar(_) | AssertFailed(_) | KeyConflict(_) | PublicationWrongDatabase(_)
         | RetryBirthRebound(_) | EraseStagingHeld(_)
         | ErasureFenced(_) | CounterBound(_) | Withheld(_) | ClockExhausted(_) | BasisAfterPredecessor(_)
-        | CounterType(_) | ZeroVector(_) | EpochExhausted(_) | GenerationEnded(_) | GenerationBelowFloor(_)
+        | CounterType(_) | ZeroVector(_) | GenerationEnded(_) | GenerationBelowFloor(_)
         | NotErasable(_) | PinConflict(_) | FeedPinLapsed(_) | NameTaken(_) | ErasureIssuedByAncestor(_)
         | NoDecision(_) | HeadMoved(_) | NotForkedAt(_) | Terminal(_) | Suspended(_) | WriterQuarantined(_)
         | OutsideWindow(_) | ForkReservationMissing(_) | SplitChildRejected(_) | ForkAttachSelected(_)

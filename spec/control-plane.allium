@@ -811,30 +811,10 @@ rule HomeWriterPeerDispatched {
         frame.destination = peer
 }
 
-rule AdapterHandoffPeerDispatched {
-    -- Membership ranks the successor in the source pool and excludes the source node.
-    -- It ranks only nodes that advertise every schema the database has admitted, for an adapter handoff and for each move of a drain.
-    -- Without such a node an adapter handoff leaves the database to the next request or due that wakes it, and a drain parks it.
-    -- The adapter handoff sends its pinned predecessor only after the selected successor authenticates.
-    when: AdapterHandoffPeerWrite(source, candidate, peer, predecessor, frame, now)
-    requires: source.cell == candidate.cell
-        and source.pool == candidate.pool
-        and source.node != candidate.node
-        and peer.cell == candidate.cell
-        and peer.pool == candidate.pool
-        and peer.role == Member
-        and peer.node == candidate.node
-        and peer.key == candidate.writer_key
-        and now < candidate.expires_at
-        and now < candidate.refresh_by
-
-    ensures:
-        frame.destination = peer
-        frame.predecessor = predecessor
-}
-
 rule MoverWriterPeerDispatched {
     -- Planned moves and maintenance send to the exact writer selected through Membership.
+    -- For each move of a drain Membership ranks only nodes of the source pool other than the source that advertise every schema the database has admitted, and a drain parks a database without such a node.
+    -- The move sends its pinned predecessor only after the selected successor authenticates.
     -- The selected advertisement and any publication used to find it must remain live after TLS.
     when: MoverWriterPeerWrite(candidate, peer, frame, now)
     requires: peer.cell == candidate.cell
@@ -923,7 +903,7 @@ rule SeatKeepsTheStandingItWasDecidedOn {
 }
 
 -- No process runs a pre-warmed handoff. The two rules below hold of cell/src/handoff.rs, which only its tests run: nothing calls `Mover::move_to_prewarmed` or `Mover::hand_over_prewarmed`, and nothing carries a `PreWarmPort` between two nodes.
--- A planned handoff that runs stops the source writer first, and the successor opens from the sealed head (`HandToSuccessor`).
+-- A planned handoff that runs stops the source writer first, and the successor opens from the sealed head.
 
 rule PreWarmedHandoffPhaseOneLeavesSourceServing {
     -- Phase 1 of a planned live takeover hydrates the cold root and tails the active segment in read-only mode on the target node while the source writer continues serving writes with zero interruption.

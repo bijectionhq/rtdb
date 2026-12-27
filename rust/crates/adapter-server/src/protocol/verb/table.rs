@@ -39,7 +39,6 @@ pub enum Verb {
     PinFeed,
     ReleaseFeedPin,
     ReadPinRegister,
-    Handoff,
     EraseStatus,
     ReadRecoveryCertificate,
     RetainedFootprint,
@@ -126,7 +125,7 @@ pub(crate) fn work(verb: Verb) -> Work {
     match verb {
         Verb::Submit => Work::ChangesUnderKey,
         Verb::SwapFenceLineage | Verb::PinFeed | Verb::ReleaseFeedPin
-        | Verb::Handoff | Verb::RaiseFloor | Verb::FenceRegionLoss | Verb::ImportRegionLoss
+        | Verb::RaiseFloor | Verb::FenceRegionLoss | Verb::ImportRegionLoss
         | Verb::RecordDestroyedRegion | Verb::ReleaseRegionImport | Verb::SetCellAccount | Verb::RebuildFenceRegisters
         | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
