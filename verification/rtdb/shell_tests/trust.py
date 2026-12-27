@@ -390,13 +390,15 @@ class TrustShellTests(ShellCase):
     def test_embedded_admission_mutants(self):
         self.check_forbidden_replacements(
             "authz-deny-by-default", "the former unchecked embedded username mode stays retired",
-            "        2 | 3 => {",
-            ('        1 => authenticator.authenticate_trusted(user),\n        2 | 3 => {',),
+            "rtdb_trust::principal::Principal::embedded_owner(database.0.memory())",
+            ("authenticator.authenticate_trusted(app_name)",),
         )
         for law, original, mutant in (
-            ("embedded authentication has only the configured owner or credential exchange",
-             "authenticator.authenticate_default_trust()",
-             "authenticator.authenticate_trusted(unsafe { text(user, user_length)? })"),
+            ("embedded SQL sessions use the process owner and the requested catalog",
+             "rtdb_trust::principal::Principal::embedded_owner(database.0.memory())",
+             "principal_from_name(app_name)"),
+            ("embedded SQL sessions use the process owner and the requested catalog",
+             "database.0.catalog(db_name)?, principal", "database.0.catalog(app_name)?, principal"),
             ("the embedding's fixed owner cannot produce a proved account",
              "AccountProof::Named | AccountProof::EmbeddedOwner, .. }",
              "AccountProof::Named, .. }"),

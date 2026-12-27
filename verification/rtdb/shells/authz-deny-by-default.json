@@ -26,13 +26,13 @@
     },
     {
       "paths": [
-        "rust/crates/ffi/src/auth.rs"
+        "rust/crates/ffi/src/sql.rs"
       ],
       "require": {
-        "embedded authentication has only the configured owner or credential exchange": "(?s)match mode \\{\\s*0 => \\{ blocking_caller\\(\\)\\?; authenticator\\.authenticate_default_trust\\(\\) \\}\\s*2 \\| 3 => \\{.*?\\n        _ => Err\\(invalid\\(\"Unknown embedded authentication mode\"\\)\\),"
+        "embedded SQL sessions use the process owner and the requested catalog": "fn session_open\\(\\s*database: u64, name: RtdbSlice, application_name: RtdbSlice, out: \\*mut u64, error: \\*mut u64,\\s*\\) -> i32 \\{[^;]*;[\\s\\S]*?let db_name = text\\(name\\)\\?;[\\s\\S]*?crate::region::blocking_caller\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let principal = rtdb_trust::principal::Principal::embedded_owner\\(database\\.0\\.memory\\(\\)\\)\\?;\\s*let session = database\\.0\\.node\\(\\)\\.session\\(database\\.0\\.catalog\\(db_name\\)\\?, principal\\)\\?;"
       },
       "forbid": {
-        "the former unchecked embedded username mode stays retired": "(?m)^\\s*1 =>"
+        "the former unchecked embedded username mode stays retired": "\\bauthenticate_trusted\\s*\\("
       }
     },
     {
@@ -57,7 +57,7 @@
         "rust/crates/ffi/src/region.rs"
       ],
       "require": {
-        "FFI database mismatches use the session's database admission refusal": "pub\\(crate\\) fn catalog\\([^)]*\\) -> Result<&str> \\{\\s*#\\[cfg\\(test\\)\\]\\s*self\\.catalog_lookups\\.fetch_add\\(1, Ordering::Relaxed\\);\\s*if name == self\\.name \\{ Ok\\(&self\\.catalog\\) \\}\\s*else \\{ Err\\(rtdb_session::catalog_not_admitted\\(\\)\\) \\}"
+        "FFI database mismatches use the session's database admission refusal": "pub\\(crate\\) fn catalog\\(&self, name: &str\\) -> Result<&str> \\{\\s*if name == self\\.name \\{ Ok\\(self\\.database\\.catalog\\(\\)\\) \\}\\s*else \\{ Err\\(rtdb_session::catalog_not_admitted\\(\\)\\) \\}"
       }
     },
     {
