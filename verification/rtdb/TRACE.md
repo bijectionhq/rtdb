@@ -910,7 +910,7 @@ The table says what is registered. A run record says what passed.
 | [`calendar_fields`](../verus/calendar_fields/area.json) | 9 | 14 | `rust/crates/lang/src/calendar_fields.rs` |
 | [`canonical_codec`](../verus/canonical_codec/area.json) | 32 | 26 | `rust/crates/format/src/vector_index_spec/stored.rs`, `rust/crates/typed-memory/src/durable/stored.rs`, `rust/crates/value/src/codec.rs` |
 | [`cap_settlement`](../verus/cap_settlement/area.json) | 9 | 11 | `rust/crates/fold-persisted/src/history/settlement/decision.rs` |
-| [`capability_admission`](../verus/capability_admission/area.json) | 16 | 20 | `rust/crates/trust/src/authorization/decision.rs` |
+| [`capability_admission`](../verus/capability_admission/area.json) | 15 | 20 | `rust/crates/trust/src/authorization/decision.rs` |
 | [`capability_chain`](../verus/capability_chain/area.json) | 4 | 4 | `rust/crates/trust/src/capability/revision.rs` |
 | [`capability_narrowing`](../verus/capability_narrowing/area.json) | 14 | 20 | `rust/crates/scalar/src/key_bounds.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/value/src/key_range.rs` |
 | [`carried_marks`](../verus/carried_marks/area.json) | 4 | 2 | `rust/crates/log/src/signed_time/carried_marks.rs` |

@@ -21,26 +21,26 @@
     "proof::laws::deny_rollback_even_during_an_unrelated_advance": "verification/verus/capability_admission/laws.rs",
     "proof::laws::changed_use_refuses_at_even_a_newer_position": "verification/verus/capability_admission/laws.rs",
     "proof::laws::unsigned_pool_refuses": "verification/verus/capability_admission/laws.rs",
-    "proof::production::write_admission": "rust/crates/trust/src/authorization/decision.rs",
-    "proof::laws::write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position": "verification/verus/capability_admission/laws.rs",
     "proof::production::is_nonzero": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::export_admitted": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::copy_actor_bound": "rust/crates/trust/src/authorization/decision.rs",
-    "proof::production::member_page_admitted": "rust/crates/trust/src/authorization/decision.rs"
+    "proof::production::member_page_admitted": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::laws::copy_export_requires_exact_rights_unrestricted_scope_and_member_key": "verification/verus/capability_admission/laws.rs"
   },
   "controls": {
-    "deadline_accepts_unnamed_birth": {
-      "defect": "A deadline page accepts a birth with no key.",
+    "directory_accepts_unnamed_route": {
+      "defect": "A route page admits a readable pool with an empty key.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    readable && key_len != 0\n",
-          "replace": "    readable\n"
+          "find": "pool_allowed && key_len != 0 && readable",
+          "replace": "pool_allowed && readable"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "directory_admitted",
           "category": "postcondition not satisfied"
         }
       ]
@@ -249,57 +249,6 @@
         }
       ]
     },
-    "record_without_write_permit": {
-      "defect": "A read-only permit records write provenance.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    writes && exact_actor && recorded == observed\n",
-          "replace": "    exact_actor && recorded == observed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "write_admission",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "record_foreign_actor": {
-      "defect": "A write records an actor other than the chain's proved actor.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    writes && exact_actor && recorded == observed\n",
-          "replace": "    writes && recorded == observed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "write_admission",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "record_unobserved_position": {
-      "defect": "A write records a stream position other than the observed root version.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    writes && exact_actor && recorded == observed\n",
-          "replace": "    writes && exact_actor\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "write_admission",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "zero_bytes_count_as_nonzero": {
       "defect": "An all-zero identifier passes the nonzero check.",
       "mutate": [
@@ -364,6 +313,57 @@
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "function": "member_page_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copy_actor_ignores_rights": {
+      "defect": "A copy export binds a permit with different rights.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    needed_bits == expected_bits && unrestricted && key_matches\n}",
+          "replace": "    unrestricted && key_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "copy_actor_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copy_actor_ignores_scope": {
+      "defect": "A restricted reader can act for a copy export.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    needed_bits == expected_bits && unrestricted && key_matches\n}",
+          "replace": "    needed_bits == expected_bits && key_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "copy_actor_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copy_export_without_permission": {
+      "defect": "Complete label coverage substitutes for export permission.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    !needs_export || (admits_copy_export && all_labels)\n}",
+          "replace": "    !needs_export || all_labels\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "export_admitted",
           "category": "postcondition not satisfied"
         }
       ]

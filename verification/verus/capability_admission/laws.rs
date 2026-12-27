@@ -1,4 +1,4 @@
-use crate::production::{allows, covers, write_admission};
+use crate::production::{allows, copy_actor_bound, covers};
 use vstd::prelude::*;
 
 verus! {
@@ -37,13 +37,13 @@ verus! {
         ensures !covers(false, admitted, observed),
     {}
 
-    fn write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position(position: u64, other: u64)
-        requires position != other,
+    fn copy_export_requires_exact_rights_unrestricted_scope_and_member_key(rights: u16, other: u16)
+        requires rights != other,
     {
-        let read_only = write_admission(false, true, position, position);
-        let foreign_actor = write_admission(true, false, position, position);
-        let other_position = write_admission(true, true, other, position);
-        let admitted = write_admission(true, true, position, position);
-        assert(!read_only && !foreign_actor && !other_position && admitted);
+        let wrong_rights = copy_actor_bound(other, rights, true, true);
+        let restricted = copy_actor_bound(rights, rights, false, true);
+        let foreign_key = copy_actor_bound(rights, rights, true, false);
+        let admitted = copy_actor_bound(rights, rights, true, true);
+        assert(!wrong_rights && !restricted && !foreign_key && admitted);
     }
 }
