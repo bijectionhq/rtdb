@@ -426,7 +426,7 @@ theorem readPass_journal {t : Execution W R X} {c : CallsAt Nat Nat W R D X}
     {log : List R} {pages : List (Recovery.Tail.Reply log)}
     {limit bound prior last : Nat} {seen : Option Nat}
     (read : Recovery.Tail.readPass limit bound prior none pages = some (last, seen))
-    (source : ∀ reply ∈ pages, ∃ i (p : PageRead D R P), i ≤ m ∧
+    (source : ∀ reply ∈ pages, ∃ (i : Nat) (p : PageRead D R P), i ≤ m ∧
       PageTaken E policy H d0 (runCalls t G m c) opens (inRun t G i) p ∧ reply.view.head = p.cut.1) :
     seen.getD 0 ≤ (journal (inRun t G m)).head ∨
       ∃ S loss, (inRun t G m).lost S = some loss ∧

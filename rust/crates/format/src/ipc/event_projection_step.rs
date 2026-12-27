@@ -61,12 +61,14 @@ pub(super) fn is_asked_for(source: usize, retained: usize, nested: bool) -> bool
 ))]
 #[allow(clippy::indexing_slicing, reason = "The loop guard and the decoded width bound both indices.")]
 pub(super) fn places_within<T: Clone>(positions: &[usize], columns: &[T]) -> Option<Vec<T>> {
+    let count = columns.len();
     let mut selected = Vec::with_capacity(positions.len());
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= positions@.len(),
             selected@.len() == at,
+            count == columns@.len(),
             columns@.len() <= usize::MAX,
             forall|i: int| 0 <= i < at ==> #[trigger] positions@[i] < columns@.len(),
             forall|i: int| 0 <= i < at ==> cloned(columns@[positions@[i] as int], #[trigger] selected@[i]),
@@ -74,7 +76,7 @@ pub(super) fn places_within<T: Clone>(positions: &[usize], columns: &[T]) -> Opt
     ))]
     while at < positions.len() {
         let index = positions[at];
-        if index >= columns.len() {
+        if index >= count {
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(positions@[at as int] >= columns@.len());

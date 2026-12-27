@@ -6,7 +6,7 @@ use bijection_effects::WallTime;
 use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_effects::certificate_cutoff;
 use rtdb_net::tls::validation::PeerChainVerifier;
-use rtdb_value::{error::Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::{names::{CellName, PoolName}};
 use rustls::{pki_types::{CertificateDer, UnixTime, pem::PemObject}, server::danger::ClientCertVerifier};
 use x509_parser::certificate::X509Certificate;

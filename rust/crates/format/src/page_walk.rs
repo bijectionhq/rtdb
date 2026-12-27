@@ -479,7 +479,7 @@ pub fn leaves_out<M: Fn(&Iid) -> bool, W: Fn(&Iid, &Iid) -> bool>(
         if may_hold(&few[at]) { return false; }
         at += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|holds: spec_fn(Seq<u8>) -> bool, wants: spec_fn(Seq<u8>) -> bool|
             #[trigger] holds_bounds(partition, recorded, may_hold, holds)

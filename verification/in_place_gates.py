@@ -60,6 +60,7 @@ class Crate:
         self.files = {path.relative_to(root).as_posix(): mutants.Source(path.relative_to(root).as_posix(), path.read_text())
                       for path in sorted((root / self.source).rglob("*.rs"))}
         self.types: dict[str, set[str]] = {}
+        self.private_types: dict[str, set[str]] = {}
         self.homes: dict[str, tuple[str, str]] = {}  # A file named by `#[path]` to the file that names it, and the module.
         for file, source in self.files.items():
             for at, word in enumerate(source.words):
@@ -72,7 +73,12 @@ class Crate:
         for file, source in self.files.items():
             for at, word in enumerate(source.words):
                 if word in ("struct", "enum", "union") and source.tokens[at + 1].kind == "word":
-                    self.types.setdefault(source.word(at + 1), set()).add(file)
+                    name = source.word(at + 1)
+                    self.types.setdefault(name, set()).add(file)
+                    if source.word(at - 1) != "pub" and not (
+                        source.word(at - 1) == ")" and source.word(at - 2) == "crate"
+                    ):
+                        self.private_types.setdefault(name, set()).add(file)
                 elif word == "mod" and source.word(at + 2) == ";":
                     above = [folder for folder in (self.module(file), source.word(at + 1)) if folder]
                     marked = "verifier::verify" in " ".join(text for _, text in attributes(source, at))
@@ -92,8 +98,10 @@ class Crate:
     def name(self, file: str, owner: str, function: str) -> str | None:
         """How Verus names the function: a method stands under the module that defines its type."""
         homes = self.types.get(owner, set()) if owner else {file}
-        if len(homes) > 1 and file not in homes:  # Namesakes: the one beside the file.
-            homes = {home for home in homes if posixpath.dirname(home) == posixpath.dirname(file)}
+        if len(homes) > 1 and file not in homes:  # Namesakes: the one beside or directly below the file.
+            dirs = {posixpath.dirname(file), file.removesuffix(".rs")}
+            near = {home for home in homes if posixpath.dirname(home) in dirs}
+            homes = near if near else homes - self.private_types.get(owner, set())
         home = file if file in homes else next(iter(homes)) if len(homes) == 1 else None
         return home and "::".join(filter(None, (self.library, self.module(home), owner, function)))
 
@@ -163,6 +171,8 @@ def gaps(root: Path, crate: str, library: str, entry: dict) -> list[Gap]:
     for area in sorted(root.glob("verification/verus/*/area.json")):
         for function, file in json.loads(area.read_text()).get("required_functions", {}).items():
             parts = function.split("::")
+            if parts[0] in ("alloc", "core", "std"):
+                continue
             asked.setdefault(file, set()).add((parts[-2] if parts[-2][:1].isupper() else "", parts[-1]))
     for file, source in whole.files.items():
         if file in skipped:

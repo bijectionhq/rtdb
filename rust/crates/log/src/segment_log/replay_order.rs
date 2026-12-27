@@ -11,7 +11,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if head < u64::MAX { Some((head as int + 1) as u64) } else { None },
 ))]
-// lean-link: fold = Logkeeper.Fold.Fold.following
+// lean-link: fold = RTDB.Log.ReplayOrder.following
 pub fn following(head: u64) -> Option<u64> {
     head.checked_add(1)
 }
@@ -63,7 +63,7 @@ pub fn admits_checkpoint(predecessor: u64, through: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (position == next && current_epoch <= entry_epoch),
 ))]
-// lean-link: fold = Logkeeper.Fold.Fold.admits
+// lean-link: fold = RTDB.Log.ReplayOrder.admits
 pub fn admits_entry(next: u64, position: u64, current_epoch: u64, entry_epoch: u64) -> bool {
     position == next && current_epoch <= entry_epoch
 }
@@ -72,7 +72,7 @@ pub fn admits_entry(next: u64, position: u64, current_epoch: u64, entry_epoch: u
     out == (floor > 0 && floor <= position && position <= page_head
         && position <= target && position == expected),
 ))]
-// lean-link: fold = Logkeeper.Fold.Fold.admitsPagePosition
+// lean-link: fold = RTDB.Log.ReplayOrder.admitsPagePosition
 pub fn admits_page_position(floor: u64, page_head: u64, target: u64, expected: u64, position: u64) -> bool {
     floor > 0 && floor <= position && position <= page_head && position <= target && position == expected
 }
@@ -164,7 +164,7 @@ pub enum PageProgress {
             PageProgress::Unavailable
         },
 ))]
-// lean-link: fold = Logkeeper.Fold.Fold.afterPage
+// lean-link: fold = RTDB.Log.ReplayOrder.afterPage
 pub fn after_page(requested_from: u64, applied: u64, target: u64) -> PageProgress {
     if applied == target {
         return PageProgress::Complete;
@@ -277,7 +277,7 @@ pub enum TrimProgress {
             TrimProgress::Unavailable
         },
 ))]
-// lean-link: fold = Logkeeper.Fold.Fold.afterTrim
+// lean-link: fold = RTDB.Log.ReplayOrder.afterTrim
 pub fn after_trim(requested_from: u64, verify: Option<u64>, target: u64, floor: u64) -> TrimProgress {
     if requested_from >= floor {
         return TrimProgress::Unavailable;

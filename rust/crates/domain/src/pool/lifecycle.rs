@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// Where a pool is in its admitted life.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PoolState {
     Admitting,
     Open,
@@ -18,7 +19,8 @@ pub enum PoolState {
 
 /// The charter row of an ordered pool.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Row {
     /// It names exactly the pool of the order.
     pub same_pool: bool,
@@ -27,7 +29,8 @@ pub struct Row {
 
 /// A step of an admission.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AdmitStep {
     /// Write the row.
     Admit,
@@ -39,7 +42,8 @@ pub enum AdmitStep {
 
 /// What follows a step of an admission.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AdmitTurn {
     Next(AdmitStep),
     Admitted,
@@ -50,7 +54,8 @@ pub enum AdmitTurn {
 
 /// What a Close does with the row that it finds.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CloseTurn {
     /// This pool still serves the Cell's route lookups.
     Routes,
@@ -62,7 +67,8 @@ pub enum CloseTurn {
 
 /// Whether RTDB is asked to retire the pool.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RetireTurn {
     Ask,
     Malformed,
@@ -71,7 +77,8 @@ pub enum RetireTurn {
 
 /// The report that a followed pool owes.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Report {
     /// Native standing is ahead of the charter.
     Reconcile,
@@ -177,7 +184,7 @@ pub fn later_of(held: u64, offered: u64) -> u64 {
     out is Admitted <==> took && step is Open,
     out is Unanswered <==> !took && step is Probe,
     out is Refused <==> !took && !(step is Probe),
-    out is Next ==> rank(out->Next_0) == rank(step) + 1,
+    out matches AdmitTurn::Next(next) ==> rank(next) == rank(step) + 1,
 ))]
 pub fn after_admit(step: AdmitStep, took: bool) -> AdmitTurn {
     match step {
@@ -234,7 +241,8 @@ pub fn retire_turn(row: Option<Row>) -> RetireTurn {
 ))]
 pub fn report(state: PoolState, marked: bool, reported_empty: bool) -> Report {
     match state {
-        PoolState::Admitting | PoolState::Open if marked => Report::Reconcile,
+        PoolState::Admitting if marked => Report::Reconcile,
+        PoolState::Open if marked => Report::Reconcile,
         PoolState::Open => Report::Envelope,
         PoolState::Closed if marked => if reported_empty { Report::Nothing } else { Report::Drain },
         PoolState::Admitting | PoolState::Closed => Report::Nothing,
@@ -305,6 +313,7 @@ pub fn may_retire(closed: bool, drained: bool, released: bool) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Progress {
     Reconcile,
     Retire,
@@ -326,6 +335,7 @@ pub fn progress(closed: bool, charter_behind: bool, empty: bool, may_request: bo
 /// What the charter says of a pool name.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CharterEntry {
     /// A row stands, and `serves` databases of the asked class or does not.
     Live { serves: bool },
@@ -338,6 +348,7 @@ pub(super) enum CharterEntry {
 /// Which of two pools a Create names first.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum BirthOrder {
     First,
     Second,
@@ -346,7 +357,7 @@ pub(super) enum BirthOrder {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn stage_serves_spec(stage: PoolState) -> bool {
+pub open spec fn stage_serves_spec(stage: PoolState) -> bool {
     match stage {
         PoolState::Open | PoolState::Closed => true,
         PoolState::Admitting => false,

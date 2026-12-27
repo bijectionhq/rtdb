@@ -143,7 +143,9 @@ def require_one_commit() -> None:
 
 def command(root: Path, crate: str, entry: dict, *arguments: str) -> list[str]:
     name = manifest(root, crate)["package"]["name"]
-    features = ",".join(f"{name}/{feature}" for feature in ["verus", *entry.get("features", [])])
+    # Never prefix with `name/`: Cargo resolves `name/feature` to a self-dev-dependency when one exists,
+    # leaving the target crate's own `verus` feature off during `cargo check`.
+    features = ",".join(["verus", *entry.get("features", [])])
     # `focus` proves this crate alone. Of the crates below it, it takes the exported contracts.
     return ["cargo", f"+{RUST}", "verus", "focus", "--locked", "--package", name,
             "--features", features, "--target-dir", TARGET, "--", *arguments]

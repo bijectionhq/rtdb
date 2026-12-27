@@ -11,7 +11,10 @@ use rtdb_value::lex;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+pub use rtdb_value::big_endian::number;
+
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The bytes as a number, the first highest.
@@ -24,6 +27,11 @@ pub open spec fn number(bytes: Seq<u8>) -> int
 pub assume_specification[ <u128>::from_be_bytes ](bytes: [u8; 16]) -> (n: u128)
     ensures n == number(bytes@),
 ;
+
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
 
 /// Bytes that come first among as many are the smaller number.
 pub proof fn number_order(a: Seq<u8>, b: Seq<u8>)

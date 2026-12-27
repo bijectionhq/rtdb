@@ -166,6 +166,8 @@ fn split(bits: u64) -> Option<(u128, Order)> {
                 assert(scale(54) == 18014398509481984) by (compute_only);
                 assert(0 <= 2 * (significand as int * unit) < unit * factor) by (nonlinear_arith)
                     requires significand < 9007199254740992, unit >= 1, factor >= 18014398509481984;
+                beside(0);
+                assert(0 * one() == 0);
             }
             return Some((0, Order::Less));
         }

@@ -88,8 +88,10 @@ proof fn one_more_step<T, F: Fn(T, &T) -> T>(
         call_ensures(op, (prev, &deltas[count].1), out),
     ensures applied(op, first, deltas, count + 1, out),
 {
-    assert(exists|held: T| #[trigger] call_ensures(op, (held, &deltas[count].1), out)
-        && applied(op, first, deltas, count, held));
+    assert(call_ensures(op, (prev, &deltas[(count + 1) - 1].1), out)
+        && applied(op, first, deltas, (count + 1) - 1, prev));
+    assert(exists|held: T| #[trigger] call_ensures(op, (held, &deltas[(count + 1) - 1].1), out)
+        && applied(op, first, deltas, (count + 1) - 1, held));
 }
 
 pub(super) open spec fn joins<T, J: Fn(T, &T) -> T>(join: J, names: Names<T>) -> bool {

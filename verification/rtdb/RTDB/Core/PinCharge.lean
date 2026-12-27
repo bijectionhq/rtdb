@@ -427,10 +427,10 @@ theorem class_le_accounts (c : Class) (accounts : List Nat) (lo : Time) (ms : Li
         rw [members_cons]
         simp [selected, named, live]
       have total := sum_lt accounts grows mem more
-      rw [if_pos counted]
+      rw [ite_eq_left counted]
       omega
     · have total := sum_le accounts grows
-      rw [if_neg counted]
+      rw [ite_eq_right counted]
       omega
 
 /-- **Within its quota, admitted by its class.** If the installed quotas together fit the class, an account that is
