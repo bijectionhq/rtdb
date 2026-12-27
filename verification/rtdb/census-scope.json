@@ -1904,32 +1904,32 @@
     {
       "prefix": "rust/crates/azure/",
       "tier": "out-of-scope",
-      "reason": "Azure objects: built only for CloudObjects::Azure (rust/crates/deploy/src/providers.rs:508); the cell deployment states s3 (aws/terraform/rtdb-cell/main.tf:51)"
+      "reason": "Azure objects: built only for CloudObjects::Azure (rust/crates/deploy/src/providers.rs:543). A deployment choice: CloudObjects has no default, and the cell module states s3 (aws/terraform/rtdb-cell/main.tf:66)"
     },
     {
       "prefix": "rust/crates/gcs/",
       "tier": "out-of-scope",
-      "reason": "GCS objects: built only for CloudObjects::Gcs (rust/crates/deploy/src/providers.rs:517); the cell deployment states s3 (aws/terraform/rtdb-cell/main.tf:51)"
+      "reason": "GCS objects: built only for CloudObjects::Gcs (rust/crates/deploy/src/providers.rs:552). A deployment choice: CloudObjects has no default, and the cell module states s3 (aws/terraform/rtdb-cell/main.tf:66)"
     },
     {
       "prefix": "rust/crates/deploy/src/providers/object_token.rs",
       "tier": "out-of-scope",
-      "reason": "credential ports of the Azure and GCS providers only (rust/crates/deploy/src/providers.rs:512, :521)"
+      "reason": "credential ports of the Azure and GCS providers only (rust/crates/deploy/src/providers.rs:547, :556)"
     },
     {
       "prefix": "rust/crates/ffi/",
       "tier": "out-of-scope",
-      "reason": "C embedding library: no crate depends on it and rust/release/Dockerfile builds rtdb-cli"
+      "reason": "C embedding library: no crate depends on it and rust/release/Dockerfile builds rtdb-cli. PRODUCTION_ROOTS in tools/crate-graph/production_features.py names it as shipped: see CENSUS-REACH.md"
     },
     {
       "prefix": "rust/crates/pgwire/",
       "tier": "out-of-scope",
-      "reason": "pgwire: Bijection store-pool/rtdb-module.tf.json:10 sets it off, so rust/crates/deploy/src/config.rs:417 and rust/crates/host/src/follower.rs:183 build no service"
+      "reason": "pgwire: a deployment choice, process.node.pgwire off. RTDB serves it by default (rust/crates/deploy/src/config.rs:139). With it off, rust/crates/deploy/src/config.rs:425 and rust/crates/host/src/follower.rs:192 build no service"
     },
     {
       "prefix": "rust/crates/xtdb-wire/",
       "tier": "out-of-scope",
-      "reason": "Transit codec: only pgwire uses it outside tests (rust/crates/pgwire/Cargo.toml:23), and pgwire is off"
+      "reason": "Transit codec: only pgwire uses it outside tests (rust/crates/pgwire/Cargo.toml:24), so it is excluded on the same deployment choice as pgwire"
     },
     {
       "prefix": "rust/crates/blob/src/faulty.rs",
