@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 #[allow(clippy::indexing_slicing, reason = "The label scan proves its index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod failure_step;
+pub use failure_step::RemovalState;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
@@ -434,22 +435,6 @@ impl std::fmt::Display for Refused {
             Self::Section(section) => section.fmt(formatter),
         }
     }
-}
-
-/// How far the physical removal of a database's closed units is behind its legal deadlines.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum RemovalState {
-    /// At the configured rate every rewrite ends in time, and at the measured rate one does not.
-    Slow { measured: u64 },
-    /// At the configured rate a rewrite ends too late. The rewrites run before every other job.
-    Late,
-    /// They ran first and still end too late, so the database's writes are refused. Its erases pass.
-    WritesRefused,
-    /// All that could be read is in time, and some table could not be read.
-    Unread,
-    /// The same after the database had refused its writes. It takes them again, but not those to the tables that were unread then.
-    TablesRefused,
 }
 
 /// A removal that is behind, as it is reported.

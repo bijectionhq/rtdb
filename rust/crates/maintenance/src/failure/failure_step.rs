@@ -109,3 +109,44 @@ pub(super) fn report_refusals(files: usize) -> bool {
 pub(super) fn unjudged_reason<C, T>(column: Option<C>, units: T, value: T) -> T {
     match column { None => units, Some(_) => value }
 }
+
+/// How far the physical removal of a database's closed units is behind its legal deadlines.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RemovalState {
+    /// At the configured rate every rewrite ends in time, and at the measured rate one does not.
+    Slow { measured: u64 },
+    /// At the configured rate a rewrite ends too late. The rewrites run before every other job.
+    Late,
+    /// They ran first and still end too late, so the database's writes are refused. Its erases pass.
+    WritesRefused,
+    /// All that could be read is in time, and some table could not be read.
+    Unread,
+    /// The same after the database had refused its writes. It takes them again, but not those to the tables that were unread then.
+    TablesRefused,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RemovalState {
+    /// The throttle metric counts both database-wide and table-specific write refusals.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> (self is WritesRefused || self is TablesRefused),
+    ))]
+    pub(crate) fn throttled(self) -> bool {
+        match self {
+            Self::Slow { .. } | Self::Late | Self::Unread => false,
+            Self::WritesRefused | Self::TablesRefused => true,
+        }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn throttle_reports_both_scopes_of_refusal_but_no_projection() {
+    assert!(RemovalState::WritesRefused.throttled());
+    assert!(RemovalState::TablesRefused.throttled());
+    assert!(!RemovalState::Unread.throttled());
+    assert!(!RemovalState::Late.throttled());
+    assert!(!RemovalState::Slow { measured: 1 }.throttled());
+}

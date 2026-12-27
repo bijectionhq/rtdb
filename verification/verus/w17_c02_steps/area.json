@@ -55,7 +55,9 @@
     "proof::laws::a_split_scan_finds_the_same_last_output": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_tree_has_at_most_two_nodes_for_each_leaf": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_tree_too_large_is_never_charged_less": "verification/verus/w17_c02_steps/laws.rs",
-    "proof::laws::a_timeout_of_zero_is_no_timeout": "verification/verus/w17_c02_steps/laws.rs"
+    "proof::laws::a_timeout_of_zero_is_no_timeout": "verification/verus/w17_c02_steps/laws.rs",
+    "proof::section_step::check_occupancy": "rust/crates/maintenance/src/key_tables/section_step.rs",
+    "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
     "w17_c02_flush_turn_reads_ledgers": {
@@ -632,6 +634,40 @@
         {
           "file": "rust/crates/session/src/txn/client_step.rs",
           "function": "minted_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_check_occupancy": {
+      "defect": "Decodes occupancy postings even for erased versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "    !erased && occupancy\n",
+          "replace": "    occupancy\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "check_occupancy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_entry_output": {
+      "defect": "Routes an entry to the primary even when its writer survived elsewhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "    match found { None => primary, Some(index) => index }\n",
+          "replace": "    primary\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "function": "entry_output",
           "category": "postcondition not satisfied"
         }
       ]

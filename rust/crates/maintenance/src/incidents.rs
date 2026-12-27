@@ -2,14 +2,11 @@
 
 use std::sync::Arc;
 
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 use rtdb_file_rewrite::findings::{MissedUnits, OutsideBounds, PATCH_OUTGROWN_TOTAL, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL};
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 
-use crate::failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, Refused, RefusedFile, RemovalBehind, RemovalState};
+use crate::failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, Refused, RefusedFile, RemovalBehind};
 
 /// Reports of a live file no rewrite could account for: one when it is refused, then one a minute while the file is live
 /// and its database is planned here. The alert clears when the count stops rising.
@@ -101,7 +98,7 @@ impl CompactionObserver for CompactionIncidents {
     }
 
     fn removal_behind(&self, behind: &RemovalBehind) {
-        let metric = if throttled(behind.state) { ERASURE_THROTTLE_TOTAL } else { ERASURE_BEHIND_TOTAL };
+        let metric = if behind.state.throttled() { ERASURE_THROTTLE_TOTAL } else { ERASURE_BEHIND_TOTAL };
         self.0.record(Incident::new(metric, rtdb_catalog::errors::ERASURE_BEHIND.name, behind.to_string())
             .with_database(behind.database.to_string()));
     }
@@ -118,25 +115,4 @@ impl CompactionObserver for CompactionIncidents {
         self.0.record(Incident::new(UNREAD_CELL_TOTAL, crate::errors::UNREAD_CELL.name, held.carried().to_string())
             .with_database(held.database.to_string()));
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (state is WritesRefused || state is TablesRefused),
-))]
-fn throttled(state: RemovalState) -> bool {
-    match state {
-        RemovalState::Slow { .. } | RemovalState::Late | RemovalState::Unread => false,
-        RemovalState::WritesRefused | RemovalState::TablesRefused => true,
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn throttle_reports_both_scopes_of_refusal_but_no_projection() {
-    assert!(throttled(RemovalState::WritesRefused));
-    assert!(throttled(RemovalState::TablesRefused));
-    assert!(!throttled(RemovalState::Unread));
-    assert!(!throttled(RemovalState::Late));
-    assert!(!throttled(RemovalState::Slow { measured: 1 }));
 }

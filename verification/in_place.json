@@ -79516,7 +79516,7 @@
         "rtdb_maintenance::walk::walk_step::resolve": "rust/crates/maintenance/src/walk_step.rs",
         "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs",
         "rtdb_maintenance::failure::failure_step::unjudged_reason": "rust/crates/maintenance/src/failure/failure_step.rs",
-        "rtdb_maintenance::incidents::throttled": "rust/crates/maintenance/src/incidents.rs",
+        "rtdb_maintenance::failure::failure_step::RemovalState::throttled": "rust/crates/maintenance/src/failure/failure_step.rs",
         "rtdb_maintenance::key_tables::section_step::check_occupancy": "rust/crates/maintenance/src/key_tables/section_step.rs",
         "rtdb_maintenance::key_tables::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
       },
@@ -81776,10 +81776,10 @@
           "defect": "Routes an entry to the primary even when its writer survived elsewhere."
         },
         "maintenance_throttled": {
-          "function": "rtdb_maintenance::incidents::throttled",
-          "file": "rust/crates/maintenance/src/incidents.rs",
-          "find": "    match state {\n        RemovalState::Slow { .. } | RemovalState::Late | RemovalState::Unread => false,\n        RemovalState::WritesRefused | RemovalState::TablesRefused => true,\n    }\n",
-          "replace": "    matches!(state, RemovalState::WritesRefused)\n",
+          "function": "rtdb_maintenance::failure::failure_step::RemovalState::throttled",
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "Self::WritesRefused | Self::TablesRefused => true,",
+          "replace": "Self::WritesRefused => true,\n            Self::TablesRefused => false,",
           "defect": "Misses the throttle while only unread tables refuse writes."
         },
         "maintenance_unjudged_reason": {

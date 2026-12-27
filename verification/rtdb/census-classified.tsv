@@ -25246,7 +25246,7 @@ rust/crates/maintenance/src/failure.rs	unjudged	shell	constructs the refusal of 
 rust/crates/maintenance/src/incidents.rs	failed	shell	Logs the supplied compaction failure and records it under the fixed JOB_FAILED metric and code
 rust/crates/maintenance/src/incidents.rs	outside_bounds	shell	Records the reported bounds violation and database with the fixed OUTSIDE_BOUNDS code
 rust/crates/maintenance/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
-rust/crates/maintenance/src/incidents.rs	removal_behind	shell	the state of the removal names its metric
+rust/crates/maintenance/src/incidents.rs	removal_behind	shell	Records the removal and database under the metric selected by RemovalState::throttled
 rust/crates/maintenance/src/incidents.rs	units_missed	shell	Records an already detected unit omission with the UNITS_MISSED metric and code
 rust/crates/maintenance/src/incidents.rs	unread_cell	shell	Reports the carried file and database under the fixed UNREAD_CELL metric and code
 rust/crates/maintenance/src/job.rs	attach_purge_deadlines	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step

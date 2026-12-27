@@ -7,6 +7,7 @@
     "rust/crates/log/src/signed_time.rs",
     "rust/crates/file-rewrite/src/findings.rs",
     "rust/crates/maintenance/src/failure.rs",
+    "rust/crates/maintenance/src/incidents.rs",
     "rust/crates/maintenance/src/jobs.rs"
   ],
   "flags": [
@@ -75,7 +76,9 @@
     "proof::laws::invalid_byte_excludes_label": "verification/verus/w13_c02_steps/laws.rs",
     "proof::laws::persisted_witness_agrees": "verification/verus/w13_c02_steps/laws.rs",
     "proof::laws::proof_bounds": "verification/verus/w13_c02_steps/laws.rs",
-    "proof::laws::job_reply_coordinates": "verification/verus/w13_c02_steps/laws.rs"
+    "proof::laws::job_reply_coordinates": "verification/verus/w13_c02_steps/laws.rs",
+    "proof::failure_step::unjudged_reason": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::failure_step::RemovalState::throttled": "rust/crates/maintenance/src/failure/failure_step.rs"
   },
   "controls": {
     "w13_c02_time_step_interval_ordered": {
@@ -1026,6 +1029,40 @@
         {
           "file": "rust/crates/log/src/time/time_step.rs",
           "function": "may_consume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_unjudged_reason": {
+      "defect": "Reports an unread unit list as an unread column.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    match column { None => units, Some(_) => value }\n",
+          "replace": "    value\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "unjudged_reason",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_throttled": {
+      "defect": "Misses the throttle while only unread tables refuse writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "Self::WritesRefused | Self::TablesRefused => true,",
+          "replace": "Self::WritesRefused => true,\n            Self::TablesRefused => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "function": "throttled",
           "category": "postcondition not satisfied"
         }
       ]

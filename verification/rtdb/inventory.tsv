@@ -6576,6 +6576,7 @@ rust/crates/maintenance/src/driver.rs	w26_c08_steps	verus	keep	r-w1-core	W26-C08
 rust/crates/maintenance/src/driver_step.rs	w26_c08_steps	verus	keep	r-w1-core	W26-C08: Exact BM25 counts, retained erase views, gathered column layouts, maintenance cycles, SQL preparation images and decision leaf bytes. (w26_c08_steps)	design	active
 rust/crates/maintenance/src/failure.rs	w13_c02_steps	verus	keep	r-w1-core	W13-C02: witnessed time, sealed frames, commitments and maintenance failures and jobs (w13_c02_steps)	inferred	active
 rust/crates/maintenance/src/failure/failure_step.rs	w13_c02_steps	verus	keep	r-w1-core	W13-C02: witnessed time, sealed frames, commitments and maintenance failures and jobs (w13_c02_steps)	design	active
+rust/crates/maintenance/src/incidents.rs	w13_c02_steps	verus	keep	r-w1-core	Reports the removal metric selected by RemovalState::throttled.	inferred	active
 rust/crates/maintenance/src/job.rs	archive_spans	verus	keep	r-w1-core	ARCHIVE-SPANS-1..2: an archive entry covers every row of its run, and a run of the warm window stays	design	active
 rust/crates/maintenance/src/job.rs	job_choice	verus	keep	r-w1-core	JOB-CHOICE-1..3: each due file is the first of some turn, a job on a file older than an erase names the erase, and a merge writes under keys of its own	design	active
 rust/crates/maintenance/src/job.rs	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
