@@ -165,6 +165,10 @@ class HistoryShellTests(ShellCase):
     def test_no_deletion_takes_what_a_reader_still_asks_for(self):
         shell = "deletion-sites"
         for law, original, mutant in (
+            ("only the two membership families supply keys to the retirement delete",
+             "checkpoint.removable_key(&key)", "delta.removable_key(&key)"),
+            ("the seven register deletions retain their family, key or observed tag",
+             "self.name_bindings().delete_tagged(&stands.tag)", "self.name_bindings().delete_tagged(read)"),
             ("the register store deletes only by a key that its family declared removable",
              "pub async fn delete(&self, key: &RemovableKey) -> Result<()> { self.remove(&key.0).await }",
              "pub async fn delete(&self, key: &str) -> Result<()> { self.remove(key).await }"),

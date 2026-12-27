@@ -2,6 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell-registers/src/records.rs"
+      ],
+      "require": {
+        "only the two membership families supply keys to the retirement delete": "let\\s+delta\\s+=\\s+removable_family!\\(ControlFamily::MembershipHistory\\(MembershipHistory::Delta\\)\\.declaration\\(\\)\\);\\s+let\\s+checkpoint\\s+=\\s+removable_family!\\(ControlFamily::MembershipHistory\\(MembershipHistory::Checkpoint\\)\\.declaration\\(\\)\\);\\s+let\\s+mut\\s+retired:\\s+Vec<_>\\s+=\\s+self\\.store\\.list_all\\(log\\.as_str\\(\\)\\)\\.await\\?\\s+\\.into_iter\\(\\)\\s+\\.filter\\(\\|key\\|\\s+roster_step::retire_delta\\(version_of\\(key,\\s+0\\),\\s+log_floor\\)\\)\\s+\\.map\\(\\|key\\|\\s+delta\\.removable_key\\(\\&key\\)\\)\\s+\\.collect\\(\\);\\s+retired\\.extend\\(\\s+self\\.store\\.list_all\\(views\\.as_str\\(\\)\\)\\.await\\?\\s+\\.into_iter\\(\\)\\s+\\.filter\\(\\|key\\|\\s+roster_step::retire_checkpoint\\(version_of\\(key,\\s+1\\),\\s+checkpoint_floor\\)\\)\\s+\\.map\\(\\|key\\|\\s+checkpoint\\.removable_key\\(\\&key\\)\\),\\s+\\);\\s+stream::iter\\(retired\\)\\s+\\.map\\(\\|key\\|\\s+async\\s+move\\s+\\{\\s+self\\.store\\.delete\\(\\&key\\?\\)\\.await\\s+\\}\\)",
+        "the seven register deletions retain their family, key or observed tag": "self\\.parked_seals\\(\\)\\.delete\\(\\&self\\.parked_seal_key\\(cell,\\s+db\\)\\?\\)\\.await[\\s\\S]*?let\\s+_deleted\\s+=\\s+self\\.name_bindings\\(\\)\\.delete_tagged\\(\\&stands\\.tag\\)\\.await\\?;[\\s\\S]*?if\\s+self\\.name_bindings\\(\\)\\.delete_tagged\\(read\\)\\.await\\?\\s+==\\s+rtdb_blob::DeleteOutcome::Conflict\\s+\\{[\\s\\S]*?self\\.declared_losses\\(\\)\\.delete\\(\\&self\\.declared_loss_key\\(cell,\\s+db\\)\\?\\)\\.await\\?;[\\s\\S]*?Ok\\(self\\.names\\(\\)\\.delete_tagged\\(observed\\.tag\\.at\\(\\&key\\)\\?\\)\\.await\\?\\.is_absent\\(\\)\\)[\\s\\S]*?self\\.census_fences\\(\\)\\.delete\\(\\&key\\)\\.await[\\s\\S]*?\\.map\\(\\|key\\|\\s+async\\s+move\\s+\\{\\s+self\\.store\\.delete\\(\\&key\\?\\)\\.await\\s+\\}\\)"
+      },
+      "forbid": {
+        "an additional register deletion bypasses the reviewed sites": "(?:\\.\\s*delete(?:_tagged)?\\(|\\bdelete_missing_ok\\()(?:[\\s\\S]*?(?:\\.\\s*delete(?:_tagged)?\\(|\\bdelete_missing_ok\\()){7}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/unit-store/src/unit_store.rs"
       ],
       "require": {
@@ -117,6 +129,7 @@
         "rust/crates/cell-registers/src/cyclic_inventory.rs",
         "rust/crates/cell-registers/src/receipt_watermark.rs",
         "rust/crates/cell-records/src/records.rs",
+        "rust/crates/cell-registers/src/records.rs",
         "rust/crates/cell-registers/src/records/control_members.rs",
         "rust/crates/cell-registers/src/records/domain_media.rs",
         "rust/crates/cell-registers/src/records/due_reports.rs",

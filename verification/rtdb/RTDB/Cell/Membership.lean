@@ -27,6 +27,20 @@ Register tags are opaque; times are wall-clock milliseconds read as integers.
 
 namespace RTDB.Cell.Membership
 
+def retireDelta (version : Option Nat) (floor : Nat) : Prop :=
+  ∃ entry, version = some entry ∧ entry ≤ floor
+
+def retireCheckpoint (version : Option Nat) (floor : Nat) : Prop :=
+  ∃ view, version = some view ∧ view < floor
+
+theorem retirement_at_floor (floor : Nat) :
+    retireDelta (some floor) floor ∧ ¬ retireCheckpoint (some floor) floor := by
+  simp [retireDelta, retireCheckpoint]
+
+theorem unknown_version_is_retained (floor : Nat) :
+    ¬ retireDelta none floor ∧ ¬ retireCheckpoint none floor := by
+  simp [retireDelta, retireCheckpoint]
+
 /-- `PresenceState`. -/
 inductive Presence (Tag : Type) where
   | starting

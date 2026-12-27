@@ -72,6 +72,32 @@ pub(super) fn settled_for_node(named: Option<bool>) -> bool {
     matches!(named, Some(true))
 }
 
+/// A published checkpoint subsumes the delta at its own version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match version {
+    None => false,
+    Some(entry) => entry <= floor,
+}))]
+// lean-link: control_words = RTDB.Cell.Membership.retireDelta
+pub(super) fn retire_delta(version: Option<u64>, floor: u64) -> bool {
+    match version {
+        None => false,
+        Some(entry) => entry <= floor,
+    }
+}
+
+/// Keep every shard of the checkpoint from which a reader can still start.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match version {
+    None => false,
+    Some(view) => view < floor,
+}))]
+// lean-link: control_words = RTDB.Cell.Membership.retireCheckpoint
+pub(super) fn retire_checkpoint(version: Option<u64>, floor: u64) -> bool {
+    match version {
+        None => false,
+        Some(view) => view < floor,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

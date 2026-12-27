@@ -1250,13 +1250,13 @@ impl ControlRecords {
         let checkpoint = removable_family!(ControlFamily::MembershipHistory(MembershipHistory::Checkpoint).declaration());
         let mut retired: Vec<_> = self.store.list_all(log.as_str()).await?
             .into_iter()
-            .filter(|key| version_of(key, 0).is_some_and(|version| version <= log_floor))
+            .filter(|key| roster_step::retire_delta(version_of(key, 0), log_floor))
             .map(|key| delta.removable_key(&key))
             .collect();
         retired.extend(
             self.store.list_all(views.as_str()).await?
                 .into_iter()
-                .filter(|key| version_of(key, 1).is_some_and(|version| version < checkpoint_floor))
+                .filter(|key| roster_step::retire_checkpoint(version_of(key, 1), checkpoint_floor))
                 .map(|key| checkpoint.removable_key(&key)),
         );
         stream::iter(retired)

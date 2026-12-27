@@ -1,5 +1,19 @@
 [
   {
+    "name": "delta_at_the_floor_remains",
+    "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+    "find": "    Some(entry) => entry <= floor,\n}))]",
+    "replace": "    Some(entry) => entry < floor,\n}))]",
+    "theorem": "link_retire_delta"
+  },
+  {
+    "name": "checkpoint_at_the_floor_is_lost",
+    "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+    "find": "    Some(view) => view < floor,\n}))]",
+    "replace": "    Some(view) => view <= floor,\n}))]",
+    "theorem": "link_retire_checkpoint"
+  },
+  {
     "name": "the_stream_predecessor_is_published",
     "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "find": "ensures out == (1 <= version)",

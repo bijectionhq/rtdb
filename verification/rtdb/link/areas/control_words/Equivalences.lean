@@ -119,6 +119,14 @@ theorem link_settled_for_node {Node : Type} [DecidableEq Node] (row : Option Nod
     settled_for_node (row.map fun held => decide (held = asked)) ↔ Membership.logAuthority row asked := by
   cases row <;> simp [settled_for_node, Membership.logAuthority]
 
+theorem link_retire_delta (version : Option Nat) (floor : Nat) :
+    retire_delta version floor ↔ Membership.retireDelta version floor := by
+  cases version <;> simp [retire_delta, Membership.retireDelta]
+
+theorem link_retire_checkpoint (version : Option Nat) (floor : Nat) :
+    retire_checkpoint version floor ↔ Membership.retireCheckpoint version floor := by
+  cases version <;> simp [retire_checkpoint, Membership.retireCheckpoint]
+
 theorem link_pending_key_order {Request : Type} (row : Option (Request × Option Request)) :
     pending_key_order (row.map fun held => held.2.isSome) ↔ Settlement.pendingKeyOrder row := by
   cases row with
@@ -153,6 +161,8 @@ theorem admission_excludes_older_appends (upper lower allowed : Int) (term behin
 #print axioms link_stays
 #print axioms link_lease_held
 #print axioms link_settled_for_node
+#print axioms link_retire_delta
+#print axioms link_retire_checkpoint
 #print axioms link_pending_key_order
 
 end RTDB.Link.control_words

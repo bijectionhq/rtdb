@@ -122620,6 +122620,8 @@
         "rtdb_cell_registers::records::restore_step::same_time": "rust/crates/cell-registers/src/records/restore_step.rs",
         "rtdb_cell_registers::records::restore_step::undoes": "rust/crates/cell-registers/src/records/restore_step.rs",
         "rtdb_cell_registers::records::roster_step::lease_held": "rust/crates/cell-registers/src/records/roster_step.rs",
+        "rtdb_cell_registers::records::roster_step::retire_checkpoint": "rust/crates/cell-registers/src/records/roster_step.rs",
+        "rtdb_cell_registers::records::roster_step::retire_delta": "rust/crates/cell-registers/src/records/roster_step.rs",
         "rtdb_cell_registers::records::roster_step::seating": "rust/crates/cell-registers/src/records/roster_step.rs",
         "rtdb_cell_registers::records::roster_step::settled_for_node": "rust/crates/cell-registers/src/records/roster_step.rs",
         "rtdb_cell_registers::records::roster_step::stays": "rust/crates/cell-registers/src/records/roster_step.rs",
@@ -124875,6 +124877,18 @@
           "file": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs",
           "find": "    match watermark { None => i64::MIN, Some(through) => through }\n}",
           "replace": "    match watermark { None => 0, Some(through) => through }\n}"
+        },
+        "keep_delta_at_the_log_floor": {
+          "function": "rtdb_cell_registers::records::roster_step::retire_delta",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "find": "\n        Some(entry) => entry <= floor,",
+          "replace": "\n        Some(entry) => entry < floor,"
+        },
+        "discard_checkpoint_at_the_floor": {
+          "function": "rtdb_cell_registers::records::roster_step::retire_checkpoint",
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "find": "\n        Some(view) => view < floor,",
+          "replace": "\n        Some(view) => view <= floor,"
         }
       },
       "areas_only": [
