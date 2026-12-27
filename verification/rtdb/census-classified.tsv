@@ -34981,6 +34981,8 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	allow	shell	applies the li
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	asks_of	shell	gathers what the operations say of a write; replay_w32_step::fold_explained decides of a fold
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	by	shell	indexes the operations of an arm
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	changed	shell	names the table and the change of each kind of write
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_added_row	shell	Read the integer column and pass validity, expiry and typed arithmetic reachability to add_fits using add_limits.
+rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_atomic_adds	shell	Consume puts in order using put_target and dispatch each atomic add to check_added_row.
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_attachments	shell	replay_w41_step::stands_once and replay_w31_step::ends_attachment decide on each attachment
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_binding_writes	shell	joins the checks of the bindings in their order
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_bound_crossing	shell	finds the operation or the add that a disclosure names and compares its groups; check_disclosed judges the rest

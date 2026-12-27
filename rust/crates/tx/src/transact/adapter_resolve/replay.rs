@@ -710,15 +710,22 @@ fn check_atomic_adds(ops: &[adapter::Mutation], writes: &[adapter::Write], time:
             adapter::Mutation::AtomicAdd(add) => (&add.table, &add.place, &add.id),
             _ => continue,
         };
-        let (_, row) = puts.find(|(target, row)| *target == table && &row.place == place && &row.id == id)
-            .ok_or_else(invalid_record)?;
-        let adapter::Mutation::AtomicAdd(add) = op else { continue; };
-        let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()); };
-        if !row.valid.contains(time.0) || !row.live_at(time.0)
-            || !rtdb_typed::judge::atomic_add::may_reach(add.delta, *next, add.min.unwrap_or(i64::MIN), add.max.unwrap_or(i64::MAX))
-        {
-            return Err(invalid_record());
+        let (_, row) = puts.find(|(target, row)| {
+            change_step::put_target(*target == table, &row.place == place, &row.id == id)
+        }).ok_or_else(invalid_record)?;
+        if let adapter::Mutation::AtomicAdd(add) = op {
+            check_added_row(add, row, time)?;
         }
+    }
+    Ok(())
+}
+
+fn check_added_row(add: &adapter::AtomicAdd, row: &typed::Row, time: Timestamp) -> Result<()> {
+    let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()); };
+    let (min, max) = change_step::add_limits(add.min, add.max);
+    let reachable = rtdb_typed::judge::atomic_add::may_reach(add.delta, *next, min, max);
+    if !change_step::add_fits(row.valid.contains(time.0), row.live_at(time.0), reachable) {
+        return Err(invalid_record());
     }
     Ok(())
 }

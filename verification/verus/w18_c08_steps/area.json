@@ -25,6 +25,9 @@
     "proof::suspension_step::receipt_tells": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
     "proof::budget_step::decoded_share": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
     "proof::budget_step::tries_again": "rust/crates/unit-store/src/cache_budget/budget_step.rs",
+    "proof::change_step::put_target": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+    "proof::change_step::add_limits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+    "proof::change_step::add_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
     "proof::change_step::seed_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
     "proof::change_step::is_ledger": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
     "proof::change_step::ends_row": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
@@ -48,6 +51,57 @@
     "proof::laws::a_full_share_leaves_room_for_reads": "verification/verus/w18_c08_steps/laws.rs"
   },
   "controls": {
+    "tx_put_target": {
+      "defect": "Consume the right id in a different place.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "    table && place && id\n",
+          "replace": "    table && id\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "put_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_add_limits": {
+      "defect": "Impose a zero ceiling on an unbounded add.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "let upper = match max { Some(hi) => hi, None => i64::MAX };",
+          "replace": "let upper = match max { Some(hi) => hi, None => 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "add_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_add_fits": {
+      "defect": "Accept a reachable result on an expired row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "    valid && live && reachable\n",
+          "replace": "    valid && reachable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "function": "add_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w18_c08_answer_claim_items": {
       "defect": "Writes a claim under an array of another length.",
       "mutate": [

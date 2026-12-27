@@ -106763,6 +106763,9 @@
         "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::same_word": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
         "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::wrong_log": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
         "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_step::seat": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::change_step::put_target": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::change_step::add_limits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+        "rtdb_tx::transact::adapter_resolve::replay::change_step::add_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::deadline_grounded": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::delete_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::ends_row": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
@@ -107287,6 +107290,24 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_put_target": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::change_step::put_target",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "    table && place && id\n",
+          "replace": "    table && id\n"
+        },
+        "tx_add_limits": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::change_step::add_limits",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "let upper = match max { Some(hi) => hi, None => i64::MAX };",
+          "replace": "let upper = match max { Some(hi) => hi, None => 0 };"
+        },
+        "tx_add_fits": {
+          "function": "rtdb_tx::transact::adapter_resolve::replay::change_step::add_fits",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
+          "find": "    valid && live && reachable\n",
+          "replace": "    valid && reachable\n"
+        },
         "tx_guard_answer": {
           "function": "rtdb_tx::transact::transact_step::guard_answer",
           "file": "rust/crates/tx/src/transact/transact_step.rs",

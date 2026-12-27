@@ -6,6 +6,34 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Put order is shared by ordinary puts, bound puts, and atomic adds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (table && place && id),
+))]
+pub(super) fn put_target(table: bool, place: bool, id: bool) -> bool {
+    table && place && id
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        min is None ==> out.0 == i64::MIN,
+        min matches Some(lo) ==> out.0 == lo,
+        max is None ==> out.1 == i64::MAX,
+        max matches Some(hi) ==> out.1 == hi,
+))]
+pub(super) fn add_limits(min: Option<i64>, max: Option<i64>) -> (i64, i64) {
+    let lower = match min { Some(lo) => lo, None => i64::MIN };
+    let upper = match max { Some(hi) => hi, None => i64::MAX };
+    (lower, upper)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!valid || !live || !reachable),
+))]
+pub(super) fn add_fits(valid: bool, live: bool, reachable: bool) -> bool {
+    valid && live && reachable
+}
+
 /// Whether a stored seed is where its page read to. `whole`: the seed counts every row. `ended`: the page read to the end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_seed && (whole <==> ended) && same_reach)))]
 pub(super) fn seed_fits(same_seed: bool, whole: bool, ended: bool, same_reach: bool) -> bool {
