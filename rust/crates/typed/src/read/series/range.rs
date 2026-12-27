@@ -200,11 +200,11 @@ impl Node {
     fn policy(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>, place: &[u8],
         closed: &impl Fn(&KeyId) -> bool) -> Judged {
         let listed = matches!(access, RowAccess::Labels(_));
-        let admitted = match range_step::asked(visibility.is_some(), visibility == Some(PLACE), node.label.is_some(), listed) {
+        let admitted = match range_step::asked(visibility.is_some(), visibility == Some(PLACE), self.label.is_some(), listed) {
             Asked::Nobody => Some(access.admits(None)),
             Asked::Place => Some(access.admits(Some(place))),
             Asked::Each => None,
-            Asked::Run => Some(access.admits(node.label.as_deref())),
+            Asked::Run => Some(access.admits(self.label.as_deref())),
         };
         let closed = self.units.as_ref().map(|units| range_step::asks_units(admitted) && units.iter().any(closed));
         judged(Run { admitted, closed, earliest: self.earliest, latest: self.latest }, time.0)
@@ -469,6 +469,8 @@ mod tests {
             let selected = index.cover(&Reduction::default(), 0, 10, Timestamp(now), access, Some("label"), &[], |u| close && *u == unit,
                 &mut custody, &mut account).unwrap();
             assert_eq!(digest(selected), digest(cover(&index, 0, 0)));
+            assert_eq!(index.predecessor(&Reduction::default(), 10, Timestamp(now), access, Some("label"),
+                &[], |u| close && *u == unit), Some(0));
             assert!(!custody.contains_unit(&unit));
             assert!(custody.contains_unit(&KeyId::of(&[1; 8])));
             assert_eq!(account.peak(), std::mem::size_of::<KeyId>() as u64);
