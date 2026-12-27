@@ -30,8 +30,6 @@ pub(crate) enum InterestKind {
 pub(crate) struct FeedForm {
     /// It follows the cells of one owner.
     pub(crate) of_owner: bool,
-    /// Its reader said that it holds nothing yet.
-    pub(crate) holds_nothing: bool,
     /// It splits a commit into events.
     pub(crate) positioned: bool,
 }
@@ -39,7 +37,7 @@ pub(crate) struct FeedForm {
 /// Whether the feed can serve the interest. `live` says that the feed has an interest of the same id.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (!live && !(kind is Unnamed)
-        && ((form.of_owner || form.holds_nothing) ==> (kind is Rows || kind is LatestRows))
+        && (form.of_owner ==> (kind is Rows || kind is LatestRows))
         && ((kind is LatestRows || kind is KeyedRows) ==> form.positioned)),
 ))]
 pub(crate) fn registers(form: FeedForm, kind: InterestKind, live: bool) -> bool {
@@ -47,8 +45,8 @@ pub(crate) fn registers(form: FeedForm, kind: InterestKind, live: bool) -> bool 
         InterestKind::Unnamed => false,
         InterestKind::Rows => true,
         InterestKind::LatestRows => form.positioned,
-        InterestKind::KeyedRows => form.positioned && !form.of_owner && !form.holds_nothing,
-        InterestKind::Answer => !form.of_owner && !form.holds_nothing,
+        InterestKind::KeyedRows => form.positioned && !form.of_owner,
+        InterestKind::Answer => !form.of_owner,
     }
 }
 
@@ -99,7 +97,7 @@ mod tests {
 
     #[test]
     fn a_feed_of_an_owner_serves_no_lane_and_no_answer() {
-        let form = FeedForm { of_owner: true, holds_nothing: false, positioned: true };
+        let form = FeedForm { of_owner: true, positioned: true };
         assert!(registers(form, InterestKind::Rows, false));
         for kind in [InterestKind::Unnamed, InterestKind::KeyedRows, InterestKind::Answer] {
             assert!(!registers(form, kind, false), "{kind:?}");

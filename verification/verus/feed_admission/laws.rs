@@ -15,9 +15,9 @@ pub(crate) fn database_cursor_fits_exactly(
     assert(accepted == (id as int + outer + base + inner + delimiter + delimiter + cursor <= frame));
 }
 
-/// What a feed accepts from a reader that holds nothing, or for one owner, is rows and nothing that a held state judges.
+/// What a feed of one owner accepts is rows and nothing that a held state judges.
 pub(crate) fn a_limited_feed_takes_rows_alone(form: FeedForm, kind: InterestKind, live: bool)
-    requires form.of_owner || form.holds_nothing, kind is KeyedRows || kind is Answer || kind is Unnamed,
+    requires form.of_owner, kind is KeyedRows || kind is Answer || kind is Unnamed,
 {
     let out = registers(form, kind, live);
     assert(!out);

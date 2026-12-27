@@ -1,5 +1,5 @@
 {
-  "summary": "Which commands of a feed or a watch session are formed. A feed of one owner and a reader that holds nothing register rows alone, a lane and the latest rows need a feed that splits commits, no id and no authority is replaced unseen, and a subscription starts at a cut of its own database.",
+  "summary": "Which commands of a feed or a watch session are formed. A feed of one owner registers rows alone, a lane and the latest rows need a feed that splits commits, no id and no authority is replaced unseen, and a subscription starts at a cut of its own database.",
   "caller_sources": [
     "rust/crates/adapter-server/src/protocol/interests.rs",
     "rust/crates/adapter-server/src/protocol/watch.rs",
@@ -41,8 +41,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
-          "find": "InterestKind::KeyedRows => form.positioned && !form.of_owner && !form.holds_nothing,",
-          "replace": "InterestKind::KeyedRows => !form.of_owner && !form.holds_nothing,"
+          "find": "InterestKind::KeyedRows => form.positioned && !form.of_owner,",
+          "replace": "InterestKind::KeyedRows => !form.of_owner,"
         }
       ],
       "expect": [
@@ -53,13 +53,13 @@
         }
       ]
     },
-    "a_reader_that_holds_nothing_registers_an_answer": {
-      "defect": "A reader that said it holds nothing registers an answer that it holds.",
+    "an_owner_feed_registers_an_answer": {
+      "defect": "An owner feed registers an answer that its reader holds.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
-          "find": "InterestKind::Answer => !form.of_owner && !form.holds_nothing,",
-          "replace": "InterestKind::Answer => !form.of_owner,"
+          "find": "InterestKind::Answer => !form.of_owner,",
+          "replace": "InterestKind::Answer => true,"
         }
       ],
       "expect": [

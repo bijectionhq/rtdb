@@ -92,17 +92,6 @@ pub(super) fn reads_whole_history(always: bool, from: i64) -> bool {
     always || from == i64::MAX
 }
 
-/// Whether an erase was told before a reader who held nothing opened its feed at `opened`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (opened matches Some(head) && at <= head),
-))]
-pub(super) fn told_before_opening(at: u64, opened: Option<u64>) -> bool {
-    match opened {
-        Some(head) => at <= head,
-        None => false,
-    }
-}
-
 /// Whether an instant stands no later than the end of a walk. A walk without an end takes every one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (until matches Some(end) ==> at <= end),

@@ -454,18 +454,6 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut position = starting.position;
         let mut after_event = starting.event.clone();
         let mut acknowledged = starting;
-        // Read before the first page, so each page is served by this head or a later one.
-        let holds_nothing_at = if open.holds_nothing {
-            match port.applied_head().await {
-                Ok(head) => Some(head),
-                Err(reason) => {
-                    yield FeedFrame::Control(reply(refused(reason)));
-                    return;
-                }
-            }
-        } else {
-            None
-        };
         // The floors the feed last read, the baseline each advance is compared with; `None` when it carries none.
         let mut floors = match port.floors().await {
             Ok(floors) => floors,
@@ -499,7 +487,7 @@ pub fn change_feed<P: ChangeFeedPort>(
             let drain_through = pending_invalidations.through();
             let read = FeedRead {
                 interests: &interests, after: position, after_event: after_event.as_ref(), open: &open,
-                witness_after: witnessed, holds_nothing_at, drain_through,
+                witness_after: witnessed, drain_through,
             };
             // The branches run after the select, where `try_stream!` sees their `?`.
             let step = tokio::select! {
@@ -808,7 +796,7 @@ fn admit_interest_form<A>(
     id: InterestId,
 ) -> Outcome<()> {
     // A lane or a witnessed answer is something that its opener holds.
-    let form = FeedForm { of_owner: open.owner_scope.is_some(), holds_nothing: open.holds_nothing, positioned };
+    let form = FeedForm { of_owner: open.owner_scope.is_some(), positioned };
     if !registers(form, interest_kind(interest.target.as_ref()), interests.target(id).is_some()) {
         return Err(proto::refusal::Reason::InvalidRequest(Default::default()));
     }
@@ -886,7 +874,6 @@ async fn register_selection_target<P: ChangeFeedPort>(
             port.admit(admission, &selection).await?;
             Target::Selection(selection)
         }
-        typed_wire::ChangeSelection::Indexed(_) if !verbs_step::register_indexed_admitted(open.holds_nothing) => return Err(invalid()),
         typed_wire::ChangeSelection::Indexed(selection) => {
             let basis = after.position.saturating_sub(u64::from(after.event.is_some()));
             let witness = port.admit_indexed_selection(admission, selection, basis, positioned, reservation, report).await?;

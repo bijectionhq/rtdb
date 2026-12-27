@@ -1057,7 +1057,7 @@ mod tests {
             assert!(matches!(&seal.route, crate::memory::family::transition::TerminalRoute::Successor { child, .. } if *child == successor));
             assert_eq!(seal.retention(), Some(hold));
             assert!(parent.observe_terminal(Timestamp(29)).unwrap().forkable());
-            assert!(parent.feed_span(Version(0), None, None, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
+            assert!(parent.feed_span(Version(0), None, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
             assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::Open);
             assert!(state.fork(root, 0, copy(5), ForkShare::Branch(None)).is_err());
             state.prepare_fork(root, 0, copy(5), ForkShare::Branch(None), lower(29))?;
@@ -1073,7 +1073,7 @@ mod tests {
             assert!(!expired.readable());
             assert!(!expired.forkable());
             assert!(!expired.newly_expired());
-            assert!(parent.feed_span(Version(0), None, None, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
+            assert!(parent.feed_span(Version(0), None, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
             assert!(state.prepare_fork(root, 0, copy(6), ForkShare::Branch(None), lower(30)).is_err());
             assert!(state.member([5; 16]).is_some());
             assert!(state.next_reservation().is_none());

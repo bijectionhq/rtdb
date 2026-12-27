@@ -45,7 +45,7 @@ mod feed_end;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_page;
 use feed_page::{Gap, Side, last_of_each, standing};
-pub use feed_end::{FeedEnd, WhyEnded, feed_end, holds_nothing_of};
+pub use feed_end::{FeedEnd, WhyEnded, feed_end};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_marks;

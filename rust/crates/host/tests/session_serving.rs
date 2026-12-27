@@ -5181,7 +5181,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     let key = rtdb_value::place::row_key(b"public", b"erased");
     let end = [key.as_slice(), &[0u8]].concat();
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
-        columns: None, table, ranges: vec![(key.clone(), Some(end.clone()))], after: written.basis.position(), after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None,
+        columns: None, table, ranges: vec![(key.clone(), Some(end.clone()))], after: written.basis.position(), after_event: None, pinned_rows: Default::default(), scan_events: None,
         through: Some(later.basis.position()), scope: ScopeFilter::Unrestricted,
     }, &CancellationToken::new()).await.unwrap() else { panic!("child change page") };
 
@@ -5215,7 +5215,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let request = |after, scope: Option<rtdb_value::scope::ScopeGrant>| AdapterChangesRequest {
-        columns: None, table: table.clone(), ranges: vec![], after, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None,
+        columns: None, table: table.clone(), ranges: vec![], after, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None,
         scope: scope.map_or(rtdb_value::scope::ScopeFilter::Unrestricted, rtdb_value::scope::ScopeFilter::scoped),
     };
     let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(request(defined.basis.position(), None), &cancel).await.unwrap() else {
@@ -5303,7 +5303,7 @@ async fn a_feed_tells_the_same_over_rows_that_a_restore_a_birth_or_a_drop_hid() 
 
     let request = |after, after_event, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event,
-        pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
     };
     let place = || vec![rtdb_value::place::place_key_range(b"public").unwrap()];
     let page = async |database: &HostedDatabase, after, after_event| {
@@ -5386,7 +5386,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     let cancel = CancellationToken::new();
     let request = |after, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
     };
     let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
     let cap = first.basis.position();
@@ -5458,7 +5458,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     let cancel = CancellationToken::new();
     let request = |after, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
     };
     let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
     let cap = first.basis.position();
@@ -5513,7 +5513,7 @@ async fn a_series_reader_at_the_cap_passes_a_restore_before_an_erase() {
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let page = async |after| driver.adapter_changes(AdapterChangesRequest {
-        columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None, holds_nothing_at: None,
+        columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None,
         pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
     }, &cancel).await.unwrap();
     clock.advance_by(10);
@@ -5578,16 +5578,15 @@ async fn a_series_page_below_the_newest_erase_ends_at_an_older_one() {
     for (after, through, ends) in [(at[0], at[1], true), (at[0], at[2], true), (at[1], at[2], false), (at[1], at[3], true)] {
         let answer = driver.adapter_changes(AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(through), after_event: None,
-            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None,
+            pinned_rows: Default::default(), scan_events: None,
             scope: rtdb_value::scope::ScopeFilter::Unrestricted,
         }, &cancel).await.unwrap();
         assert_eq!(matches!(answer, AdapterChanges::Expired { .. }), ends, "{after} to {through}: {answer:?}");
     }
 }
 
-/// A reader who held nothing at its opening lists every kept version of a sample past an erase of another one.
 #[tokio::test]
-async fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
+async fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_commit() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType}, submit::Mutation};
 
@@ -5617,24 +5616,21 @@ async fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
     clock.advance_by(10);
     submit_typed!(&writer, epoch, 2, vec![put(b"a", 2, &[])]);
     clock.advance_by(10);
-    let before_erase = submit_typed!(&writer, epoch, 3, vec![put(b"b", 3, &[b"unit/gone"])]).basis.position();
+    submit_typed!(&writer, epoch, 3, vec![put(b"b", 3, &[b"unit/gone"])]);
     clock.advance_by(10);
-    let opened = submit_typed!(&writer, epoch, 4, vec![erase(b"unit/gone")]).basis.position();
+    let erased = submit_typed!(&writer, epoch, 4, vec![erase(b"unit/gone")]).basis.position();
 
     let seat = Seat::new(writer);
-    let writer = seat.handle();
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let page = async |after, holds_nothing_at| driver.adapter_changes(AdapterChangesRequest {
-        columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None, holds_nothing_at,
+    let page = async |after| driver.adapter_changes(AdapterChangesRequest {
+        columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None,
         pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
     }, &cancel).await;
-    for held in [None, Some(before_erase)] {
-        let answer = page(defined, held).await.unwrap();
-        assert!(matches!(answer, AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Cut { head }, .. } if head == opened), "{answer:?}");
-    }
-    let answer = page(defined, Some(opened)).await.unwrap();
-    let AdapterChanges::Touches { touches, .. } = answer else { panic!("the feed opened past the erase: {answer:?}") };
+    let answer = page(defined).await.unwrap();
+    assert!(matches!(answer, AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Cut { head }, .. } if head == erased), "{answer:?}");
+    let answer = page(0).await.unwrap();
+    let AdapterChanges::Touches { touches, .. } = answer else { panic!("a reader who starts empty holds nothing that was erased: {answer:?}") };
     let samples = touches.iter().filter_map(|touch| match &touch.change {
         AdapterChange::InstantSeries(Edit { series_id, op: Op::Put(sample), .. }) => Some((series_id.clone(), sample.value[0], sample.units.clone())),
         _ => None,
@@ -5642,25 +5638,16 @@ async fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
     assert_eq!(samples, [(b"a".to_vec(), 1, [b"unit/held".to_vec()].into()), (b"a".to_vec(), 2, BTreeSet::new())]);
     let nameless = touches.iter().filter(|touch| touch.change == AdapterChange::ErasedSample).collect::<Vec<_>>();
     assert!(matches!(nameless[..], [touch] if touch.key.is_empty()), "{touches:?}");
-    assert!(page(defined, Some(opened + 1)).await.is_err(), "a page of an older head than the opening is refused");
 
-    clock.advance_by(10);
-    let later = submit_typed!(writer, epoch, 5, vec![erase(b"unit/held")]).basis.position();
-    assert!(matches!(page(defined, Some(opened)).await.unwrap(),
-        AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Cut { head }, .. } if head == later), "an erase after the opening ends the feed");
-    assert!(matches!(page(defined, Some(later)).await.unwrap(), AdapterChanges::Touches { .. }), "a new feed opens past it");
-
-    // The restore undoes the commits of the erases and not the erases.
+    // The restore undoes the commit of the erase and not the erase.
     clock.advance_by(10);
     seat.maintenance().restore_to(first.system_time).await.unwrap();
-    let cap = first.basis.position();
-    assert!(matches!(page(cap, Some(opened)).await.unwrap(), AdapterChanges::Expired { .. }));
-    assert!(matches!(page(cap, Some(later)).await.unwrap(), AdapterChanges::Restored { .. }));
+    assert!(matches!(page(first.basis.position()).await.unwrap(), AdapterChanges::Expired { .. }));
 }
 
 /// The first version of a row is replaced, the replacement is erased, and a merge drops the first version before the feed reaches
-/// the erase. The reader of the first version learns at the replacement that it ended. The erase cannot tell: it passes a feed that
-/// opened empty after it, and it names only the label of the replacement.
+/// the erase. The reader of the first version learns at the replacement that it ended. The erase cannot tell: it
+/// names only the label of the replacement.
 #[tokio::test]
 async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
@@ -5668,9 +5655,8 @@ async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it(
     use rtdb_value::scope::{ScopeGrant, ScopeTagColumn};
 
     let scoped = |label: u8| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![label]]), write: BTreeSet::new() });
-    // The label of the replacement, the reader, whether the feed says that it opened empty, and whether the reader could read
-    // the first version, which has label 7.
-    for (replacement, reader, empty, reads) in [(7, 7, true, true), (8, 7, true, true), (8, 7, false, true), (7, 9, true, false), (8, 8, true, false)] {
+    // The label of the replacement, the reader, and whether the reader could read the first version, which has label 7.
+    for (replacement, reader, reads) in [(7, 7, true), (8, 7, true), (7, 9, false), (8, 8, false)] {
         let (cell, clock) = HostedClock::new(100);
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -5710,7 +5696,7 @@ async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it(
         let cancel = CancellationToken::new();
         let page = async |after, through| driver.adapter_changes(AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(through), after_event: None,
-            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: empty.then_some(erased), scope: scoped(reader),
+            pinned_rows: Default::default(), scan_events: None, scope: scoped(reader),
         }, &cancel).await.unwrap();
         // What the page builder delivers to this reader.
         let told = |answer| {
@@ -5737,8 +5723,13 @@ async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it(
         let table = notes().table_ref();
         let head = seat.maintenance().applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
         assert_eq!(head.catalog().pruned_through(&table), Some(floor.system_time), "the merge read every file of the table");
-        // The erase names only the label of the replacement, so the feed that does not say that it opened empty passes it as well.
-        assert!(told(page(between, erased).await).is_empty(), "nothing is left that could tell the reader at the erase");
+        // The erase names only the label of the replacement, so it ends the feed of a reader of that label and tells no other.
+        let after = page(between, erased).await;
+        if reader == replacement {
+            assert!(matches!(after, AdapterChanges::Expired { .. }), "{after:?}");
+        } else {
+            assert!(told(after).is_empty(), "nothing is left that could tell the reader at the erase");
+        }
     }
 }
 
@@ -5782,7 +5773,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
     let told = async |after, after_event| {
         let answer = driver.adapter_changes(AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(written), after_event,
-            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+            pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
         }, &cancel).await.unwrap();
         let AdapterChanges::Touches { touches, .. } = answer else { panic!("the page ends before the erase: {answer:?}") };
         let named = touches.iter().filter_map(|touch| match &touch.change {
@@ -5806,7 +5797,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
     // An erased edit names no place, so a reader of one place is told of it too, and a reader of labels ends.
     let part = async |scope, ranges| driver.adapter_changes(AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after: defined, through: Some(written), after_event: None,
-        pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope,
+        pinned_rows: Default::default(), scan_events: None, scope,
     }, &cancel).await.unwrap();
     let other = vec![rtdb_value::place::place_key_range(b"other").unwrap()];
     let AdapterChanges::Touches { touches, .. } = part(rtdb_value::scope::ScopeFilter::Unrestricted, other).await
@@ -5845,7 +5836,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     let head = handle.applied_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = |after, through| AdapterChangesRequest {
-        columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
     };
     let AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Retired { floor }, .. } =
         read_adapter_changes_from_floor(&head, &files, &request(0, None), deleted).await.unwrap()
@@ -5904,7 +5895,7 @@ async fn a_forks_feed_from_position_0_expires_below_the_time_floor_it_inherits()
         }
         let request = AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after: 0, after_event: None,
-            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: None, scope: ScopeFilter::Unrestricted,
+            pinned_rows: Default::default(), scan_events: None, through: None, scope: ScopeFilter::Unrestricted,
         };
         let served = |changes: AdapterChanges| match changes {
             AdapterChanges::Touches { touches, .. } => touches.iter()
@@ -5950,7 +5941,7 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
     let head = handle.applied_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = AdapterChangesRequest {
-        columns: None, table: notes().table_ref(), ranges: Vec::new(), after: declared, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None,
+        columns: None, table: notes().table_ref(), ranges: Vec::new(), after: declared, after_event: None, pinned_rows: Default::default(), scan_events: None,
         through: Some(written), scope: ScopeFilter::Unrestricted,
     };
     let AdapterChanges::Touches { touches, .. } = read_adapter_changes(&head, &files, &request).await.unwrap()
@@ -6138,7 +6129,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
         let read = database.adapter_feed_definition(&notes(), after, false).await.unwrap();
         let request = AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, after_event: None,
-            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(read.through), scope,
+            pinned_rows: Default::default(), scan_events: None, through: Some(read.through), scope,
         };
         let AdapterChanges::Touches { touches, through, .. } = database.adapter_changes(request, &cancellation).await.unwrap()
             else { panic!("the history is whole") };
@@ -6216,7 +6207,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     let files = seat.handle().files();
     let site = AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: vec![place_key_range(b"site").unwrap()], after: start,
-        after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: None, scope: ScopeFilter::Unrestricted,
+        after_event: None, pinned_rows: Default::default(), scan_events: None, through: None, scope: ScopeFilter::Unrestricted,
     };
     let page = async |request: &AdapterChangesRequest| {
         let head = seat.handle().applied_head().await.unwrap().unmasked();
@@ -6238,7 +6229,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     assert_eq!((deletion.at, &deletion.key, &deletion.change), (removed, &row_key(b"site", b"b"), &AdapterChange::Delete));
     assert_eq!(deletion.before[0].1.get("text"), Some(&Value::Utf8("old".into())));
 
-    let (positioned, through, through_event) = page(&AdapterChangesRequest { scan_events: Some(1), holds_nothing_at: None, ..site.clone() }).await;
+    let (positioned, through, through_event) = page(&AdapterChangesRequest { scan_events: Some(1), ..site.clone() }).await;
     assert_eq!((positioned, through, through_event), (delta.clone(), quiet, None), "other places never end this page");
     let resumed = AdapterChangesRequest { after: changed, after_event: Some(update.event_key), ..site.clone() };
     assert_eq!(page(&resumed).await.0, delta);
@@ -6312,7 +6303,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let request = AdapterChangesRequest {
-        columns: None, table, ranges: Vec::new(), after: start, through: Some(private), after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: ScopeFilter::Unrestricted,
+        columns: None, table, ranges: Vec::new(), after: start, through: Some(private), after_event: None, pinned_rows: Default::default(), scan_events: None, scope: ScopeFilter::Unrestricted,
     };
     let cancel = CancellationToken::new();
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request.clone(), &cancel).await.unwrap()
@@ -6612,7 +6603,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     let table = notes();
     let selection = Selection { table: table.clone(), places: BTreeSet::from([b"public".to_vec()]), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
-        columns: None, table: table.table_ref(), ranges: Vec::new(), after: cuts[0].0, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: scope.clone(),
+        columns: None, table: table.table_ref(), ranges: Vec::new(), after: cuts[0].0, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: scope.clone(),
     }, &cancellation).await.unwrap() else { panic!("durable changes") };
     let durable = touches.iter().map(|touch| touch.at).collect::<BTreeSet<_>>();
     let start = ChangeCursor::Commit(rtdb_value::coord::Version(cuts[0].1));
@@ -6848,7 +6839,7 @@ async fn a_window_of_the_typed_feeds_names_a_write_into_the_past_that_was_archiv
         for ranges in [vec![], vec![place.clone()]] {
             let request = AdapterChangesRequest {
                 columns: Some(BTreeSet::new()), table: table.clone(), ranges, after: at - 1, through: Some(at),
-                after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: ScopeFilter::Unrestricted,
+                after_event: None, pinned_rows: Default::default(), scan_events: None, scope: ScopeFilter::Unrestricted,
             };
             let owner = async |cells| read_adapter_owner_changes(&head, &head, cells, &files, &request, complete, 0, &HeadTimes).await;
             let pages = [

@@ -20,25 +20,15 @@ use super::{
     status::{FeedPin, RefusalVerbExt as _, attach_read_evidence, ends_feed, has_read_evidence, requested_pin},
 };
 
-/// These feed envelopes include positions and evidence for the entire database.
-///
-/// The refusal also keeps a reader of labels from learning of an erase. The answer at the end of a feed does not tell it
-/// (`FeedEnd::Anew`), but three things that a feed does would. Whoever admits a reader of labels here closes all three first:
-/// 1. A `through` that the reader chooses finds the page at which the feed ends.
-/// 2. An opening with `holds_nothing` passes an erase and passes no lost history, so the two causes come apart.
-/// 3. An end at an erase takes a read, and an end at the floor takes none, so their times differ.
-pub fn require_feed_visibility(scope: &rtdb_value::scope::ScopeFilter) -> Outcome<()> {
-    use change_feed_step::Audience;
+/// The pages of a feed carry the positions, seals and evidence of the whole database, so its reader has to be granted every row.
+pub fn require_every_row(scope: &rtdb_value::scope::ScopeFilter) -> Outcome<()> {
     use rtdb_value::scope::ScopeFilter;
-    let audience = match scope {
-        ScopeFilter::PublicOnly => Audience::PublicOnly,
-        ScopeFilter::Unrestricted => Audience::Unrestricted,
-        ScopeFilter::Scoped { .. } => Audience::Scoped,
-    };
-    if !change_feed_step::raw_feed(audience) {
-        return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }));
+    match scope {
+        ScopeFilter::Unrestricted => Ok(()),
+        ScopeFilter::PublicOnly | ScopeFilter::Scoped { .. } => {
+            Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }))
+        }
     }
-    Ok(())
 }
 
 /// The memory one change feed's interests may hold, charged to its call's memory.
@@ -76,8 +66,6 @@ pub struct FeedRead<'a, A> {
     pub after_event: Option<&'a proto::ChangeEventPosition>,
     pub open: &'a DecodedChangesOpen,
     pub witness_after: Option<u64>,
-    /// The head when the feed opened, for an opener who held nothing then.
-    pub holds_nothing_at: Option<u64>,
     pub drain_through: Option<u64>,
 }
 
@@ -248,9 +236,6 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// before the call, and answers the raised position.
     async fn floor_raised(&self, observed: u64) -> Outcome<u64>;
 
-    /// The applied head of the source that every later page of the feed is read from. No later page is read below it.
-    async fn applied_head(&self) -> Outcome<u64>;
-
     /// The database's restorable floors as `RestorableFloors` reads them, unsealed and admitted to no one: what the feed
     /// compares its advances with. `None` when the feed carries none (its listener serves no directory reads).
     async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>>;
@@ -281,9 +266,9 @@ mod tests {
 
     #[test]
     fn only_a_database_wide_reader_can_observe_feed_positions() {
-        assert!(require_feed_visibility(&ScopeFilter::Unrestricted).is_ok());
+        assert!(require_every_row(&ScopeFilter::Unrestricted).is_ok());
         for scope in [ScopeFilter::PublicOnly, ScopeFilter::Scoped { labels: Default::default() }] {
-            assert!(matches!(require_feed_visibility(&scope), Err(proto::refusal::Reason::Unsupported(_))));
+            assert!(matches!(require_every_row(&scope), Err(proto::refusal::Reason::Unsupported(_))));
         }
     }
 

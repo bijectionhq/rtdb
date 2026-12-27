@@ -118,9 +118,6 @@ pub struct AdapterChangesRequest {
     pub scan_events: Option<usize>,
     pub through: Option<u64>,
     pub scope: ScopeFilter,
-    /// The applied head when the feed opened, for a reader who then held nothing. Whatever an erase at or below it took is
-    /// masked in each page that he gets, because no page is read at an older head.
-    pub holds_nothing_at: Option<u64>,
 }
 
 impl AdapterChangesRequest {
@@ -156,12 +153,6 @@ impl AdapterChangesRequest {
     }
 
     fn start(&self) -> PageStart { PageStart::of(self.after, self.after_event) }
-
-    /// Whether the reader cannot hold what the erase at `at` took: no page gave him anything yet, or the feed opened empty at
-    /// a head that had the erase.
-    fn holds_nothing_of(&self, at: u64) -> bool {
-        rtdb_typed::changes::holds_nothing_of(self.after, self.after_event.is_some(), self.holds_nothing_at, at)
-    }
 
     /// Where the request itself stands, beside any lane.
     pub(super) fn stands_at(&self) -> WriterChangeCursor {
@@ -1213,7 +1204,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         if let Some(at) = marks.and_then(|marks| marks.newest_within(after, request.after_event.is_some(), through)) {
             let visibility = crate::scope_filter::scope_column_at_cut(head, table, Basis::new(current.basis.database_id(), at));
             let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
-            let starts_empty = request.holds_nothing_of(at);
+            let starts_empty = request.start().is_empty();
             if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
                 return Err(cursor_expired());
             }
@@ -1243,8 +1234,8 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 { continue; }
                 if !request.retains_event(version.0, event_key) || !within_frontier(version.0, event_key) { continue; }
                 // An edit that lost its place can be of any place and under any label. A reader of the table is told of it,
-                // whatever part he asked for, and a reader of labels ends. That holds for one who opened empty too: an earlier
-                // page of the feed can have given him the sample that the edit replaced, and nothing else tells him that it went.
+                // whatever part he asked for, and a reader of labels ends: an earlier page of the feed can have given him the sample
+                // that the edit replaced, and nothing else tells him that it went.
                 if edit.names_no_series() {
                     let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
                     let starts_empty = request.start().is_empty();
@@ -1442,7 +1433,7 @@ fn add_closing_touches(
     for at in closings {
         let visibility = scope_column_at_change(head, table, Timestamp::MIN, Some(at));
         let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(&request.scope, visibility);
-        let starts_empty = starts_empty || request.holds_nothing_of(at);
+        let starts_empty = starts_empty || request.start().is_empty();
         match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
             EraseNotice::Show => {}
             EraseNotice::Pass => continue,
@@ -1761,11 +1752,6 @@ impl Follows<'_> {
             Follows::Every(scopes) => !scopes.is_empty() && scopes.iter().all(|scope| **scope == ScopeFilter::Unrestricted),
         }
     }
-
-    /// Whether the reader opened empty at a head that had the erase at `at`.
-    fn opened_past(self, at: u64) -> bool {
-        matches!(self, Follows::Rows(request) if request.holds_nothing_at.is_some_and(|opened| at <= opened))
-    }
 }
 
 /// The restore as a marker for a cursor in `[cap, at)`, or none for a reader at the cap who may hold a row that an erase
@@ -1804,14 +1790,13 @@ fn tables_with_erases(head: &CapturedHead, order: &rtdb_fold_persisted::HeadStat
 /// with every erase that did.
 fn add_series_erase(
     erases: &mut Vec<IntervalErase>, head: &CapturedHead, order: &rtdb_fold_persisted::HeadState,
-    mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, table: &TableRef, scope: &ScopeFilter,
+    mark: rtdb_history::lineage::RestoreMark, table: &TableRef, scope: &ScopeFilter,
 ) {
     let cap = mark.position;
     let visibility = crate::scope_filter::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), cap));
     let marks = order.meta.instant_series().erased.get(table);
     if let Some(at) = marks.and_then(|marks| marks.newest_within(cap, false, mark.at)) {
         let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
-        let (reads, may_read) = page_step::taken_from_reader(follows.opened_past(at), reads, may_read);
         // A joined span can end above the marker, and one of its erases can lie in the interval.
         erases.push(IntervalErase { at: at.min(mark.at), reads, may_read });
     }
@@ -1820,11 +1805,10 @@ fn add_series_erase(
 /// Adds each erase of the interval that has not named the rows it took of `table`.
 fn add_unnamed_erases(
     erases: &mut Vec<IntervalErase>, head: &CapturedHead, boundaries: &RangeErasures<'_>,
-    mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, table: &TableRef, scope: &ScopeFilter,
+    mark: rtdb_history::lineage::RestoreMark, table: &TableRef, scope: &ScopeFilter,
 ) {
     for at in boundaries.closings(|at| page_step::undone_at(at, mark.position, mark.at)) {
         let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, scope_column_at_change(head, table, Timestamp::MIN, Some(at)));
-        let (reads, may_read) = page_step::taken_from_reader(follows.opened_past(at), reads, may_read);
         erases.push(IntervalErase { at, reads, may_read });
     }
 }
@@ -1844,15 +1828,11 @@ fn named_erases(
 /// Adds the erases at `positions`, each of a row of `[lo, hi)`, with what the scope read of it.
 #[allow(clippy::too_many_arguments)]
 async fn add_named_erases(
-    erases: &mut Vec<IntervalErase>, head: &CapturedHead, storage: &DatabaseFiles, follows: Follows<'_>, scratch: &ReadBudget,
+    erases: &mut Vec<IntervalErase>, head: &CapturedHead, storage: &DatabaseFiles, scratch: &ReadBudget,
     table: &TableRef, scope: &ScopeFilter, (lo, hi): (&[u8], Option<&[u8]>), positions: BTreeSet<(u64, EraseLine)>,
 ) -> Result<()> {
     let place = within_one_place(lo, hi);
     for (at, line) in positions {
-        if follows.opened_past(at) {
-            erases.push(IntervalErase { at, reads: false, may_read: false });
-            continue;
-        }
         let reads = reads_range(head, table, scope, lo, place, Timestamp::MIN, Some(at));
         let may_read = !reads && may_have_read(
             head, storage, table, scope, scratch, &mut BTreeMap::new(), place.then_some(lo), Timestamp::MIN, (at, line),
@@ -1866,25 +1846,24 @@ async fn add_named_erases(
 #[allow(clippy::too_many_arguments)]
 async fn add_row_erases(
     erases: &mut Vec<IntervalErase>, head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, storage: &DatabaseFiles,
-    mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, cells: Option<rtdb_domain::cell::CellRange>,
+    mark: rtdb_history::lineage::RestoreMark, cells: Option<rtdb_domain::cell::CellRange>,
     (table, ranges, scope): (&TableRef, &[(Vec<u8>, Option<Vec<u8>>)], &ScopeFilter), scratch: &ReadBudget,
 ) -> Result<()> {
     let boundaries = RangeErasures::new(head, &order.meta, table, mark.position.saturating_add(1))?;
-    add_unnamed_erases(erases, head, &boundaries, mark, follows, table, scope);
+    add_unnamed_erases(erases, head, &boundaries, mark, table, scope);
     let row_iids = head.row_iids(table);
     let whole = [(Vec::new(), None)];
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
     for (lo, hi) in ranges {
         if page_step::holds_no_key(hi.as_ref().map(|end| (end.is_empty(), lo >= end))) { continue; }
         let positions = named_erases(&boundaries, feed_iid_bounds(&row_iids, lo, hi.as_deref()), mark, cells);
-        add_named_erases(erases, head, storage, follows, scratch, table, scope, (lo.as_slice(), hi.as_deref()), positions).await?;
+        add_named_erases(erases, head, storage, scratch, table, scope, (lo.as_slice(), hi.as_deref()), positions).await?;
     }
     Ok(())
 }
 
 /// Every erase of the interval that the restore `mark` undid the batches of, over the rows that `follows` names. `head`
 /// holds the rows and `order` places the erases on the line. A listing that cannot read all of them ends in an error.
-/// A reader who opened empty past an erase is listed as one who never read what it took.
 async fn interval_erases(
     head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, storage: &DatabaseFiles,
     mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, cells: Option<rtdb_domain::cell::CellRange>,
@@ -1904,9 +1883,9 @@ async fn interval_erases(
     for (table, ranges, scope) in requests {
         head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
         if order.meta.instant_series().is_instant_series_table(table) {
-            add_series_erase(&mut erases, head, order, mark, follows, table, scope);
+            add_series_erase(&mut erases, head, order, mark, table, scope);
         } else {
-            add_row_erases(&mut erases, head, order, storage, mark, follows, cells, (table, ranges, scope), &scratch).await?;
+            add_row_erases(&mut erases, head, order, storage, mark, cells, (table, ranges, scope), &scratch).await?;
         }
     }
     Ok(IntervalErases::whole(cap, mark.at, erases))
@@ -1977,13 +1956,10 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     };
     let cursor = Cursor {
         start, seen, floor: min_floor, named, shown: shown_after(after),
-        opened: match follows { Follows::Rows(request) => request.holds_nothing_at, Follows::Every(_) => None },
         restore: history.restore(after).map(|mark| (mark.position, mark)),
     };
     let ends_here = match cursor.opening() {
         Opening::Open { ends_here } => ends_here,
-        // A head below the one that the feed opened at can lack an erase that later pages take as known to the reader.
-        Opening::Behind => return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The feed opened past the applied head")),
         Opening::Unread => return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err),
         Opening::Untold(shown) => return ending.end(WhyEnded::Untold { from: floor(shown).await? }, time).await.map(Err),
         Opening::Restored(mark) => {
@@ -2081,7 +2057,7 @@ async fn erase_ends_feed(
         || may_have_read(head, storage, &request.table, &request.scope, scratch, batches, key, time, erase).await?;
     Ok(erase_notice(ErasedRow {
         reads: visible, may_read, named: true,
-        starts_empty: request.holds_nothing_of(erase.0),
+        starts_empty: request.start().is_empty(),
     }) == EraseNotice::End)
 }
 
@@ -2313,7 +2289,7 @@ mod tests {
     fn retained_images_charge_only_selected_payloads_before_copying() {
         let mut request = AdapterChangesRequest {
             table: TableRef::new("app", "products"), columns: Some(["title".into()].into()),
-            ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None,
+            ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None,
             through: None, scope: ScopeFilter::Unrestricted,
         };
         let cells = StructFields::from([
@@ -2401,7 +2377,7 @@ mod tests {
             .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(masks)));
         let request = AdapterChangesRequest {
             columns: Some(["score".into()].into()), table, ranges: vec![(Vec::new(), None), (a.clone(), None)],
-            after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(3), scope: ScopeFilter::Unrestricted,
+            after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(3), scope: ScopeFilter::Unrestricted,
         };
         let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
             1, Timestamp(20), 3, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
@@ -2446,7 +2422,7 @@ mod tests {
             .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(LineageErasures::default())));
         let request = AdapterChangesRequest {
             columns: Some(["score".into()].into()), table, ranges: vec![(Vec::new(), None)],
-            after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(1), scope: ScopeFilter::Unrestricted,
+            after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(1), scope: ScopeFilter::Unrestricted,
         };
         let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
             0, Timestamp::MIN, 1, Timestamp(20), &Nomination::default(), &|_| async { Ok(Timestamp(20)) }, head.fold(), None,
@@ -2517,7 +2493,7 @@ mod tests {
                 .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: Some(["score".into()].into()), table: table.clone(), ranges: vec![(Vec::new(), None)],
-                after: 3, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(4), scope: ScopeFilter::Unrestricted,
+                after: 3, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Unrestricted,
             };
             let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
                 3, Timestamp(20), 4, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
@@ -2576,7 +2552,7 @@ mod tests {
         };
         let request = |table: &TableRef, after, through, scope| AdapterChangesRequest {
             columns: None, table: table.clone(), ranges: vec![(Vec::new(), None)],
-            after, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(through), scope,
+            after, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(through), scope,
         };
         let told = async |head: &CapturedHead, table: &TableRef, after: u64, through: u64, scope: ScopeFilter| {
             let request = request(table, after, through, scope);
@@ -2719,7 +2695,7 @@ mod tests {
         let mut request = AdapterChangesRequest {
             columns: Some(["score".into()].into()), table: table.clone(),
             ranges: vec![place_key_range(b"a").unwrap(), (key.clone(), Some([key.as_slice(), &[0]].concat()))],
-            after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(2),
+            after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(2),
             scope: ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![1]]), ..ScopeGrant::default() }),
         };
         let time = |_| async { Ok(Timestamp(20)) };
@@ -2808,7 +2784,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let request = AdapterChangesRequest {
-            columns: Some(["value".into()].into()), table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(2), holds_nothing_at: None, through: Some(3), scope: ScopeFilter::Unrestricted,
+            columns: Some(["value".into()].into()), table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(2), through: Some(3), scope: ScopeFilter::Unrestricted,
         };
         let mut budget = ReadBudget::new(48 << 10).unwrap();
         let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut budget,
@@ -2867,7 +2843,7 @@ mod tests {
             let position = receipt.position;
             let request = AdapterChangesRequest {
                 columns: Some(["value".into()].into()), table: table.clone(), ranges: Vec::new(), after: version as u64 - 1, after_event: None,
-                pinned_rows: Default::default(), scan_events: Some(1), holds_nothing_at: None, through: Some(version as u64), scope: ScopeFilter::Unrestricted,
+                pinned_rows: Default::default(), scan_events: Some(1), through: Some(version as u64), scope: ScopeFilter::Unrestricted,
             };
             let through = rtdb_value::coord::TimedCut { basis: Basis::new(database, version as u64), system_time: Timestamp(version * 10) };
             let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut ReadBudget::new(256 << 10).unwrap(),
@@ -2928,7 +2904,7 @@ mod tests {
             };
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(3), scope,
+                pinned_rows: Default::default(), scan_events: None, through: Some(3), scope,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let mut touches = Vec::new();
@@ -2996,7 +2972,7 @@ mod tests {
             let head = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(2), scope,
+                pinned_rows: Default::default(), scan_events: None, through: Some(2), scope,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let mut touches = Vec::new();
@@ -3047,7 +3023,7 @@ mod tests {
             let head = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 3, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(4), scope: ScopeFilter::Unrestricted,
+                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Unrestricted,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             for written in [StoredOperation::DELETE, put(8)] {
@@ -3112,7 +3088,7 @@ mod tests {
             let head = CapturedHead::from(CapturedHead::empty_in_memory(database).fold().with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(4), scope: ScopeFilter::Unrestricted,
+                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Unrestricted,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let events = std::iter::once(row(3, slice(0, 40))).chain(older.map(|valid| row(1, valid))).collect::<Vec<_>>();
@@ -3196,7 +3172,7 @@ mod tests {
             let events = std::iter::once(row(2, StoredOperation::Redacted)).chain(older).collect::<Vec<_>>();
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(4), scope,
+                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let mut touches = Vec::new();
@@ -3254,7 +3230,7 @@ mod tests {
             let head = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(3), scope,
+                pinned_rows: Default::default(), scan_events: None, through: Some(3), scope,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let mut touches = Vec::new();
@@ -3293,7 +3269,7 @@ mod tests {
         )));
         let request = |after| AdapterChangesRequest {
             columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_value::place::place_key_range(b"site").unwrap()],
-            after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), holds_nothing_at: None, through: Some(5),
+            after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(5),
             scope: ScopeFilter::Unrestricted,
         };
         let layout = Layout { generation: Version(1), count: LaneCount::ONE };
@@ -3339,7 +3315,7 @@ mod tests {
             for (after, through, told) in [(5, 5, 0), (5, 6, 1), (5, 8, 1), (6, 8, 0)] {
                 let request = AdapterChangesRequest {
                     columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_value::place::place_key_range(b"site").unwrap()],
-                    after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), holds_nothing_at: None, through: Some(through),
+                    after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(through),
                     scope: ScopeFilter::Unrestricted,
                 };
                 let lane = LaneProgress::new(WriterChangeCursor::commit(Version(after))).lane(layout, start).unwrap();
@@ -3389,7 +3365,7 @@ mod tests {
                 base.fold().with_lineage_erasures(Arc::new(masks.clone())).with_meta(Arc::new(meta.clone())));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after, after_event: None, pinned_rows: Default::default(),
-                scan_events: None, holds_nothing_at: None, through: Some(8), scope: ScopeFilter::Unrestricted,
+                scan_events: None, through: Some(8), scope: ScopeFilter::Unrestricted,
             };
             let lane = LaneProgress::new(WriterChangeCursor::commit(Version(stands))).lane(layout, 0).unwrap();
             let stands = lane.retained_after().max(request.stands_at());
@@ -3461,7 +3437,7 @@ mod tests {
         let check = async |key: &KeySelector, start, stands, at| {
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: stands, after_event: None, pinned_rows: Default::default(),
-                scan_events: None, holds_nothing_at: None, through: Some(8), scope: ScopeFilter::Unrestricted,
+                scan_events: None, through: Some(8), scope: ScopeFilter::Unrestricted,
             };
             let lane = LaneProgress::new(WriterChangeCursor::commit(Version(stands))).lane(layout, start).unwrap();
             let receipt = KeyedOwnerReceipt {
@@ -3506,7 +3482,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let request = AdapterChangesRequest {
-            columns: None, table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), holds_nothing_at: None,
+            columns: None, table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(1),
             through: Some(3), scope: ScopeFilter::Unrestricted,
         };
         let layout = Layout { generation: Version(1), count: LaneCount::try_from(2).unwrap() };
@@ -3537,7 +3513,7 @@ mod tests {
         let boundary = [8; 32];
         let mut request = AdapterChangesRequest {
             columns: None, table: TableRef::new("app", "jobs"), ranges: Vec::new(), after: 3, after_event: Some(boundary),
-            pinned_rows: Default::default(), scan_events: Some(1), holds_nothing_at: None, through: None, scope: ScopeFilter::Unrestricted,
+            pinned_rows: Default::default(), scan_events: Some(1), through: None, scope: ScopeFilter::Unrestricted,
         };
         assert_eq!(request.scan_after(WriterChangeCursor::commit(Version(2))), Bound::Included((Version(3), boundary)));
         assert_eq!(request.scan_after(WriterChangeCursor::event(Version(3), boundary)), Bound::Excluded((Version(3), boundary)));
@@ -3562,7 +3538,7 @@ mod tests {
         let repair = change_event_key(&table, ChangeEventOrder::ExactImage, &[&iid.0]);
         let receipts = [ledger, repair].map(|key| KeyedOwnerReceipt { position: EventPosition { at, key }, iid, access: Access::default() });
         let request = AdapterChangesRequest {
-            columns: None, table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(at.0),
+            columns: None, table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(at.0),
             scope: ScopeFilter::Unrestricted,
         };
         let window = KeyedOwnerWindow { after_time: Timestamp::MIN, through: cut, frontier: None };
@@ -3869,7 +3845,7 @@ mod tests {
             before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         };
         let mut request = AdapterChangesRequest {
-            columns: None, table: table.clone(), ranges: Vec::new(), after: 6, after_event: Some(receipt(3)), pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(6),
+            columns: None, table: table.clone(), ranges: Vec::new(), after: 6, after_event: Some(receipt(3)), pinned_rows: Default::default(), scan_events: None, through: Some(6),
             scope: ScopeFilter::Unrestricted,
         };
         let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);

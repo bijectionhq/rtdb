@@ -168,11 +168,8 @@ message Refusal {
       // version does not move its cursor here without a read of what stands.
       Cut retired = 6;
       // An erase at or below this commit, the head, took a row that the reader may hold. The history after the cursor stands.
-      // The same request ends in the same way each time. A reader who drops all that it holds of the database opens again at
-      // the same cursor with ChangesOpen.holds_nothing and passes every erase up to the head, so a later end of this kind names a
-      // later head. For a cursor inside a commit it opens at the commit before that one. Where the feed refuses
-      // holds_nothing (a keyed, indexed or witnessed interest, a cursor pin, an owner scope, a sealed read), and for any
-      // reader who keeps what it holds, it takes a new read at this commit or later and follows from its cut.
+      // The same request ends in the same way each time. The reader takes a new read at this commit or later, in place of all
+      // that it holds, and follows from its cut.
       Cut cut = 7;
       // The history stands and no erase ended the feed, but no page can tell of a change at or below the cursor: a held copy
       // was shown later, or the receipts of the cursor's commit have another order now. The reader takes a new read at this

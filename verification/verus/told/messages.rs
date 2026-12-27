@@ -33,7 +33,7 @@ pub mod data {
         pub struct ChangesOpen {
             pub database_id: u8, pub after: u64, pub limit_groups: u8, pub require_seal_evidence: u8, pub database: u8,
             pub event_pages: u8, pub cursor_pin_id: Option<u64>, pub cursor_account: u8, pub owner_scope: u8,
-            pub pin_id: Option<u64>, pub holds_nothing: u8, pub until: Option<changes_open::Until>,
+            pub pin_id: Option<u64>, pub until: Option<changes_open::Until>,
         }
         pub mod changes_open {
             use super::Empty;

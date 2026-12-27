@@ -8,18 +8,6 @@ use vstd::prelude::*;
 
 pub(crate) enum Frame<T> { Control(T), Released }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Audience { PublicOnly, Unrestricted, Scoped }
-
-/// A feed observes erasures and cuts across the whole database.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> audience is Unrestricted))]
-pub(super) fn raw_feed(audience: Audience) -> bool {
-    match audience {
-        Audience::Unrestricted => true,
-        Audience::PublicOnly | Audience::Scoped => false,
-    }
-}
-
 /// The wire outcome without its payload. The stream can send control traffic between released batches.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Event {

@@ -142,7 +142,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "an owner feed page is released by every interest's reader permit after its snapshot": "let permit = self\\.reader_permit\\(capability, owner_pool, now\\)\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(permit\\.reader_scope\\(\\)\\)\\?;\\s*permit\\.into_answer_release\\(capability, sampled, now\\)[\\s\\S]*?let page = self\\.read_page\\(read, &snapshot\\)\\.await;\\s*let release = match read\\.interests\\.authorities_released\\(\\|principal\\| self\\.release_interest\\(principal\\)\\)\\.await \\{\\s*Ok\\(Some\\(release\\)\\) => release,\\s*Ok\\(None\\) => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),\\s*Err\\(lapsed\\) => return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\),\\s*\\};"
+        "an owner feed page is released by every interest's reader permit after its snapshot": "let permit = self\\.reader_permit\\(capability, owner_pool, now\\)\\?;\\s*crate::protocol::change_feed::require_every_row\\(permit\\.reader_scope\\(\\)\\)\\?;\\s*permit\\.into_answer_release\\(capability, sampled, now\\)[\\s\\S]*?let page = self\\.read_page\\(read, &snapshot\\)\\.await;\\s*let release = match read\\.interests\\.authorities_released\\(\\|principal\\| self\\.release_interest\\(principal\\)\\)\\.await \\{\\s*Ok\\(Some\\(release\\)\\) => release,\\s*Ok\\(None\\) => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),\\s*Err\\(lapsed\\) => return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\),\\s*\\};"
       }
     },
     {

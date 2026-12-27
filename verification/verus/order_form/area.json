@@ -19,7 +19,6 @@
     "proof::laws::reservation_stays_at_parent": "verification/verus/order_form/laws.rs",
     "proof::order_step::splits": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
     "proof::laws::an_open_feed_has_one_pin": "verification/verus/order_form/laws.rs",
-    "proof::laws::who_holds_nothing_starts_whole": "verification/verus/order_form/laws.rs",
     "proof::laws::an_owner_archive_names_no_epoch": "verification/verus/order_form/laws.rs",
     "proof::laws::a_fired_page_names_one_selection": "verification/verus/order_form/laws.rs",
     "proof::laws::no_audience_is_new_without_consent": "verification/verus/order_form/laws.rs",
@@ -80,23 +79,6 @@
           "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
           "find": "    if ask.of_owner && ask.enrolls { return Some(FeedFault::OwnerEnrolls); }\n",
           "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
-          "function": "feed_fault",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "who_holds_nothing_goes_on": {
-      "defect": "A reader that holds nothing goes on within a commit.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
-          "find": "if ask.holds_nothing && (ask.within || ask.enrolls || ask.of_owner) {",
-          "replace": "if ask.holds_nothing && (ask.enrolls || ask.of_owner) {"
         }
       ],
       "expect": [

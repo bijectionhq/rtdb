@@ -371,7 +371,6 @@ fn ordinary_history_is_closed_on_a_successor_even_when_its_image_is_still_held()
     let hold = TerminalRetention::new(Timestamp(10), std::time::Duration::from_micros(5), 5).unwrap();
     families.seal_successor(db.standalone_writer(), cut, copy.standalone_writer(), hold).unwrap();
     assert!(changes(&db).is_err());
-    assert!(db.feed_span(Version(0), None, Some(Version(1)), &scope).is_err());
     assert!(db.named_global_changes(&BTreeSet::new(), None, &scope).is_err());
     assert!(db.expired_keys(1, Timestamp(10), None).is_err());
     assert!(db.enroll_cursor(ChangeCursor::Commit(Version(1)), 4, b"reader", Timestamp(12), None).is_err());
@@ -2141,8 +2140,8 @@ fn the_native_feed_catalog_names_retained_drops_and_excludes_private_ledgers() {
     apply(&mut db, 3, vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
     let reopened = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
     for db in [&db, &reopened] {
-        assert!(matches!(db.feed_span(Version(1), None, None, &scope).unwrap(), FeedSpan::Expired(_)));
-        let FeedSpan::Covered(catalog) = db.feed_span(Version(2), None, None, &scope).unwrap() else { panic!("catalog") };
+        assert!(matches!(db.feed_span(Version(1), None, &scope).unwrap(), FeedSpan::Expired(_)));
+        let FeedSpan::Covered(catalog) = db.feed_span(Version(2), None, &scope).unwrap() else { panic!("catalog") };
         assert_eq!(catalog.through(), db.cut());
         assert_eq!(catalog.tables(&mut Work::default()).unwrap(), [table(), retention_hold_definition().table].into());
         let mut exhausted = Work::default();
@@ -2165,7 +2164,7 @@ fn whole_feeds_drain_split_commits_in_receipt_order_before_releasing_ranges() {
     let window = Window {
         after: Version(1), through: Version(3), sources: vec![rows(), rows()],
         limits: ChangeLimits { groups: 1, events: 1, ..ChangeLimits::default() }, work: Default::default(),
-        scope: &ScopeFilter::Unrestricted, now: Timestamp(3), holds_nothing: false,
+        scope: &ScopeFilter::Unrestricted, now: Timestamp(3),
     };
     let merged = db.merged_changes(window, |source, stamp, event| {
         assert_eq!(stamp.basis, event.receipt.commit);
@@ -2391,7 +2390,7 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
             db.restore(2, Timestamp(time)).unwrap();
             for holder in [ScopeFilter::Unrestricted, scoped(b"one")] {
                 let page = follow(&db, 2, b"one", &holder);
-                let witness_only = db.feed_span(Version(2), None, None, &holder).unwrap();
+                let witness_only = db.feed_span(Version(2), None, &holder).unwrap();
                 let read = |places: [&[u8]; 2]| {
                     let sources = places.into_iter().map(|place| feeds::Source::Rows(Selection {
                         table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(),
@@ -2399,7 +2398,7 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
                     })).collect();
                     db.merged_changes(feeds::Window {
                         after: Version(2), through: Version(marker), limits: ChangeLimits::default(), sources,
-                        scope: &holder, now: Timestamp(time), holds_nothing: false, work: Default::default(),
+                        scope: &holder, now: Timestamp(time), work: Default::default(),
                     }, |_, _, _| Ok::<_, ()>(Some(()))).unwrap()
                 };
                 let merged = read([b"two", b"one"]);
@@ -9727,7 +9726,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
     });
     let merged = |after, sources| db.merged_changes(feeds::Window {
         after: Version(after), through: Version(2), sources, limits: one, scope: &scope,
-        now: Timestamp(2), holds_nothing: false, work: Default::default(),
+        now: Timestamp(2), work: Default::default(),
     }, |source, _, event| Ok::<_, ()>(Some((event.receipt.ordinal.get(), source)))).unwrap();
     let FeedSpan::Covered(feeds::Delivery::Page(page)) = merged(1, vec![rows(), feeds::Source::Witness(&watch)])
         else { panic!("the positioned witness still owes rows") };
@@ -14045,9 +14044,8 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
     assert_eq!(told(&parent, start), (BTreeSet::new(), 8));
 }
 
-/// A reader who held nothing at its opening lists every kept version of a sample past an erase of another one.
 #[test]
-fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
+fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_commit() {
     use rtdb_typed::instant::{Edit, Op, Sample};
     use rtdb_value::scope::{ScopeGrant, ScopeTagColumn};
 
@@ -14071,23 +14069,17 @@ fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
     let cap = db.head;
     apply(&mut db, 3, vec![put(7, 2, &[])]);
     apply(&mut db, 4, vec![put(8, 3, &[b"unit/gone"])]);
-    let before_erase = db.head;
     apply(&mut db, 5, vec![erase_unit(b"unit/gone")]);
-    let opened = db.head;
+    let erased_at = db.head;
     let selection = Selection { table: table(), places: [b"one".to_vec()].into(), families: Default::default(), filter: None,
         projection: ChangeProjection::Full };
-    let page = |db: &MemoryDatabase, opened: Option<u64>, after: u64, scope: &ScopeFilter| {
-        let cursor = ChangeCursor::Commit(Version(after));
-        match opened {
-            Some(opened) => db.changes_holding_nothing(Version(opened), cursor, None, ChangeLimits::default(), &selection, scope),
-            None => db.changes(cursor, None, ChangeLimits::default(), &selection, scope),
-        }.unwrap()
+    let page = |db: &MemoryDatabase, after: u64, scope: &ScopeFilter| {
+        db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope).unwrap()
     };
     let every = ScopeFilter::Unrestricted;
-    let Changes::Expired(ended) = page(&db, None, defined, &every) else { panic!("a reader who may hold the erased sample reads again") };
-    assert_eq!(ended.end, FeedEnd::Cut { head: opened }, "the history stands");
-    assert!(matches!(page(&db, Some(before_erase), defined, &every), Changes::Expired(_)), "it was erased after the opening");
-    let Changes::Page { groups, .. } = page(&db, Some(opened), defined, &every) else { panic!("the feed opened past the erase") };
+    let Changes::Expired(ended) = page(&db, defined, &every) else { panic!("a reader who may hold the erased sample reads again") };
+    assert_eq!(ended.end, FeedEnd::Cut { head: erased_at }, "the history stands");
+    let Changes::Page { groups, .. } = page(&db, 0, &every) else { panic!("a reader who starts empty holds nothing that was erased") };
     let told = groups.into_iter().flat_map(|group| group.events).map(|event| event.change).collect::<Vec<_>>();
     let samples = told.iter().filter_map(|change| match &change.action {
         ChangeAction::InstantSeries(Edit { series_id, op: Op::Put(sample), .. }) => Some((series_id[0], sample.value[0], sample.units.clone())),
@@ -14096,24 +14088,14 @@ fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
     assert_eq!(samples, [(7, 1, [b"unit/held".to_vec()].into()), (7, 2, BTreeSet::new())]);
     let [erased] = &told[2..] else { panic!("one edit of the erased sample: {told:?}") };
     assert!(matches!(erased.action, ChangeAction::ErasedAddress) && erased.place.is_empty() && erased.id.is_empty());
-    // A reader of labels cannot be told of an edit without a name, and could keep the sample that such an edit replaced.
     let labels = ScopeFilter::scoped(ScopeGrant { read: [vec![1]].into(), ..Default::default() });
-    let Changes::Expired(ended) = page(&db, Some(opened), defined, &labels) else { panic!("no event tells it of the edit") };
-    assert_eq!((ended.end, ended.time), (FeedEnd::Anew { at: opened }, None));
-    assert!(db.changes_holding_nothing(Version(db.head + 1), ChangeCursor::Commit(Version(defined)), None, ChangeLimits::default(),
-        &selection, &every).is_err(), "no feed opened past the head");
+    let Changes::Expired(ended) = page(&db, defined, &labels) else { panic!("a reader of labels who may hold the sample reads again") };
+    assert_eq!((ended.end, ended.time), (FeedEnd::Anew { at: erased_at }, None));
 
     // The restore undoes the commit of the erase and not the erase.
     let mut restored = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
     restored.restore(cap, Timestamp(6)).unwrap();
-    assert!(matches!(page(&restored, None, cap, &every), Changes::Expired(_)));
-    assert!(matches!(page(&restored, Some(before_erase), cap, &every), Changes::Expired(_)));
-    assert!(matches!(page(&restored, Some(opened), cap, &every), Changes::Restored { .. }));
-
-    apply(&mut db, 6, vec![erase_unit(b"unit/held")]);
-    let Changes::Expired(ended) = page(&db, Some(opened), defined, &every) else { panic!("an erase after the opening ends the feed") };
-    assert_eq!(ended.end, FeedEnd::Cut { head: db.head }, "a further end lies above the first");
-    assert!(matches!(page(&db, Some(db.head), defined, &every), Changes::Page { .. }), "a new feed opens past it");
+    assert!(matches!(page(&restored, cap, &every), Changes::Expired(_)));
 }
 
 #[test]
@@ -16207,9 +16189,9 @@ fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root
         if cut < 21 {
             assert_eq!(branch.retained_stamp(21), None);
             assert!(branch.reclaim(Version(15)).is_err());
-            assert!(branch.feed_span(Version(15), None, None, &ScopeFilter::Unrestricted).is_err());
-            assert!(branch.feed_span(Version(cut), Some(Version(15)), None, &ScopeFilter::Unrestricted).is_err());
-            assert!(matches!(branch.admit_feed_span(crate::memory::FeedOpening::Live { empty_at: None }, ChangeCursor::Commit(Version(cut)), None, 1,
+            assert!(branch.feed_span(Version(15), None, &ScopeFilter::Unrestricted).is_err());
+            assert!(branch.feed_span(Version(cut), Some(Version(15)), &ScopeFilter::Unrestricted).is_err());
+            assert!(matches!(branch.admit_feed_span(crate::memory::FeedOpening::Live, ChangeCursor::Commit(Version(cut)), None, 1,
                 None, &ScopeFilter::Unrestricted).unwrap(), FeedSpan::Covered(22)));
         }
         apply(&mut branch, 23, vec![put(23, "branch", b"subject")]);

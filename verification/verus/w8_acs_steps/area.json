@@ -38,7 +38,6 @@
     "proof::verbs_step::read_page_basis_matches": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::read_stream_should_stop": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::event_key_is_digest": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-    "proof::verbs_step::register_indexed_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::authority_chain_within_limit": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::authority_renewal_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::pin_feed_dispatch": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
@@ -355,23 +354,6 @@
         }
       ]
     },
-    "w8_verbs_register_indexed_allows_holds_nothing": {
-      "defect": "Indexed registration allowed on holds_nothing feed.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-          "find": "    !holds_nothing\n}",
-          "replace": "    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
-          "function": "register_indexed_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w8_verbs_authority_chain_strict_lt": {
       "defect": "Authority chain check rejects exact max_bytes.",
       "mutate": [
@@ -445,8 +427,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-          "find": "    asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls || asks.holds_nothing\n}",
-          "replace": "    asks.seal_evidence || asks.event_pages || asks.enrolls || asks.holds_nothing\n}"
+          "find": "    asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls\n}",
+          "replace": "    asks.seal_evidence || asks.event_pages || asks.enrolls\n}"
         }
       ],
       "expect": [

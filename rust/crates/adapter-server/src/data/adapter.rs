@@ -992,7 +992,7 @@ impl ReadCall {
         } else {
             let read = TypedChangesRead {
                 interests: request.interests, after: request.after, through: cap, limit_groups: request.open.limit_groups,
-                after_event: request.after_event, event_pages: request.open.event_limits, holds_nothing_at: request.holds_nothing_at,
+                after_event: request.after_event, event_pages: request.open.event_limits,
             };
             project_typed_changes(&source, database, read).await?
         };
@@ -2435,15 +2435,15 @@ mod tests {
                 until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
             }).unwrap();
             port.advanced(
-                FeedRead { interests: &interests, after: before, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
+                FeedRead { interests: &interests, after: before, after_event: None, open: &open, witness_after: None, drain_through: None },
                 Some(before),
             ).await.unwrap();
             assert!(matches!(port.change_page(FeedRead {
                 interests: &interests, after: before, after_event: open.starting.event.as_ref(),
-                open: &open, witness_after: Some(u64::MAX), holds_nothing_at: None, drain_through: None,
+                open: &open, witness_after: Some(u64::MAX), drain_through: None,
             }).await, Err(Reason::IncompleteHistory(_))));
             let FeedPage::Read(answer, advances, _) = port.change_page(
-                FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
+                FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected witnessed progress"); };
             let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
             assert!(progress.groups.is_empty());
@@ -2470,7 +2470,7 @@ mod tests {
             let (rows, _) = send(4, vec![put(1, b"direct\0compound"), put(2, b"team\0empty")], Vec::new()).await.unwrap();
             let after = grant.basis.position();
             let FeedPage::Read(answer, _, _) = port.change_page(
-                FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
+                FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the first witnessed event"); };
             let RowChangeResponse::Page(first) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(first.through.as_ref().unwrap().position.unwrap(), rows.basis.position());
@@ -2479,7 +2479,7 @@ mod tests {
             assert_eq!(first.groups[0].events[0].id.as_ref(), &[1]);
             assert!(first.through_event.is_some());
             let FeedPage::Read(answer, _, _) = port.change_page(
-                FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
+                FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the resumed witnessed event"); };
             let RowChangeResponse::Page(second) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(second.groups[0].events.len(), 1);
@@ -2591,7 +2591,7 @@ mod tests {
             let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
             interests.register_target(10, Target::Witnessed(witness), 1, None).unwrap();
             let open = typed_changes();
-            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position.unwrap(), after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None };
+            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position.unwrap(), after_event: None, open: &open, witness_after: None, drain_through: None };
 
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
@@ -2722,7 +2722,7 @@ mod tests {
                 let open = crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                     database_id: to_wire(TENANT), until: Some(proto::changes_open::Until::of(through)), ..Default::default()
                 }).unwrap();
-                let read_feed = FeedRead { interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None };
+                let read_feed = FeedRead { interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
                 let FeedPage::Read(answer, advances, _) = port.change_page(read_feed).await.unwrap()
                     else { panic!("expected a live witness invalidation"); };
                 let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
@@ -3030,7 +3030,7 @@ mod tests {
                 assert!(interests.register_authority(1, Admission { authority: interest, scope: ScopeFilter::Unrestricted, lapses_at: None }, None));
                 interests.register(1, every_row(), 1, None).unwrap();
                 let open = typed_changes();
-                port.change_page(FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None }).await
+                port.change_page(FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None }).await
             });
             tokio::select! {
                 () = pause.ready.notified() => pending,
@@ -3080,7 +3080,7 @@ mod tests {
             let selection = rtdb_typed::interest::Selection { places: [b"home".to_vec()].into(), ..every_row() };
             interests.register(1, selection, 1, None).unwrap();
             let open = typed_changes();
-            let read = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None };
+            let read = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
             assert!(matches!(port.page(read).await.unwrap(), FeedPage::Read(answer, _, _) if matches!(answer.value(), RowChangeResponse::Page(_))));
 
             let put = |table, place: &[u8]| typed::Mutation::Put {
@@ -3284,7 +3284,7 @@ mod tests {
             let bound = make_call(read.with(Right::ReadProtected)).await.bind_read(replica(writer, &request)).unwrap();
             let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
             let page = port.change_page(FeedRead {
-                interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, holds_nothing_at: None, drain_through: None,
+                interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
             }).await.unwrap();
             let FeedPage::Read(answer, _, _) = page else { panic!("expected Changes page") };
             let RowChangeResponse::Page(page) = answer.split().0 else { panic!("expected a page of rows") };

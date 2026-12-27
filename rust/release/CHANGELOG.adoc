@@ -306,7 +306,7 @@ A drain or a planned move of RTDB still hands a database to another node, and no
 A `Read` at an exact cut that names its database by id is answered from the archive of a terminally sealed database when no live database serves it.
 It names no writer epoch, signed cut, structural epoch or description, and neither records its answers nor asks for them unwitnessed. A read that does keeps the refusal of the live database.
 A `Changes` feed opens with `until.sealed`, which carries the interests, the writer epoch and the registry digest that `SealedChangesRequest` had. It names the database by id, takes no other command, and gives page after page until the end of the range.
-Such an open with a name, `require_seal_evidence`, `event_pages`, `cursor_pin_id`, `cursor_account` or `holds_nothing` is refused `InvalidRequest`.
+Such an open with a name, `require_seal_evidence`, `event_pages`, `cursor_pin_id` or `cursor_account` is refused `InvalidRequest`.
 Both answer through a cell ingress under a fresh keeper witness, like every other read and feed.
 
 === No client takes a step of a family read

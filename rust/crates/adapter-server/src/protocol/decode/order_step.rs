@@ -26,7 +26,6 @@ pub(super) struct FeedAsk {
     pub(super) pinned: bool,
     /// It follows the cells of one owner.
     pub(super) of_owner: bool,
-    pub(super) holds_nothing: bool,
 }
 
 /// Why a feed is not opened.
@@ -39,8 +38,6 @@ pub(super) enum FeedFault {
     AccountWithoutPin,
     TwoPins,
     OwnerEnrolls,
-    /// A reader that holds nothing continues no earlier feed, and an owner feed names no head at its opening.
-    NothingToContinue,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -49,7 +46,6 @@ pub(super) enum FeedFault {
         && (ask.through is Some ==> ask.after < ask.through->0)
         && (ask.accounted ==> ask.enrolls)
         && !(ask.enrolls && (ask.pinned || ask.of_owner))
-        && (ask.holds_nothing ==> !ask.within && !ask.enrolls && !ask.of_owner)
     ),
 ))]
 pub(super) fn feed_fault(ask: FeedAsk) -> Option<FeedFault> {
@@ -60,7 +56,6 @@ pub(super) fn feed_fault(ask: FeedAsk) -> Option<FeedFault> {
     if ask.accounted && !ask.enrolls { return Some(FeedFault::AccountWithoutPin); }
     if ask.pinned && ask.enrolls { return Some(FeedFault::TwoPins); }
     if ask.of_owner && ask.enrolls { return Some(FeedFault::OwnerEnrolls); }
-    if ask.holds_nothing && (ask.within || ask.enrolls || ask.of_owner) { return Some(FeedFault::NothingToContinue); }
     None
 }
 
@@ -297,7 +292,7 @@ mod tests {
 
     const PLAIN: FeedAsk = FeedAsk {
         after: 4, through: None, within: false, event_formed: false, enrolls: false, accounted: false, pinned: false,
-        of_owner: false, holds_nothing: false,
+        of_owner: false,
     };
 
     #[test]

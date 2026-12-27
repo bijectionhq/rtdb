@@ -63,8 +63,6 @@ pub struct TypedChangesRead<'a, A> {
     pub limit_groups: u32,
     pub after_event: Option<&'a proto::ChangeEventPosition>,
     pub event_pages: Option<ChangeLimits>,
-    /// [`AdapterChangesRequest::holds_nothing_at`].
-    pub holds_nothing_at: Option<u64>,
 }
 
 /// The typed change page `read` selects from `source`, each interest's events read as its own label scope reads them,
@@ -178,7 +176,6 @@ async fn project_change_window<A>(
             table: name.table_ref(), ranges, after: scan_after, after_event: scan_receipt,
             pinned_rows: if keyed.is_some() { Default::default() } else { read.interests.pinned_rows(name) },
             through: page_end, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
-            holds_nothing_at: read.holds_nothing_at,
         };
         let changes = match keyed {
             Some((_, interest)) => source.keyed_touches(request, interest).await?,
@@ -1046,7 +1043,7 @@ mod tests {
 
     async fn read(interests: &InterestIndex) -> Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)> {
         let source = Recording::default();
-        let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
+        let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
         project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap();
         source.0.into_inner().unwrap()
     }
@@ -1093,7 +1090,7 @@ mod tests {
         };
         let source = KeyedMarkers(Recording(Mutex::default(), Vec::new(), vec![marker]));
         let read = TypedChangesRead {
-            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()),
         };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a keyed page"); };
@@ -1149,7 +1146,7 @@ mod tests {
             }
             let read = TypedChangesRead {
                 interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
-                event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
+                event_pages: Some(ChangeLimits::default()),
             };
             let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
                 else { panic!("expected a page"); };
@@ -1194,7 +1191,7 @@ mod tests {
         ], Vec::new());
         let mut interests = InterestIndex::default();
         interests.register_scoped(1, selection("items", &[place]), ScopeFilter::Unrestricted, None).unwrap();
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a page") };
         let [range, point] = page.groups[0].events.as_slice() else { panic!("expected a range and a point") };
@@ -1223,7 +1220,7 @@ mod tests {
         let mut interests = InterestIndex::default();
         interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[]), ScopeFilter::Unrestricted, None).unwrap();
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a page") };
         let events = &page.groups[0].events;
@@ -1275,7 +1272,7 @@ mod tests {
         interests.register_scoped(2, selection("items", &[b"home"]), ScopeFilter::scoped(red.clone()), None).unwrap();
         interests.register_scoped(3, selection("items", &[b"home"]), ScopeFilter::PublicOnly, None).unwrap();
         let source = Labelled::default();
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap() else {
             panic!("expected a page")
         };
@@ -1307,7 +1304,7 @@ mod tests {
                 at: 1, event_key: [1; 32], key: rtdb_value::place::row_key(b"home", b"one"),
                 change: AdapterChange::Delete, before: vec![(Interval::ALL, cells)], visible, withheld: false, latest_erasure: None,
             }], Vec::new());
-            let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
+            let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
             let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
                 else { panic!("a row change page") };
             let told = page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest.unwrap()).collect::<Vec<_>>();
@@ -1336,7 +1333,7 @@ mod tests {
             interests.register(interest, selection("items", &[place]), 0, None).unwrap();
         }
         let read = TypedChangesRead {
-            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()),
         };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("a row change page") };
@@ -1408,7 +1405,7 @@ mod tests {
             let source = Products { width, full: false, masked: false };
             let read = TypedChangesRead {
                 interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
-                event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
+                event_pages: Some(ChangeLimits::default()),
             };
             let RowChangeResponse::Page(page) = project_typed_changes(&source, database, read).await.unwrap()
                 else { panic!("projected change") };
@@ -1426,7 +1423,7 @@ mod tests {
         let narrow = narrow.unwrap();
         let mut source = Products { width: 16384, full: false, masked: true };
         let read = TypedChangesRead {
-            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None,
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None,
         };
         assert!(matches!(project_typed_changes(&source, database, read).await, Err(Reason::IncompleteHistory(_))));
 
@@ -1435,7 +1432,7 @@ mod tests {
         source.masked = false;
         let read = TypedChangesRead {
             interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
-            event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
+            event_pages: Some(ChangeLimits::default()),
         };
         let RowChangeResponse::Page(mut page) = project_typed_changes(&source, database, read).await.unwrap()
             else { panic!("mixed page") };
@@ -1459,7 +1456,7 @@ mod tests {
         assert!(!change.before[0].columns.contains_key("title"));
         let read = TypedChangesRead {
             interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
-            event_pages: Some(ChangeLimits { events: 2, ..Default::default() }), holds_nothing_at: None,
+            event_pages: Some(ChangeLimits { events: 2, ..Default::default() }),
         };
         let RowChangeResponse::Page(prefix) = project_typed_changes(&source, database, read).await.unwrap()
             else { panic!("partial commit") };
@@ -1470,7 +1467,7 @@ mod tests {
         assert_eq!(prefix.groups, split);
         let suffix = TypedChangesRead {
             interests: &interests, after: 1, through: None, limit_groups: 0, after_event: prefix.through_event.as_ref(),
-            event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
+            event_pages: Some(ChangeLimits::default()),
         };
         let RowChangeResponse::Page(suffix) = project_typed_changes(&source, database, suffix).await.unwrap()
             else { panic!("resumed commit") };
@@ -1503,7 +1500,7 @@ mod tests {
         let source = Labelled(Mutex::default(), 3);
         let database = DatabaseId([1; 16]);
         let limits = ChangeLimits { events: 1, ..Default::default() };
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits), holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap()
             else { panic!("first fragment") };
         let first_event = &first.groups[0].events[0];
@@ -1513,7 +1510,7 @@ mod tests {
 
         let bytes = prost::encoding::message::encoded_len(3, &first.groups[0]) as u32;
         let limits = ChangeLimits { bytes: bytes - 1, ..Default::default() };
-        let resume = TypedChangesRead { interests: &interests, after: 1, through: Some(1), limit_groups: 0, after_event: Some(after), event_pages: Some(limits), holds_nothing_at: None };
+        let resume = TypedChangesRead { interests: &interests, after: 1, through: Some(1), limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
         let RowChangeResponse::Page(next) = project_typed_changes(&source, database, resume).await.unwrap()
             else { panic!("resumed fragment") };
         assert_eq!(next.after_event.as_ref(), Some(after));
@@ -1660,7 +1657,7 @@ mod tests {
         let source = Recording(Mutex::default(), touches, Vec::new());
         let database = DatabaseId([1; 16]);
         let limits = ChangeLimits { events: 1, ..Default::default() };
-        let read = TypedChangesRead { interests: &interests, after: 8, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits), holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 8, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap() else { panic!("expected a page") };
         let event = first.through_event.as_ref().unwrap();
         let decoded = |page: &proto::RowChangePage| page.range_completeness.iter().map(|mark| {
@@ -1668,7 +1665,7 @@ mod tests {
             (mark.interest, (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec())), mark.complete_through)
         }).collect::<Vec<_>>();
         assert_eq!(decoded(&first), [(1, place_range(b"home"), 8), (2, place_range(b"idle"), 8)]);
-        let resume = TypedChangesRead { interests: &interests, after: 9, through: None, limit_groups: 0, after_event: Some(event), event_pages: Some(limits), holds_nothing_at: None };
+        let resume = TypedChangesRead { interests: &interests, after: 9, through: None, limit_groups: 0, after_event: Some(event), event_pages: Some(limits) };
         let RowChangeResponse::Page(second) = project_typed_changes(&source, database, resume).await.unwrap() else { panic!("expected a page") };
         assert!(second.through_event.is_none());
         assert_eq!(decoded(&second), [(1, place_range(b"home"), 9), (2, place_range(b"idle"), 9)]);
@@ -1701,7 +1698,7 @@ mod tests {
         let mut readable = touch(1, AdapterChange::Delete, true);
         readable.admission = Some(rtdb_format::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&recorded)).unwrap());
         let first = Recording(Mutex::default(), vec![readable], Vec::new());
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits), holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&first, database, read).await.unwrap()
             else { panic!("expected first page") };
         let original = first.groups[0].events[0].writer_receipt.as_ref().unwrap();
@@ -1711,7 +1708,7 @@ mod tests {
         let mut unnamed = touch(1, AdapterChange::ErasedUnnamed, true);
         unnamed.key.clear();
         let every = Recording(Mutex::default(), vec![unnamed], Vec::new());
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&every, database, read).await.unwrap()
             else { panic!("expected the page of an erase before it names its rows") };
         let told = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
@@ -1721,7 +1718,7 @@ mod tests {
 
         let sample = Recording(Mutex::default(), vec![touch(1, AdapterChange::ErasedSample, true)], Vec::new());
         for event_pages in [None, Some(limits)] {
-            let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages, holds_nothing_at: None };
+            let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages };
             let RowChangeResponse::Page(page) = project_typed_changes(&sample, database, read).await.unwrap()
                 else { panic!("expected the page of an erased sample") };
             let events = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
@@ -1735,7 +1732,7 @@ mod tests {
             touch(2, AdapterChange::ErasedImage, false),
         ], Vec::new());
         let after = first.through_event.as_ref().unwrap();
-        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits), holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
         let RowChangeResponse::Page(next) = project_typed_changes(&erased, database, read).await.unwrap()
             else { panic!("expected resumed page") };
         let [event] = next.groups[0].events.as_slice() else { panic!("expected only the second delivery") };
@@ -1768,7 +1765,7 @@ mod tests {
         }]);
 
         for event_pages in [None, Some(ChangeLimits::default())] {
-            let read = || TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages, holds_nothing_at: None };
+            let read = || TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages };
             let RowChangeResponse::Page(page) = project_typed_changes(&named, DatabaseId([1; 16]), read()).await.unwrap()
                 else { panic!("the change page") };
             let mut told = page.groups[0].events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>();
@@ -1805,13 +1802,13 @@ mod tests {
         let source = Recording(Mutex::default(), Vec::new(), vec![marker]);
         let limits = ChangeLimits { events: 1, ..Default::default() };
         let db = DatabaseId([1; 16]);
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits), holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&source, db, read).await.unwrap()
             else { panic!("expected first page") };
         let after = first.through_event.as_ref().unwrap();
         assert_eq!((after.event_key.as_ref(), after.interest), (&[7; 32][..], 1));
 
-        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits), holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
         let RowChangeResponse::Page(second) = project_typed_changes(&source, db, read).await.unwrap()
             else { panic!("expected second page") };
         let [event] = second.groups[0].events.as_slice() else { panic!("expected the second interest only") };
@@ -1822,7 +1819,7 @@ mod tests {
         assert!(second.rows.is_empty());
         assert!(second.through_event.is_none());
 
-        let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages: None };
         let RowChangeResponse::Page(whole) = project_typed_changes(&source, db, read).await.unwrap()
             else { panic!("expected a whole-commit page") };
         assert_eq!(whole.groups[0].events, [first.groups[0].events[0].clone(), event.clone()]);
@@ -1892,7 +1889,7 @@ mod tests {
         interests.register_target(2, Target::LatestRows(rows), 0, None).unwrap();
         let read = |after| TypedChangesRead {
             interests: &interests, after, through: None, limit_groups: 0, after_event: None,
-            event_pages: Some(ChangeLimits::default()), holds_nothing_at: None,
+            event_pages: Some(ChangeLimits::default()),
         };
         let database = DatabaseId([1; 16]);
         let RowChangeResponse::Page(page) = project_typed_changes(&source, database, read(0)).await.unwrap()
@@ -1914,7 +1911,7 @@ mod tests {
         let limits = ChangeLimits { events: 1, ..Default::default() };
         let database = DatabaseId([1; 16]);
         let read = |after, after_event| TypedChangesRead {
-            interests: &interests, after, through: None, limit_groups: 0, after_event, event_pages: Some(limits), holds_nothing_at: None,
+            interests: &interests, after, through: None, limit_groups: 0, after_event, event_pages: Some(limits),
         };
         let RowChangeResponse::Page(first) = project_typed_changes(&BoundedOwnerSource, database, read(0, None)).await.unwrap()
             else { panic!("expected first page") };

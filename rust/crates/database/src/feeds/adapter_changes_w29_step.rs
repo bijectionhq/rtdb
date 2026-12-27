@@ -65,12 +65,3 @@ pub(crate) fn holds_no_key(bounded: Option<(bool, bool)>) -> bool {
 pub(crate) fn undone_at(at: u64, cap: u64, record: u64) -> bool {
     cap < at && at <= record
 }
-
-/// What an erase took from a reader, as (reads, may have read). One who opened past the erase never read what it took.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    opened_past ==> !out.0 && !out.1,
-    !opened_past ==> out.0 == reads && out.1 == may_read,
-))]
-pub(crate) fn taken_from_reader(opened_past: bool, reads: bool, may_read: bool) -> (bool, bool) {
-    (!opened_past && reads, !opened_past && may_read)
-}

@@ -72,15 +72,6 @@ pub fn event_key_is_digest(len: usize) -> bool {
     len == 32
 }
 
-/// Whether a change-feed registration may open an indexed selection (`holds_nothing` feeds cannot).
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == !holds_nothing,
-))]
-pub fn register_indexed_admitted(holds_nothing: bool) -> bool {
-    !holds_nothing
-}
-
 /// Whether a credential's capability chain fits within the byte ceiling.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures

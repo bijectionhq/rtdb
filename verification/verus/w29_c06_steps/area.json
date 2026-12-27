@@ -34,7 +34,6 @@
     "proof::adapter_changes_w29_step::counts_row": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
     "proof::adapter_changes_w29_step::holds_no_key": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
     "proof::adapter_changes_w29_step::undone_at": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
-    "proof::adapter_changes_w29_step::taken_from_reader": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
     "proof::laws::a_comparison_starts_once": "verification/verus/w29_c06_steps/laws.rs",
     "proof::laws::no_erase_is_undone_twice": "verification/verus/w29_c06_steps/laws.rs",
     "proof::laws::a_lower_cut_undoes_no_less": "verification/verus/w29_c06_steps/laws.rs",
@@ -363,23 +362,6 @@
         {
           "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
           "function": "undone_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c06_adapter_taken_from_reader": {
-      "defect": "A reader who opened past an erase is told that they read its row.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
-          "find": "    (!opened_past && reads,",
-          "replace": "    (reads,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
-          "function": "taken_from_reader",
           "category": "postcondition not satisfied"
         }
       ]

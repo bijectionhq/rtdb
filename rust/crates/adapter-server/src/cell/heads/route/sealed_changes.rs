@@ -89,7 +89,7 @@ impl BoundHeads {
         let database = request.database;
         let id = uuid::Uuid::from_bytes(database.0);
         let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
-        crate::protocol::change_feed::require_feed_visibility(&scope)?;
+        crate::protocol::change_feed::require_every_row(&scope)?;
         let (mut interests, indexed) = decoded.interests.admit(scope.clone());
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if let Some(owner) = decoded.owner_scope {
@@ -135,7 +135,7 @@ impl BoundHeads {
                 } else {
                     let read = TypedChangesRead {
                         interests: &interests, after: request.after, through: Some(window.through.basis.position()),
-                        limit_groups: request.limit_groups, after_event: None, event_pages: None, holds_nothing_at: None,
+                        limit_groups: request.limit_groups, after_event: None, event_pages: None,
                     };
                     project_typed_changes(&source, database, read).await?
                 };
@@ -149,7 +149,7 @@ impl BoundHeads {
             None => {
                 let read = TypedChangesRead {
                     interests: &interests, after: request.after, through: Some(target), limit_groups: request.limit_groups,
-                    after_event: None, event_pages: None, holds_nothing_at: None,
+                    after_event: None, event_pages: None,
                 };
                 (project_typed_changes(&source, database, read).await?, None)
             }
@@ -231,7 +231,7 @@ impl BoundHeads {
         let certificate = archive.certify(after, target, &selection, owner.hint, false).await.map_err(archive_refusal)?;
         let response = render_owner_page(&archive, certificate, request.database, &owner, TypedChangesRead {
             interests, after: after.0, through: request.through, limit_groups: request.limit_groups,
-            after_event: None, event_pages: None, holds_nothing_at: None,
+            after_event: None, event_pages: None,
         }, None).await?;
         let response = archive.clear_family(report, SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;
         if archive.terminal() {
@@ -302,7 +302,7 @@ pub(super) async fn render_owner_page<A: Sync>(
             })
 }
 
-/// The refusal of a cursor below the floor of an archive. Only a reader of every row is admitted to one (`require_feed_visibility`).
+/// The refusal of a cursor below the floor of an archive. Only a reader of every row is admitted to one (`require_every_row`).
 pub(super) fn below_archive_floor(
     home: &CapturedHead, database: DatabaseId, after: u64, floor: rtdb_log::restorable_floor::RestorableFloor,
 ) -> Reason {

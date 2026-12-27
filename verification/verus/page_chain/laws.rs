@@ -77,10 +77,10 @@ fn a_lane_scan_leaves_no_event_out(page: WriterChangeCursor, lane: WriterChangeC
 /// A page opens only where each history that it reads is whole after its cursor.
 fn an_open_page_reads_whole_histories(
     start: PageStart, seen: u64, least: u64, series: Option<u64>, owner: u64, home: u64, named: Option<u64>,
-    shown: Option<u64>, restore: Option<(u64, u8)>, opened: Option<u64>,
+    shown: Option<u64>, restore: Option<(u64, u8)>,
 ) {
     let floor = floor_of(least, series, owner, home, named);
-    let opening = Cursor { start, opened, seen, floor, named, shown, restore }.opening();
+    let opening = Cursor { start, seen, floor, named, shown, restore }.opening();
     assert(opening is Open ==> {
         &&& least <= start.after && owner <= start.after && home <= start.after
         &&& (series matches Some(at) ==> at <= start.after)
@@ -96,7 +96,7 @@ fn a_restore_is_never_passed_over(cursor: Cursor<u8>)
     let ghost given = cursor;
     let opening = cursor.opening();
     assert(!(opening is Open) && !(opening is Ahead));
-    assert(!given.is_behind() && !given.is_unread() && given.shown is None ==> opening is Restored);
+    assert(!given.is_unread() && given.shown is None ==> opening is Restored);
 }
 
 /// Where the time floor has passed a version that the page would show, the feed says so.

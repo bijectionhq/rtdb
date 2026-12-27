@@ -33,7 +33,6 @@
     "proof::pages_step::whole_read": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
     "proof::engine_step::slice_nonempty": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::reads_whole_history": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::told_before_opening": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::next_incarnation": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::lost_wakeup": "rust/crates/typed-memory/src/memory/engine_step.rs",
@@ -330,23 +329,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
           "function": "reads_whole_history",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_told_before_opening": {
-      "defect": "Hides the erase at the opening head itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "Some(head) => at <= head",
-          "replace": "Some(head) => at < head"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "told_before_opening",
           "category": "postcondition not satisfied"
         }
       ]

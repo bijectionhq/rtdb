@@ -1,8 +1,7 @@
 //! Whether a page of a feed opens at a cursor.
 //!
 //! The history behind a cursor can have lost a version that the page would have to show. An erase can have taken the name of a
-//! row, a restore can have undone the cursor, and an older head can lack what the reader has seen. Each of them is asked here,
-//! in one order, so that no feed opens past one. Verus area `page_chain`.
+//! row, and a restore can have undone the cursor. Each of them is asked here, in one order, so that no feed opens past one. Verus area `page_chain`.
 
 #![allow(unexpected_cfgs)]
 
@@ -15,8 +14,6 @@ use vstd::prelude::*;
 /// What the heads say at the cursor of a page. `M` is what the caller knows of a restore.
 pub(crate) struct Cursor<M> {
     pub(crate) start: PageStart,
-    /// The head at which the feed opened, for a reader who held nothing then.
-    pub(crate) opened: Option<u64>,
     /// The last version that the page can show.
     pub(crate) seen: u64,
     /// The first version whose history is whole ([`floor_of`]).
@@ -31,8 +28,6 @@ pub(crate) struct Cursor<M> {
 
 /// What the page does at its cursor.
 pub(crate) enum Opening<M> {
-    /// The head is older than the one that the feed opened at.
-    Behind,
     /// The history has lost a version after the cursor.
     Unread,
     /// No change tells of the copies that the record at this version showed.
@@ -50,8 +45,6 @@ pub(crate) enum Opening<M> {
 verus! {
 
 impl<M> Cursor<M> {
-    pub(crate) open spec fn is_behind(self) -> bool { self.opened matches Some(opened) && opened > self.seen }
-
     /// An erase after the cursor, or in the commit that the cursor lies in, can have no name left.
     pub(crate) open spec fn is_unread(self) -> bool {
         self.start.after < self.floor || (self.start.inside && self.named == Some(self.start.after))
@@ -67,19 +60,15 @@ impl<M> Cursor<M> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<M> Cursor<M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Open <==> !self.is_behind() && !self.is_unread() && self.shown is None && !self.is_undone()
+        out is Open <==> !self.is_unread() && self.shown is None && !self.is_undone()
             && self.start.after <= self.seen,
         out matches Opening::Open { ends_here } ==> ends_here == (self.restore is Some),
-        out is Behind <==> self.is_behind(),
-        out is Unread <==> !self.is_behind() && self.is_unread(),
+        out is Unread <==> self.is_unread(),
         out matches Opening::Untold(shown) ==> self.shown == Some(shown) && !self.is_unread(),
         out matches Opening::Restored(mark) ==> self.is_undone() && self.restore->Some_0.1 == mark && !self.is_unread() && self.shown is None,
         out is Ahead ==> self.start.after > self.seen && !self.is_undone(),
     ))]
     pub(super) fn opening(self) -> Opening<M> {
-        if let Some(opened) = self.opened {
-            if opened > self.seen { return Opening::Behind; }
-        }
         let after = self.start.after;
         let unnamed = match self.named { Some(named) => self.start.inside && named == after, None => false };
         if after < self.floor || unnamed { return Opening::Unread; }
@@ -143,14 +132,13 @@ mod tests {
     use super::*;
 
     fn at(after: u64, inside: bool) -> Cursor<char> {
-        Cursor { start: PageStart { after, inside }, opened: None, seen: 9, floor: 0, named: None, shown: None, restore: None }
+        Cursor { start: PageStart { after, inside }, seen: 9, floor: 0, named: None, shown: None, restore: None }
     }
 
     /// Unrun.
     #[test]
     fn a_page_opens_only_where_nothing_after_its_cursor_is_lost() {
         assert!(matches!(at(5, false).opening(), Opening::Open { ends_here: false }));
-        assert!(matches!(Cursor { opened: Some(10), floor: 6, ..at(5, false) }.opening(), Opening::Behind));
         assert!(matches!(Cursor { floor: 6, shown: Some(7), ..at(5, false) }.opening(), Opening::Unread));
         assert!(matches!(Cursor { floor: 5, named: Some(5), ..at(5, true) }.opening(), Opening::Unread));
         assert!(matches!(Cursor { floor: 5, named: Some(5), ..at(5, false) }.opening(), Opening::Open { .. }));

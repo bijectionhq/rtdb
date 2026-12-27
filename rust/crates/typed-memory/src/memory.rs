@@ -1315,21 +1315,11 @@ fn row_id_coordinate(keys: &RowIidKey, change: &RowChange) -> u32 {
     rtdb_value::place::with_row_key(&change.place, &change.id, |key| keys.row_coordinate(&change.table.table_ref(), key))
 }
 
-/// A sealed page cannot claim the erase exemption of a reader opening empty.
-/// Its exact upper bound must fit the hold at this observation.
+/// A live page reads the retained history. The exact upper bound of a sealed page must fit the hold at this observation.
 #[derive(Clone, Copy)]
 enum FeedOpening {
-    Live { empty_at: Option<u64> },
+    Live,
     Sealed(Timestamp),
-}
-
-impl FeedOpening {
-    fn empty_at(self) -> Option<u64> {
-        match self {
-            Self::Live { empty_at } => empty_at,
-            Self::Sealed(_) => None,
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -1946,29 +1936,12 @@ impl MemoryDatabase {
     pub fn changes(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ScopeFilter,
     ) -> Result<Changes> {
-        self.ordinary_changes(None, cursor, through, limits, selection, scope)
-    }
-
-    /// The pages of [`Self::changes`] for a reader who held no row, sample or answer of this database when its feed opened.
-    /// `opened` is the head at that time, the same for each page of the feed. An erase at or below it does not end the feed,
-    /// because each page is read after it and shows nothing that it took. An erase above it ends the feed. A reader who
-    /// starts again and still holds rows of an earlier feed uses [`Self::changes`].
-    pub fn changes_holding_nothing(
-        &self, opened: Version, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ScopeFilter,
-    ) -> Result<Changes> {
-        if opened.0 > self.head { return Err(basis_ahead()); }
-        self.ordinary_changes(Some(opened.0), cursor, through, limits, selection, scope)
-    }
-
-    fn ordinary_changes(
-        &self, opened: Option<u64>, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ScopeFilter,
-    ) -> Result<Changes> {
         let normalized = if selection.filter.as_ref().is_some_and(rtdb_typed::filter::Filter::contains_place_set) {
             Some(selection.literal_union().ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE,
                 "An indexed place set is followed through a witnessed interest"))?)
         } else { None };
         let selection = normalized.as_ref().unwrap_or(selection);
-        self.read_change_page(FeedOpening::Live { empty_at: opened }, cursor, through, limits, Some(FeedSelection::Ordinary(selection)), ValidSelect::All, scope)
+        self.read_change_page(FeedOpening::Live, cursor, through, limits, Some(FeedSelection::Ordinary(selection)), ValidSelect::All, scope)
     }
 
     /// The original receipts in a key hash range of one logical place.
@@ -1976,7 +1949,7 @@ impl MemoryDatabase {
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ScopeFilter,
     ) -> Result<Changes> {
         self.require_keyed_coverage(selection, cursor)?;
-        self.read_change_page(FeedOpening::Live { empty_at: None }, cursor, through, limits,
+        self.read_change_page(FeedOpening::Live, cursor, through, limits,
             Some(FeedSelection::Keyed(selection, KeyedAfter::Page(cursor))), ValidSelect::All, scope)
     }
 
@@ -1991,7 +1964,7 @@ impl MemoryDatabase {
                 "The wakeup lane is outside the keyed feed range"));
         }
         self.require_keyed_coverage(selection, lane.retained_after())?;
-        self.read_change_page(FeedOpening::Live { empty_at: None }, lane.retained_after(), through, limits,
+        self.read_change_page(FeedOpening::Live, lane.retained_after(), through, limits,
             Some(FeedSelection::Keyed(selection, KeyedAfter::Lane(lane))), ValidSelect::All, scope)
     }
 
@@ -2035,10 +2008,10 @@ impl MemoryDatabase {
     /// the feed that resumes after the marker never tells of it: the feed of a reader at the cap who may hold its row ends,
     /// and there is no marker. A feed that names no rows may depend on every table.
     fn past_restore(
-        &self, after: u64, (cap, at): (u64, u64), starts_empty: bool, opened: Option<u64>, rows: Option<&Selection>, scope: &ScopeFilter,
+        &self, after: u64, (cap, at): (u64, u64), starts_empty: bool, rows: Option<&Selection>, scope: &ScopeFilter,
     ) -> Option<PastRestore> {
         PastRestore::inside(after, cap, at)
-            .or_else(|| PastRestore::new(starts_empty, &self.interval_erases((cap, at), opened, rows, scope)))
+            .or_else(|| PastRestore::new(starts_empty, &self.interval_erases((cap, at), rows, scope)))
     }
 
     /// Whether the history no longer holds every version after the cursor. This engine drops history by version alone.
@@ -2064,16 +2037,12 @@ impl MemoryDatabase {
         ExpiredFeed { end, time: if whole { time(end.at()) } else { None }, last_restore }
     }
 
-    /// Every erase of `(cap, at]` that removed a row of `rows`, or of any table without them. A reader who held nothing at
-    /// `opened` is listed at an erase up to there as one who never read what it took.
-    fn interval_erases(&self, (cap, at): (u64, u64), opened: Option<u64>, rows: Option<&Selection>, scope: &ScopeFilter) -> IntervalErases {
+    /// Every erase of `(cap, at]` that removed a row of `rows`, or of any table without them.
+    fn interval_erases(&self, (cap, at): (u64, u64), rows: Option<&Selection>, scope: &ScopeFilter) -> IntervalErases {
         let mut erases = Vec::new();
         for (&erased_at, entry) in self.history.range((Excluded(cap), Included(at))) {
             erases.extend(entry.erased.series_erases(erased_at, &entry.state, rows, scope));
             erases.extend(entry.erased.row_erases(erased_at, &entry.state, rows, scope));
-        }
-        for erase in erases.iter_mut().filter(|erase| engine_step::told_before_opening(erase.at, opened)) {
-            (erase.reads, erase.may_read) = (false, false);
         }
         IntervalErases::whole(cap, at, erases)
     }
@@ -2082,7 +2051,7 @@ impl MemoryDatabase {
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<&Selection>, valid: ValidSelect, scope: &ScopeFilter,
     ) -> Result<Changes> {
-        self.read_change_page(FeedOpening::Live { empty_at: None }, cursor, through, limits, selection.map(FeedSelection::Derived), valid, scope)
+        self.read_change_page(FeedOpening::Live, cursor, through, limits, selection.map(FeedSelection::Derived), valid, scope)
     }
 
     /// The slices that a row still holds at the commit `at`, put again beside `told`, the event of the commit as a reader gets
@@ -2268,12 +2237,12 @@ impl MemoryDatabase {
 
     /// Where a reader goes on past `restore`, or its end where the restore undid something erased since.
     fn restored_span(
-        &self, restore: RestoreLink, opening: FeedOpening, cursor: ChangeCursor, rows: Option<&Selection>, scope: &ScopeFilter,
+        &self, restore: RestoreLink, cursor: ChangeCursor, rows: Option<&Selection>, scope: &ScopeFilter,
     ) -> FeedSpan<u64> {
         let after = cursor.version().0;
         let starts_empty = memory_w29_step::starts_empty(after, cursor.ordinal().is_some());
         let Some(past) = self.past_restore(
-            after, (restore.cap.0, restore.marker.0), starts_empty, opening.empty_at(), rows, scope,
+            after, (restore.cap.0, restore.marker.0), starts_empty, rows, scope,
         ) else {
             return FeedSpan::Expired(self.expired_feed(cursor, scope, WhyEnded::Erased));
         };
@@ -2283,13 +2252,11 @@ impl MemoryDatabase {
 
     /// A witness-only cursor and an all-table reader can depend on any
     /// table. Both ask about the same interval before inspecting its catalog.
-    /// Only readers starting empty may supply the head at which they opened.
     pub fn feed_span(
-        &self, after: Version, through: Option<Version>, opened_empty: Option<Version>, scope: &ScopeFilter,
+        &self, after: Version, through: Option<Version>, scope: &ScopeFilter,
     ) -> Result<FeedSpan<FeedCatalog<'_>>> {
-        if opened_empty.is_some_and(|opened| opened.0 > self.head) { return Err(basis_ahead()); }
         let span = self.admit_feed_span(
-            FeedOpening::Live { empty_at: opened_empty.map(|at| at.0) }, ChangeCursor::Commit(after), through.map(|at| at.0), CHANGE_WINDOW, None, scope,
+            FeedOpening::Live, ChangeCursor::Commit(after), through.map(|at| at.0), CHANGE_WINDOW, None, scope,
         )?;
         Ok(span.map(|at| {
             let state = &self.history[&at].state;
@@ -2317,7 +2284,7 @@ impl MemoryDatabase {
 
     /// The span of the registration gap, read on past a cap inside it.
     fn gap_boundary(&self, basis: u64, cursor: u64, scope: &ScopeFilter) -> Result<FeedSpan<u64>> {
-        let span = |from| self.admit_feed_span(FeedOpening::Live { empty_at: None }, ChangeCursor::Commit(Version(from)), Some(cursor), u64::MAX, None, scope);
+        let span = |from| self.admit_feed_span(FeedOpening::Live, ChangeCursor::Commit(Version(from)), Some(cursor), u64::MAX, None, scope);
         match span(basis)? {
             FeedSpan::Covered(cap) if cap < cursor => span(cap),
             other => Ok(other),
@@ -2341,7 +2308,6 @@ impl MemoryDatabase {
         &self, opening: FeedOpening, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ScopeFilter,
     ) -> Result<Changes> {
-        let opened = opening.empty_at();
         let through = match self.admit_feed_span(opening, cursor, through, CHANGE_WINDOW, selection.map(FeedSelection::rows), scope)? {
             FeedSpan::Covered(through) => through,
             FeedSpan::Restored(LastRestore { cap, at, cap_time }) => return Ok(Changes::Restored { cap, at, cap_time }),
@@ -2404,10 +2370,9 @@ impl MemoryDatabase {
         }
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
         let starts_empty = after == 0 && cursor.ordinal().is_none();
-        let holds_nothing_of = |at: u64| rtdb_typed::changes::holds_nothing_of(after, cursor.ordinal().is_some(), opened, at);
         for (&at, entry) in self.history.range((start, Included(through))) {
             for IntervalErase { reads, may_read, .. } in entry.erased.series_erases(at, &entry.state, Some(rows), scope) {
-                if erase_notice(ErasedRow { reads, may_read, starts_empty: holds_nothing_of(at), named: false }) == EraseNotice::End {
+                if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
                     return ended();
                 }
             }
@@ -2421,8 +2386,8 @@ impl MemoryDatabase {
             if let FeedSelection::Keyed(keyed, _) = selection && self.erased_off_the_range(keyed, at, stored, scope, starts_empty) {
                 return ended();
             }
-            // An edit that lost its place can be of any place, so a reader of the table is told of it or ends. A reader of labels
-            // who opened empty ends too: an earlier page can have given him the sample that the edit replaced.
+            // An edit that lost its place can be of any place, so a reader of the table is told of it or ends. An earlier page
+            // can have given a reader of labels the sample that the edit replaced.
             if let ChangeAction::InstantSeries(edit) = &stored.change.action && edit.names_no_series() {
                 let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, stored.visibility.as_ref());
                 match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
@@ -2432,7 +2397,7 @@ impl MemoryDatabase {
                 }
             }
             let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at), self.names_series(at, stored, &erased, &mut puts))? else {
-                if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, holds_nothing_of(at)) {
+                if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
                     return ended();
                 }
                 continue;

@@ -550,22 +550,14 @@ class ProtocolsShellTests(ShellCase):
 
     def test_feed_visibility_refusal_mutants(self):
         for original, mutant in (
-            ("    if !change_feed_step::raw_feed(audience) {",
-             "    if false {"),
-            ("ScopeFilter::Scoped { .. } => Audience::Scoped,", "ScopeFilter::Scoped { .. } => Audience::Unrestricted,"),
-            ("ScopeFilter::PublicOnly => Audience::PublicOnly,", "ScopeFilter::PublicOnly => Audience::Unrestricted,"),
-            ("return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));",
-             "return Ok(());"),
-            ("/// 1. A `through` that the reader chooses finds the page at which the feed ends.\n",
-             ""),
-            ("/// 2. An opening with `holds_nothing` passes an erase and passes no lost history, so the two causes come apart.\n",
-             ""),
-            ("/// 3. An end at an erase takes a read, and an end at the floor takes none, so their times differ.\n",
-             ""),
+            ("ScopeFilter::PublicOnly | ScopeFilter::Scoped { .. } => {", "ScopeFilter::PublicOnly => {"),
+            ("        ScopeFilter::Unrestricted => Ok(()),", "        ScopeFilter::Unrestricted | ScopeFilter::Scoped { .. } => Ok(()),"),
+            ("Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }))",
+             "Ok(())"),
         ):
             self.check_rejected_replacements(
                 "scoped-feed-frontier",
-                "a reader of labels is refused on every typed feed until the three side ways to an erase are closed",
+                "a typed feed is refused to a reader who is not granted every row",
                 original, (mutant,))
 
     def test_raw_change_feed_scope_mutants(self):
@@ -573,13 +565,13 @@ class ProtocolsShellTests(ShellCase):
             ("native feed refuses before reading a cut",
              "if *admitted.reader_scope() != rtdb_value::scope::ScopeFilter::Unrestricted {", "if false {"),
             ("named Data feeds refuse restricted readers before routing or opening history",
-             "require_feed_visibility(&admitted.principal().reader_scope(&open.database))", "Ok::<(), Reason>(())"),
+             "require_every_row(&admitted.principal().reader_scope(&open.database))", "Ok::<(), Reason>(())"),
             ("change interests check their own scope before opening authority",
-             "require_feed_visibility(&principal.reader_scope(opened.database.name()))?;", ""),
+             "require_every_row(&principal.reader_scope(opened.database.name()))?;", ""),
             ("owner feeds constrain both configured and capability readers",
-             "        crate::protocol::change_feed::require_feed_visibility(&scope)?;\n        Ok(scope)", "        Ok(scope)"),
+             "        crate::protocol::change_feed::require_every_row(&scope)?;\n        Ok(scope)", "        Ok(scope)"),
             ("sealed feed refuses before archive open",
-             "crate::protocol::change_feed::require_feed_visibility(&scope)?;", ""),
+             "crate::protocol::change_feed::require_every_row(&scope)?;", ""),
             ("two worlds compare Native and Data feed refusals after one hidden commit",
              "assert_eq!(left_feeds, right_feeds);", "assert_eq!(left_feeds, left_feeds);"),
         ):
@@ -1970,7 +1962,7 @@ class ProtocolsShellTests(ShellCase):
              "queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place())",
              ("queries.iter().any(|query| query.query.predicate.every_place())",)),
             ("a terminal feed checks unrestricted scope for every place after admitting Read (R79 §3.6)",
-             "crate::protocol::change_feed::require_feed_visibility(&scope)?;",
+             "crate::protocol::change_feed::require_every_row(&scope)?;",
              ("if scope == ScopeFilter::Unrestricted { return Err(Reason::Unauthorized(Default::default())); }", "")),
         ):
             self.check_rejected_replacements("every-place-authority", law, original, mutants)

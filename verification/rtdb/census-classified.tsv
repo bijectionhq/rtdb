@@ -1579,7 +1579,7 @@ rust/crates/adapter-server/src/data/service.rs	capabilities	shell	thin data-serv
 rust/crates/adapter-server/src/data/service.rs	carried_index	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	certified_reader	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	certify_here	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	changes	shell	receives the first command under the call deadline and binds enters_scoped, require_feed_visibility and pin_needs_write to the decoded owner and authorized pool ahead of delegation
+rust/crates/adapter-server/src/data/service.rs	changes	shell	receives the first command under the call deadline and binds enters_scoped, require_every_row and pin_needs_write to the decoded owner and authorized pool ahead of delegation
 rust/crates/adapter-server/src/data/service.rs	check	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	check_account	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	check_feed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1825,7 +1825,7 @@ rust/crates/adapter-server/src/protocol/change_feed.rs	feed_item_bytes_refusal	s
 rust/crates/adapter-server/src/protocol/change_feed.rs	feed_read_refusal	shell	passes the refusal with its read dependencies to ends_feed for pin settlement
 rust/crates/adapter-server/src/protocol/change_feed.rs	lapsed	shell	wraps each existing interest id and reason as a Changes refusal without filtering the list
 rust/crates/adapter-server/src/protocol/change_feed.rs	pin_asked	shell	projects only the open cursor_pin_id into requested_pin for the relay claim
-rust/crates/adapter-server/src/protocol/change_feed.rs	require_feed_visibility	shell	projects the reader scope into raw_feed and reports the row visibility feature on refusal
+rust/crates/adapter-server/src/protocol/change_feed.rs	require_every_row	shell	matches the reader scope and reports the row visibility feature on refusal
 rust/crates/adapter-server/src/protocol/charge.rs	charge	shell	passes request_charge to the memory budget and renders a pre-admission reservation failure
 rust/crates/adapter-server/src/protocol/continuation.rs	page_event	shell	Exhaustively projects wire refusals into page events and compares the busy code with the erase code.
 rust/crates/adapter-server/src/protocol/continuation.rs	page_loss	shell	Supplies the four typed loss values to the verified event classifier.
@@ -8765,7 +8765,7 @@ rust/crates/database/src/feeds/adapter_changes.rs	add_named_erases	shell	reads w
 rust/crates/database/src/feeds/adapter_changes.rs	add_row_erases	shell	walks the ranges of one table; adapter_changes_w29_step::holds_no_key passes over empty ones
 rust/crates/database/src/feeds/adapter_changes.rs	add_row_markers	shell	charges and adds the row addresses of one commit
 rust/crates/database/src/feeds/adapter_changes.rs	add_scanned_markers	shell	charges and adds the scanned addresses that a page tells
-rust/crates/database/src/feeds/adapter_changes.rs	add_series_erase	shell	reads the newest erase of a series; adapter_changes_w29_step::taken_from_reader decides
+rust/crates/database/src/feeds/adapter_changes.rs	add_series_erase	shell	reads the newest erase of a series; reads_erased_sample decides
 rust/crates/database/src/feeds/adapter_changes.rs	add_slot_markers	shell	charges and adds the writer slots of one commit
 rust/crates/database/src/feeds/adapter_changes.rs	add_unnamed_erases	shell	reads the closings of a table; adapter_changes_w29_step decides which count and what they took
 rust/crates/database/src/feeds/adapter_changes.rs	admits_local_marker	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
@@ -8815,7 +8815,6 @@ rust/crates/database/src/feeds/adapter_changes.rs	new	shell	thin change-feed wra
 rust/crates/database/src/feeds/adapter_changes.rs	of	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	of_generation	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	of_owner	shell	nominates the rows of a whole owner page
-rust/crates/database/src/feeds/adapter_changes.rs	opened_past	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	optional_batch_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	owner_page_markers	shell	dispatches on the scan that an owner page made
 rust/crates/database/src/feeds/adapter_changes.rs	owner_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
@@ -34391,7 +34390,6 @@ rust/crates/typed-memory/src/memory.rs	carries_any	shell	thin projection, arithm
 rust/crates/typed-memory/src/memory.rs	change_page	shell	passes the call to read_change_page; open callees: read_change_page (this file)
 rust/crates/typed-memory/src/memory.rs	changed_row	shell	picks the put row, or the newest readable one
 rust/crates/typed-memory/src/memory.rs	changes	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-memory/src/memory.rs	changes_holding_nothing	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	check_fault	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	clear_member	shell	resets every register of a member under the erase ledger lock
 rust/crates/typed-memory/src/memory.rs	clock_slices	shell	adds the signed entries of the live rows that the reader reads
@@ -34411,7 +34409,6 @@ rust/crates/typed-memory/src/memory.rs	deref_mut	shell	thin forwarding shell del
 rust/crates/typed-memory/src/memory.rs	drop_database	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	earliest_newer_start	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	edited_slices	shell	gathers the inputs and acts on the result; engine_step::slice_nonempty decides
-rust/crates/typed-memory/src/memory.rs	empty_at	shell	projects the head at which a live reader opened empty
 rust/crates/typed-memory/src/memory.rs	end_rows	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	ends_feed	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	ends_unnamed	shell	asks reads_erased_row and erase_notice, which decide
@@ -34456,7 +34453,7 @@ rust/crates/typed-memory/src/memory.rs	inherit	shell	thin collection traversal s
 rust/crates/typed-memory/src/memory.rs	inherited_state	shell	copies the retained state and applies the floors, the reflection, the cap and the filter in order
 rust/crates/typed-memory/src/memory.rs	insert	shell	delegates points index threshold to memory_step::should_build_points_index
 rust/crates/typed-memory/src/memory.rs	insert_table	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-memory/src/memory.rs	interval_erases	shell	gathers the inputs and acts on the result; engine_step::told_before_opening decides
+rust/crates/typed-memory/src/memory.rs	interval_erases	shell	gathers the erases of an interval; IntervalErases::whole orders them
 rust/crates/typed-memory/src/memory.rs	into_iter	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	invalidated	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	is_told_no_more	shell	delegates floor-empty cursor check to memory_step::is_told_no_more
@@ -34493,7 +34490,6 @@ rust/crates/typed-memory/src/memory.rs	of	shell	thin forwarding shell delegating
 rust/crates/typed-memory/src/memory.rs	open_recorded_answer	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	open_retained	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	open_witness	shell	opens the sealed token; WitnessEvidence::decode decides what it holds; open callees: open (typed-memory/src/memory/purge.rs), decode (typed-memory/src/memory/decided.rs)
-rust/crates/typed-memory/src/memory.rs	ordinary_changes	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	origin	shell	delegates put origin attribution to memory_step::decide_put_origin or builds AdapterOrigin
 rust/crates/typed-memory/src/memory.rs	overlapping	shell	projects the slices that edited_slices gives and that no erase hides
 rust/crates/typed-memory/src/memory.rs	pass_on_deadlines	shell	continues or ends the deadlines; Succession::takes_over decides which

@@ -292,23 +292,6 @@
         }
       ]
     },
-    "a_feed_opens_on_an_older_head": {
-      "defect": "A head older than the one that the feed opened at serves a page.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/feeds/opening.rs",
-          "find": "if opened > self.seen { return Opening::Behind; }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/feeds/opening.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "copies_that_no_change_names_are_passed_over": {
       "defect": "A page opens after a record that showed copies which no change names.",
       "mutate": [

@@ -27,9 +27,7 @@ pub enum FeedEnd {
     /// no page can name any more, so the reader reads anew at `floor` or later, in place of all that it holds.
     Retired { floor: u64 },
     /// An erase at or below `head` ended the feed. The history after the cursor stands. The feed ends in the same way each time
-    /// that it is read from this cursor by a reader who may still hold the row. A reader who drops what he holds opens again at
-    /// this cursor and says that he holds nothing, where the feed takes that ([`holds_nothing_of`]), and passes every erase up
-    /// to the head. Any other reads anew at `head` or later.
+    /// that it is read from this cursor. The reader reads anew at `head` or later, in place of all that it holds.
     Cut { head: u64 },
     /// The history stands and no erase ended the feed, but no page can tell this reader of a change at or below its cursor. It
     /// reads anew at `from` or later, in place of all that it holds.
@@ -63,12 +61,6 @@ pub open spec fn next_after(after: u64, inside: bool, at: u64) -> int {
 /// The cursor lies below the readable floor: what follows it is not all there.
 pub open spec fn lies_below(after: u64, inside: bool, readable: u64) -> bool {
     after < readable || (inside && after == readable)
-}
-
-/// The reader can hold nothing that the erase at `at` took. It follows from before the first commit, or it held nothing when
-/// its feed opened at the head `opened`, which had the erase.
-pub open spec fn cannot_hold(after: u64, inside: bool, opened: Option<u64>, at: u64) -> bool {
-    (after == 0 && !inside) || (opened matches Some(head) && at <= head)
 }
 
 impl FeedEnd {
@@ -124,16 +116,5 @@ pub fn feed_end(whole: bool, after: u64, inside: bool, head: u64, why: WhyEnded)
                 FeedEnd::Reread { from: floor_after(after, inside, head) }
             }
         }
-    }
-}
-
-/// Whether a reader at the cursor cannot hold what the erase at `at` took. `opened` is the head at which its feed opened, if it
-/// then held nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == cannot_hold(after, inside, opened, at)))]
-pub fn holds_nothing_of(after: u64, inside: bool, opened: Option<u64>, at: u64) -> bool {
-    if after == 0 && !inside { return true; }
-    match opened {
-        Some(head) => at <= head,
-        None => false,
     }
 }

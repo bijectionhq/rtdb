@@ -437,7 +437,7 @@ pub fn bound_message(limit: Option<Instant>) -> ValidTimeBound {
 pub fn feed(wire: &ChangesOpen) -> FeedForm {
     let ChangesOpen {
         database_id: _, after, limit_groups: _, require_seal_evidence: _, database: _, event_pages: _, cursor_pin_id,
-        cursor_account: _, owner_scope: _, pin_id, holds_nothing: _, until,
+        cursor_account: _, owner_scope: _, pin_id, until,
     } = wire;
     FeedForm {
         after: *after,
@@ -462,7 +462,7 @@ pub fn feed(wire: &ChangesOpen) -> FeedForm {
 pub fn sealed_changes(open: &ChangesOpen, range: &SealedRange) -> SealedForm {
     let ChangesOpen {
         database_id: _, after, limit_groups: _, require_seal_evidence: _, database: _, event_pages: _, cursor_pin_id: _,
-        cursor_account: _, owner_scope: _, pin_id, holds_nothing: _, until: _,
+        cursor_account: _, owner_scope: _, pin_id, until: _,
     } = open;
     let SealedRange { until, interests: _, writer_epoch, expected_registry_digest: _ } = range;
     SealedForm {

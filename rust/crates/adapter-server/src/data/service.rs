@@ -1588,7 +1588,7 @@ impl DataService {
         if let Some(proto::changes_open::Until::Sealed(range)) = &open.until {
             return Ok(Response::new(self.sealed_feed(admitted, open.clone(), range.clone(), deadline)?));
         }
-        crate::protocol::change_feed::require_feed_visibility(&admitted.principal().reader_scope(&open.database))
+        crate::protocol::change_feed::require_every_row(&admitted.principal().reader_scope(&open.database))
             .map_err(|reason| owner_feed_refusal(reason, "Changes requires unrestricted row visibility"))?;
         if pin_needs_write(open.owner_scope.is_some(), open.cursor_pin_id) {
             self.admit_needs(&admitted, &open.database, needs(WriterVerb::PinFeed))?;

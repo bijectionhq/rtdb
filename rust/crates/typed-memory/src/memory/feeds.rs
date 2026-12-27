@@ -30,7 +30,6 @@ pub struct Window<'a> {
     pub sources: Vec<Source<'a>>,
     pub scope: &'a ScopeFilter,
     pub now: Timestamp,
-    pub holds_nothing: bool,
     /// Also includes the work of opening the catalog and registrations.
     pub work: Work,
 }
@@ -128,10 +127,9 @@ impl MemoryDatabase {
         &self, window: Window<'_>,
         mut project: impl FnMut(usize, TimedCut, ReceiptedChange) -> Result<Option<T>, E>,
     ) -> Result<FeedSpan<Delivery<T>>, ReadError<E>> {
-        let Window { after, through, limits, sources, scope, now, holds_nothing, mut work } = window;
+        let Window { after, through, limits, sources, scope, now, mut work } = window;
         if self.birth.excludes(after.0) || self.birth.excludes(through.0)
             || !feed_step::open_window(after.0, through.0, self.head, sources.len())
-            || (holds_nothing && sources.iter().any(|source| matches!(source, Source::Witness(_))))
         {
             return Err(ReadError::Admission(InvalidPage::Window));
         }
@@ -156,7 +154,7 @@ impl MemoryDatabase {
                 // A witness with no captured destinations still depends on
                 // the whole interval. A restore can also retire the token.
                 // Establish continuity before treating that as a lapse.
-                match self.admit_feed_span(super::FeedOpening::Live { empty_at: None }, start, Some(upper), super::CHANGE_WINDOW,
+                match self.admit_feed_span(super::FeedOpening::Live, start, Some(upper), super::CHANGE_WINDOW,
                     witness.0.rows(), scope).map_err(ReadError::Source)?
                 {
                     FeedSpan::Expired(feed) => return Ok(FeedSpan::Expired(feed)),
@@ -196,9 +194,7 @@ impl MemoryDatabase {
                 let answer = match source {
                     Source::Witness(witness) => self.change_page(cursor, Some(upper), limits,
                         witness.0.rows(), witness.0.evidence.selection().valid, scope),
-                    Source::Rows(selection) => self.ordinary_changes(
-                        holds_nothing.then_some(self.head), cursor, Some(upper), limits, selection, scope,
-                    ),
+                    Source::Rows(selection) => self.changes(cursor, Some(upper), limits, selection, scope),
                 }.map_err(ReadError::Source)?;
                 self.admit_change_page(self.id, cursor, upper, limits, &answer).map_err(ReadError::Admission)?;
                 match answer {

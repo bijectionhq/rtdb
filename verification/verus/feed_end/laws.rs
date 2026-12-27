@@ -1,8 +1,8 @@
 // Why a feed ends, and that no reader of every row stays at an end for ever.
 use crate::delivery::is_within;
 use crate::erase_marks::EraseMarks;
-use crate::erase_notice::{EraseNotice, ErasedRow, erase_notice};
-use crate::feed_end::{FeedEnd, WhyEnded, feed_end, cannot_hold, holds_nothing_of, lies_below};
+use crate::erase_notice::{ErasedRow, erase_notice};
+use crate::feed_end::{FeedEnd, WhyEnded, feed_end, lies_below};
 use crate::past_restore::{IntervalErase, IntervalErases, PastRestore, goes_untold};
 use vstd::prelude::*;
 
@@ -25,38 +25,7 @@ pub fn a_reader_of_labels_cannot_tell_the_causes(after: u64, inside: bool, head:
     assert(first == second);
 }
 
-/// A reader whose feed an erase ended opens again at a whole commit, `again`, and holds nothing. No erase up to the head that the
-/// end named ends the new feed, whatever the row and whether or not the feed can name it.
-pub fn who_opens_again_empty_passes_every_erase_up_to_the_cut(
-    after: u64, inside: bool, head: u64, again: u64, at: u64, reads: bool, may_read: bool, named: bool,
-)
-    requires at <= head,
-{
-    let cut = feed_end(true, after, inside, head, WhyEnded::Erased);
-    let starts_empty = holds_nothing_of(again, false, Some(cut.at()), at);
-    let notice = erase_notice(ErasedRow { reads, may_read, starts_empty, named });
-    assert(!(notice is End));
-}
-
-/// So where an erase ends the new feed as well, it came after the first end, and the second end names a later head. On a head
-/// that stands a feed is cut at most once.
-pub fn a_further_cut_lies_above_the_first(
-    after: u64, inside: bool, head: u64, again: u64, later: u64, at: u64, reads: bool, may_read: bool, named: bool,
-)
-    requires at <= later,
-{
-    let first = feed_end(true, after, inside, head, WhyEnded::Erased);
-    let starts_empty = holds_nothing_of(again, false, Some(first.at()), at);
-    let notice = erase_notice(ErasedRow { reads, may_read, starts_empty, named });
-    if let EraseNotice::End = notice {
-        let second = feed_end(true, again, false, later, WhyEnded::Erased);
-        assert(second.position() > first.position());
-    }
-}
-
-/// The one erase that an empty opening does not pass is an edit of a series that lost its name: an earlier page of the same feed
-/// can have given the sample that it replaced. It ends the feed of a reader of labels alone, who is never told of a cut. A
-/// reader of every row is shown the edit.
+/// An edit of a series that lost its name is shown to a reader of every row, and does not end his feed.
 pub fn an_edit_without_a_name_cuts_no_reader_of_every_row(starts_empty: bool) {
     let notice = erase_notice(ErasedRow { reads: true, may_read: false, starts_empty, named: true });
     assert(notice is Show);
@@ -74,16 +43,16 @@ pub fn each_end_lies_after_the_cursor(whole: bool, after: u64, inside: bool, hea
 /// **A page that gives its edits and does not end tells a reader of rows that no erase lies in its window.** `erase` is any erase
 /// in the window that took a sample he may hold, also where a later one is marked above the page.
 pub fn a_page_over_an_erase_that_its_reader_may_hold_ends(
-    marks: &EraseMarks, after: u64, inside: bool, through: u64, opened: Option<u64>, erase: u64, reads: bool, may_read: bool,
+    marks: &EraseMarks, after: u64, inside: bool, through: u64, erase: u64, reads: bool, may_read: bool,
 )
     requires
         marks.sound(), marks.covers(erase as int), is_within(erase, after, through, inside),
-        !cannot_hold(after, inside, opened, erase), reads || may_read,
+        after > 0 || inside, reads || may_read,
 {
     let found = marks.newest_within(after, inside, through);
     assert(found matches Some(at) && erase <= at);
     if let Some(at) = found {
-        let starts_empty = holds_nothing_of(after, inside, opened, at);
+        let starts_empty = after == 0 && !inside;
         let notice = erase_notice(ErasedRow { reads, may_read, starts_empty, named: false });
         assert(notice is End);
     }

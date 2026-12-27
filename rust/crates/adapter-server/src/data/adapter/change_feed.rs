@@ -7,7 +7,7 @@ use rtdb_adapter_api::evidence::edep;
 use super::*;
 use crate::cell::heads::route::FloorsSealer;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
-use crate::protocol::{interests::{Recheck, WatchedWitness}, lapse_step::micros_until_lapse, change_feed::{changes_read_refusal, require_feed_visibility}};
+use crate::protocol::{interests::{Recheck, WatchedWitness}, lapse_step::micros_until_lapse, change_feed::{changes_read_refusal, require_every_row}};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::Lane},
     read::ReadReport,
@@ -371,7 +371,7 @@ impl ChangeFeedPort for FeedPort {
     async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<ReadCall>> {
         let opened = &self.opened;
         let principal = self.interest_principal(&authority.capability_chain).await?;
-        require_feed_visibility(&principal.reader_scope(opened.database.name()))?;
+        require_every_row(&principal.reader_scope(opened.database.name()))?;
         let call = Call::unbound(
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
         ).bind_read(opened.database.clone()).map_err(|error| refusal_of(&error))?;
@@ -503,11 +503,6 @@ impl ChangeFeedPort for FeedPort {
     }
 
     async fn floor_raised(&self, observed: u64) -> Outcome<u64> { self.opened.wait_for_floor(observed).await }
-
-    async fn applied_head(&self) -> Outcome<u64> {
-        self.opened.attachment().admitted_feed_head().await
-            .map(|head| rtdb_database::feeds::applied_position(&head)).map_err(|error| refusal_of(&error))
-    }
 
     async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>> {
         let Some((heads, database_id)) = &self.floors else { return Ok(None) };

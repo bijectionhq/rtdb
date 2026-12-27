@@ -517,7 +517,7 @@ impl MemoryDatabase {
     }
 
     fn sealed_restore_response(&self, after: u64, restore: rtdb_history::basis::RestoreLink, scope: &ScopeFilter) -> IndexedSealedChanges {
-        let Some(past) = self.past_restore(after, (restore.cap.0, restore.marker.0), after == 0, None, None, scope) else {
+        let Some(past) = self.past_restore(after, (restore.cap.0, restore.marker.0), after == 0, None, scope) else {
             return IndexedSealedChanges::Expired(self.expired_feed(ChangeCursor::Commit(Version(after)), scope, WhyEnded::Erased));
         };
         let cap_time = if past.cap() == restore.cap.0 { restore.cap_time } else { self.history.get(&past.cap()).and_then(|entry| entry.state.time) };

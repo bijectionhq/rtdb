@@ -144,7 +144,6 @@ impl Adapter {
             owner_scope: None,
             until: Some(wire::changes_open::Until::of(None)),
             pin_id: None,
-            holds_nothing: false,
         }
     }
 

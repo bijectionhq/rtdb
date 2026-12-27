@@ -22,14 +22,6 @@ pub(crate) fn an_open_feed_has_one_pin(ask: FeedAsk) {
     assert(fault is None ==> !(ask.pinned && ask.enrolls));
 }
 
-/// A reader that holds nothing starts at a whole commit, so no part of one is left out unseen.
-pub(crate) fn who_holds_nothing_starts_whole(ask: FeedAsk)
-    requires ask.holds_nothing, ask.within,
-{
-    let fault = feed_fault(ask);
-    assert(fault is Some);
-}
-
 /// An archive of one owner is read by no writer epoch, since it spans the epochs.
 pub(crate) fn an_owner_archive_names_no_epoch(ask: ArchiveAsk)
     requires ask.of_owner, ask.at_epoch,

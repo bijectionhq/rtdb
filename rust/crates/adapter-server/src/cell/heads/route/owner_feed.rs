@@ -92,7 +92,7 @@ impl OwnerAuthority {
             // A Read is never birth-gated, so the binding's extensions do not enter this owner feed's admission.
             Some(capability) => self.reader_permit(capability, owner_pool, now)?.into_reader_scope(),
         };
-        crate::protocol::change_feed::require_feed_visibility(&scope)?;
+        crate::protocol::change_feed::require_every_row(&scope)?;
         Ok(scope)
     }
 
@@ -100,11 +100,11 @@ impl OwnerAuthority {
     fn release_reader(&self, renewed: Renewed<'_>, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<AnswerRelease> {
         let Some(capability) = renewed.capability() else {
             let read = renewed.principal().configured_read(self.name()?).map_err(|error| refusal(&error))?;
-            crate::protocol::change_feed::require_feed_visibility(read.reader_scope())?;
+            crate::protocol::change_feed::require_every_row(read.reader_scope())?;
             return Ok(read.into_answer_release());
         };
         let permit = self.reader_permit(capability, owner_pool, now)?;
-        crate::protocol::change_feed::require_feed_visibility(permit.reader_scope())?;
+        crate::protocol::change_feed::require_every_row(permit.reader_scope())?;
         permit.into_answer_release(capability, sampled, now).map_err(|error| refusal(&error))
     }
 
@@ -259,7 +259,7 @@ impl OwnerFeedPort {
         ).await.map_err(archive_refusal)?;
         let page = render_owner_page(&snapshot.archive, certificate, request.database, &port.scope, TypedChangesRead {
             interests: &interests, after: request.after, through: request.through, limit_groups: request.limit_groups,
-            after_event: None, event_pages: None, holds_nothing_at: None,
+            after_event: None, event_pages: None,
         }, Some((&snapshot.seat, &snapshot.head))).await?;
         let release = port.release_interest(&opener).await?;
         let page = snapshot.archive.clear_family(&decoded.work, SealedChangeResponse::Rows(page)).await.map_err(|error| refusal(&error))?;
@@ -353,7 +353,7 @@ impl OwnerFeedPort {
         };
         render_owner_page(&snapshot.archive, certificate, self.authority.database(), &self.scope, TypedChangesRead {
             interests: read.interests, after: read.after, through: read.open.through, limit_groups: read.open.limit_groups,
-            after_event: read.after_event, event_pages: read.open.event_limits, holds_nothing_at: None,
+            after_event: read.after_event, event_pages: read.open.event_limits,
         }, Some((&snapshot.seat, &snapshot.head))).await
             .map(OwnerPage::Read)
     }
@@ -476,8 +476,6 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn floor_raised(&self, _: u64) -> Reply<u64> { pending().await }
-
-    async fn applied_head(&self) -> Reply<u64> { Err(invalid_owner_feed()) }
 
     async fn floors(&self) -> Reply<Option<proto::RestorableFloors>> { Ok(None) }
 
@@ -663,7 +661,7 @@ mod tests {
         use proto::interest::Target;
         use crate::protocol::interests::{admission_step::{FeedForm, registers}, interest_kind};
 
-        let form = FeedForm { of_owner: true, holds_nothing: false, positioned: true };
+        let form = FeedForm { of_owner: true, positioned: true };
         let auth = authenticator().await;
         let owner_roots = roots(pool("owner"), &PoolSigner::new(1, &[6; 32]));
         let origin = RequestOrigin {

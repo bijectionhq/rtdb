@@ -25,13 +25,6 @@ fn nesting_stops_at_the_first_excess_level(depth: usize) {
     }
 }
 
-fn a_restricted_reader_cannot_open_a_raw_feed() {
-    let public = change_feed_step::raw_feed(change_feed_step::Audience::PublicOnly);
-    let scoped = change_feed_step::raw_feed(change_feed_step::Audience::Scoped);
-    let whole = change_feed_step::raw_feed(change_feed_step::Audience::Unrestricted);
-    assert(!public && !scoped && whole);
-}
-
 fn observations_never_bypass_release(event: change_feed_step::Event) {
     let release = change_feed_step::requires_release(event);
     assert(!release ==> !(event is Page || event is WitnessInvalidated || event is Restored
