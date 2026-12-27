@@ -90,9 +90,8 @@ proof fn a_successor_binds_the_original_digest(db: u128, cut: u64, digest: u128)
 {
 }
 
-proof fn a_bad_envelope_is_distinct_from_absence(error: u64)
-    ensures terminal_register_step::opened::<u64, u64>(Some(Err(error)))
-        != terminal_register_step::opened::<u64, u64>(None),
+proof fn inconsistent_retention_is_distinct_from_absence(record: u64, error: u64)
+    ensures terminal_register_step::checked::<u64, u64>(record, Err(error)) != Ok(None),
 {
 }
 

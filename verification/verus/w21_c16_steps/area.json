@@ -38,10 +38,6 @@
     "proof::laws::retirement_is_independent_of_writers": "verification/verus/w21_c16_steps/laws.rs",
     "proof::operator_step::chain_only": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::refusal": "rust/crates/adapter-services/src/admin/operator_step.rs",
-    "proof::terminal_register_step::separator_at": "rust/crates/log/src/terminal_register_step.rs",
-    "proof::terminal_register_step::single_component": "rust/crates/log/src/terminal_register_step.rs",
-    "proof::terminal_register_step::key_root": "rust/crates/log/src/terminal_register_step.rs",
-    "proof::terminal_register_step::decoded": "rust/crates/log/src/terminal_register_step.rs",
     "proof::terminal_register_step::successor_terms": "rust/crates/log/src/terminal_register_step.rs",
     "proof::terminal_register_step::memo_parts": "rust/crates/log/src/terminal_register_step.rs",
     "proof::terminal_register_step::checked_record": "rust/crates/log/src/terminal_register_step.rs",
@@ -79,7 +75,7 @@
     "proof::laws::a_node_can_also_name_a_database": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::recording_keeps_the_reply_revision": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::a_successor_binds_the_original_digest": "verification/verus/w21_c16_steps/laws.rs",
-    "proof::laws::a_bad_envelope_is_distinct_from_absence": "verification/verus/w21_c16_steps/laws.rs",
+    "proof::laws::inconsistent_retention_is_distinct_from_absence": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::interning_twice_keeps_the_first_number": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::only_the_named_member_is_excluded": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::a_variable_list_never_pads_a_missing_row": "verification/verus/w21_c16_steps/laws.rs",
@@ -414,74 +410,6 @@
         {
           "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
           "function": "refusal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_terminal_register_separator_at": {
-      "defect": "Treats a hyphen as a path separator.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "    raw[i] == b'/'\n",
-          "replace": "    raw[i] == b'-'\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "separator_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_terminal_register_single_component": {
-      "defect": "Accepts a path crossing a component boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "        if separator_at(raw, i) { return false; }\n",
-          "replace": "        if separator_at(raw, i) { return true; }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "single_component",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_terminal_register_key_root": {
-      "defect": "Exchanges the seal and decision namespaces.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "    if seal { seals } else { decisions }\n",
-          "replace": "    if seal { decisions } else { seals }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "key_root",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_terminal_register_decoded": {
-      "defect": "Mistakes a damaged envelope for an absent register.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "find": "        Some(Err(error)) => Err(error),\n",
-          "replace": "        Some(Err(_)) => Ok(None),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/terminal_register_step.rs",
-          "function": "decoded",
           "category": "postcondition not satisfied"
         }
       ]

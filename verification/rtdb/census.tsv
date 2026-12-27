@@ -3212,7 +3212,7 @@ rust/crates/log/src/staged.rs	rust/crates/log	kernel+test	7	5	0	1	0	0	0	0	1	0	5	
 rust/crates/log/src/terminal.rs	rust/crates/log	kernel+test	5	0	0	2	0	0	0	0	3	0	0	0	-
 rust/crates/log/src/terminal_memo.rs	rust/crates/log	kernel	4	0	0	2	0	0	0	2	0	0	0	0	-
 rust/crates/log/src/terminal_register.rs	rust/crates/log	kernel+test	38	0	0	7	0	0	0	19	9	3	0	0	-
-rust/crates/log/src/terminal_register_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c16_steps
+rust/crates/log/src/terminal_register_step.rs	rust/crates/log	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w21_c16_steps
 rust/crates/log/src/time.rs	rust/crates/log	kernel+test	79	0	0	15	0	1	1	36	24	2	0	0	-
 rust/crates/log/src/time/deadline.rs	rust/crates/log	kernel	5	5	0	0	0	0	0	0	0	0	5	0	segment_collection
 rust/crates/log/src/time/time_step.rs	rust/crates/log	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c02_steps

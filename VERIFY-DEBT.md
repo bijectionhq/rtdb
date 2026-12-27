@@ -993,6 +993,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **fix(adapter-feeds): keep local write mask admission inside the read owner (unverified)**
   Owes local write-cut, inherited erasure, owner admission and read-capture regression tests and the affected static and proof gates.
+
+- **tidy(log): retire raw terminal key and envelope decisions (unverified)**
+  Owes terminal retention and bad-envelope regressions, in-place controls and the W21 C16 proof area and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 
