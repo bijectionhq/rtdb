@@ -331,7 +331,7 @@ impl Mover {
     }
 
     pub(crate) async fn scope_job_at_home(
-        &self, db: Db, due: &rtdb_cell_due::due::ScopeJobDue,
+        &self, db: Db, due: &rtdb_attachment::due::ScopeJobDue,
     ) -> Result<crate::peer::HoldCloseOutcome> {
         use crate::peer::HoldCloseOutcome;
         let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
@@ -373,7 +373,7 @@ impl Mover {
 
     /// The Home writer runs the exact job claimed by the sending due runner.
     pub(crate) async fn scope_job_here(
-        &self, db: Db, due: &rtdb_cell_due::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
+        &self, db: Db, due: &rtdb_attachment::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
     ) -> Result<crate::peer::HoldCloseOutcome> {
         let seats = self.residency.seats();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());

@@ -232,7 +232,7 @@ fn may_pass(refused: &Anomaly) -> bool { lasting::passes(&refused.kind, moved(re
 
 /// What an operator does about a refusal of the writer. `waiting` stands for one that may pass by itself.
 fn advice(refused: &Anomaly, waiting: &'static str) -> &'static str {
-    match step::advised(may_pass(refused), refused.code == rtdb_log::errors::REPLICATION_DIFFERS) {
+    match step::advised(may_pass(refused), refused.code == rtdb_frame_evidence::errors::REPLICATION_DIFFERS) {
         Advice::Wait => waiting,
         Advice::OtherPolicy => "Another replication policy than the one of this node wrote the log of this database. Nothing is damaged. Open the \
             database on a deployment with the policy that wrote it: a restart of this one changes nothing",

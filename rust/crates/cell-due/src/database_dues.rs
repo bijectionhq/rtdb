@@ -57,9 +57,9 @@ impl DatabaseDue {
     }
 
     /// The follow-up that an [`crate::due_queue::DueKind::AfterErase`] carries.
-    pub(crate) fn after_erase(&self) -> Result<crate::due::AfterErase> {
+    pub(crate) fn after_erase(&self) -> Result<rtdb_attachment::due::AfterErase> {
         let invalid = || Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("{} carries no follow-up", self.marker.key()));
-        crate::due::AfterErase::decode_invitation(self.body.name().ok_or_else(invalid)?).ok().flatten().ok_or_else(invalid)
+        rtdb_attachment::due::AfterErase::decode_invitation(self.body.name().ok_or_else(invalid)?).ok().flatten().ok_or_else(invalid)
     }
 
     /// An earlier time replaces the one that stands.
@@ -164,7 +164,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::due::DueReporter;
+    use rtdb_dues::DueReporter;
     use crate::due_runner::CellDueReporter;
 
     /// Control 9 of `RTDB.Erase.MovedCopies`: the ancestor is in another pool, and only that pool runs its erase.

@@ -947,8 +947,8 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let [founder, first, second, fork] = [1, 2, 3, 4].map(Uuid::from_u128);
-        let lost = birth_records::ReplacedRegion::new("east-cell", Uuid::from_u128(9), "east", rtdb_value::timestamp::Timestamp(10), rtdb_value::timestamp::Timestamp(10)).unwrap();
-        let regions = birth_records::ReplacedRegions::default().followed_by(lost).unwrap();
+        let lost = rtdb_recovery_proof::replaced::ReplacedRegion::new("east-cell", Uuid::from_u128(9), "east", rtdb_value::timestamp::Timestamp(10), rtdb_value::timestamp::Timestamp(10)).unwrap();
+        let regions = rtdb_recovery_proof::replaced::ReplacedRegions::default().followed_by(lost).unwrap();
         for import in [first, second] { birth_records::inherit_birth(&store, import, founder, &regions).await.unwrap(); }
         lineage::open_birth_edge(&store, second, fork, 0, Uuid::from_u128(9), i64::MAX, None).await.unwrap();
         lineage::record_child(&store, second, fork, lineage::Birth::fork(7, None, None), None, lineage::BornOn::default()).await.unwrap();

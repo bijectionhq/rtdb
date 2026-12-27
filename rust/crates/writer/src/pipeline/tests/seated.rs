@@ -414,7 +414,7 @@ async fn a_suspended_writer_keeps_a_rolled_segment_that_holds_more_than_erasure(
 
 #[tokio::test]
 async fn a_kept_segment_of_a_suspended_writer_raises_an_incident_once_an_open_erase_is_near_its_deadline() {
-    use rtdb_erasure::incidents::SUSPENDED_SEGMENT_UNREAD_TOTAL;
+    use rtdb_reclaim::physical::SUSPENDED_SEGMENT_UNREAD_TOTAL;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -8740,7 +8740,7 @@ async fn the_archive_keeps_the_pack_of_an_undropped_segment_and_reports_it() {
         units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard,
     );
     let day = rtdb_domain::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
-    let undropped = || cell.incidents.count(rtdb_erasure::incidents::SEGMENT_UNDROPPED_TOTAL);
+    let undropped = || cell.incidents.count(rtdb_reclaim::physical::SEGMENT_UNDROPPED_TOTAL);
     let mut base = base;
     for (pass, dropped) in [(1u8, false), (2, false), (3, true)] {
         let mut woken = wake_with_statement(&cell, &log, base, dropped).await;

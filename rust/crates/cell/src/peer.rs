@@ -160,7 +160,7 @@ pub enum Request {
     /// The designated recovery node asks the routed pool to briefly seat and re-park this exact Sealed head.
     RefreshParkRecovery { db: Db, expected_version: u64 },
     Maintain { db: Db, work: rtdb_cell_due::due_runner::MaintenanceWork },
-    RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },
+    RunScopeJob { db: Db, due: rtdb_attachment::due::ScopeJobDue },
     /// A pool node asks which database its caller's retry key is bound to.
     ReadReceiptBirth { caller: KeyCaller, key: BoundedIdentity },
     /// A pool node binds its caller's retry key to a database of its pool.
@@ -758,7 +758,7 @@ pub fn unreachable(addr: &str) -> Anomaly {
 mod tests {
     #[test]
     fn hold_close_scope_job_keeps_its_member_payload() {
-        use rtdb_cell_due::due::{HoldFenceClose, ScopeJobDue};
+        use rtdb_attachment::due::{HoldFenceClose, ScopeJobDue};
 
         let db = Db(uuid::Uuid::from_u128(3));
         let due = ScopeJobDue::HoldFenceClose(HoldFenceClose(db.0));

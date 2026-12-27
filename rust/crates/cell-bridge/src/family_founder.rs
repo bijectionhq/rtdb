@@ -100,8 +100,8 @@ mod tests {
             let cell = Cell::new("c1");
             let pool = Pool::new("partner");
             let domain = rtdb_unit_store::memory::units();
-            let region = birth_records::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", rtdb_value::timestamp::Timestamp(17), rtdb_value::timestamp::Timestamp(17)).unwrap();
-            let region = birth_records::ReplacedRegions::default().followed_by(region).unwrap();
+            let region = rtdb_recovery_proof::replaced::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", rtdb_value::timestamp::Timestamp(17), rtdb_value::timestamp::Timestamp(17)).unwrap();
+            let region = rtdb_recovery_proof::replaced::ReplacedRegions::default().followed_by(region).unwrap();
             birth_records::inherit_birth(&domain, replacement.0, founder.0, &region).await.unwrap();
             let mut birth = rtdb_cell_records::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
             birth.succeeds = Some(Db(Uuid::from_u128(1)));

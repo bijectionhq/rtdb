@@ -5,10 +5,14 @@ use logkeeper_contract::{EndCause, Head, Lsn, ReadResult, Refusal, SealedCut, Ve
 use rtdb_domain::placement::DbRef;
 use rtdb_store::register::{Cell, Db};
 
-use crate::{
-    head_annex::HeadAnnex, lost_end::LostEnd, succession::{SplitChild, Succession, Successor}, terminal::SPLIT_MEMO,
-    terminal_memo::TerminalMemo, terminal_register::TerminalDropped, unborn::{RetireUnborn, UnbornFenceReceipt},
-};
+use crate::head_annex::HeadAnnex;
+use crate::lost_end::LostEnd;
+use crate::succession::{SplitChild, Succession, Successor};
+use crate::terminal::SPLIT_MEMO;
+use crate::terminal_memo::TerminalMemo;
+use crate::terminal_register::TerminalDropped;
+use crate::unborn::RetireUnborn;
+use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
 use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;

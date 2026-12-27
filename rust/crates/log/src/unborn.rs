@@ -6,8 +6,7 @@
 use logkeeper_contract::{Digest32, FeedKey, HeadRecord};
 use rtdb_domain::placement::DbRef;
 
-/// What stands in the head slot of a database that was retired unborn. Nothing replaces it.
-pub use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
+use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
 
 /// A decision that `child`, reserved under `reservation`, is never born.
 #[derive(Clone, Debug, PartialEq, Eq)]

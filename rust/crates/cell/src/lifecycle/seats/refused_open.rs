@@ -30,7 +30,7 @@ pub const METRICS: [(&str, Code); 13] = [
     (OPEN_REFUSED_TOTAL, rtdb_value::errors::FORMAT_UNSUPPORTED),
     (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED),
-    (OPEN_REFUSED_TOTAL, rtdb_log::errors::REPLICATION_DIFFERS), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
+    (OPEN_REFUSED_TOTAL, rtdb_frame_evidence::errors::REPLICATION_DIFFERS), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
     (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED),
 ];
 
@@ -46,7 +46,7 @@ const ONE_TROUBLE_WITHIN: Duration = Duration::from_secs(2 * 60 * 60);
 fn says(refused: &Anomaly) -> Says {
     let elsewhere = refused.code.is_one_of(&[rtdb_cell_records::errors::SEAT_REFUSED, rtdb_writer::errors::ROOT_DAMAGED]);
     // A node keeps its replication policy, so no later try on it reads what another one wrote.
-    let lasts = refused.code.is_one_of(&[rtdb_cell_records::errors::LOSS_UNCOVERED, rtdb_log::errors::REPLICATION_DIFFERS]);
+    let lasts = refused.code.is_one_of(&[rtdb_cell_records::errors::LOSS_UNCOVERED, rtdb_frame_evidence::errors::REPLICATION_DIFFERS]);
     // The step stood over a head, a writer or a segment that another step has replaced since.
     let moved = refused.code.is_one_of(&[
         rtdb_cell_records::errors::PARKED_SEAL_MOVED,
@@ -82,7 +82,7 @@ const ADVICE: [(Code, &str); 9] = [
         "Its head contradicts itself, and that says nothing of its records. Do not delete or replace the head, retire none of its keys, \
          keep the disks of its keepers, and contact the developers with this line. A Drop of it is refused for good, because its legal \
          holds are in the same head and can't be checked. Its data can be served again only by a new database under another id"),
-    (rtdb_log::errors::REPLICATION_DIFFERS, "Its records are whole. Only a node with the replication policy that wrote them opens it"),
+    (rtdb_frame_evidence::errors::REPLICATION_DIFFERS, "Its records are whole. Only a node with the replication policy that wrote them opens it"),
     (rtdb_value::errors::BEHIND_SCHEMA, "Its records are whole. A node of the build that wrote them, or a later one, opens it"),
     (rtdb_fold_persisted::errors::FOLD_ENCODER, "Its records are whole. Only a node of a build with the encoder that wrote them opens it"),
     (rtdb_writer::errors::SEGMENT_FORGOTTEN,
@@ -396,9 +396,9 @@ mod tests {
     #[test]
     fn a_head_of_another_replication_policy_is_told_at_once_and_its_records_are_whole() {
         let (opens, now) = start();
-        let other = refused(rtdb_log::errors::REPLICATION_DIFFERS);
+        let other = refused(rtdb_frame_evidence::errors::REPLICATION_DIFFERS);
         let told = opens.opening(DB, &other, now).expect("no later try on this node opens it");
-        assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, rtdb_log::errors::REPLICATION_DIFFERS.name));
+        assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, rtdb_frame_evidence::errors::REPLICATION_DIFFERS.name));
         assert!(told.detail.contains("Its records are whole"));
         assert!(opens.declaring(DB, &other, now.saturating_add(TOLD_AGAIN_AFTER)).is_some(), "a refused retirement of the id is told too");
     }

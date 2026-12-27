@@ -7,7 +7,8 @@ use rtdb_cell_membership::outcome::Outcome;
 use rtdb_attachment::tenant_access::TenantAccess;
 use rtdb_domain::names::CellName;
 use rtdb_domain::tenant::TenantMember;
-use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
+use rtdb_dues::{Disposition, DueReporter};
+use rtdb_attachment::due::{DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
     BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, RestoreFrontier, SealOp, SealOutcome,
     VerifiedDiscardBirth, WriterSeat,

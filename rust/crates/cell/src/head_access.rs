@@ -72,7 +72,6 @@ pub use rtdb_cell_due::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, Arm
 pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::census::{TableTotals, Totals};
 pub use rtdb_row_deadlines::NamedSlot;
-pub use rtdb_attachment::timer::{EventTimer, TimerId};
 
 fn standing_feed_input(standing: &Standing) -> head_access_step::StandingFeedInput {
     match standing {

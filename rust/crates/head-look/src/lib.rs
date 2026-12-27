@@ -19,7 +19,11 @@ pub mod told_end;
 use logkeeper::{Objects, RegisterError, locator::head_key};
 use logkeeper_contract::{Head, ReadResult, Refusal, Versioned};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{DbRef, PoolId, Scope}};
-use rtdb_log::{ended::{HeadEnd, head_end}, head_annex::HeadAnnex, log_address, sealed_frame::SealedBirth, unborn::UnbornFenceReceipt};
+use rtdb_log::ended::{HeadEnd, head_end};
+use rtdb_log::head_annex::HeadAnnex;
+use rtdb_log::log_address;
+use rtdb_log::sealed_frame::SealedBirth;
+use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 

@@ -14,7 +14,7 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use rtdb_blob::{Dated, key::ObjectKey};
 use rtdb_lineage::lineage::{BirthWalk, MAX_CLOSURE_MEMBERS, REACH_ENTRIES, reach_limit};
-pub use rtdb_reclaim::CatalogRoot;
+use rtdb_reclaim::CatalogRoot;
 use rtdb_reclaim::{
     Again, BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Reading, Readings, Relatives, StillChanging, Word,
 };

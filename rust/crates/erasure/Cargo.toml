@@ -12,6 +12,7 @@ verify = true
 [features]
 test-support = []
 verus = [
+    "rtdb-recovery-proof/verus",
     "logkeeper-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
@@ -35,6 +36,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-recovery-proof.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true

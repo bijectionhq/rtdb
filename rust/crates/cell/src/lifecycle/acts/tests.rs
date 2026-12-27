@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::*;
 use super::suspension::resume_unsettled;
-use rtdb_cell_due::due::DuePurpose;
+use rtdb_attachment::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
 use rtdb_cell_records::records::{ControlFamily, ForkDiscard, ForkDiscardFence, ForkDisposition, MoveAdmission, MoveReservation, NamedRecord, Relocation, RouteClaim, RouteGeneration};
 use rtdb_history::lineage::LineagePolicy;
@@ -1859,7 +1859,7 @@ async fn an_act_on_a_living_database_writes_no_due_once_the_head_has_ended() {
     let disposal = DueSet::from_iter([DuePurpose::Dispose { at_micros: 0 }]);
     let late = DueSet::from_iter([DuePurpose::PinExpiry { at_micros: 7 }]);
     let ended = ReportPosition::sealed(5, Lsn(10));
-    assert_eq!(DueSet::apply_report(Some((ended, &disposal)), ReportPosition::cover(5), late), rtdb_cell_due::due::ReportApplied::Ignored);
+    assert_eq!(DueSet::apply_report(Some((ended, &disposal)), ReportPosition::cover(5), late), rtdb_attachment::due::ReportApplied::Ignored);
 }
 
 fn quarantine_evidence(db: Db) -> QuarantineEvidenceRecord {

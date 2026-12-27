@@ -21,7 +21,8 @@
 use crate::storage::{DisposalStep, ErasureStorage};
 
 use rtdb_store::ObjectRead;
-use super::reach::{BirthEdges, CatalogRoot, ReaderReads};
+use super::reach::{BirthEdges, ReaderReads};
+use rtdb_reclaim::CatalogRoot;
 use rtdb_reclaim::{
     Abandoned, BirthReference, ClaimEvidence, ClaimantKind, Claims, CondemnedFamily, Coverage, DisposalVerdict, FamilyEvidence, FamilyKept,
     ImportWindow, KeepReason, MissingEvidence, OtherMember, ReachEvidence, ReachReaders, RemovalDecision, RootSet, Word, decide_abandoned, decide_object_removal_from_reach,

@@ -2558,7 +2558,7 @@ fn error_row_integrity(error: Refusal) -> SegmentLogError {
             code: crate::errors::HEAD_DAMAGED.name.to_owned(), detail: error.to_string(),
         },
         Refusal::OtherReplication { .. } => SegmentLogError::JudgeRefused {
-            code: crate::errors::REPLICATION_DIFFERS.name.to_owned(), detail: error.to_string(),
+            code: rtdb_frame_evidence::errors::REPLICATION_DIFFERS.name.to_owned(), detail: error.to_string(),
         },
         Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
         _ => SegmentLogError::Unavailable,

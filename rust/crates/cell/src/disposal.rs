@@ -10,7 +10,8 @@ use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use {logkeeper_effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
 use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropBasis, DropRecord, EndedAt, DropCoverage, DropStatement};
 use rtdb_cell_records::registers_step::{HeadProof, RegistersNext, registers_next};
-use rtdb_erasure::{DisposalStep, DropOrder, EndedBranch, StatementDigest, OrderedHolds, RuledDrop};
+use rtdb_erasure::{DisposalStep, DropOrder, RuledDrop};
+use rtdb_reclaim::{EndedBranch, StatementDigest, OrderedHolds};
 
 use crate::{databases::WriterDatabases, head_evidence::feed_end};
 use rtdb_cell_due::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore};

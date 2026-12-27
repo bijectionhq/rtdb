@@ -3694,8 +3694,8 @@ pub(crate) mod tests {
     /// A regional replacement's imported birth root at the certified cut version 9, time 17.
     /// The import records the region before it stores the root.
     async fn inherit(store: &UnitStore, replacement: Uuid) {
-        let lost = rtdb_lineage::birth_records::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17), Timestamp(17)).unwrap();
-        let region = rtdb_lineage::birth_records::ReplacedRegions::default().followed_by(lost).unwrap();
+        let lost = rtdb_recovery_proof::replaced::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17), Timestamp(17)).unwrap();
+        let region = rtdb_recovery_proof::replaced::ReplacedRegions::default().followed_by(lost).unwrap();
         rtdb_lineage::birth_records::inherit_birth(store, replacement, FOUNDER, &region).await.unwrap();
     }
 

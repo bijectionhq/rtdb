@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use asked_dues_step::{Debt, Follow, Ledger, Work};
 use crate::database_dues::DatabaseDue;
-use crate::due::{AfterErase, AfterErasePurpose, HoldFenceClose, ScopeJobDue};
+use rtdb_attachment::due::{AfterErase, AfterErasePurpose, HoldFenceClose, ScopeJobDue};
 use crate::due_queue::{DueKind, DueMarker};
 
 /// The most work one request names. A caller with more sends more than one.

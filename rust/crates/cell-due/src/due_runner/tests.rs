@@ -182,7 +182,7 @@ async fn a_due_of_a_database_whose_head_cannot_be_read_backs_off_and_is_counted(
 
 #[tokio::test]
 async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer() {
-    use crate::due::AfterErase;
+    use rtdb_attachment::due::AfterErase;
 
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());
@@ -212,7 +212,7 @@ async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer()
 
 #[tokio::test]
 async fn frame_destruction_is_one_due_per_member_at_the_issuer() {
-    use crate::due::AfterErase;
+    use rtdb_attachment::due::AfterErase;
     use rtdb_value::timestamp::Timestamp;
 
     let exec = Arc::new(MockExecutor::default());
@@ -237,7 +237,7 @@ async fn frame_destruction_is_one_due_per_member_at_the_issuer() {
 
 #[tokio::test]
 async fn a_condemned_rewrite_is_due_at_the_readers_current_pool() {
-    use crate::due::AfterErase;
+    use rtdb_attachment::due::AfterErase;
     use rtdb_value::timestamp::Timestamp;
 
     let exec = Arc::new(MockExecutor::default());
@@ -268,7 +268,8 @@ async fn a_condemned_rewrite_is_due_at_the_readers_current_pool() {
 
 #[tokio::test]
 async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
-    use crate::due::{AfterErase, DueTarget};
+    use rtdb_attachment::due::AfterErase;
+    use rtdb_attachment::timer::DueTarget;
     use crate::due_queue::Invitation;
 
     let pool = Pool::new("p");
@@ -704,7 +705,7 @@ async fn a_restores_due_stands_until_the_restore_is_settled() {
 
 #[tokio::test]
 async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_restart() {
-    use crate::due::AfterErase;
+    use rtdb_attachment::due::AfterErase;
     let (registers, first) = runner(Arc::new(MockExecutor::default()));
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(97));
@@ -741,7 +742,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     *exec.outcome.lock() = FireOutcome::Later { at: next };
     restarted.fire_work(&claim.work, false).await.unwrap();
     let mut dispatched = archive.clone();
-    dispatched.purpose = crate::due::AfterErasePurpose::ReviewArchive { turn: 2 };
+    dispatched.purpose = rtdb_attachment::due::AfterErasePurpose::ReviewArchive { turn: 2 };
     let purpose = DuePurpose::AfterErase(dispatched);
     assert_eq!(purpose.key(), DuePurpose::AfterErase(archive.clone()).key());
     assert!(purpose.is_pool_level());
@@ -754,7 +755,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
     assert_eq!(retained[0].marker.at, next);
     let payload = timers.current_marker_name(&retained[0]).await.unwrap().unwrap();
     assert_eq!(AfterErase::decode_invitation(&payload).unwrap().unwrap().purpose,
-        crate::due::AfterErasePurpose::ReviewArchive { turn: 2 });
+        rtdb_attachment::due::AfterErasePurpose::ReviewArchive { turn: 2 });
     *exec.outcome.lock() = FireOutcome::Done;
     restarted.fire_work(&claim.work, false).await.unwrap();
     assert_eq!(exec.fired.lock().len(), 1);
@@ -764,7 +765,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
 
 #[tokio::test]
 async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns() {
-    use crate::due::{AfterErase, AfterErasePurpose};
+    use rtdb_attachment::due::{AfterErase, AfterErasePurpose};
     let (registers, _) = runner(Arc::new(MockExecutor::default()));
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(97));
@@ -804,7 +805,7 @@ async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns(
 
 #[tokio::test(start_paused = true)]
 async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_turn() {
-    use crate::due::{AfterErase, AfterErasePurpose};
+    use rtdb_attachment::due::{AfterErase, AfterErasePurpose};
     use crate::due_queue::Invitation;
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());
@@ -2180,7 +2181,7 @@ async fn a_due_that_its_databases_pool_refuses_fails_and_is_told_whatever_its_ki
             config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
             executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
         });
-        let after = crate::due::AfterErase::router_retirement(db.0, 0x2a);
+        let after = rtdb_attachment::due::AfterErase::router_retirement(db.0, 0x2a);
         let (mut marker, body) = match kind {
             DueKind::AfterErase => (DueMarker::after_erase(here.clone(), db, &after), Some(serde_json::to_string(&after).unwrap())),
             _ => (DueMarker::of_db(here.clone(), 0, kind, db), None),

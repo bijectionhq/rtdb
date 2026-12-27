@@ -1384,8 +1384,8 @@ class ReclamationShellTests(ShellCase):
 
     def test_a_failed_erase_pages_when_in_margin_or_unreadable_without_changing_its_error(self):
         for original, replacements in (
-            ("            Err(error) => error,\n            done => return done,", ("            Err(error) if !error.is(&crate::errors::ERASURE_INCIDENT.kind) => error,\n            done => return done,",)),
-            ("if reason == Some(crate::errors::ERASURE_INCIDENT.name) { continue; }", ("if reason.is_some() { continue; }",)),
+            ("            Err(error) => error,\n            done => return done,", ("            Err(error) if !error.is(&rtdb_reclaim::physical::ERASURE_INCIDENT.kind) => error,\n            done => return done,",)),
+            ("if reason == Some(rtdb_reclaim::physical::ERASURE_INCIDENT.name) { continue; }", ("if reason.is_some() { continue; }",)),
             ("code: reason.unwrap_or(error.code.name).to_owned()", ("code: error.code.name.to_owned()",)),
             ("let owed = pass.into_iter().filter_map(|(at, state)| state.outstanding(at));",
              ("let owed = pass.into_iter().take(1);",)),

@@ -45,6 +45,7 @@ test-fixtures = [
     "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-net/test-support",
 ]
 verus = [
+    "rtdb-reclaim/verus",
     "rtdb-cell-bridge/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
@@ -96,6 +97,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-reclaim.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-cell-bridge.workspace = true
 rtdb-telemetry.workspace = true
@@ -238,7 +240,6 @@ rtdb-net = { workspace = true, features = ["test-support"] }
 rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
 rtdb-plan.workspace = true
-rtdb-reclaim.workspace = true
 rtdb-sql = { workspace = true, features = ["test-support"] }
 rtdb-store.workspace = true
 rtdb-text.workspace = true

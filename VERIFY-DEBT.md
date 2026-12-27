@@ -11408,3 +11408,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(net): own certificate cutoff and relay time judgments (unverified)**
   Owes certificate saturation and relay lease tests, identity, trust, delivery and protocol checks, Verus and Lean links, mutation controls and graph validation.
+
+- **refactor(contracts): import due, erasure, frame, recovery and row types directly (unverified)**
+  Owes cell due reporting and timer tests, erasure and writer incident checks, unborn log and replication refusal paths, recovery and session return tests, shell mutations and locked consumer checks.

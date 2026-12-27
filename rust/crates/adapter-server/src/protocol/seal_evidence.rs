@@ -280,7 +280,7 @@ pub fn verify_frame_with_replication(
         replication,
     );
     proof.verify(&WriterSeal { genesis, seal }, position).map_err(|error| {
-        if error.code == rtdb_log::errors::REPLICATION_DIFFERS { SealRefused::OtherReplication } else { SealRefused::BadSignature }
+        if error.code == rtdb_frame_evidence::errors::REPLICATION_DIFFERS { SealRefused::OtherReplication } else { SealRefused::BadSignature }
     })
 }
 

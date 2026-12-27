@@ -228,7 +228,7 @@ fn anomaly(status: Status) -> Anomaly {
         descendant_step::denied(code == Code::PermissionDenied, code == Code::Unauthenticated),
         code == Code::Unimplemented,
     ) {
-        Failure::Replication => Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, status.message()),
+        Failure::Replication => Anomaly::from_code(rtdb_frame_evidence::errors::REPLICATION_DIFFERS, status.message()),
         Failure::Protected => ProtectedRowUnreadable.into(),
         Failure::Unsupported => {
             let kind = Kind::Unsupported(UnsupportedKind::Unsupported);
@@ -284,8 +284,8 @@ mod tests {
 
     #[test]
     fn a_probe_refused_for_another_replication_policy_is_not_told_as_incomplete() {
-        let refused = super::super::member_error(Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, "Another policy"));
-        assert_eq!(anomaly(refused).code, rtdb_log::errors::REPLICATION_DIFFERS);
+        let refused = super::super::member_error(Anomaly::from_code(rtdb_frame_evidence::errors::REPLICATION_DIFFERS, "Another policy"));
+        assert_eq!(anomaly(refused).code, rtdb_frame_evidence::errors::REPLICATION_DIFFERS);
         assert_eq!(anomaly(incomplete()).code, rtdb_writer::errors::INCOMPLETE);
     }
 

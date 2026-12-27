@@ -172,8 +172,8 @@ impl DueMarker {
     }
 
     /// One marker per erase and target database, and per member for the frames an issuer waits on.
-    pub fn after_erase(pool: Pool, target: Db, after: &crate::due::AfterErase) -> Self {
-        use crate::due::AfterErasePurpose;
+    pub fn after_erase(pool: Pool, target: Db, after: &rtdb_attachment::due::AfterErase) -> Self {
+        use rtdb_attachment::due::AfterErasePurpose;
         let (at, id) = match &after.purpose {
             AfterErasePurpose::ReviewArchive { .. } => (0, format!("{target}.{:016x}-a", after.position)),
             AfterErasePurpose::RouterRetirement => (0, format!("{target}.{:016x}-r-u-0000000000000000", after.position)),
@@ -188,7 +188,7 @@ impl DueMarker {
     }
 
     /// Whether this marker names the decoded follow-up.
-    pub fn names_after_erase(&self, target: Db, after: &crate::due::AfterErase) -> bool {
+    pub fn names_after_erase(&self, target: Db, after: &rtdb_attachment::due::AfterErase) -> bool {
         due_step::armed_is_named_match(
             self.kind == DueKind::AfterErase && after.database == target.0,
             self.id == Self::after_erase(self.pool.clone(), target, after).id,
@@ -202,14 +202,14 @@ impl DueMarker {
     }
 
     /// One hold-close invitation per issuer.
-    pub fn scope_job(pool: Pool, at: Millis, scope: &crate::due::ScopeJobDue) -> Self {
-        let crate::due::ScopeJobDue::HoldFenceClose(crate::due::HoldFenceClose(issuer)) = *scope;
+    pub fn scope_job(pool: Pool, at: Millis, scope: &rtdb_attachment::due::ScopeJobDue) -> Self {
+        let rtdb_attachment::due::ScopeJobDue::HoldFenceClose(rtdb_attachment::due::HoldFenceClose(issuer)) = *scope;
         let id = format!("{}.h0000000000000000-s00000000-{}", Db(issuer), issuer.simple());
         Self { pool, at, kind: DueKind::ScopeJob, id }
     }
 
     /// Whether this marker and its decoded payload name the same issuer's hold close.
-    pub fn names_scope_job(&self, issuer: Db, scope: &crate::due::ScopeJobDue) -> bool {
+    pub fn names_scope_job(&self, issuer: Db, scope: &rtdb_attachment::due::ScopeJobDue) -> bool {
         let expected = Self::scope_job(self.pool.clone(), self.at, scope);
         self.kind == DueKind::ScopeJob && expected.db() == Some(issuer) && self.id == expected.id
     }
@@ -1101,11 +1101,11 @@ impl DueRegisters<'_> {
     }
 
     pub async fn holds_after_erase_claim(
-        &self, pool: Pool, issuer: Db, after: &crate::due::AfterErase, node: &NodeId, now: Millis,
+        &self, pool: Pool, issuer: Db, after: &rtdb_attachment::due::AfterErase, node: &NodeId, now: Millis,
     ) -> Result<bool> {
         let marker = DueMarker::after_erase(pool, issuer, after);
         let payload = self.claimed_job(&marker, node, now).await?.and_then(|body| body.name);
-        let claimed = payload.and_then(|payload| serde_json::from_str::<crate::due::AfterErase>(&payload).ok());
+        let claimed = payload.and_then(|payload| serde_json::from_str::<rtdb_attachment::due::AfterErase>(&payload).ok());
         Ok(claimed.as_ref() == Some(after))
     }
 
@@ -1703,12 +1703,12 @@ impl DueRegisters<'_> {
                 matches!(attempt, Attempt::Claim { .. }), work.marker.kind == DueKind::AfterErase, work.marker.id.ends_with("-a"),
             ) {
                 let invalid = || invalid_key(&work.key());
-                let mut after: crate::due::AfterErase = serde_json::from_str(body.name.as_deref().ok_or_else(invalid)?)
+                let mut after: rtdb_attachment::due::AfterErase = serde_json::from_str(body.name.as_deref().ok_or_else(invalid)?)
                     .map_err(|_| invalid())?;
                 if !work.marker.names_after_erase(work.marker.db().ok_or_else(invalid)?, &after) {
                     return Err(invalid());
                 }
-                let crate::due::AfterErasePurpose::ReviewArchive { turn } = &mut after.purpose else { return Err(invalid()) };
+                let rtdb_attachment::due::AfterErasePurpose::ReviewArchive { turn } = &mut after.purpose else { return Err(invalid()) };
                 *turn = turn.wrapping_add(1);
                 body.name = Some(serde_json::to_string(&after).map_err(|_| invalid())?);
             }
@@ -1986,7 +1986,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::due::{HoldFenceClose, ScopeJobDue};
+    use rtdb_attachment::due::{HoldFenceClose, ScopeJobDue};
     use crate::due_store::DueStore;
     use rtdb_cell_records::records::MoveGuard;
     use rtdb_blob::{
@@ -2633,7 +2633,7 @@ mod tests {
 
     #[tokio::test]
     async fn hold_close_rearms_the_existing_scope_marker_and_keeps_the_member_payload() {
-        use crate::due::DueReporter;
+        use rtdb_dues::DueReporter;
 
         let registers = DueStore::in_memory();
         let pool = Pool::new("p");
@@ -2663,7 +2663,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_after_erase_claim_binds_its_full_owner_payload() {
-        use crate::due::AfterErase;
+        use rtdb_attachment::due::AfterErase;
 
         let registers = DueStore::in_memory();
         let pool = Pool::new("p");

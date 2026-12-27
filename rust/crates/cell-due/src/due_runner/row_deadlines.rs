@@ -181,7 +181,7 @@ async fn arm_slots(
     let mut pending = Vec::new();
     index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |fired| {
         pending.push(RowDeadlineTimer {
-            target: crate::due::DueTarget::Unsharded, table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
+            target: rtdb_attachment::timer::DueTarget::Unsharded, table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         });
         Ok(true)
@@ -245,7 +245,7 @@ pub async fn retire_move(registers: &DueStore, cell: &Cell, guard: &SelectedMove
 pub struct OwedAtMove {
     pub roots: RowDeadlineRoots,
     /// The set of the newest root, as a report of the parked database has it.
-    pub set: crate::due::DueSet,
+    pub set: rtdb_attachment::due::DueSet,
     pub index_stages: Vec<rtdb_typed::model::IndexStageExpiry>,
 }
 
@@ -551,7 +551,7 @@ async fn forget_unpublished_fire(
     registers.fired_dues().forget_listed(&listed).await.map(drop)
 }
 
-pub fn require_home_target(target: crate::due::DueTarget) -> Result<()> {
+pub fn require_home_target(target: rtdb_attachment::timer::DueTarget) -> Result<()> {
     if !target.is_unsharded() {
         return Err(super::firing::extension_required());
     }

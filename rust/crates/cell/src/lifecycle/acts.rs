@@ -22,7 +22,8 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{AfterApply, Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
 
-use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
+use rtdb_dues::{Disposition, DueReporter};
+use rtdb_attachment::due::{DueSet, ReportPosition};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
     ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,

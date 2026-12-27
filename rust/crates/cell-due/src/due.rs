@@ -5,11 +5,9 @@
 //! (`DbHead::live_pins`): a parked database's expired pin needs only a `Collect` then, whose
 //! collector fetches its own witness, to let its history go. Nothing wakes the database for it.
 
-pub use rtdb_dues::{DeriveInput, Disposition, DueReporter, EndDisposition, RowDeadlineDue, derive};
-pub use rtdb_attachment::{
-    due::{AfterErasePurpose, AfterErase, AppDue, DueKey, DuePurpose, DueSet, HoldFenceClose, ReportApplied, ReportPosition, ReportStage, ScopeJobDue},
-    timer::DueTarget,
-};
+#[cfg(test)]
+use rtdb_dues::{DeriveInput, Disposition, EndDisposition, derive};
+use rtdb_attachment::due::{DuePurpose, DueSet};
 
 use rtdb_store::register::Millis;
 use crate::due_queue::DueKind;

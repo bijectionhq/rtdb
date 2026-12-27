@@ -554,7 +554,7 @@ fn grant_refusal(reason: &Reason) -> Option<Anomaly> {
         Reason::Unsupported(unsupported) => Anomaly::from_code(crate::protocol::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
             .with_context("feature", unsupported.feature.clone().into()),
         Reason::KeyMissing(_) => Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing).code(), "Missing unit key"),
-        Reason::ReplicationDiffers(_) => Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS,
+        Reason::ReplicationDiffers(_) => Anomaly::from_code(rtdb_frame_evidence::errors::REPLICATION_DIFFERS,
             "Another replication policy than that of the pool's node wrote the log of the database"),
         _ => return None,
     })

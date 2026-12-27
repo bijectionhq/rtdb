@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_store::register::Db;
-use rtdb_cell_due::due::DuePurpose;
+use rtdb_attachment::due::DuePurpose;
 mod cell_support;
 use cell_support as support;
 #[path = "support/storage_law.rs"]
@@ -1489,7 +1489,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     }
     assert!(units > 0, "the store holds sealed units");
     assert!(stray.is_empty(), "objects neither sealed nor in a passthrough family: {stray:#?}");
-    assert_eq!(node.incidents.count(rtdb_erasure::incidents::UNSEALED_TOTAL), 0, "no erase or audit reached an unsealed object");
+    assert_eq!(node.incidents.count(rtdb_reclaim::physical::UNSEALED_TOTAL), 0, "no erase or audit reached an unsealed object");
     node.kill().await;
 }
 

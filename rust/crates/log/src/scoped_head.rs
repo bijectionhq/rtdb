@@ -1887,7 +1887,7 @@ pub fn decode_head_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> 
 /// As [`decode_head_birth`], for a reader that runs no replication policy: under the one that wrote the birth.
 pub fn decode_written_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
     match decode_head_birth(db, bytes, Replication::Standard) {
-        Err(Refusal::JudgeRefused { code, .. }) if code == crate::errors::REPLICATION_DIFFERS.name =>
+        Err(Refusal::JudgeRefused { code, .. }) if code == rtdb_frame_evidence::errors::REPLICATION_DIFFERS.name =>
             decode_head_birth(db, bytes, Replication::Standard.other()),
         read => read,
     }
@@ -3326,7 +3326,7 @@ mod tests {
         let bytes = encode_with_birth(1, RecordedCut::default(), &record, evidence, HeadVersion(1)).unwrap();
         assert_eq!(decode_written_birth(&db, &bytes), Ok(Some(birth)));
         assert!(matches!(decode_head_birth(&db, &bytes, Replication::Standard),
-            Err(Refusal::JudgeRefused { code, .. }) if code == crate::errors::REPLICATION_DIFFERS.name), "a node runs one policy");
+            Err(Refusal::JudgeRefused { code, .. }) if code == rtdb_frame_evidence::errors::REPLICATION_DIFFERS.name), "a node runs one policy");
     }
 
     /// Only a judged seal can change who the public head serves. A write that asked nothing about a mark is refused before

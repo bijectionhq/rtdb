@@ -202,7 +202,7 @@ fn none_answered(failure: Option<Anomaly>, budget: &DispatchBudget) -> Anomaly {
 
 /// Whether `refusal` speaks for the node that gave it alone. A node keeps its replication policy, and another one of the pool
 /// can run the policy that wrote the log.
-fn of_one_node(refusal: &Anomaly) -> bool { refusal.is(&rtdb_log::errors::REPLICATION_DIFFERS.kind) }
+fn of_one_node(refusal: &Anomaly) -> bool { refusal.is(&rtdb_frame_evidence::errors::REPLICATION_DIFFERS.kind) }
 
 fn genesis_retry_wait(error: &Anomaly) -> Option<Duration> {
     // The reason says whether another try can help. That an earlier write may stand does not.

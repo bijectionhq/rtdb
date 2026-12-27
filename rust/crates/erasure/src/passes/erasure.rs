@@ -801,7 +801,7 @@ pub enum ErasureIncident {
     /// stated that they are destroyed. `erase` is the erase that waits for them, with its deadline, within
     /// [`DEADLINE_MARGIN`] of it. It is absent where `database` itself is dropped: its disposal reaches this storage domain
     /// only, so the drop's deadline is not kept in `regions`.
-    LostRegionHeld { database: Uuid, erase: Option<(u64, Timestamp)>, regions: Vec<rtdb_lineage::birth_records::ReplacedRegion> },
+    LostRegionHeld { database: Uuid, erase: Option<(u64, Timestamp)>, regions: Vec<rtdb_recovery_proof::replaced::ReplacedRegion> },
     /// The erase ledger of `issuer`, which no disposal sweeps, lacks an entry that its masking mark counts, or its mark was
     /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole. An entry that cannot be read
     /// when `issuer` ends is raised here as well, and the record of its owed erases then gives its position.
@@ -1076,7 +1076,7 @@ impl ErasureIncident {
 
     /// The error a pass that found `incidents` fails with.
     pub(crate) fn failure(incidents: &[Self]) -> Anomaly {
-        Anomaly::from_code(crate::errors::ERASURE_INCIDENT, format!("Erasure deadlines were missed: {incidents:?}"))
+        Anomaly::from_code(rtdb_reclaim::physical::ERASURE_INCIDENT, format!("Erasure deadlines were missed: {incidents:?}"))
     }
 }
 
@@ -1091,7 +1091,7 @@ fn a_late_puncture_records_one_incident_under_the_published_metric_name() {
     let events = sink.take();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, "rtdb_erasure_puncture_late_total");
-    assert_eq!(events[0].code, crate::errors::ERASURE_INCIDENT.name);
+    assert_eq!(events[0].code, rtdb_reclaim::physical::ERASURE_INCIDENT.name);
     assert_eq!(events[0].database, Some(issuer.to_string()));
 }
 
@@ -1276,7 +1276,7 @@ impl Collector {
         let owed = pass.into_iter().filter_map(|(at, state)| state.outstanding(at));
         for (position, erase_by, reason) in owed {
             // Its own incident is already raised.
-            if reason == Some(crate::errors::ERASURE_INCIDENT.name) { continue; }
+            if reason == Some(rtdb_reclaim::physical::ERASURE_INCIDENT.name) { continue; }
             let paged = match erase_by {
                 Some(erase_by) => within_margin(&self.time, erase_by).await,
                 None => true,
@@ -1580,7 +1580,7 @@ impl Collector {
                 }
                 let unread = self.tell_unread(issuer, position, entry.erase_by, &content);
                 if !unread.is_empty() {
-                    *state = PassState::Blocked(entry.erase_by, crate::errors::ERASURE_INCIDENT.name);
+                    *state = PassState::Blocked(entry.erase_by, rtdb_reclaim::physical::ERASURE_INCIDENT.name);
                     incidents.extend(unread);
                 }
                 outcome.audit = Some(audit);
@@ -1594,7 +1594,7 @@ impl Collector {
                 *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
             }
             if !outcome.lost.is_empty() {
-                *state = PassState::Blocked(entry.erase_by, crate::errors::ERASURE_INCIDENT.name);
+                *state = PassState::Blocked(entry.erase_by, rtdb_reclaim::physical::ERASURE_INCIDENT.name);
             } else if !awaited.is_empty() {
                 // Nothing counts as covered while the postings stand, so the pass after the last resolution walks every member.
                 let (waits_for, members) = (awaited.len(), posting_wait::named(&awaited));
@@ -1603,7 +1603,7 @@ impl Collector {
                 let reason = if within_margin(&self.time, entry.erase_by).await {
                     ErasureIncident::PostingsHeldLate { issuer, position, erase_by: entry.erase_by, waits_for, members }
                         .raise(self.storage.incidents());
-                    crate::errors::ERASURE_INCIDENT
+                    rtdb_reclaim::physical::ERASURE_INCIDENT
                 } else {
                     crate::errors::ERASE_MEMBER_UNRESOLVED
                 };

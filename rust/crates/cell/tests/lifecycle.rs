@@ -13,7 +13,7 @@ use support::cell::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use logkeeper_contract::NO_ROOT;
-use rtdb_cell_due::due::DuePurpose;
+use rtdb_attachment::due::DuePurpose;
 use rtdb_cell::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     LifecycleRequest,
@@ -894,7 +894,8 @@ async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_re
 /// the frames and the images are gone. It wakes nothing.
 #[tokio::test]
 async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its_member_are_gone() {
-    use rtdb_cell_due::{due::AfterErase, due_runner::FireOutcome};
+    use rtdb_attachment::due::AfterErase;
+    use rtdb_cell_due::due_runner::FireOutcome;
     use rtdb_erasure::{Collector, Reclamation, progress::EraseProgressRecords};
     use rtdb_log::KeeperTime;
     use rtdb_typed::{

@@ -142,7 +142,7 @@ pub fn refused_by_quarantine(error: &WriteError) -> bool {
 
 /// Whether evidence is sound and only this node can't judge it. A node that has the extension, or the replication policy, reads it.
 pub fn read_elsewhere(error: &Anomaly) -> bool {
-    error.code.is_one_of(&[FRAME_EXTENSION_UNSUPPORTED, crate::errors::REPLICATION_DIFFERS])
+    error.code.is_one_of(&[FRAME_EXTENSION_UNSUPPORTED, rtdb_frame_evidence::errors::REPLICATION_DIFFERS])
 }
 
 /// A failed read of an archived genesis or a destruction record. Absence is
@@ -191,7 +191,7 @@ fn moving_to(detail: &str) -> Anomaly {
 fn known_judge_code(name: &str) -> Option<Code> {
     CUT_JUDGE_CODES.into_iter()
         .chain([
-            crate::errors::HEAD_DAMAGED, crate::errors::REPLICATION_DIFFERS, crate::errors::HISTORY_LOST, crate::errors::LOSS_REFUTED, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED,
+            crate::errors::HEAD_DAMAGED, rtdb_frame_evidence::errors::REPLICATION_DIFFERS, crate::errors::HISTORY_LOST, crate::errors::LOSS_REFUTED, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED,
             crate::errors::FORK_DISPOSITION, crate::errors::RETIRED_UNBORN, crate::errors::EVIDENCE_MISSING, crate::errors::LINEAGE_STAMPS_FULL, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
             REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
         ])
@@ -298,7 +298,7 @@ fn error_row(error: Refusal) -> Anomaly {
         }
         Refusal::FormatUnsupported => crate::errors::LOG_FORMAT,
         Refusal::DamagedHead { .. } => crate::errors::HEAD_DAMAGED,
-        Refusal::OtherReplication { .. } => crate::errors::REPLICATION_DIFFERS,
+        Refusal::OtherReplication { .. } => rtdb_frame_evidence::errors::REPLICATION_DIFFERS,
         Refusal::ChainMismatch { .. } | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Exhausted => crate::errors::LOG_EXHAUSTED,
         // The end of the claim's segment is gone from the installed history. Nobody can say whether the append was admitted.
@@ -331,7 +331,7 @@ pub fn write_error(error: WriteError) -> Anomaly {
 ///   distinct members of the sealed segment under keeper identities the cell CA issued, a quorum's certificate on a
 ///   declared loss or a minority's anywhere else, or an empty log off position zero. A head stripped of its evidence has none of these to show.
 ///
-/// Evidence of another replication policy is sound and refused as [`crate::errors::REPLICATION_DIFFERS`].
+/// Evidence of another replication policy is sound and refused as [`rtdb_frame_evidence::errors::REPLICATION_DIFFERS`].
 ///
 /// An open head must name this database, its exact segment and the writer of that genesis.
 /// Checks `head`, a head of `log`'s database, and settles by it every tail of the database this process served before
@@ -468,9 +468,9 @@ mod tests {
         let damaged = Refusal::DamagedHead { log: LogId(1) };
         assert_eq!(proves(&damaged), Word::Damaged);
         let other = Refusal::OtherReplication { written: Replication::LocalSingleKeeper, here: Replication::Standard };
-        assert_eq!((proves(&other), said(crate::errors::REPLICATION_DIFFERS.name)), (Word::NotKnown, Word::NotKnown));
-        assert_eq!(crate::errors::REPLICATION_DIFFERS.kind, Kind::Unavailable(UnavailableKind::ReplicationDiffers));
-        for (refusal, code) in [(damaged, crate::errors::HEAD_DAMAGED), (other, crate::errors::REPLICATION_DIFFERS)] {
+        assert_eq!((proves(&other), said(rtdb_frame_evidence::errors::REPLICATION_DIFFERS.name)), (Word::NotKnown, Word::NotKnown));
+        assert_eq!(rtdb_frame_evidence::errors::REPLICATION_DIFFERS.kind, Kind::Unavailable(UnavailableKind::ReplicationDiffers));
+        for (refusal, code) in [(damaged, crate::errors::HEAD_DAMAGED), (other, rtdb_frame_evidence::errors::REPLICATION_DIFFERS)] {
             assert_eq!(log_error(refusal.clone()).code, code);
             assert_eq!(log_anomaly(refusal.clone()).code, code);
             assert_eq!(basis_refused(refusal.clone()).code,
@@ -481,7 +481,7 @@ mod tests {
             assert_eq!(crate::segment_log::segment_log_error(told).code, code);
         }
         let evidence = log_error(Refusal::OtherReplication { written: Replication::Standard, here: Replication::LocalSingleKeeper });
-        assert_eq!(log_error(unread_evidence(evidence)).code, crate::errors::REPLICATION_DIFFERS);
+        assert_eq!(log_error(unread_evidence(evidence)).code, rtdb_frame_evidence::errors::REPLICATION_DIFFERS);
     }
 
     #[test]

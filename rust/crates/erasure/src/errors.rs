@@ -22,7 +22,6 @@ pub const ERASE_STAGING_HELD: Code = Code::new("rtdb.erasure/erase-staging-held"
 pub const ERASE_MEMBER_UNRESOLVED: Code = Code::new("rtdb.multi/erase-member-unresolved", Kind::Busy(BusyKind::Busy));
 pub const ERASE_RECOVERY_BEHIND: Code = Code::new("rtdb.multi/erase-recovery-behind", Kind::Busy(BusyKind::Busy));
 pub const ERASE_PROGRESS: Code = Code::new("rtdb.multi/erase-progress", Kind::Fault(FaultKind::Internal));
-pub use rtdb_reclaim::physical::ERASURE_INCIDENT;
 pub const ERASURE_PATCH: Code = Code::new("rtdb.multi/erasure-patch", Kind::Fault(FaultKind::Internal));
 pub const LOST_ENDING: Code = Code::new("rtdb.reclaim/lost-ending", Kind::Fault(FaultKind::Internal));
 pub const NOT_DISPOSED: Code = Code::new("rtdb/not-disposed", Kind::Incorrect(IncorrectKind::NotDisposed));

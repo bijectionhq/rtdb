@@ -447,7 +447,7 @@ impl DueRunner {
             DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },
             DueKind::AfterErase => {
                 let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
-                use crate::due::AfterErasePurpose;
+                use rtdb_attachment::due::AfterErasePurpose;
                 let after = after_erase_payload(marker, body.name().ok_or_else(|| malformed("erase follow-up payload"))?)?;
                 if matches!(after.purpose, AfterErasePurpose::ReviewArchive { .. } | AfterErasePurpose::DestroyFrames { .. }) {
                     // A renewable claim otherwise lets one stalled review monopolize
@@ -463,7 +463,7 @@ impl DueRunner {
             }
             DueKind::ScopeJob => {
                 let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
-                let due: crate::due::ScopeJobDue = body.name().and_then(|payload| serde_json::from_str(payload).ok())
+                let due: rtdb_attachment::due::ScopeJobDue = body.name().and_then(|payload| serde_json::from_str(payload).ok())
                     .ok_or_else(|| malformed("scoped-erase job payload"))?;
                 if !marker.names_scope_job(db()?, &due) {
                     return Err(malformed("matching scoped-erase job payload"));
@@ -554,8 +554,8 @@ fn row_payload(marker: &DueMarker, payload: &str) -> Result<(Db, rtdb_attachment
     Ok((db, timer))
 }
 
-fn after_erase_payload(marker: &DueMarker, payload: &str) -> Result<crate::due::AfterErase> {
-    let after = crate::due::AfterErase::decode_invitation(payload)
+fn after_erase_payload(marker: &DueMarker, payload: &str) -> Result<rtdb_attachment::due::AfterErase> {
+    let after = rtdb_attachment::due::AfterErase::decode_invitation(payload)
         .map_err(|_| malformed(marker, "erase follow-up payload"))?
         .ok_or_else(extension_required)?;
     let db = marker.db().ok_or_else(|| malformed(marker, "database"))?;

@@ -36,10 +36,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::database_dues::DatabaseDue;
-use crate::due::{
-    DuePurpose, DueReporter, DueSet, ReportPosition,
-    RowDeadlineDue,
-};
+use rtdb_attachment::due::{DuePurpose, DueSet, ReportPosition};
+use rtdb_dues::{DueReporter, RowDeadlineDue};
 use crate::due_queue::{Attempt, DueKind, DueMarker, QueueScan, DueBucket, DueWork, RangeRevisions};
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords};
@@ -476,9 +474,9 @@ pub(crate) async fn report_due(
 /// Arms `after`, a follow-up the erase of `issuer` owes, for `asker`, the database that the caller acts for.
 #[allow(clippy::too_many_arguments)]
 async fn arm_after_erase(
-    registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, after: &crate::due::AfterErase, asker: Db, armed_by: &str,
+    registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, after: &rtdb_attachment::due::AfterErase, asker: Db, armed_by: &str,
 ) -> Result<()> {
-    use crate::due::AfterErasePurpose;
+    use rtdb_attachment::due::AfterErasePurpose;
     if !runner_step::due_issuer_matches(issuer.0.as_u128(), after.issuer().as_u128()) {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The erase follow-up report names another issuer"));
     }
@@ -498,7 +496,7 @@ async fn arm_after_erase(
 /// Arms the hold-close invitation of `issuer` for `asker`, the database that the caller acts for.
 #[allow(clippy::too_many_arguments)]
 async fn arm_scope_job(
-    registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, scope: &crate::due::ScopeJobDue, at_micros: i64, asker: Db, armed_by: &str,
+    registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, scope: &rtdb_attachment::due::ScopeJobDue, at_micros: i64, asker: Db, armed_by: &str,
 ) -> Result<()> {
     let due = DatabaseDue::close_hold(pool, at_micros, scope, armed_by)?;
     let matches = due.marker.db().is_some_and(|db| runner_step::due_issuer_matches(issuer.0.as_u128(), db.0.as_u128()));
@@ -1005,15 +1003,15 @@ impl DueReporter for CellDueReporter {
         })
     }
 
-    fn arm_after_erase(&self, issuer: Uuid, after: crate::due::AfterErase, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    fn arm_after_erase(&self, issuer: Uuid, after: rtdb_attachment::due::AfterErase, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             arm_after_erase(&self.registers, &self.cell, &self.pool, Db(issuer), &after, Db(asker), &self.armed_by).await
         })
     }
 
-    fn arm_hold_fence_close(&self, due: crate::due::HoldFenceClose, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    fn arm_hold_fence_close(&self, due: rtdb_attachment::due::HoldFenceClose, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let scope = crate::due::ScopeJobDue::HoldFenceClose(due);
+            let scope = rtdb_attachment::due::ScopeJobDue::HoldFenceClose(due);
             arm_scope_job(&self.registers, &self.cell, &self.pool, Db(due.0), &scope, 0, Db(asker), &self.armed_by).await
         })
     }

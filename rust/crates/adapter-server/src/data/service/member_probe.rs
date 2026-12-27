@@ -300,7 +300,7 @@ mod tests {
             let status = member_error(Anomaly::from_code(code, "The member was not read"));
             crate::protocol::status::decode_status_refusal(&status).unwrap().reason.unwrap()
         };
-        assert!(matches!(told(rtdb_log::errors::REPLICATION_DIFFERS), Reason::ReplicationDiffers(_)));
+        assert!(matches!(told(rtdb_frame_evidence::errors::REPLICATION_DIFFERS), Reason::ReplicationDiffers(_)));
         assert!(matches!(told(rtdb_database::errors::incomplete_family_member("x").code), Reason::Busy(_)));
     }
 }

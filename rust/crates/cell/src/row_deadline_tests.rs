@@ -283,7 +283,7 @@ fn a_refused_home_table_shapes_no_fired_deadline_page_or_token() {
             let mut dues = Vec::new();
             for (table, key, event) in rows {
                 let timer = RowDeadlineTimer {
-                    target: rtdb_cell_due::due::DueTarget::Unsharded,
+                    target: rtdb_attachment::timer::DueTarget::Unsharded,
                     table: TableRef::new("app", table), row_key: key.as_bytes().to_vec(), role: "ready".into(),
                     at_micros: 0, event_id: Uuid::from_u128(event),
                 };
@@ -503,7 +503,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     ).await.unwrap() else { panic!("expected a selected move") };
     let authority = rtdb_cell_records::records::MoveAuthority::Route(stamp);
     assert!(records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
-    let after = rtdb_cell_due::due::AfterErase::router_retirement(db.0, 1);
+    let after = rtdb_attachment::due::AfterErase::router_retirement(db.0, 1);
     let payload = serde_json::to_string(&after).unwrap();
     let follow_up = DueMarker::after_erase(from.clone(), db, &after);
     let due = [rtdb_cell_due::database_dues::DatabaseDue::named(follow_up.clone(), "test", payload.clone())];
@@ -1274,7 +1274,7 @@ impl rtdb_blob::BlobStore for Listings {
 
 #[tokio::test]
 async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_until_claimed_or_rearmed() {
-    use rtdb_cell_due::due::DueReporter;
+    use rtdb_dues::DueReporter;
     use rtdb_cell_due::fired_dues::{FiredDue, FiredSelection, FiredTables};
     use crate::head_access::HeadAccess;
     use rtdb_log::deadline::RowDeadlineHead;
@@ -1339,7 +1339,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     let before = log.head().await.unwrap();
     let indexed_before = registers.fired_dues().of_database(&pool, db, 16).await.unwrap();
     for candidate in [armed.clone(), timer(b"range/absent", "owner", 7)] {
-        let placed = RowDeadlineTimer { target: rtdb_cell_due::due::DueTarget::Shard(2), ..candidate };
+        let placed = RowDeadlineTimer { target: rtdb_attachment::timer::DueTarget::Shard(2), ..candidate };
         let marker = DueMarker::of_row_deadline(pool.clone(), db, &named(db, &placed).await);
         registers.timers().clear(&marker).await.unwrap();
         arm(&registers, &Cell::new("cell"), &pool, db, &placed, "test").await.unwrap();
@@ -1351,7 +1351,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     assert_eq!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap(), indexed_before);
     arm(&registers, &Cell::new("cell"), &pool, db, &armed, "test").await.unwrap();
     let retired = FiredDue { db, timer: named(db, &RowDeadlineTimer {
-        target: rtdb_cell_due::due::DueTarget::Shard(2), ..timer(b"range/absent", "owner", 7)
+        target: rtdb_attachment::timer::DueTarget::Shard(2), ..timer(b"range/absent", "owner", 7)
     }).await };
     registers.fired_dues().record(&pool, &retired).await.unwrap();
     assert!(heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap().clipped, "an entry of another build is told, and ends no page");
@@ -1426,7 +1426,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     // One database holds an entry that this build cannot judge. It comes between the others and ends no page of them.
     let foreign = Db(Uuid::from_u128(8 << 64));
     registers.fired_dues().record(&pool, &FiredDue { db: foreign, timer: named(foreign, &RowDeadlineTimer {
-        target: rtdb_cell_due::due::DueTarget::Shard(2), ..timer(b"range/foreign", "owner", 40)
+        target: rtdb_attachment::timer::DueTarget::Shard(2), ..timer(b"range/foreign", "owner", 40)
     }).await }).await.unwrap();
     let mut ids = Vec::new();
     for due in &fired { ids.push((named(db, due).await.id, due.event_id.as_u128())); }
@@ -1466,7 +1466,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     log.compare_row_deadline_roots(head, next).await.unwrap();
     let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "test");
     reporter.row_deadlines_ended(
-        db.0, &[rtdb_cell_due::due::RowDeadlineDue::from(rearmed)], Box::pin(async { Ok(Some(std::collections::BTreeSet::new())) }),
+        db.0, &[rtdb_dues::RowDeadlineDue::from(rearmed)], Box::pin(async { Ok(Some(std::collections::BTreeSet::new())) }),
     ).await.unwrap();
     let indexed = [FiredDue { db, timer: named(db, claimed).await }, FiredDue { db, timer: named(db, rearmed).await }];
     assert!(!registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed[1]));

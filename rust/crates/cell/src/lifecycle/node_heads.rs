@@ -28,7 +28,8 @@ use super::seats::{KeptLook, Reopening, Rolled, Seats, can_pass, counters_pendin
 use super::tenure::Permit;
 use crate::PoolLogs;
 use crate::decide::Place;
-use rtdb_cell_due::due::{Disposition, DueSet, EndDisposition, ReportPosition};
+use rtdb_dues::{Disposition, EndDisposition};
+use rtdb_attachment::due::{DueSet, ReportPosition};
 use rtdb_cell_records::records::{
     ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt,
     TerminalSealEvidenceRecord,

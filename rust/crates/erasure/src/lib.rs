@@ -7,7 +7,7 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod audits;
-pub mod incidents;
+mod incidents;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod overlooked;
 pub mod errors;
@@ -22,7 +22,6 @@ mod storage;
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, HistoryWriter, LossReleaseRefusal, Reclamation};
 pub use passes::collector::{Collector, DropOrder, NoDrops, RuledDrop, RuledDrops};
 pub use passes::owed_erase::{NoPublisher, OwedErases};
-pub use rtdb_reclaim::{EndedBranch, StatementDigest, OrderedHolds, kernel_step::{SuspendWriter, drop_fence_step, drop_writer_step, suspend_writer_step}};
 pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{Drive, FrameStanding, FramesHeld, Standing}, frame_review_due, holders::RootHolder, images::{ImageStanding, ImagesHeld}, rewrite_due};
 pub use pending_retirements::{PendingRetirements, PendingRetirementsReading};
 pub use settlement::ProgressCoverage;

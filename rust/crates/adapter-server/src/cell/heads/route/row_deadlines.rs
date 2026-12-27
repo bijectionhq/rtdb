@@ -1,7 +1,8 @@
 use rtdb_history::row_deadline::{FiredKey, RowAddress, RowRange};
 use prost::Message;
 use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, EventTimer, FiredDatabasePage, FiredDatabasePosition, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, ListedDeadline, Pool, StandingDeadlines};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDatabasePage, FiredDatabasePosition, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, ListedDeadline, Pool, StandingDeadlines};
+use rtdb_attachment::timer::EventTimer;
 use rtdb_database::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_typed::changes::FeedEnd;

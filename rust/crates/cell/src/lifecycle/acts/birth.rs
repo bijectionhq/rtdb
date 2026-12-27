@@ -12,7 +12,7 @@ use rtdb_attachment::tenant_access::TenantAccess;
 use rtdb_attachment::access::AttachmentAccess;
 use super::*;
 use rtdb_cell_membership::outcome::Outcome;
-use rtdb_cell_due::due::{Disposition, EndDisposition};
+use rtdb_dues::{Disposition, EndDisposition};
 use rtdb_history::fork_scope::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_records::ended_name::{BoundHead, NameNext, name_next};
@@ -230,7 +230,7 @@ impl LifecycleActs {
             }
         }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
-        self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+        self.due_reporter.report(db.0, rtdb_attachment::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
     }
@@ -393,7 +393,7 @@ impl LifecycleActs {
             Err(error) => return Err(error),
         }
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(view.version, view.position), &exact).await?;
+        self.due_reporter.report(db.0, rtdb_attachment::due::ReportPosition::sealed(view.version, view.position), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(true)
     }
@@ -748,7 +748,7 @@ impl LifecycleActs {
             Ok((head.writer_epoch, birth_bytes))
         } else {
             let exact = self.heads.derive(child, self.standing_disposition(child)).await?;
-            self.due_reporter.report(child.0, rtdb_cell_due::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+            self.due_reporter.report(child.0, rtdb_attachment::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
             self.heads.run_hygiene(child).await?;
             Ok((born.writer_epoch, born.birth_bytes))
         }

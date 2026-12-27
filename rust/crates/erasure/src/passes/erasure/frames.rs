@@ -17,7 +17,7 @@ use super::{drops, extent::{self, Evidence, Kept, LogState}, frame_bound::{Bound
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 use crate::settlement::lost_regions::LostRegions;
 use rtdb_erase_ledger::erase_ledger::PunctureLeft;
-use rtdb_lineage::birth_records::ReplacedRegion;
+use rtdb_recovery_proof::replaced::ReplacedRegion;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

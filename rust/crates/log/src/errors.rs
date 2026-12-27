@@ -40,7 +40,6 @@ pub const REGION_UNWITNESSED: Code = Code::new("rtdb/region-unwitnessed", Kind::
 /// A user write that would leave more commits above the newest certified cut than the cell lets the loss of its region cost.
 /// It is admitted again once a newer cut covers more. Nothing was written.
 pub const REGION_UNCOVERED: Code = Code::new("rtdb/region-uncovered", Kind::Busy(BusyKind::Busy));
-pub use rtdb_frame_evidence::errors::REPLICATION_DIFFERS;
 /// The code of a head slot that holds a database retired before its birth.
 pub const RETIRED_UNBORN: Code = Code::new("RETIRED_UNBORN", Kind::NotFound(NotFoundKind::Database));
 pub const RESUMING: Code = Code::new("rtdb/resuming", Kind::Busy(BusyKind::Busy));

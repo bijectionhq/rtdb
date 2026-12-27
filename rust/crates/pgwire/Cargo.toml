@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-tx-contract.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true

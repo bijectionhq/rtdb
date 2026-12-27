@@ -24,7 +24,7 @@ use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_cell_membership::outcome::Outcome;
 use crate::decide::Place;
-use rtdb_cell_due::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, ScopeJobDue};
+use rtdb_attachment::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, ScopeJobDue};
 use rtdb_attachment::timer::EventTimer;
 use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
@@ -477,7 +477,7 @@ impl NodePoolDueWork {
     ) -> Result<(
         rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
         rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
-        rtdb_erasure::Standing<Vec<rtdb_lineage::birth_records::ReplacedRegion>>,
+        rtdb_erasure::Standing<Vec<rtdb_recovery_proof::replaced::ReplacedRegion>>,
     )> {
         use rtdb_erasure::Standing;
         let (frames, images, regions) = futures::join!(
@@ -540,7 +540,7 @@ impl NodePoolDueWork {
         member: Db,
         frames: rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
         images: rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
-        regions: rtdb_erasure::Standing<Vec<rtdb_lineage::birth_records::ReplacedRegion>>,
+        regions: rtdb_erasure::Standing<Vec<rtdb_recovery_proof::replaced::ReplacedRegion>>,
         code: Option<String>,
     ) -> (Vec<Anomaly>, bool) {
         use rtdb_erasure::Standing;
@@ -776,7 +776,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
         require_base_erase_follow_up(issuer, after)?;
-        if let rtdb_cell_due::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, .. } = &after.purpose {
+        if let rtdb_attachment::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, .. } = &after.purpose {
             let opener = self.databases.opener();
             let storage = self.databases.collection().erasure(opener);
             let time = KeeperTime::new(&self.log.database(after.database));
@@ -808,7 +808,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()> {
         require_base_erase_follow_up(issuer, after)?;
-        if let rtdb_cell_due::due::AfterErasePurpose::RewriteCondemned { .. } = &after.purpose {
+        if let rtdb_attachment::due::AfterErasePurpose::RewriteCondemned { .. } = &after.purpose {
             return self.rewrite_condemned_at_writer(issuer, after).await;
         }
         self.retire_routers_at_writer(issuer, after).await?;
@@ -1163,7 +1163,7 @@ impl NodeDueExecutor {
     }
 
     async fn maybe_hand_on_lost_rewrite(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
-        if let rtdb_cell_due::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, cell, due } = &after.purpose
+        if let rtdb_attachment::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, cell, due } = &after.purpose
             && let Some(rtdb_cell_records::records::DatabaseEnd::Lost(loss)) = self.acts.heads().database_end(issuer).await?
         {
             let taken = AfterErase::rewrite_condemned(*erased_by, after.position, loss.successor.0, cell.clone(), *due);
@@ -1178,7 +1178,7 @@ impl NodeDueExecutor {
     }
 
     async fn fire_after_erase_non_writer(&self, issuer: Db, after: &AfterErase) -> Result<Option<FireOutcome>> {
-        use rtdb_cell_due::due::AfterErasePurpose;
+        use rtdb_attachment::due::AfterErasePurpose;
         match after.purpose {
             AfterErasePurpose::ReviewArchive { turn } => {
                 use rtdb_erasure::ArchiveVisit;
@@ -1879,7 +1879,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
-        use rtdb_cell_due::due::DueReporter;
+        use rtdb_dues::DueReporter;
         use rtdb_cell_due::due_queue::{Attempt, DueMarker};
         use rtdb_cell_due::due_runner::CellDueReporter;
         use crate::test_support::hosted_cell::HostedCell;

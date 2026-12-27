@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn a_node_of_another_replication_policy_does_not_speak_for_its_pool() {
-        let differs = rtdb_log::errors::REPLICATION_DIFFERS;
+        let differs = rtdb_frame_evidence::errors::REPLICATION_DIFFERS;
         assert_eq!(differs.kind.retry(), Retry::Never, "that node says the same each time");
         let mut sends = ActSends::new();
         // An error that crossed the wire has the code of its kind.

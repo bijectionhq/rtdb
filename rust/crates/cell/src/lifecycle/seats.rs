@@ -91,7 +91,8 @@ use crate::databases::WriterDatabases;
 use crate::residency::occupancy;
 use crate::decide::{self, Continued, Loss, Place, Reseal};
 use super::tenure::{self, Basis, Decision, Permit, SealOver, SealedTenure, Serving};
-use rtdb_cell_due::due::{Disposition, DuePurpose, DueReporter, DueSet, EndDisposition, ReportPosition};
+use rtdb_dues::{Disposition, DueReporter, EndDisposition};
+use rtdb_attachment::due::{DuePurpose, DueSet, ReportPosition};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
 use rtdb_cell_records::records::{

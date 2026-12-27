@@ -49,7 +49,7 @@ use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, WriterHandle};
 use rtdb_erasure::ByReachability;
 use rtdb_store::register::{Db, Pool};
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_cell_due::due::{DuePurpose, DueSet, ReportPosition};
+use rtdb_attachment::due::{DuePurpose, DueSet, ReportPosition};
 use rtdb_cell_due::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};

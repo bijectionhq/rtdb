@@ -32,7 +32,7 @@ use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_domain::placement::DbRef;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_erase_ledger::failed_read::FailedRead;
-use rtdb_erasure::{drop_fence_step, drop_writer_step};
+use rtdb_reclaim::kernel_step::{drop_fence_step, drop_writer_step};
 use rtdb_log::ended::{HeadEnd, head_end};
 use rtdb_log::head_annex::{Control, ControlKind, HeadAnnex};
 use rtdb_log::refusal::is_retired_unborn;

@@ -26,7 +26,7 @@ mod receipt_step;
 fn birth_refused(refused: seal_evidence::SealRefused) -> Status {
     match refused {
         seal_evidence::SealRefused::OtherReplication => status_from_anomaly(
-            Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, "Another replication policy than this one wrote the birth evidence"),
+            Anomaly::from_code(rtdb_frame_evidence::errors::REPLICATION_DIFFERS, "Another replication policy than this one wrote the birth evidence"),
             // The pool answered that it created the database.
             RefusalEffect::MayHaveApplied,
         ),
