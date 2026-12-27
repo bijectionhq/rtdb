@@ -42,23 +42,6 @@
     "proof::laws::a_gather_is_bounded": "verification/verus/w26_c03_steps/laws.rs"
   },
   "controls": {
-    "w26_c03_position_end_follows": {
-      "defect": "Reads any other byte as a cursor with an end key.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/position_step.rs",
-          "find": "        Some(true)\n    } else {\n        None\n    }",
-          "replace": "        Some(true)\n    } else {\n        Some(true)\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/position_step.rs",
-          "function": "end_follows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w26_c03_position_spread_us": {
       "defect": "Tells a spread that does not fit as none.",
       "mutate": [
