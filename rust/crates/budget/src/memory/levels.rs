@@ -6,6 +6,7 @@
 //!
 //! `verification/verus/budget_level` proves that over a whole chain what is held is what was taken, after every claim, refusal
 //! and return, and that no budget passes its limit, for every walk whose counter observations fit its opening sheet.
+//! Recursion follows the immutable parent links even when an observation disagrees with that sheet.
 //! [`CounterIo`] performs the operations. [`Journal`] records the replies and the exact conditions on those observations.
 
 #![allow(unexpected_cfgs)]
@@ -633,9 +634,9 @@ fn raise_target<C, T, E, L>(
 /// The first observation can already be stale when the exchange starts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     final(books).consistent() ==> old(books).consistent(),
-    final(books).consistent() && out is Ok ==> old(books).sheet().held[level.depth as int] + bytes <= level.limit
-        && stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
-    out is Err ==> unmoved(*old(books), *final(books)),
+    final(books).consistent() && out is Ok ==> old(books).sheet().held[level.depth as int] + bytes <= level.limit,
+    out is Ok ==> stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
+    out is Err ==> unmoved(*old(books), *final(books)) && final(books).consistent() == old(books).consistent(),
     out matches Err(why) ==> no_room(*level, bytes, why),
     observed + bytes > level.limit ==> out == Err(Denied::Full { level, bytes, shown: observed }),
 ))]
@@ -678,7 +679,7 @@ pub(super) fn count<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 Err(why) => rolled_back(*level, bytes, why, final(books).seen().len() - old(books).seen().len()),
             }
         },
-    decreases level.depth, 1nat,
+    decreases *level, 1nat,
 ))]
 fn take_above<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: &mut Journal<B>, bytes: usize,
@@ -776,7 +777,7 @@ fn take_above<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
             &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
             &&& stands(*level, final(books).sheet())
         },
-    decreases level.depth, 1nat,
+    decreases *level, 1nat,
 ))]
 fn give_above<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut Journal<B>, bytes: usize) {
     #[cfg(verus_keep_ghost)]
@@ -875,7 +876,7 @@ fn remaining(balance: usize, released: usize) -> usize {
             &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
             &&& stands(*level, final(books).sheet())
         },
-    decreases level.depth, 1nat,
+    decreases *level, 1nat,
 ))]
 fn take_prepaid<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, payer: &'a Arc<Level<C, T, E, L>>, lease: &'a L, books: &mut Journal<B>, bytes: usize,
@@ -961,7 +962,7 @@ fn take_prepaid<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
             &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
             &&& stands(*level, final(books).sheet())
         },
-    decreases level.depth, 0nat,
+    decreases *level, 0nat,
 ))]
 fn shrink<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, payer: &'a Level<C, T, E, L>, books: &mut Journal<B>,
@@ -1016,7 +1017,7 @@ fn shrink<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
             &&& watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int])
             &&& stands(*level, final(books).sheet())
         },
-    decreases level.depth, 2nat,
+    decreases *level, 2nat,
 ))]
 pub(super) fn take_at<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: &mut Journal<B>, bytes: usize,
@@ -1082,7 +1083,7 @@ pub(super) fn take_at<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
                 old(books).sheet().held[level.depth as int] - bytes)
             &&& stands(*level, final(books).sheet())
         },
-    decreases level.depth, 2nat,
+    decreases *level, 2nat,
 ))]
 pub(super) fn give_at<'a, C, T, E, L, B: CounterIo<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: &mut Journal<B>, bytes: usize,

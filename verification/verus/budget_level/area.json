@@ -57,6 +57,11 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_successful_exchange_forgets_its_increment": {
+      "defect": "Report success after exchanging the observed count for itself.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "match books.raise(level, current, next) {", "replace": "match books.raise(level, current, current) {"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "count", "category": "postcondition not satisfied"}]
+    },
     "counter_cancellation_wakes_out_of_order": {
       "defect": "Wake a successor when a later replay is cancelled.",
       "mutate": [{"file": "rust/crates/budget/src/memory/turns/step.rs", "find": "place == 0 && !held && remaining != 0", "replace": "!held && remaining != 0"}],
