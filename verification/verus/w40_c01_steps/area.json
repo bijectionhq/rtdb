@@ -27,7 +27,8 @@
     "proof::laws::a_first_cut_stands_alone": "verification/verus/w40_c01_steps/laws.rs",
     "proof::laws::places_stand_in_a_longer_row": "verification/verus/w40_c01_steps/laws.rs",
     "proof::laws::a_walk_never_returns": "verification/verus/w40_c01_steps/laws.rs",
-    "proof::laws::an_unchecked_page_was_asked_nothing": "verification/verus/w40_c01_steps/laws.rs"
+    "proof::laws::an_unchecked_page_was_asked_nothing": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::evidenced_w40_step::end_login": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs"
   },
   "controls": {
     "w40_c01_cut_advance": {
@@ -184,6 +185,23 @@
         {
           "file": "rust/crates/client/src/answers/answers_w40_step.rs",
           "function": "is_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_end_reuses_login": {
+      "defect": "Ending a bearer session reuses the saved login.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
+          "find": "if bearer { None } else { login }\n}",
+          "replace": "login\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
+          "function": "end_login",
           "category": "postcondition not satisfied"
         }
       ]

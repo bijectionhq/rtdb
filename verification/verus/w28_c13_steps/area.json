@@ -40,7 +40,8 @@
     "proof::laws::a_stated_cache_size_is_kept": "verification/verus/w28_c13_steps/laws.rs",
     "proof::page_step::charge_page": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::stationary": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::hot_point": "rust/crates/pool-feed/src/page_step.rs"
+    "proof::page_step::hot_point": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::has_budget": "rust/crates/pool-feed/src/page_step.rs"
   },
   "controls": {
     "w28_c13_page_page_budget": {
@@ -413,6 +414,23 @@
         {
           "file": "rust/crates/pool-feed/src/page_step.rs",
           "function": "hot_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_page_is_refused": {
+      "defect": "A budget of one refuses its last page.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "remaining > 0\n}",
+          "replace": "remaining > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "has_budget",
           "category": "postcondition not satisfied"
         }
       ]

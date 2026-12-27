@@ -113,7 +113,8 @@
     "proof::laws::node_dues_suspension_and_import_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::control_retire_key_and_reclaim_bound_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::names_generation_and_forget_sound": "verification/verus/w9_cilq_steps/laws.rs",
-    "proof::laws::parameters_bounds_and_split_sound": "verification/verus/w9_cilq_steps/laws.rs"
+    "proof::laws::parameters_bounds_and_split_sound": "verification/verus/w9_cilq_steps/laws.rs",
+    "proof::node_dues_step::restore_collection": "rust/crates/cell/src/node_dues/node_dues_step.rs"
   },
   "controls": {
     "w9_control_rotation_ask": {
@@ -1642,6 +1643,23 @@
         {
           "file": "rust/crates/eval/src/parameters_step.rs",
           "function": "overlay_split_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_before_collection_due": {
+      "defect": "A local collection is restored before it is due.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "find": "due && !elsewhere",
+          "replace": "!elsewhere"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "function": "restore_collection",
           "category": "postcondition not satisfied"
         }
       ]

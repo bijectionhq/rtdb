@@ -83,7 +83,8 @@
     "proof::laws::verbs_strict_scan_certificate_and_stop": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::decode_data_bounds_fail_closed": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::pool_heads_terminal_retention_and_header": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::laws::routes_pool_closure_and_position_bound": "verification/verus/w8_acs_steps/laws.rs"
+    "proof::laws::routes_pool_closure_and_position_bound": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::pool_heads_step::predecessor_gone": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
   },
   "controls": {
     "nonzero_frame_omits_seal": {
@@ -1272,6 +1273,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
           "function": "loss_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_predecessor_requires_retirement": {
+      "defect": "A missing predecessor counts as gone only after retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "missing || retired",
+          "replace": "missing && retired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "predecessor_gone",
           "category": "postcondition not satisfied"
         }
       ]

@@ -125,7 +125,8 @@
     "proof::laws::full_recall_binds_the_route": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::nearest_request_matches_answer_bounds": "verification/verus/w14_c01_steps/laws.rs",
     "proof::answer_admission::nearest_cursor_clean": "rust/crates/typed-model/src/query/answer_admission.rs",
-    "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed-model/src/query/answer_admission.rs"
+    "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed-model/src/query/answer_admission.rs",
+    "proof::answer_step::fused_header": "rust/crates/adapter-api/src/typed/answer_step.rs"
   },
   "controls": {
     "w14_c01_read_selector": {
@@ -1620,6 +1621,23 @@
         {
           "file": "rust/crates/typed-model/src/query/answer_admission.rs",
           "function": "spatial_join_page_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "summary_accepts_fused_header": {
+      "defect": "A summary answer admits fused components.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "!summary && components_sound(components, most)",
+          "replace": "components_sound(components, most)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "function": "fused_header",
           "category": "postcondition not satisfied"
         }
       ]

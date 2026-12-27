@@ -108,7 +108,8 @@
     "proof::laws::a_verdict_to_go_on_tells_of_no_staging": "verification/verus/w19_c05_steps/laws.rs",
     "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs",
     "proof::collector_step::hold_released": "rust/crates/gc/src/collector_step.rs",
-    "proof::collector_step::check_unconfirmed_holds": "rust/crates/gc/src/collector_step.rs"
+    "proof::collector_step::check_unconfirmed_holds": "rust/crates/gc/src/collector_step.rs",
+    "proof::status_admission::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs"
   },
   "controls": {
     "project_an_unanswered_exchange": {
@@ -1212,6 +1213,23 @@
         {
           "file": "rust/crates/gc/src/collector_step.rs",
           "function": "check_unconfirmed_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "closed_metadata_is_unanswered": {
+      "defect": "An unread denial with closed metadata is classified as unanswered.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "if metadata_closed { return Route::PreExchange; }",
+          "replace": "if metadata_closed { return Route::Unanswered; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "function": "unread_detail",
           "category": "postcondition not satisfied"
         }
       ]

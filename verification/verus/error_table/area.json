@@ -77,7 +77,11 @@
     "proof::laws::refused_limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::overload_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::stock_reencodes_exactly": "verification/verus/error_table/laws.rs",
-    "proof::laws::move_cause_reencodes_exactly": "verification/verus/error_table/laws.rs"
+    "proof::laws::move_cause_reencodes_exactly": "verification/verus/error_table/laws.rs",
+    "proof::refusal_step::busy_class": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::query_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::absent_database": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs"
   },
   "controls": {
     "adapter_pressure_dimension": {
@@ -1148,6 +1152,74 @@
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "function": "conflict_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "busy_detail_is_discarded": {
+      "defect": "A specific busy class falls back to the family default.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(class) => class,\n        None => family,",
+          "replace": "Some(_) => family,\n        None => family,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "busy_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_unit_id_is_predicate_error": {
+      "defect": "A short unit identifier is reported as an invalid predicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::UNIT_ID_TOO_SHORT) => QueryLeaf::ShortId,",
+          "replace": "Some(public::UNIT_ID_TOO_SHORT) => QueryLeaf::Predicate,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "query_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_head_is_not_a_missing_database": {
+      "defect": "An absent database head falls through as an ordinary missing object.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "matches!((missing, detail), (NotFoundKind::Database, _) | (NotFoundKind::NotFound, Some(public::NO_HEAD)))",
+          "replace": "matches!(missing, NotFoundKind::Database)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "absent_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undeclared_founder_is_missing_table": {
+      "defect": "An undeclared founder is reported as a missing table.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(_, Some(public::FOUNDER_UNDECLARED)) => Some(Missing::Founder),",
+          "replace": "(_, Some(public::FOUNDER_UNDECLARED)) => Some(Missing::Table),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "missing_leaf",
           "category": "postcondition not satisfied"
         }
       ]

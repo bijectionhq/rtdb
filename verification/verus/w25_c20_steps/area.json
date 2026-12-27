@@ -71,7 +71,8 @@
     "proof::laws::the_origin_has_no_archive_or_settled_prefix": "verification/verus/w25_c20_steps/laws.rs",
     "proof::laws::raising_preserves_a_settled_prefix": "verification/verus/w25_c20_steps/laws.rs",
     "proof::laws::checking_a_seal_twice_can_only_remove_evidence": "verification/verus/w25_c20_steps/laws.rs",
-    "proof::laws::dropping_one_guard_restores_the_count": "verification/verus/w25_c20_steps/laws.rs"
+    "proof::laws::dropping_one_guard_restores_the_count": "verification/verus/w25_c20_steps/laws.rs",
+    "proof::cut_views_step::basis_time": "rust/crates/cell/src/cut_views_step.rs"
   },
   "controls": {
     "w25_c20_cut_views_cache_minimum": {
@@ -886,6 +887,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
           "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_basis_uses_head_time": {
+      "defect": "A recorded basis takes the newer head time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "Some(at) => at,",
+          "replace": "Some(_) => head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "function": "basis_time",
           "category": "postcondition not satisfied"
         }
       ]
