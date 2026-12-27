@@ -522,7 +522,7 @@ fn validate_role(role: &MemberRole, pool: &Pool) -> Result<()> {
         step::Admission::Refuse => return Err(Anomaly::from_code(
             rtdb_cell_records::errors::CONTROL_POOL, "The membership role does not match the pool",
         )),
-        step::Admission::Endpoint(addr) => rtdb_net::check_member_endpoint(addr)?,
+        step::Admission::Endpoint(addr) => rtdb_domain::member_endpoint::check_member_endpoint(addr)?,
         step::Admission::Data => role.require_data_advertisement()?,
     }
     Ok(())

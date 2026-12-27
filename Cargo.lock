@@ -4017,7 +4017,6 @@ dependencies = [
  "rtdb-history",
  "rtdb-identity",
  "rtdb-log",
- "rtdb-net",
  "rtdb-recovery-proof",
  "rtdb-store",
  "rtdb-trust",

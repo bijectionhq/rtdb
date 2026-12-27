@@ -20,7 +20,6 @@ mod contract;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
 pub mod listen;
-mod member;
 pub mod memory;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod net_step;
@@ -47,7 +46,7 @@ use rustls_pki_types::CertificateDer;
 use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
-use member::MemberAddressError;
+use rtdb_domain::member_endpoint::{MEMORY_SCHEME, memory_name, named_member_endpoint, require_member_address};
 use net_step as step;
 
 pub use memory::MemoryNetwork;
@@ -93,49 +92,11 @@ impl NetAddress {
     }
 }
 
-/// Checks a concrete socket address against the member address contract of RTDB.
-pub fn require_member_address(address: SocketAddr) -> Result<()> {
-    member::member_address(address).map(drop).map_err(member_address_refusal)
-}
-
-/// Checks the syntax of an advertisement and the address family of a literal.
-/// DNS names are checked for the address family at resolution.
-pub fn check_member_endpoint(endpoint: &str) -> Result<()> {
-    if matches!(endpoint.parse(), Ok(NetAddress::Memory(_))) {
-        return Ok(());
-    }
-    match member::member_endpoint(endpoint) {
-        Ok(_) => Ok(()),
-        Err(MemberAddressError::NotLiteral) => named_member_endpoint(endpoint).map(drop),
-        Err(error) => Err(member_address_refusal(error)),
-    }
-}
-
-fn named_member_endpoint(endpoint: &str) -> Result<(&str, u16)> {
-    endpoint.rsplit_once(':')
-        .and_then(|(host, port)| Some((host, port.parse().ok()?)))
-        .filter(|(host, port)| {
-            let blank_or_control = host.chars().any(|c| c.is_whitespace() || c.is_control());
-            step::names_endpoint(*port, host.as_bytes(), blank_or_control)
-        })
-        .ok_or_else(|| Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid endpoint {endpoint}")))
-}
-
-fn member_address_refusal(error: MemberAddressError) -> Anomaly {
-    let code = match error {
-        MemberAddressError::Ipv4 | MemberAddressError::Ipv4Mapped => errors::MEMBER_IPV4,
-        MemberAddressError::NotLiteral | MemberAddressError::NotEndpoint => errors::ADDRESS_KIND,
-    };
-    Anomaly::from_code(code, error.to_string())
-}
-
 impl From<SocketAddr> for NetAddress {
     fn from(addr: SocketAddr) -> Self {
         Self::Tcp(addr)
     }
 }
-
-const MEMORY_SCHEME: &str = "mem://";
 
 impl fmt::Display for NetAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -150,13 +111,12 @@ impl FromStr for NetAddress {
     type Err = Anomaly;
 
     fn from_str(address: &str) -> Result<Self> {
-        if let Some(name) = step::memory_offset(address.as_bytes(), MEMORY_SCHEME.as_bytes())
-            .and_then(|start| address.get(start..))
+        if let Some(name) = memory_name(address)
         {
             return Ok(Self::memory(name));
         }
         address.parse::<SocketAddr>().map(Self::Tcp).map_err(|error| {
-            Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid network address {address}: {error}"))
+            Anomaly::from_code(rtdb_domain::errors::ADDRESS_KIND, format!("Invalid network address {address}: {error}"))
         })
     }
 }

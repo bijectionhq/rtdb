@@ -82183,14 +82183,14 @@
         "rtdb_net::net_step::io_after_poll": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::live_peer": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::may_dial": "rust/crates/net/src/net_step.rs",
-        "rtdb_net::net_step::memory_offset": "rust/crates/net/src/net_step.rs",
-        "rtdb_net::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
-        "rtdb_net::net_step::names_memory": "rust/crates/net/src/net_step.rs",
+        "rtdb_domain::endpoint_step::memory_offset": "rust/crates/domain/src/endpoint_step.rs",
+        "rtdb_domain::endpoint_step::names_endpoint": "rust/crates/domain/src/endpoint_step.rs",
+        "rtdb_domain::endpoint_step::names_memory": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_net::net_step::nonempty_store": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::peer_leaf": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::peer_window": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::pem_width": "rust/crates/net/src/net_step.rs",
-        "rtdb_net::net_step::reserved": "rust/crates/net/src/net_step.rs",
+        "rtdb_domain::endpoint_step::reserved": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_net::net_step::short_part": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::stands_at": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::tick_window": "rust/crates/net/src/net_step.rs",
@@ -82311,8 +82311,8 @@
           "replace": "if nanos > u64::MAX as u128 { 0 } else { nanos as u64 }"
         },
         "memory_non_scheme": {
-          "function": "rtdb_net::net_step::memory_offset",
-          "file": "rust/crates/net/src/net_step.rs",
+          "function": "rtdb_domain::endpoint_step::memory_offset",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "find": "if prefix[i] != scheme[i] { return None; }",
           "replace": "if prefix[i] != scheme[i] { return Some(scheme.len()); }"
         },
@@ -82419,14 +82419,14 @@
           "replace": "    left_nanos >= 0\n"
         },
         "w16_c03_net_names_endpoint": {
-          "function": "rtdb_net::net_step::names_endpoint",
-          "file": "rust/crates/net/src/net_step.rs",
+          "function": "rtdb_domain::endpoint_step::names_endpoint",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "find": "if port == 0 || host.is_empty() || blank_or_control {",
           "replace": "if port == 0 { return true; }\n    if host.is_empty() || blank_or_control {"
         },
         "w16_c03_net_names_memory": {
-          "function": "rtdb_net::net_step::names_memory",
-          "file": "rust/crates/net/src/net_step.rs",
+          "function": "rtdb_domain::endpoint_step::names_memory",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "find": "    len > 0\n",
           "replace": "    len >= 0\n"
         },
@@ -82437,8 +82437,8 @@
           "replace": "if remaining > 64 { 63 }"
         },
         "w16_c03_net_reserved": {
-          "function": "rtdb_net::net_step::reserved",
-          "file": "rust/crates/net/src/net_step.rs",
+          "function": "rtdb_domain::endpoint_step::reserved",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "find": "    byte == 47 || byte == 58 || byte == 91 || byte == 93",
           "replace": "    byte == 47 || byte == 58 || byte == 93"
         },
@@ -82455,8 +82455,8 @@
           "replace": "    usable && now <= end"
         },
         "w16_c03_net_trailing_delimiter": {
-          "function": "rtdb_net::net_step::names_endpoint",
-          "file": "rust/crates/net/src/net_step.rs",
+          "function": "rtdb_domain::endpoint_step::names_endpoint",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "find": "if reserved(host[at]) {\n            return false;",
           "replace": "if reserved(host[at]) {\n            return at > 0;"
         },

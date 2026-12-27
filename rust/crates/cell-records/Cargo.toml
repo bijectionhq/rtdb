@@ -49,7 +49,6 @@ rtdb-head-look.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true
 rtdb-log.workspace = true
-rtdb-net.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-store.workspace = true
 rtdb-trust.workspace = true

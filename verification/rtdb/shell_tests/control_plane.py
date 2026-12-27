@@ -3004,7 +3004,7 @@ class ControlPlaneShellTests(ShellCase):
             ("peer TLS checks the remote IP before admitting identity",
              "stream.peer_addr().require_member_family()?;", ""),
             ("an advertised IP is checked before publication",
-             "rtdb_net::check_member_endpoint(&endpoint)?;", ""),
+             "rtdb_domain::member_endpoint::check_member_endpoint(&endpoint)?;", ""),
             ("peer record admission returns address refusal",
              "let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;", "let advertisement = records.read_member(pool, &NodeId::new(peer.node.to_string())).await.ok().flatten();"),
             ("a listed member is checked before routing can use it",

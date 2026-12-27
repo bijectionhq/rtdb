@@ -269,14 +269,14 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let tag = records.members().cas(rtdb_store::register::Expected::held(&tag), &record).await.unwrap().applied().unwrap();
     assert_eq!(
         admit(&peer).await.unwrap_err().code,
-        rtdb_net::errors::MEMBER_IPV4,
+        rtdb_domain::errors::MEMBER_IPV4,
     );
     assert_eq!(
         records.member_by_writer(&pool, peer.key, wall_millis, rtdb_cell_records::timing::ReadBefore::within(
             rtdb_effects::system::monotonic().as_ref(), rtdb_cell_records::timing::ACT_TIMEOUT,
         ))
             .await.unwrap_err().code,
-        rtdb_net::errors::MEMBER_IPV4,
+        rtdb_domain::errors::MEMBER_IPV4,
     );
     let MemberRole::Node { client, .. } = &mut record.role else { unreachable!() };
     *client = None;

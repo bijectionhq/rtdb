@@ -1929,7 +1929,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
                 let splice = Splice::new(network.clone(), router.clone(), limits)?;
                 let listener = network.bind_reuse_port(address)?;
                 let bound = listener.local_addr().as_tcp().ok_or_else(|| Anomaly::from_code(
-                    rtdb_net::errors::ADDRESS_KIND, "Dedicated reactors require TCP"))?;
+                    rtdb_domain::errors::ADDRESS_KIND, "Dedicated reactors require TCP"))?;
                 let ingress = ingress.for_worker();
                 Ok((bound, rtdb_cell::edge::ingress::serve(listener, splice, tls.clone(),
                     move |stream| ingress.clone().serve(stream), stop)))

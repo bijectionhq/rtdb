@@ -107,7 +107,7 @@ fn decode_endpoint<'de, D: serde::Deserializer<'de>>(
     input: D,
 ) -> std::result::Result<String, D::Error> {
     let addr = String::deserialize(input)?;
-    rtdb_net::check_member_endpoint(&addr).map_err(serde::de::Error::custom)?;
+    rtdb_domain::member_endpoint::check_member_endpoint(&addr).map_err(serde::de::Error::custom)?;
     Ok(addr)
 }
 
@@ -262,7 +262,7 @@ impl MemberStanding<'_> {
     async fn write_seat(
         &self, expected: Option<&MemberTag>, member: &MemberRecord, addr: &str, now: Millis,
     ) -> Result<CasOutcome<MemberTag>> {
-        rtdb_net::check_member_endpoint(addr)?;
+        rtdb_domain::member_endpoint::check_member_endpoint(addr)?;
         let registration = SeatRegistration(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple().to_string());
         let lease = ControlLease {
             registration: registration.clone(),
@@ -437,7 +437,7 @@ mod tests {
         };
         assert_eq!(
             standing.cas(None, &invalid, 0).await.unwrap_err().code,
-            rtdb_net::errors::MEMBER_IPV4,
+            rtdb_domain::errors::MEMBER_IPV4,
         );
         let invalid = MemberRecord {
             role: MemberRole::Control {
@@ -447,7 +447,7 @@ mod tests {
         };
         assert_eq!(
             standing.cas(None, &invalid, 0).await.unwrap_err().code,
-            rtdb_net::errors::ADDRESS_KIND
+            rtdb_domain::errors::ADDRESS_KIND
         );
         assert!(serde_json::to_value(&record).is_err());
         let data = Pool::new("data");

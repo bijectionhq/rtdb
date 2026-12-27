@@ -666,7 +666,7 @@ fn a_node_advertises_its_client_address_as_a_checked_member_endpoint() {
     assert_eq!(record(None).client(), None);
     role(Some("[fd00::1]:6543")).require_data_advertisement().unwrap();
     let refused = role(Some("10.0.0.1:6543")).require_data_advertisement().unwrap_err();
-    assert_eq!(refused.code, rtdb_net::errors::MEMBER_IPV4);
+    assert_eq!(refused.code, rtdb_domain::errors::MEMBER_IPV4);
     let advertised = record(Some("[fd00::1]:6543"));
     let decoded: MemberRecord = serde_json::from_slice(&serde_json::to_vec(&advertised).unwrap()).unwrap();
     assert_eq!(decoded, advertised);

@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{admission_step, ast_step, minted_step, net_step, read_step};
+use crate::{admission_step, ast_step, minted_step, endpoint_step, net_step, read_step};
 use vstd::prelude::*;
 
 verus! {
@@ -10,7 +10,7 @@ fn memory_name_round_trip(scheme: &[u8], name: &[u8], address: &[u8])
     requires address@ == scheme@ + name@,
 {
     assert(address@.subrange(0, scheme@.len() as int) =~= scheme@);
-    match net_step::memory_offset(address, scheme) {
+    match endpoint_step::memory_offset(address, scheme) {
         Some(start) => {
             let reopened = address.split_at(start).1;
             assert(reopened@ =~= name@);
@@ -25,7 +25,7 @@ fn memory_name_round_trip(scheme: &[u8], name: &[u8], address: &[u8])
 
 /// M59. Every accepted name re-encodes to the complete address.
 fn memory_name_reencodes(address: &[u8], scheme: &[u8]) {
-    if let Some(start) = net_step::memory_offset(address, scheme) {
+    if let Some(start) = endpoint_step::memory_offset(address, scheme) {
         let suffix = address.split_at(start).1;
         assert(suffix@.len() > 0);
         assert(scheme@ + suffix@ =~= address@);
@@ -34,9 +34,9 @@ fn memory_name_reencodes(address: &[u8], scheme: &[u8]) {
 
 /// The byte tested at any offset of an admitted host cannot start a second address component.
 fn host_has_no_inner_component(host: &[u8], port: u16, blank: bool, at: usize) {
-    let accepted = net_step::names_endpoint(port, host, blank);
+    let accepted = endpoint_step::names_endpoint(port, host, blank);
     if accepted && at < host.len() {
-        let delimiter = net_step::reserved(host[at]);
+        let delimiter = endpoint_step::reserved(host[at]);
         assert(!delimiter && port > 0 && !blank);
     }
 }

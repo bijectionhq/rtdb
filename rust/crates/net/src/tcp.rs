@@ -32,7 +32,7 @@ impl MemberNetwork {
 #[async_trait]
 impl Network for MemberNetwork {
     fn bind_reuse_port(&self, address: SocketAddr) -> Result<Box<dyn BoundListener>> {
-        crate::require_member_address(address)?;
+        rtdb_domain::member_endpoint::require_member_address(address)?;
         self.0.bind_reuse_port(address)
     }
 
@@ -142,7 +142,7 @@ fn bind_ipv6(address: SocketAddrV6) -> io::Result<TcpListener> {
 }
 
 fn not_tcp(addr: &NetAddress) -> Anomaly {
-    Anomaly::from_code(errors::ADDRESS_KIND, format!("Expected a socket address, received {addr}"))
+    Anomaly::from_code(rtdb_domain::errors::ADDRESS_KIND, format!("Expected a socket address, received {addr}"))
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

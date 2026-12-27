@@ -13,3 +13,6 @@ pub const INVALID_IDEMPOTENCY_KEY: Code =
     Code::new("rtdb/invalid-idempotency-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
 pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));
+
+pub const ADDRESS_KIND: Code = Code::new("rtdb.net/address-kind", Kind::Incorrect(IncorrectKind::Invalid));
+pub const MEMBER_IPV4: Code = Code::new("rtdb.net/member-ipv4", Kind::Incorrect(IncorrectKind::MemberIpv4));

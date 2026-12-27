@@ -121,7 +121,7 @@ impl MemberRole {
             )),
         };
         for endpoint in std::iter::once(addr).chain(client) {
-            rtdb_net::check_member_endpoint(endpoint)?;
+            rtdb_domain::member_endpoint::check_member_endpoint(endpoint)?;
         }
         Ok(())
     }

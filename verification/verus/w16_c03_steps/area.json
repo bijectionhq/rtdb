@@ -6,6 +6,7 @@
     "rust/crates/adapter-server/src/cell/heads/route/footprint.rs",
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
     "rust/crates/net/src/lib.rs",
+    "rust/crates/domain/src/member_endpoint.rs",
     "rust/crates/net/src/tls/pem.rs",
     "rust/crates/net/src/tls/validation.rs",
     "rust/crates/net/src/memory.rs",
@@ -50,11 +51,11 @@
     "proof::net_step::tick_window": "rust/crates/net/src/net_step.rs",
     "proof::net_step::peer_window": "rust/crates/net/src/net_step.rs",
     "proof::net_step::live_peer": "rust/crates/net/src/net_step.rs",
-    "proof::net_step::reserved": "rust/crates/net/src/net_step.rs",
-    "proof::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
+    "proof::endpoint_step::reserved": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::names_endpoint": "rust/crates/domain/src/endpoint_step.rs",
     "proof::laws::host_has_no_inner_component": "verification/verus/w16_c03_steps/laws.rs",
-    "proof::net_step::names_memory": "rust/crates/net/src/net_step.rs",
-    "proof::net_step::memory_offset": "rust/crates/net/src/net_step.rs",
+    "proof::endpoint_step::names_memory": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::memory_offset": "rust/crates/domain/src/endpoint_step.rs",
     "proof::laws::memory_name_round_trip": "verification/verus/w16_c03_steps/laws.rs",
     "proof::laws::memory_name_reencodes": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::ephemeral": "rust/crates/net/src/net_step.rs",
@@ -86,13 +87,13 @@
     },
     "host_port_lost_before_resolution": {
       "defect": "The check substitutes a default for the parsed port and admits port zero.",
-      "mutate": [{"file":"verification/verus/w16_c03_steps/laws.rs","find":"let accepted = net_step::names_endpoint(port, host, blank);","replace":"let accepted = net_step::names_endpoint(1, host, blank);"}],
+      "mutate": [{"file":"verification/verus/w16_c03_steps/laws.rs","find":"let accepted = endpoint_step::names_endpoint(port, host, blank);","replace":"let accepted = endpoint_step::names_endpoint(1, host, blank);"}],
       "expect": [{"file":"verification/verus/w16_c03_steps/laws.rs","function":"host_has_no_inner_component","category":"assertion failed"}]
     },
     "memory_non_scheme": {
       "defect": "A nonempty suffix turns a different scheme into a memory endpoint.",
-      "mutate": [{"file":"rust/crates/net/src/net_step.rs","find":"if prefix[i] != scheme[i] { return None; }","replace":"if prefix[i] != scheme[i] { return Some(scheme.len()); }"}],
-      "expect": [{"file":"rust/crates/net/src/net_step.rs","function":"memory_offset","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/domain/src/endpoint_step.rs","find":"if prefix[i] != scheme[i] { return None; }","replace":"if prefix[i] != scheme[i] { return Some(scheme.len()); }"}],
+      "expect": [{"file":"rust/crates/domain/src/endpoint_step.rs","function":"memory_offset","category":"postcondition not satisfied"}]
     },
     "memory_keeps_scheme": {
       "defect": "Reopening an advertisement includes the transport scheme in the listener name.",
@@ -628,14 +629,14 @@
       "defect": "A host may hold an opening bracket.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/net_step.rs",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "find": "    byte == 47 || byte == 58 || byte == 91 || byte == 93",
           "replace": "    byte == 47 || byte == 58 || byte == 93"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/net_step.rs",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "function": "reserved",
           "category": "postcondition not satisfied"
         }
@@ -645,14 +646,14 @@
       "defect": "Port zero names an endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/net_step.rs",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "find": "if port == 0 || host.is_empty() || blank_or_control {",
           "replace": "if port == 0 { return true; }\n    if host.is_empty() || blank_or_control {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/net_step.rs",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "function": "names_endpoint",
           "category": "postcondition not satisfied"
         }
@@ -662,14 +663,14 @@
       "defect": "A trailing delimiter is accepted after an ordinary byte.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/net_step.rs",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "find": "if reserved(host[at]) {\n            return false;",
           "replace": "if reserved(host[at]) {\n            return at > 0;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/net_step.rs",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "function": "names_endpoint",
           "category": "postcondition not satisfied"
         }
@@ -679,14 +680,14 @@
       "defect": "An empty name is an in-memory listener.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/net_step.rs",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "find": "    len > 0\n",
           "replace": "    len >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/net_step.rs",
+          "file": "rust/crates/domain/src/endpoint_step.rs",
           "function": "names_memory",
           "category": "postcondition not satisfied"
         }

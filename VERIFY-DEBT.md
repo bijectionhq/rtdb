@@ -949,6 +949,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(observe): decouple cell metric registrations from telemetry providers (unverified)**
   Owes registration lifetime, cell keeper metrics, telemetry sampler and host export tests with and without CloudWatch and the affected static and proof gates.
+
+- **refactor(domain): check member advertisements without loading network transport (unverified)**
+  Owes endpoint syntax and IPv6 contract tests, member admission tests and affected dial budget proofs and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

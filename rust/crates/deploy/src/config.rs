@@ -352,12 +352,12 @@ impl Process {
 }
 
 fn validate_listener(listen: SocketAddr, advertise_host: Option<&str>, local: bool) -> Result<()> {
-    rtdb_net::require_member_address(listen)?;
+    rtdb_domain::member_endpoint::require_member_address(listen)?;
     if !config_step::may_listen(local, listen.ip().is_loopback()) {
         return Err(invalid("A local cell's processes listen on IPv6 loopback addresses"));
     }
     if let Some(host) = advertise_host && let Ok(ip) = host.parse() {
-        rtdb_net::require_member_address(SocketAddr::new(ip, listen.port()))?;
+        rtdb_domain::member_endpoint::require_member_address(SocketAddr::new(ip, listen.port()))?;
     }
     if !config_step::may_advertise(local, advertise_host.is_some()) {
         return Err(invalid("A local cell's processes advertise their IPv6 loopback address"));

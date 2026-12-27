@@ -721,24 +721,24 @@ mod tests {
         let network = crate::MemberNetwork::new(rtdb_effects::system::monotonic());
         for endpoint in ["127.0.0.1:0", "[::ffff:127.0.0.1]:0"] {
             let address = endpoint.parse::<NetAddress>().unwrap();
-            let code = crate::errors::MEMBER_IPV4;
+            let code = rtdb_domain::errors::MEMBER_IPV4;
             assert_eq!(network.bind(address.clone()).await.err().unwrap().code, code);
             assert_eq!(network.dial(&address, WITHIN).await.err().unwrap().code, code);
             assert_eq!(crate::dial_name(&network, endpoint, WITHIN).await.err().unwrap().code, code);
         }
         assert_eq!(
             network.resolve("127.0.0.1", 5432, WITHIN).await.unwrap_err().code,
-            crate::errors::MEMBER_IPV4,
+            rtdb_domain::errors::MEMBER_IPV4,
         );
     }
 
     #[test]
     fn a_member_advertisement_requires_a_dialable_endpoint() {
-        assert!(crate::check_member_endpoint("[::1]:5432").is_ok());
-        assert!(crate::check_member_endpoint("node.example:5432").is_ok());
-        assert!(crate::check_member_endpoint("mem://node").is_ok());
+        assert!(rtdb_domain::member_endpoint::check_member_endpoint("[::1]:5432").is_ok());
+        assert!(rtdb_domain::member_endpoint::check_member_endpoint("node.example:5432").is_ok());
+        assert!(rtdb_domain::member_endpoint::check_member_endpoint("mem://node").is_ok());
         for endpoint in ["[::]:5432", "[ff02::1]:5432", "[::1]:0", "", "node.example", "node.example:0", "mem://", "node name:5432"] {
-            assert_eq!(crate::check_member_endpoint(endpoint).unwrap_err().code, crate::errors::ADDRESS_KIND);
+            assert_eq!(rtdb_domain::member_endpoint::check_member_endpoint(endpoint).unwrap_err().code, rtdb_domain::errors::ADDRESS_KIND);
         }
         for host in ["", "/db", "n:ode", "node[", "n]ode", "node\u{2003}", "no\0de", "π/"] {
             assert!(crate::named_member_endpoint(&format!("{host}:42")).is_err());
@@ -751,7 +751,7 @@ mod tests {
             }
         }
         for endpoint in ["10.0.0.7:5432", "[::ffff:10.0.0.7]:5432"] {
-            assert_eq!(crate::check_member_endpoint(endpoint).unwrap_err().code, crate::errors::MEMBER_IPV4);
+            assert_eq!(rtdb_domain::member_endpoint::check_member_endpoint(endpoint).unwrap_err().code, rtdb_domain::errors::MEMBER_IPV4);
         }
     }
 

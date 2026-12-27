@@ -130,7 +130,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "an advertised IP is checked before publication": "rtdb_net::check_member_endpoint\\(&endpoint\\)\\?;\\s+Ok\\(endpoint\\)"
+        "an advertised IP is checked before publication": "rtdb_domain::member_endpoint::check_member_endpoint\\(&endpoint\\)\\?;\\s+Ok\\(endpoint\\)"
       }
     },
     {
@@ -146,7 +146,7 @@
         "rust/crates/cell-records/src/records/members.rs"
       ],
       "require": {
-        "data advertisement admission refuses Control and checks each endpoint": "fn require_data_advertisement\\(&self\\) -> Result<\\(\\)> \\{[\\s\\S]*?Self::Control \\{ \\.\\. \\} => return Err\\(Anomaly::from_code\\(\\s*crate::errors::CONTROL_POOL,[\\s\\S]*?for endpoint in std::iter::once\\(addr\\)\\.chain\\(client\\) \\{\\s*rtdb_net::check_member_endpoint\\(endpoint\\)\\?;"
+        "data advertisement admission refuses Control and checks each endpoint": "fn require_data_advertisement\\(&self\\) -> Result<\\(\\)> \\{[\\s\\S]*?Self::Control \\{ \\.\\. \\} => return Err\\(Anomaly::from_code\\(\\s*crate::errors::CONTROL_POOL,[\\s\\S]*?for endpoint in std::iter::once\\(addr\\)\\.chain\\(client\\) \\{\\s*rtdb_domain::member_endpoint::check_member_endpoint\\(endpoint\\)\\?;"
       }
     },
     {

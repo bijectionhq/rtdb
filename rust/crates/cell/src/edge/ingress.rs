@@ -140,7 +140,7 @@ impl Splice {
             // A node advertises where its client front bound; one that serves no client protocol is never offered.
             let Some(addr) = candidate.record.client() else { continue };
             let reply = self.offer_to(addr, hello).await.map_err(|error| {
-                step::offer_failure(error.is(&rtdb_net::errors::MEMBER_IPV4.kind), error)
+                step::offer_failure(error.is(&rtdb_domain::errors::MEMBER_IPV4.kind), error)
             });
             if let Some(answered) = step::offer_result(reply)? {
                 return Ok(Some(answered));

@@ -400,7 +400,7 @@ fn only_a_local_deployment_node_serves_a_local_listener() {
 
 #[test]
 fn a_cell_process_configuration_refuses_ipv4_listeners_and_advertisements() {
-    let code = rtdb_net::errors::MEMBER_IPV4;
+    let code = rtdb_domain::errors::MEMBER_IPV4;
     for process in [
         "  node: {peer: '127.0.0.1:3001', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}\n",
         "  worker: {peer: '127.0.0.1:3002', cache: /var/lib/rtdb/cache}\n",

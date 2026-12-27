@@ -5,9 +5,55 @@
 
 use std::{fmt, net::{SocketAddr, SocketAddrV6}};
 
+use crate::{endpoint_step, errors};
+use rtdb_value::error::{Anomaly, Result};
+
+pub const MEMORY_SCHEME: &str = "mem://";
+
+pub fn memory_name(address: &str) -> Option<&str> {
+    let start = endpoint_step::memory_offset(address.as_bytes(), MEMORY_SCHEME.as_bytes())?;
+    address.get(start..)
+}
+
+/// Checks a concrete socket address against the member address contract of RTDB.
+pub fn require_member_address(address: SocketAddr) -> Result<()> {
+    member_address(address).map(drop).map_err(member_address_refusal)
+}
+
+/// Checks the syntax of an advertisement and the address family of a literal.
+/// DNS names are checked for the address family at resolution.
+pub fn check_member_endpoint(endpoint: &str) -> Result<()> {
+    if memory_name(endpoint).is_some() {
+        return Ok(());
+    }
+    match member_endpoint(endpoint) {
+        Ok(_) => Ok(()),
+        Err(MemberAddressError::NotLiteral) => named_member_endpoint(endpoint).map(drop),
+        Err(error) => Err(member_address_refusal(error)),
+    }
+}
+
+pub fn named_member_endpoint(endpoint: &str) -> Result<(&str, u16)> {
+    endpoint.rsplit_once(':')
+        .and_then(|(host, port)| Some((host, port.parse().ok()?)))
+        .filter(|(host, port)| {
+            let blank_or_control = host.chars().any(|c| c.is_whitespace() || c.is_control());
+            endpoint_step::names_endpoint(*port, host.as_bytes(), blank_or_control)
+        })
+        .ok_or_else(|| Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid endpoint {endpoint}")))
+}
+
+fn member_address_refusal(error: MemberAddressError) -> Anomaly {
+    let code = match error {
+        MemberAddressError::Ipv4 | MemberAddressError::Ipv4Mapped => errors::MEMBER_IPV4,
+        MemberAddressError::NotLiteral | MemberAddressError::NotEndpoint => errors::ADDRESS_KIND,
+    };
+    Anomaly::from_code(code, error.to_string())
+}
+
 /// Why an address is not a member address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MemberAddressError {
+enum MemberAddressError {
     /// An IPv4 address.
     Ipv4,
     /// An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`): IPv4 on an IPv6 socket.
@@ -30,7 +76,7 @@ impl fmt::Display for MemberAddressError {
 }
 
 /// `address` as a member address. A listener may bind the unspecified address or port 0.
-pub(crate) fn member_address(address: SocketAddr) -> Result<SocketAddrV6, MemberAddressError> {
+fn member_address(address: SocketAddr) -> std::result::Result<SocketAddrV6, MemberAddressError> {
     match address {
         SocketAddr::V4(_) => Err(MemberAddressError::Ipv4),
         SocketAddr::V6(v6) if v6.ip().to_ipv4_mapped().is_some() => Err(MemberAddressError::Ipv4Mapped),
@@ -39,7 +85,7 @@ pub(crate) fn member_address(address: SocketAddr) -> Result<SocketAddrV6, Member
 }
 
 /// The advertised literal `text` as a member address that a peer can dial.
-pub(crate) fn member_endpoint(text: &str) -> Result<SocketAddrV6, MemberAddressError> {
+fn member_endpoint(text: &str) -> std::result::Result<SocketAddrV6, MemberAddressError> {
     let v6 = member_address(text.parse().map_err(|_| MemberAddressError::NotLiteral)?)?;
     let dialable = !v6.ip().is_unspecified() && !v6.ip().is_multicast() && v6.port() != 0 && v6.scope_id() == 0;
     if dialable { Ok(v6) } else { Err(MemberAddressError::NotEndpoint) }

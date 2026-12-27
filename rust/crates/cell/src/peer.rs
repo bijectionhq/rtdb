@@ -120,7 +120,7 @@ pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
         Some(host) => advertised_host(host, bound.port()).ok_or_else(invalid)?,
         None => return Err(invalid()),
     };
-    rtdb_net::check_member_endpoint(&endpoint)?;
+    rtdb_domain::member_endpoint::check_member_endpoint(&endpoint)?;
     Ok(endpoint)
 }
 
@@ -1107,10 +1107,10 @@ mod tests {
         assert!(advertised(&bound, None).is_err());
         assert!(advertised(&bound, Some("::")).is_err());
         for host in ["10.0.0.7", "::ffff:10.0.0.7"] {
-            assert_eq!(advertised(&bound, Some(host)).unwrap_err().code, rtdb_net::errors::MEMBER_IPV4);
+            assert_eq!(advertised(&bound, Some(host)).unwrap_err().code, rtdb_domain::errors::MEMBER_IPV4);
         }
         let ipv4 = "10.0.0.7:5432".parse().unwrap();
-        assert_eq!(advertised(&ipv4, None).unwrap_err().code, rtdb_net::errors::MEMBER_IPV4);
+        assert_eq!(advertised(&ipv4, None).unwrap_err().code, rtdb_domain::errors::MEMBER_IPV4);
         assert_eq!(advertised(&bound, Some("keeper.cell.internal")).unwrap(), "keeper.cell.internal:5432");
         assert_eq!(advertised(&bound, Some("fd00::7")).unwrap(), "[fd00::7]:5432");
     }
