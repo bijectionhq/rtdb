@@ -5,6 +5,10 @@
 use serde::{Deserialize, Serialize};
 use super::{Digest, Refusal};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publication_step;
+use publication_step::{Held, Stage, Step, Told, Transport};
+
 type Database = [u8; 16];
 
 // Bound both operator work and the largest fully acknowledged register,
@@ -16,6 +20,15 @@ const MAX_MEMBERS: usize = 128;
 enum Scope {
     All,
     Group(u16),
+}
+
+impl Scope {
+    fn group(self) -> Option<u16> {
+        match self {
+            Self::All => None,
+            Self::Group(group) => Some(group),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -42,6 +55,17 @@ pub struct Destination {
     pub operation: Digest,
     pub predecessor: Option<Digest>,
     pub successor: Option<Digest>,
+}
+
+impl Destination {
+    /// The epoch of a capture must be stated, since its settlement is checked against all four.
+    fn is_named(&self, epoch: bool) -> bool {
+        publication_step::names_target(epoch, self.authority != [0; 32], self.operation != [0; 32], self.destination != [0; 32])
+    }
+
+    fn contends(&self, other: &Self) -> bool {
+        self.destination == other.destination || self.operation == other.operation
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -97,22 +121,53 @@ impl Phase {
     /// Record Prepare before the conditional write, Select after a known
     /// success, Send before disclosure, Acknowledge after its confirmation.
     pub fn advance(self, action: Action) -> Result<Self, Refusal> {
-        match (self, action) {
-            (Self::Reading, Action::Prepare(p)) if p.custody_operation != Some([0; 32]) => Ok(Self::Prepared(p)),
-            (Self::Prepared(p), Action::Reject(next)) if p.successor == next => Ok(Self::Rejected(p)),
-            (Self::Prepared(p), Action::Select(next)) if p.successor == next => Ok(Self::Selected(p)),
-            (Self::Reading, Action::Send) => Ok(Self::Sending(None)),
-            (Self::Selected(p), Action::Send) => Ok(Self::Sending(Some(p))),
-            (Self::Sending(selected), Action::Acknowledge) => Ok(Self::Acknowledged(selected)),
-            _ => Err(Refusal::InvalidHistory),
+        let held = self.proposal();
+        let (step, proposal, fits) = match action {
+            Action::Prepare(p) => (Step::Prepare, Some(p), p.custody_operation != Some([0; 32])),
+            Action::Reject(next) => (Step::Reject, held, held.is_some_and(|p| p.successor == next)),
+            Action::Select(next) => (Step::Select, held, held.is_some_and(|p| p.successor == next)),
+            Action::Send => (Step::Send, held, true),
+            Action::Acknowledge => (Step::Acknowledge, held, true),
+        };
+        publication_step::moved(self.stage(), step, fits).and_then(|stage| Self::at(stage, proposal)).ok_or(Refusal::InvalidHistory)
+    }
+
+    fn stage(self) -> Stage {
+        match self {
+            Self::Reading => Stage::Reading,
+            Self::Prepared(_) => Stage::Prepared,
+            Self::Rejected(_) => Stage::Rejected,
+            Self::Selected(_) => Stage::Selected,
+            Self::Sending(_) => Stage::Sending,
+            Self::Acknowledged(_) => Stage::Acknowledged,
         }
     }
 
-    pub fn may_complete(self) -> bool {
-        match self {
-            Self::Prepared(_) | Self::Sending(_) => false,
-            Self::Reading | Self::Rejected(_) | Self::Selected(_) | Self::Acknowledged(_) => true,
+    /// The phase at `stage`. `None` where the stage needs a proposal and there is none.
+    fn at(stage: Stage, proposal: Option<Proposal>) -> Option<Self> {
+        match stage {
+            Stage::Reading => Some(Self::Reading),
+            Stage::Prepared => proposal.map(Self::Prepared),
+            Stage::Rejected => proposal.map(Self::Rejected),
+            Stage::Selected => proposal.map(Self::Selected),
+            Stage::Sending => Some(Self::Sending(proposal)),
+            Stage::Acknowledged => Some(Self::Acknowledged(proposal)),
         }
+    }
+
+    pub fn may_complete(self) -> bool { publication_step::completes(self.stage()) }
+
+    /// The actions that lead from Reading to this phase, in their order.
+    fn path(self) -> [Option<Action>; 5] {
+        let held = self.proposal();
+        let taken = |step, action| publication_step::takes(step, self.stage(), held.is_some()).then_some(action);
+        [
+            held.and_then(|p| taken(Step::Prepare, Action::Prepare(p))),
+            held.and_then(|p| taken(Step::Reject, Action::Reject(p.successor))),
+            held.and_then(|p| taken(Step::Select, Action::Select(p.successor))),
+            taken(Step::Send, Action::Send),
+            taken(Step::Acknowledge, Action::Acknowledge),
+        ]
     }
 
     fn proposal(self) -> Option<Proposal> {
@@ -140,12 +195,31 @@ impl Purpose {
             Self::Capture(intent) | Self::Delivery { intent, .. } => Some(intent),
         }
     }
+
+    fn held(self) -> Held {
+        match self {
+            Self::Change(_) | Self::Erase { .. } | Self::Write { .. } => Held::Direct,
+            Self::Capture(_) => Held::Captured,
+            Self::Delivery { phase, .. } => Held::Delivery { stage: phase.stage(), proposed: phase.proposal().is_some() },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Disclosure {
     Withheld(Digest),
     Delivered(Digest),
+}
+
+impl Disclosure {
+    /// The transport's own receipt, beside the primary one.
+    fn beside(self, receipt: Digest) -> Transport {
+        let (delivered, proof) = match self {
+            Self::Withheld(proof) => (false, proof),
+            Self::Delivered(proof) => (true, proof),
+        };
+        Transport { delivered, independent: proof != [0; 32] && proof != receipt }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -160,6 +234,18 @@ pub enum Verdict {
         destination: Digest, generation: u64, operation: Digest, predecessor: Option<Digest>,
         proposal: Proposal, disclosure: Option<Disclosure>,
     },
+}
+
+impl Verdict {
+    /// `None` for a verdict that selects a proposal.
+    fn told(self) -> Option<Told> {
+        match self {
+            Self::Excluded => Some(Told::Excluded),
+            Self::Applied => Some(Told::Applied),
+            Self::Disclosed => Some(Told::Disclosed),
+            Self::Selected { .. } => None,
+        }
+    }
 }
 
 /// The installation independently authenticates both records. These
@@ -177,12 +263,22 @@ impl Settlement {
     /// The transport must attest this disposition for the exact fenced
     /// claim. For an unchanged answer the primary receipt is the handoff.
     pub fn disclosure(&self) -> Option<Disclosure> {
+        if let Verdict::Selected { disclosure, .. } = self.verdict { return disclosure; }
+        let delivered = publication_step::answered(self.claim.purpose.held(), self.verdict.told()?)?;
+        Some(if delivered { Disclosure::Delivered(self.receipt) } else { Disclosure::Withheld(self.receipt) })
+    }
+
+    /// Whether the verdict is one that the claim can have come to, for the very target and proposal that it holds.
+    fn settles(&self) -> bool {
         match (self.claim.purpose, self.verdict) {
-            (_, Verdict::Selected { disclosure, .. }) => disclosure,
-            (_, Verdict::Disclosed) => Some(Disclosure::Delivered(self.receipt)),
-            (Purpose::Delivery { phase: Phase::Sending(None), .. }, Verdict::Excluded) =>
-                Some(Disclosure::Withheld(self.receipt)),
-            (_, Verdict::Applied | Verdict::Excluded) => None,
+            (Purpose::Delivery { intent, phase, .. }, Verdict::Selected {
+                destination, generation, operation, predecessor, proposal, disclosure,
+            }) => {
+                let target = Destination { destination, generation, operation, predecessor, ..intent.target };
+                target == intent.target && phase.proposal() == Some(proposal)
+                    && publication_step::discloses(phase.stage(), disclosure.map(|told| told.beside(self.receipt)))
+            }
+            (purpose, verdict) => verdict.told().is_some_and(|told| publication_step::settles(purpose.held(), told)),
         }
     }
 }
@@ -221,13 +317,14 @@ impl State {
     }
 
     fn check_groups(&self) -> Result<(), Refusal> {
-        if self.birth == [0; 16] || self.groups.is_empty() || self.groups.len() > MAX_GROUPS + 1
-            || !self.groups[0].members.is_empty() {
+        let open_first = self.groups.first().is_some_and(|group| group.members.is_empty());
+        if !publication_step::commissioned(self.birth != [0; 16], self.groups.len(), MAX_GROUPS, open_first) {
             return Err(Refusal::InvalidHistory);
         }
         let mut assigned = std::collections::BTreeSet::new();
         for group in self.groups.iter().skip(1) {
-            if group.members.is_empty() || group.members.iter().any(|db| !assigned.insert(*db) || assigned.len() > MAX_MEMBERS) {
+            let joins = |db: &Database| publication_step::assigns(assigned.insert(*db), assigned.len(), MAX_MEMBERS);
+            if group.members.is_empty() || !group.members.iter().all(joins) {
                 return Err(Refusal::InvalidHistory);
             }
         }
@@ -242,33 +339,18 @@ impl State {
         if self.claims.len() > self.groups.len() { return Err(Refusal::Corrupt); }
         let mut replay = Self { claims: Vec::new(), ..self.clone() };
         for held in &self.claims {
-            let purpose = held.purpose.intent().map_or(held.purpose, Purpose::Capture);
-            let start = replay.enter(Some(held.epoch), purpose, held.attempt)?;
-            let finish = match held.purpose {
-                Purpose::Delivery { observed, phase, .. } => {
-                    let mut turn = replay.observe(start, observed)?;
-                    if let Some(p) = phase.proposal() {
-                        turn = replay.advance(turn, Action::Prepare(p))?;
-                        match phase {
-                            Phase::Rejected(_) => turn = replay.advance(turn, Action::Reject(p.successor))?,
-                            Phase::Selected(_) | Phase::Sending(_) | Phase::Acknowledged(_) =>
-                                turn = replay.advance(turn, Action::Select(p.successor))?,
-                            Phase::Reading | Phase::Prepared(_) => {}
-                        }
-                    }
-                    if matches!(phase, Phase::Sending(_) | Phase::Acknowledged(_)) {
-                        turn = replay.advance(turn, Action::Send)?;
-                    }
-                    if matches!(phase, Phase::Acknowledged(_)) {
-                        turn = replay.advance(turn, Action::Acknowledge)?;
-                    }
-                    turn
-                }
-                Purpose::Capture(_) | Purpose::Change(_) | Purpose::Write { .. } | Purpose::Erase { .. } => start,
-            };
-            if finish != *held { return Err(Refusal::Corrupt); }
+            if replay.replay(*held)? != *held { return Err(Refusal::Corrupt); }
         }
         Ok(())
+    }
+
+    /// Takes the claim from its entry through every transition that its purpose records.
+    fn replay(&mut self, held: Claim) -> Result<Claim, Refusal> {
+        let purpose = held.purpose.intent().map_or(held.purpose, Purpose::Capture);
+        let start = self.enter(Some(held.epoch), purpose, held.attempt)?;
+        let Purpose::Delivery { observed, phase, .. } = held.purpose else { return Ok(start) };
+        let reading = self.observe(start, observed)?;
+        phase.path().into_iter().flatten().try_fold(reading, |turn, action| self.advance(turn, action))
     }
 
     pub fn claims(&self) -> &[Claim] { &self.claims }
@@ -278,14 +360,11 @@ impl State {
     }
 
     fn idle(&self, scope: Scope) -> Result<Epoch, Refusal> {
-        if self.claims.iter().any(|held| scope == Scope::All || held.epoch.scope == Scope::All || held.epoch.scope == scope) {
+        let asked = scope.group();
+        if self.claims.iter().any(|held| publication_step::overlaps(asked, held.epoch.scope.group())) {
             return Err(Refusal::AuthorityUnavailable);
         }
-        let index = match scope {
-            Scope::All => 0,
-            Scope::Group(index) => usize::from(index),
-        };
-        let revision = self.groups.get(index).ok_or(Refusal::Corrupt)?.revision;
+        let revision = self.groups.get(publication_step::register_index(asked)).ok_or(Refusal::Corrupt)?.revision;
         Ok(Epoch { birth: self.birth, scope, revision })
     }
 
@@ -298,32 +377,41 @@ impl State {
         if attempt == [0; 16] || self.claims.iter().any(|held| held.attempt == attempt) {
             return Err(Refusal::InvalidHistory);
         }
-        let scope = match purpose {
-            Purpose::Capture(intent) => {
-                let target = intent.target;
-                if expected.is_none() || target.authority == [0; 32] || target.operation == [0; 32] || target.destination == [0; 32] {
-                    return Err(Refusal::InvalidHistory);
-                }
-                if self.claims.iter().filter_map(|held| held.purpose.intent())
-                    .any(|other| other.target.destination == target.destination || other.target.operation == target.operation) {
-                    return Err(Refusal::AuthorityUnavailable);
-                }
-                self.group(intent.database)
-            }
-            Purpose::Delivery { .. } => return Err(Refusal::InvalidHistory),
-            Purpose::Change(_) | Purpose::Erase { .. } => Scope::All,
-            Purpose::Write { database, .. } => self.group(database),
-        };
+        let scope = self.asked(expected.is_some(), purpose)?;
         let epoch = self.idle(scope)?;
-        if expected.is_some_and(|expected| expected != epoch) { return Err(Refusal::SourceChanged); }
-        // Every operation must leave room for a fenced resolution.
-        if epoch.revision == u64::MAX || (scope == Scope::All && self.groups.iter().any(|g| g.revision == u64::MAX)) {
-            return Err(Refusal::AuthorityUnavailable);
-        }
+        if !publication_step::agrees(expected.map(|expected| expected == epoch)) { return Err(Refusal::SourceChanged); }
+        if !self.leaves_room(epoch) { return Err(Refusal::AuthorityUnavailable); }
         let claim = Claim { epoch, purpose, attempt };
         self.claims.push(claim);
         self.claims.sort_unstable_by_key(|claim| claim.attempt);
         Ok(claim)
+    }
+
+    /// The scope that `purpose` needs for itself. A capture also needs a target that no other claim has.
+    fn asked(&self, stated: bool, purpose: Purpose) -> Result<Scope, Refusal> {
+        match purpose {
+            Purpose::Capture(intent) => {
+                self.target_is_free(stated, &intent.target)?;
+                Ok(self.group(intent.database))
+            }
+            Purpose::Delivery { .. } => Err(Refusal::InvalidHistory),
+            Purpose::Change(_) | Purpose::Erase { .. } => Ok(Scope::All),
+            Purpose::Write { database, .. } => Ok(self.group(database)),
+        }
+    }
+
+    fn target_is_free(&self, stated: bool, target: &Destination) -> Result<(), Refusal> {
+        if !target.is_named(stated) { return Err(Refusal::InvalidHistory); }
+        if self.claims.iter().filter_map(|held| held.purpose.intent()).any(|other| other.target.contends(target)) {
+            return Err(Refusal::AuthorityUnavailable);
+        }
+        Ok(())
+    }
+
+    /// Every operation must leave room for a fenced resolution.
+    fn leaves_room(&self, epoch: Epoch) -> bool {
+        let full = self.groups.iter().any(|group| group.revision == u64::MAX);
+        publication_step::leaves_room(epoch.revision, epoch.scope == Scope::All, full)
     }
 
     fn locate(&self, claim: Claim) -> Result<usize, Refusal> {
@@ -344,7 +432,7 @@ impl State {
         let Purpose::Delivery { intent, observed, phase } = claim.purpose else { return Err(Refusal::InvalidHistory) };
         let index = self.locate(claim)?;
         if let Action::Prepare(proposal) = action {
-            if intent.target.successor.is_some_and(|expected| proposal.successor != expected) {
+            if !publication_step::agrees(intent.target.successor.map(|expected| proposal.successor == expected)) {
                 return Err(Refusal::SourceChanged);
             }
         }
@@ -356,15 +444,19 @@ impl State {
 
     fn remove(&mut self, claim: Claim, invalidate: bool) -> Result<(), Refusal> {
         let index = self.locate(claim)?;
-        if invalidate {
-            for (i, group) in self.groups.iter_mut().enumerate() {
-                if claim.epoch.scope == Scope::All || claim.epoch.scope == Scope::Group(i as u16) {
-                    // Space for this increment was reserved by enter.
-                    group.revision = group.revision.checked_add(1).ok_or(Refusal::AuthorityUnavailable)?;
-                }
+        if invalidate { self.invalidate(claim.epoch.scope)?; }
+        self.claims.remove(index);
+        Ok(())
+    }
+
+    /// Ends every epoch of the scope that was read before.
+    fn invalidate(&mut self, scope: Scope) -> Result<(), Refusal> {
+        for (i, group) in self.groups.iter_mut().enumerate() {
+            if publication_step::overlaps(scope.group(), Some(i as u16)) {
+                // Space for this increment was reserved by enter.
+                group.revision = publication_step::raised(group.revision).ok_or(Refusal::AuthorityUnavailable)?;
             }
         }
-        self.claims.remove(index);
         Ok(())
     }
 
@@ -379,27 +471,7 @@ impl State {
         if evidence.fence == [0; 32] || evidence.receipt == [0; 32] {
             return Err(Refusal::AuthorityUnavailable);
         }
-        match (evidence.claim.purpose, evidence.verdict) {
-            (Purpose::Write { .. } | Purpose::Erase { .. } | Purpose::Change(_), Verdict::Applied | Verdict::Excluded)
-            | (Purpose::Capture(_), Verdict::Excluded)
-            | (Purpose::Delivery { phase: Phase::Reading | Phase::Prepared(_) | Phase::Rejected(_) | Phase::Sending(None), .. },
-                Verdict::Excluded)
-            | (Purpose::Delivery { phase: Phase::Sending(None) | Phase::Acknowledged(None), .. }, Verdict::Disclosed) => {}
-            (Purpose::Delivery { intent, phase, .. }, Verdict::Selected {
-                destination, generation, operation, predecessor, proposal, disclosure,
-            }) if intent.target.destination == destination && intent.target.generation == generation
-                && intent.target.operation == operation && intent.target.predecessor == predecessor
-                && phase.proposal() == Some(proposal) => {
-                    match (phase, disclosure) {
-                        (Phase::Prepared(_) | Phase::Selected(_), None) => {}
-                        (Phase::Sending(Some(_)), Some(Disclosure::Withheld(proof)))
-                        | (Phase::Sending(Some(_)) | Phase::Acknowledged(Some(_)), Some(Disclosure::Delivered(proof)))
-                            if proof != [0; 32] && proof != evidence.receipt => {}
-                        _ => return Err(Refusal::SourceChanged),
-                    }
-                }
-            _ => return Err(Refusal::SourceChanged),
-        }
+        if !evidence.settles() { return Err(Refusal::SourceChanged); }
         self.remove(evidence.claim, true)
     }
 }

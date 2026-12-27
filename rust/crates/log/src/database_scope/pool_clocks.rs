@@ -9,6 +9,10 @@ use logkeeper_contract::{ClockBounds, PoolId};
 
 use crate::clock_envelope::ClockEnvelope;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_clocks_step;
+use pool_clocks_step::wider;
+
 #[derive(Default)]
 pub(crate) struct PoolClocks(Mutex<Clocks>);
 
@@ -34,11 +38,12 @@ impl PoolClocks {
         current.widen(configured);
         change(current);
         let envelope = *current;
-        clocks.max_rate_ppm = clocks.max_rate_ppm.max(envelope.fleet_bounds().max_rate_ppm);
+        clocks.max_rate_ppm = wider(clocks.max_rate_ppm, envelope.fleet_bounds().max_rate_ppm);
         envelope
     }
 
     pub(super) fn wall_rate(&self, configured: ClockBounds) -> u32 {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).max_rate_ppm.max(configured.max_rate_ppm)
+        let held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).max_rate_ppm;
+        wider(held, configured.max_rate_ppm)
     }
 }

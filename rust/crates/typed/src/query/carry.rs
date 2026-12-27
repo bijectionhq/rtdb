@@ -2,7 +2,7 @@
 use super::{Answer, RankedPage, ReadFootprint};
 
 impl<D> ReadFootprint<D> {
-    pub fn carry<E>(self, derived: impl FnMut(D) -> E) -> ReadFootprint<E> {
+    pub fn carry_derived<E>(self, derived: impl FnMut(D) -> E) -> ReadFootprint<E> {
         let Self {
             table, places, families, derived: witness, text_statistics_partition_limit, text_scores_may_be_sampled,
             count_contributor_digest, aggregate_contributor_digest,
@@ -15,9 +15,9 @@ impl<D> ReadFootprint<D> {
 }
 
 impl<R, D> RankedPage<R, D> {
-    pub fn carry<E>(self, derived: impl FnMut(D) -> E) -> RankedPage<R, E> {
+    pub fn carry_derived<E>(self, derived: impl FnMut(D) -> E) -> RankedPage<R, E> {
         let Self { rows, resume, footprint, meta } = self;
-        RankedPage { rows, resume, footprint: footprint.carry(derived), meta }
+        RankedPage { rows, resume, footprint: footprint.carry_derived(derived), meta }
     }
 }
 
@@ -35,14 +35,14 @@ impl<R, C, D> Answer<R, C, D> {
                 Answer::SectionAggregate { fragment, resume: resume.map(cursor).transpose()? }
             }
             Self::Total { count, sums } => Answer::Total { count, sums },
-            Self::Ranked(page) => Answer::Ranked(page.carry(derived)),
-            Self::Nearest { page, served } => Answer::Nearest { page: page.carry(derived), served },
+            Self::Ranked(page) => Answer::Ranked(page.carry_derived(derived)),
+            Self::Nearest { page, served } => Answer::Nearest { page: page.carry_derived(derived), served },
             Self::Fused { page, served, truncated, footprints } => Answer::Fused {
-                page: page.carry(&mut derived), served, truncated,
-                footprints: footprints.into_iter().map(|footprint| footprint.carry(&mut derived)).collect(),
+                page: page.carry_derived(&mut derived), served, truncated,
+                footprints: footprints.into_iter().map(|footprint| footprint.carry_derived(&mut derived)).collect(),
             },
             Self::Joined { left, right, right_def, resume } => Answer::Joined {
-                left: left.carry(&mut derived), right: right.into_iter().map(|page| page.carry(&mut derived)).collect(), right_def, resume,
+                left: left.carry_derived(&mut derived), right: right.into_iter().map(|page| page.carry_derived(&mut derived)).collect(), right_def, resume,
             },
             Self::Described(described) => Answer::Described(described),
             Self::EmptyRange { first_occupied } => Answer::EmptyRange { first_occupied },

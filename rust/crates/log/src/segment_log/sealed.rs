@@ -10,6 +10,9 @@
 #[path = "sealed_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sealed_step;
+#[path = "sealed_w37_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sealed_w37_step;
 
 use std::ops::{Deref, Range};
 
@@ -17,6 +20,7 @@ use bytes::Bytes;
 use logkeeper_contract::{Lsn, Record, SegmentId};
 use rtdb_value::error::Result;
 
+use self::sealed_w37_step::Kept;
 use super::{claim_rows, commitment::StoredFrame};
 
 /// The segment that records were sealed for.
@@ -32,10 +36,10 @@ pub(crate) enum SealedFor {
 
 impl SealedFor {
     fn and(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Any, only) | (only, Self::Any) => only,
-            (Self::One(one), Self::One(other)) if one == other => Self::One(one),
-            _ => Self::Mixed,
+        match sealed_w37_step::joined(self.is_bound(), other.is_bound(), self == other) {
+            Kept::First => self,
+            Kept::Second => other,
+            Kept::Neither => Self::Mixed,
         }
     }
 

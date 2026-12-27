@@ -1,4 +1,8 @@
 //! What the replies of `rtdb.data.v1` say, and what is made of one that cannot be read.
+mod answers_step;
+
+use std::sync::Arc;
+
 use bytes::Bytes;
 use prost::Message;
 use rtdb_adapter_api::{
@@ -7,13 +11,15 @@ use rtdb_adapter_api::{
     typed::{self, SealedSectionCursor},
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
-use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
+use rtdb_typed::{changes::LastRestore, model::TableDef, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind, UnsupportedKind},
     timestamp::Timestamp,
 };
-use tonic::{Code, Status};
+use tonic::Status;
+
+use answers_step::{self as step, Asked, Ending, Fate, Ruling, Said};
 
 /// A reply that breaks the contract. It settles nothing, whatever it says.
 pub(crate) fn malformed() -> Anomaly {
@@ -26,21 +32,28 @@ fn unreadable(_: Status) -> Anomaly { malformed() }
 pub(crate) fn failed(ended: Status) -> Anomaly {
     if let Some(anomaly) = rtdb_wire::grpc::decode_status_anomaly(&ended) { return anomaly; }
     match status::decode_refusal(&ended) {
-        Ok(Some(refusal)) => return status::refused(&refusal),
-        Ok(None) => {}
-        Err(_) => return malformed(),
+        Ok(Some(refusal)) => status::refused(&refusal),
+        Ok(None) => undetailed(&ended),
+        Err(_) => malformed(),
     }
-    let kind = match ended.code() {
-        Code::Unauthenticated => Kind::Forbidden(ForbiddenKind::AuthenticationFailed),
-        Code::PermissionDenied => Kind::Forbidden(ForbiddenKind::PermissionDenied),
-        Code::InvalidArgument | Code::OutOfRange => Kind::Incorrect(IncorrectKind::Invalid),
-        Code::Unimplemented => Kind::Unsupported(UnsupportedKind::Unsupported),
-        Code::ResourceExhausted => Kind::Busy(BusyKind::ResourceExhausted),
-        Code::Internal | Code::DataLoss => Kind::Fault(FaultKind::Internal),
-        Code::Ok | Code::Cancelled | Code::Unknown | Code::DeadlineExceeded | Code::NotFound | Code::AlreadyExists
-        | Code::FailedPrecondition | Code::Aborted | Code::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
-    };
+}
+
+/// A status that says no more than its code and its message.
+fn undetailed(ended: &Status) -> Anomaly {
+    let kind = ending_kind(step::ending(i32::from(ended.code())));
     Anomaly::from_code(kind.code(), ended.message()).with_prior_use_unknown()
+}
+
+fn ending_kind(ending: Ending) -> Kind {
+    match ending {
+        Ending::Unauthenticated => Kind::Forbidden(ForbiddenKind::AuthenticationFailed),
+        Ending::Denied => Kind::Forbidden(ForbiddenKind::PermissionDenied),
+        Ending::Invalid => Kind::Incorrect(IncorrectKind::Invalid),
+        Ending::Unimplemented => Kind::Unsupported(UnsupportedKind::Unsupported),
+        Ending::Exhausted => Kind::Busy(BusyKind::ResourceExhausted),
+        Ending::Faulty => Kind::Fault(FaultKind::Internal),
+        Ending::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
+    }
 }
 
 /// A call that got no answer in the time that it has.
@@ -69,29 +82,36 @@ pub(crate) fn query(ask: &Ask) -> Result<proto::Query, Anomaly> {
     typed::query_to_wire(&ask.query, after.as_ref()).map_err(|status| invalid(status.message()))
 }
 
+/// What a read asked for, for the rule that compares it with the cut of its page.
+fn asked_at(at: ReadAt) -> Asked {
+    match at {
+        ReadAt::Head => Asked::Head,
+        ReadAt::Exact(version) => Asked::Exact(version.0),
+        ReadAt::AtLeast(version) => Asked::AtLeast(version.0),
+    }
+}
+
 /// Reads the one page of a read.
 pub(crate) fn page(id: DatabaseId, asked: &ReadRequest, page: &proto::ReadPage) -> Result<ReadPage, Anomaly> {
     let cut = cut(id, page.cut.as_ref().ok_or_else(malformed)?)?;
-    let at = cut.basis.version();
-    let fits = match asked.at {
-        ReadAt::Head => true,
-        ReadAt::Exact(version) => at == version,
-        ReadAt::AtLeast(version) => at >= version,
-    };
-    if !fits || !page.complete || page.answers.len() != asked.asks.len() { return Err(malformed()); }
-    let definitions = page.definitions.iter().map(|definition| typed::definition(definition).map(|decoded| std::sync::Arc::new(decoded.def)))
+    if !step::fits(asked_at(asked.at), cut.basis.version().0) || !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) {
+        return Err(malformed());
+    }
+    let definitions = page.definitions.iter().map(|definition| typed::definition(definition).map(|decoded| Arc::new(decoded.def)))
         .collect::<Result<Vec<_>, _>>().map_err(unreadable)?;
-    let answers = asked.asks.iter().zip(&page.answers).map(|(ask, wire)| {
-        let def = definitions.iter().find(|def| def.table == ask.query.predicate.table).ok_or_else(malformed)?;
-        let decoded = typed::answer(def, wire).map_err(unreadable)?;
-        let observation = match (asked.record, decoded.recorded_answer) {
-            (true, Some(sealed)) => Some(AnswerObservation { sealed: sealed.to_vec(), recipe: decoded.answer_recipe.to_vec() }),
-            _ => None,
-        };
-        let carried = |cursor: SealedSectionCursor| Ok::<_, Anomaly>(Continuation::from_bytes(cursor.to_wire().encode_to_vec()));
-        Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation })
-    }).collect::<Result<_, Anomaly>>()?;
+    let answers = asked.asks.iter().zip(&page.answers).map(|(ask, wire)| answered(&definitions, ask, wire, asked.record))
+        .collect::<Result<_, Anomaly>>()?;
     Ok(ReadPage { cut, order_time: page.order_time_micros.map(Timestamp), answers })
+}
+
+/// Reads the answer to one ask. `record` says that the caller wants to guard a submission by it.
+fn answered(definitions: &[Arc<TableDef>], ask: &Ask, wire: &proto::Answer, record: bool) -> Result<Answered, Anomaly> {
+    let def = definitions.iter().find(|def| def.table == ask.query.predicate.table).ok_or_else(malformed)?;
+    let decoded = typed::answer(def, wire).map_err(unreadable)?;
+    let observation = step::observed(record, decoded.recorded_answer)
+        .map(|sealed| AnswerObservation { sealed: sealed.to_vec(), recipe: decoded.answer_recipe.to_vec() });
+    let carried = |cursor: SealedSectionCursor| Ok::<_, Anomaly>(Continuation::from_bytes(cursor.to_wire().encode_to_vec()));
+    Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation })
 }
 
 /// Reads the last reply to a submission. Everything that cannot be read leaves its outcome unknown.
@@ -135,29 +155,36 @@ fn refused(refusal: &proto::Refusal, site: Option<i32>) -> Result<Decision, Subm
     let site = site.map(proto::SubmitSite::try_from).transpose().map_err(|_| unreadable())?;
     let reason = refusal.reason.as_ref().ok_or_else(|| SubmitError::Unknown(status::refused(refusal)))?;
     let judged = typed::submit_refusal_from_wire(reason, site).map_err(|_| unreadable())?;
-    let doubted = refusal.effect() != proto::refusal::Effect::NotApplied;
-    match judged {
-        Some(judged) if refusal.recorded_cut.is_some() => Decision::of(Ok(Evidence::Refused(judged))),
-        Some(judged) => unrecorded(judged, doubted, refusal),
-        None if refusal.recorded_cut.is_some() => Err(unreadable()),
-        None => {
-            let anomaly = status::refused(refusal);
-            Err(match anomaly.kind {
-                Kind::Conflict(ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => SubmitError::Forgotten(anomaly),
-                _ if anomaly.effect() == OutcomeEffect::MayHaveApplied => SubmitError::Unknown(anomaly),
-                _ => SubmitError::NotApplied(anomaly),
-            })
-        }
+    match step::ruling(judged, refusal.recorded_cut.is_some()) {
+        Ruling::Recorded(judged) => Decision::of(Ok(Evidence::Refused(judged))),
+        Ruling::Unrecorded(judged) => unrecorded(judged, refusal),
+        Ruling::Unreadable => Err(unreadable()),
+        Ruling::Unjudged => Err(unjudged(status::refused(refusal))),
+    }
+}
+
+/// A refusal that says nothing of the submission itself.
+fn unjudged(anomaly: Anomaly) -> SubmitError {
+    let lost = matches!(anomaly.kind, Kind::Conflict(ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace));
+    match step::fate(lost, anomaly.effect() == OutcomeEffect::MayHaveApplied) {
+        Fate::Forgotten => SubmitError::Forgotten(anomaly),
+        Fate::Unknown => SubmitError::Unknown(anomaly),
+        Fate::NotApplied => SubmitError::NotApplied(anomaly),
     }
 }
 
 /// A refusal of this send. If the server doubts the key, only a refusal that speaks of the key itself settles anything.
-fn unrecorded(judged: Refusal, doubted: bool, refusal: &proto::Refusal) -> Result<Decision, SubmitError> {
-    match Decision::of(Err(judged)) {
-        Err(SubmitError::Forgotten(anomaly)) => Err(SubmitError::Forgotten(anomaly)),
-        Ok(decision) if !doubted || decision.settles_the_key() => Ok(decision),
-        Err(error) if !doubted => Err(error),
-        _ => Err(SubmitError::Unknown(status::refused(refusal))),
+fn unrecorded(judged: Refusal, refusal: &proto::Refusal) -> Result<Decision, SubmitError> {
+    let told = Decision::of(Err(judged));
+    let doubted = refusal.effect() != proto::refusal::Effect::NotApplied;
+    if step::stands(said(&told), doubted) { told } else { Err(SubmitError::Unknown(status::refused(refusal))) }
+}
+
+fn said(told: &Result<Decision, SubmitError>) -> Said {
+    match told {
+        Ok(decision) => Said::Decided { of_key: decision.settles_the_key() },
+        Err(SubmitError::Forgotten(_)) => Said::Forgotten,
+        Err(SubmitError::NotApplied(_) | SubmitError::Unknown(_)) => Said::Failed,
     }
 }
 
@@ -239,6 +266,31 @@ mod tests {
     fn a_status_without_details_does_not_say_that_nothing_was_applied() {
         assert_eq!(failed(Status::unavailable("reset")).effect(), OutcomeEffect::MayHaveApplied);
         assert_eq!(failed(status::invalid_request_status("no")).effect(), OutcomeEffect::NotApplied);
+    }
+
+    #[test]
+    fn a_status_without_details_is_told_by_its_code() {
+        use tonic::Code;
+        for (code, kind) in [
+            (Code::Unauthenticated, Kind::Forbidden(ForbiddenKind::AuthenticationFailed)),
+            (Code::PermissionDenied, Kind::Forbidden(ForbiddenKind::PermissionDenied)),
+            (Code::InvalidArgument, Kind::Incorrect(IncorrectKind::Invalid)),
+            (Code::OutOfRange, Kind::Incorrect(IncorrectKind::Invalid)),
+            (Code::Unimplemented, Kind::Unsupported(UnsupportedKind::Unsupported)),
+            (Code::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted)),
+            (Code::Internal, Kind::Fault(FaultKind::Internal)),
+            (Code::DataLoss, Kind::Fault(FaultKind::Internal)),
+            (Code::Cancelled, Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Code::Unknown, Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Code::DeadlineExceeded, Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Code::NotFound, Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Code::AlreadyExists, Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Code::FailedPrecondition, Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Code::Aborted, Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Code::Unavailable, Kind::Unavailable(UnavailableKind::Unavailable)),
+        ] {
+            assert_eq!(failed(Status::new(code, "ended")).code, kind.code(), "{code:?}");
+        }
     }
 
     #[test]

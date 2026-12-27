@@ -8,6 +8,10 @@ use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
 use crate::hedge::Hedges;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod connections_step;
+use connections_step as step;
+
 /// Calls and feeds have connections of their own. A feed holds its stream for as long as it is followed, and a connection
 /// carries a bounded number of streams, so feeds would otherwise take the room of the calls.
 const CALL_CONNECTIONS: usize = 8;
@@ -37,7 +41,7 @@ impl Origin {
     /// `uri` has the scheme `https`. `tls` names the authority of the server and holds the certificate of the caller.
     pub fn tls(uri: String, tls: ClientTlsConfig) -> Result<Self, Anomaly> {
         let endpoint = Endpoint::from_shared(uri).map_err(|error| refused(&error.to_string()))?;
-        if endpoint.uri().scheme_str() != Some("https") { return Err(refused("A cell is reached over https")); }
+        if !step::is_https(endpoint.uri().scheme_str().map(str::as_bytes)) { return Err(refused("A cell is reached over https")); }
         endpoint.tls_config(tls).map(|endpoint| Self(tuned(endpoint))).map_err(|error| refused(&error.to_string()))
     }
 
@@ -68,22 +72,19 @@ pub(crate) struct Lane(usize);
 
 impl Lane {
     /// The connection beside this one, for a second copy.
-    pub(crate) fn beside(self) -> Self { Self(self.0.wrapping_add(1)) }
+    pub(crate) fn beside(self) -> Self { Self(step::beside(self.0)) }
 }
 
 impl Lanes {
     fn open(endpoint: &Endpoint, count: usize) -> Self {
-        let rest = (1..count).map(|_| endpoint.connect_lazy()).collect();
+        let rest = (0..step::further(count)).map(|_| endpoint.connect_lazy()).collect();
         Self { first: endpoint.connect_lazy(), rest, next: AtomicUsize::new(0) }
     }
 
     fn turn(&self) -> Lane { Lane(self.next.fetch_add(1, Ordering::Relaxed)) }
 
     fn client(&self, lane: Lane) -> DataClient<Channel> {
-        let channel = match lane.0 % (self.rest.len() + 1) {
-            0 => &self.first,
-            at => self.rest.get(at - 1).unwrap_or(&self.first),
-        };
+        let channel = step::place(lane.0, self.rest.len()).and_then(|at| self.rest.get(at)).unwrap_or(&self.first);
         DataClient::new(channel.clone()).max_decoding_message_size(MAX_ANSWER_BYTES)
     }
 }

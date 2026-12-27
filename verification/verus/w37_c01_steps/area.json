@@ -1,0 +1,119 @@
+{
+  "summary": "Pure decisions for the clock work of a registered writer, the order of the submissions of one handle and the refusals that it reads back.",
+  "caller_sources": [
+    "rust/crates/embedded/src/registered.rs",
+    "rust/crates/client/src/pipeline.rs",
+    "rust/crates/adapter-api/src/typed/submit_refusal.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::registered_step::clock_work": "rust/crates/embedded/src/registered/registered_step.rs",
+    "proof::pipeline_step::admission": "rust/crates/client/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::after_leaving": "rust/crates/client/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::still_behind": "rust/crates/client/src/pipeline/pipeline_step.rs",
+    "proof::submit_refusal_w37_step::raised": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+    "proof::submit_refusal_w37_step::index": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+    "proof::submit_refusal_w37_step::binding_indices": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+    "proof::submit_refusal_w37_step::is_pin_register": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+    "proof::laws::no_start_passes_the_bound": "verification/verus/w37_c01_steps/laws.rs",
+    "proof::laws::a_place_is_given_back": "verification/verus/w37_c01_steps/laws.rs",
+    "proof::laws::an_entry_starts_once": "verification/verus/w37_c01_steps/laws.rs",
+    "proof::laws::each_that_leaves_counts_once": "verification/verus/w37_c01_steps/laws.rs",
+    "proof::laws::an_entry_waits_for_all_that_it_meets": "verification/verus/w37_c01_steps/laws.rs",
+    "proof::laws::binding_indices_tell_ordinals_apart": "verification/verus/w37_c01_steps/laws.rs",
+    "proof::laws::a_whole_state_is_read_back": "verification/verus/w37_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w37_c01_registered_clock_work": {
+      "defect": "Asks a barrier of its own for a turn in a group.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_step.rs",
+          "find": "{ ClockWork::Group } else",
+          "replace": "{ ClockWork::Alone } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_step.rs",
+          "function": "clock_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c01_refusal_raised": {
+      "defect": "Takes half of a fence state for a state that nobody read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+          "find": "(Some(_), None) | (None, Some(_)) => Raised::Torn,",
+          "replace": "(Some(_), None) | (None, Some(_)) => Raised::Unread,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c01_refusal_index": {
+      "defect": "Blames the first operation for every refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+          "find": "    ordinal as usize\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+          "function": "index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c01_refusal_binding_indices": {
+      "defect": "Names the mutation where the binding reference belongs.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+          "find": "(index(mutation), index(reference))",
+          "replace": "(index(mutation), index(mutation))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+          "function": "binding_indices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c01_refusal_is_pin_register": {
+      "defect": "Reads a full register of one account as a bound of the submission.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+          "find": "    class != 0 || !unaccounted\n",
+          "replace": "    class != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs",
+          "function": "is_pin_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

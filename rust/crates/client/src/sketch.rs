@@ -1,6 +1,9 @@
 //! A DDSketch of short latencies: a quantile is within one percent of the true one, in constant space.
 use std::time::Duration;
 
+mod sketch_step;
+use sketch_step as step;
+
 const ACCURACY: f64 = 0.01;
 const GAMMA: f64 = (1.0 + ACCURACY) / (1.0 - ACCURACY);
 /// The last bucket holds everything above about 80 seconds.
@@ -20,22 +23,23 @@ impl Sketch {
     pub(crate) fn add(&mut self, latency: Duration) {
         let micros = (latency.as_secs_f64() * 1e6).max(1.0);
         let index = (micros.ln() / GAMMA.ln()).ceil() as usize;
-        if let Some(bucket) = self.buckets.get_mut(index.min(BUCKETS - 1)) {
-            *bucket = bucket.saturating_add(1);
+        if let Some(bucket) = self.buckets.get_mut(step::slot(index, BUCKETS)) {
+            *bucket = step::raised(*bucket);
             self.count += 1;
         }
     }
 
     /// The latency that `quantile` of the samples do not exceed. `None` without samples.
     pub(crate) fn quantile(&self, quantile: f64) -> Option<Duration> {
-        let rank = ((self.count as f64 * quantile).ceil() as u64).clamp(1, self.count.max(1));
+        let rank = step::rank_within((self.count as f64 * quantile).ceil() as u64, self.count);
         let mut seen = 0;
         let index = self.buckets.iter().position(|bucket| {
-            seen += u64::from(*bucket);
-            seen >= rank
+            let passed = step::passed(seen, *bucket, rank);
+            seen = passed.unwrap_or(seen);
+            passed.is_none()
         })?;
         // The point of the bucket that is equally far, in proportion, from both of its ends.
-        let micros = GAMMA.powi(i32::try_from(index).ok()?) * 2.0 / (1.0 + GAMMA);
+        let micros = GAMMA.powi(step::exponent(index)?) * 2.0 / (1.0 + GAMMA);
         Some(Duration::from_secs_f64(micros / 1e6))
     }
 

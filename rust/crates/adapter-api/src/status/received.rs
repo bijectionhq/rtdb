@@ -8,13 +8,20 @@ use rtdb_wire::error_codec::table::{self, RemedyForm};
 
 use crate::data::v1::{Refusal, refusal::{self, Reason}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod received_step;
+
 /// Reads a refusal with its effect. One without an effect may have applied, because nothing says that it did not.
 pub fn refused(refusal: &Refusal) -> Anomaly {
     let anomaly = refusal.reason.as_ref().map_or_else(
         || told(Kind::Unsupported(UnsupportedKind::BehindSchema), "The server refused for a reason that this build does not know"),
         anomaly_of_reason,
     );
-    if refusal.effect() == refusal::Effect::NotApplied { anomaly } else { anomaly.with_prior_use_unknown() }
+    if received_step::may_have_applied(refusal.effect() == refusal::Effect::NotApplied) {
+        anomaly.with_prior_use_unknown()
+    } else {
+        anomaly
+    }
 }
 
 fn told(kind: Kind, message: &str) -> Anomaly { Anomaly::from_code(kind.code(), message) }
@@ -29,8 +36,8 @@ pub fn anomaly_of_reason(reason: &Reason) -> Anomaly {
 fn routed(reason: &Reason) -> Option<Anomaly> {
     Some(match reason {
         Reason::Moved(moved) => Anomaly::moved(moved.pool.clone(), moved.route_generation),
-        Reason::Gone(gone) if gone.cause() == refusal::GoneCause::Ended => Anomaly::ended(),
-        Reason::Gone(_) | Reason::Terminal(_) => Anomaly::gone("The database is gone"),
+        Reason::Gone(gone) => gone_told(gone),
+        Reason::Terminal(_) => Anomaly::gone("The database is gone"),
         Reason::Redirect(hint) | Reason::NotResident(refusal::NotResident { hint: Some(hint) }) => {
             Anomaly::route(RouteRefusal::NotHere { redirect: hint.addr.clone() }, "Another node serves the database")
         }
@@ -39,6 +46,10 @@ fn routed(reason: &Reason) -> Option<Anomaly> {
         Reason::NotSeat(_) => Anomaly::route(RouteRefusal::NotSeat, "The node has no seat of the database"),
         _ => return None,
     })
+}
+
+fn gone_told(gone: &refusal::Gone) -> Anomaly {
+    if gone.cause() == refusal::GoneCause::Ended { Anomaly::ended() } else { Anomaly::gone("The database is gone") }
 }
 
 /// A refusal under load.
@@ -50,7 +61,7 @@ fn pressed(reason: &Reason) -> Option<Anomaly> {
         },
         Reason::Busy(busy) => {
             let anomaly = told(Kind::Busy(busy_kind(&busy.code)), "The server is busy");
-            if busy.code.is_empty() { anomaly } else { anomaly.with_busy_code(busy.code.clone()) }
+            if received_step::states_code(busy.code.len()) { anomaly.with_busy_code(busy.code.clone()) } else { anomaly }
         }
         _ => return None,
     })
@@ -62,39 +73,59 @@ fn busy_kind(code: &str) -> BusyKind {
         BusyKind::ResourceExhausted, BusyKind::BasisAhead, BusyKind::ErasurePending, BusyKind::FlushPressure, BusyKind::LogFull,
         BusyKind::NeedReads, BusyKind::UncertifiedCoverage, BusyKind::ParkUnsettled,
     ];
-    if code == rtdb_value::errors::BASIS_AHEAD.name { return BusyKind::BasisAhead; }
-    named.into_iter().find(|kind| Kind::Busy(*kind).name() == code).unwrap_or(BusyKind::Busy)
+    let listed = named.into_iter().find(|kind| Kind::Busy(*kind).name() == code);
+    received_step::chosen(code == rtdb_value::errors::BASIS_AHEAD.name, BusyKind::BasisAhead, listed, BusyKind::Busy)
 }
 
 /// A refusal that states more than its leaf.
 fn stated(reason: &Reason) -> Option<Anomaly> {
-    Some(match reason {
-        Reason::Undone(undone) => {
-            let (marker, cap) = (undone.restored_marker.as_ref()?, undone.cap.as_ref()?);
-            Anomaly::cut_undone(marker.database_id.as_ref().try_into().ok()?, marker.position?, cap.position?, cap.time_micros)
-        }
-        Reason::InvalidReadWitness(cause) => {
-            let anomaly = told(leaf(reason), "The recorded answer cannot be judged");
-            match cause.answer_floor { Some(floor) => anomaly.with_answer_floor(floor), None => anomaly }
-        }
-        Reason::NameTaken(taken) => told(leaf(reason), "The name is taken").with_taken_name(&taken.name),
+    match reason {
+        Reason::Undone(undone) => undone_told(undone),
+        Reason::OutOfWindow(window) => Some(window_told(reason, window)),
+        Reason::InvalidRequest(request) => request_told(reason, request),
         Reason::Fenced(refusal::Fenced { epoch: Some(epoch), .. }) => {
-            told(leaf(reason), "A later writer has fenced this one").with_epoch_in_force(*epoch)
+            Some(told(leaf(reason), "A later writer has fenced this one").with_epoch_in_force(*epoch))
         }
-        Reason::OutOfWindow(window) => {
-            let anomaly = told(leaf(reason), "The end of the pin is outside the window that the server gives");
-            let anomaly = match window.latest_until_micros {
-                Some(latest) => rtdb_history::history_pin::with_latest_until(anomaly, Timestamp(latest)),
-                None => anomaly,
-            };
-            match window.earliest_until_micros {
-                Some(earliest) => anomaly.with_remedy(Remedy::PinEndTooEarly { earliest: Timestamp(earliest) }),
-                None => anomaly,
-            }
+        _ => named(reason).or_else(|| bounded(reason)),
+    }
+}
+
+fn undone_told(undone: &refusal::Undone) -> Option<Anomaly> {
+    let (marker, cap) = (undone.restored_marker.as_ref()?, undone.cap.as_ref()?);
+    Some(Anomaly::cut_undone(marker.database_id.as_ref().try_into().ok()?, marker.position?, cap.position?, cap.time_micros))
+}
+
+fn window_told(reason: &Reason, window: &refusal::OutOfWindow) -> Anomaly {
+    let anomaly = told(leaf(reason), "The end of the pin is outside the window that the server gives");
+    let anomaly = match window.latest_until_micros {
+        Some(latest) => rtdb_history::history_pin::with_latest_until(anomaly, Timestamp(latest)),
+        None => anomaly,
+    };
+    match window.earliest_until_micros {
+        Some(earliest) => anomaly.with_remedy(Remedy::PinEndTooEarly { earliest: Timestamp(earliest) }),
+        None => anomaly,
+    }
+}
+
+fn request_told(reason: &Reason, request: &refusal::InvalidRequest) -> Option<Anomaly> {
+    match received_step::request(request.unread.is_some(), request.remedy.is_some()) {
+        received_step::Request::Unread => {
+            let field = request.unread.as_ref()?;
+            Some(told(Kind::Unsupported(UnsupportedKind::BehindSchema), "The server does not read a field of the request")
+                .with_context("field", format!("{}.{}", field.message, field.number).into()))
         }
-        Reason::InvalidRequest(refusal::InvalidRequest { remedy: Some(remedy), unread: None, .. }) => {
-            told(leaf(reason), "The request is not one that can be answered now").with_remedy(remedy_received(remedy)?)
+        received_step::Request::Remedy => {
+            let remedy = remedy_received(request.remedy.as_ref()?)?;
+            Some(told(leaf(reason), "The request is not one that can be answered now").with_remedy(remedy))
         }
+        received_step::Request::Plain => None,
+    }
+}
+
+/// A refusal that names what it refuses.
+fn named(reason: &Reason) -> Option<Anomaly> {
+    Some(match reason {
+        Reason::NameTaken(taken) => told(leaf(reason), "The name is taken").with_taken_name(&taken.name),
         Reason::UnknownTable(refusal::UnknownTable { table: Some(table) }) => {
             told(leaf(reason), "The table is not defined").with_table(format_args!("{}.{}", table.schema, table.name))
         }
@@ -102,9 +133,16 @@ fn stated(reason: &Reason) -> Option<Anomaly> {
         Reason::Unsupported(cause) => {
             told(leaf(reason), "The server does not support the request").with_context("feature", cause.feature.clone().into())
         }
-        Reason::InvalidRequest(refusal::InvalidRequest { unread: Some(field), .. }) => {
-            told(Kind::Unsupported(UnsupportedKind::BehindSchema), "The server does not read a field of the request")
-                .with_context("field", format!("{}.{}", field.message, field.number).into())
+        _ => return None,
+    })
+}
+
+/// A refusal that states the bound that the request leaves.
+fn bounded(reason: &Reason) -> Option<Anomaly> {
+    Some(match reason {
+        Reason::InvalidReadWitness(cause) => {
+            let anomaly = told(leaf(reason), "The recorded answer cannot be judged");
+            match cause.answer_floor { Some(floor) => anomaly.with_answer_floor(floor), None => anomaly }
         }
         Reason::LimitExceeded(limit) => {
             let anomaly = told(leaf(reason), "The request exceeds a limit");

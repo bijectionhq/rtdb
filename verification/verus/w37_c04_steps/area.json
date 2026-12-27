@@ -1,0 +1,336 @@
+{
+  "summary": "Pure decisions for embedded sessions, repeated sends, recovery envelopes, guard tokens, sealed batches and issuer registers.",
+  "caller_sources": [
+    "rust/crates/embedded/src/session.rs",
+    "rust/crates/adapter-api/src/evidence/recovery_envelope.rs",
+    "rust/crates/client/src/retry.rs",
+    "rust/crates/index/src/guard_token.rs",
+    "rust/crates/log/src/segment_log/sealed.rs",
+    "rust/crates/identity-aws/src/registers.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::session_step::exact": "rust/crates/embedded/src/session/session_step.rs",
+    "proof::session_step::least": "rust/crates/embedded/src/session/session_step.rs",
+    "proof::session_step::is_behind": "rust/crates/embedded/src/session/session_step.rs",
+    "proof::session_step::start": "rust/crates/embedded/src/session/session_step.rs",
+    "proof::session_step::page_end": "rust/crates/embedded/src/session/session_step.rs",
+    "proof::session_step::may_be_decided": "rust/crates/embedded/src/session/session_step.rs",
+    "proof::retry_step::doublings": "rust/crates/client/src/retry/retry_step.rs",
+    "proof::retry_step::repeats": "rust/crates/client/src/retry/retry_step.rs",
+    "proof::retry_step::stays_open": "rust/crates/client/src/retry/retry_step.rs",
+    "proof::retry_step::leaves_unsettled": "rust/crates/client/src/retry/retry_step.rs",
+    "proof::recovery_envelope_step::log_standing": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
+    "proof::recovery_envelope_step::is_restorable": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
+    "proof::guard_token_step::token_len": "rust/crates/index/src/guard_token_step.rs",
+    "proof::guard_token_step::opens": "rust/crates/index/src/guard_token_step.rs",
+    "proof::sealed_w37_step::joined": "rust/crates/log/src/segment_log/sealed_w37_step.rs",
+    "proof::registers_step::declared_len": "rust/crates/identity-aws/src/registers_step.rs",
+    "proof::registers_step::arrived_len": "rust/crates/identity-aws/src/registers_step.rs",
+    "proof::laws::a_read_names_one_place": "verification/verus/w37_c04_steps/laws.rs",
+    "proof::laws::progress_is_never_withheld": "verification/verus/w37_c04_steps/laws.rs",
+    "proof::laws::an_unknown_fate_stays_in_doubt": "verification/verus/w37_c04_steps/laws.rs",
+    "proof::laws::a_refusal_raises_no_doubt": "verification/verus/w37_c04_steps/laws.rs",
+    "proof::laws::sends_run_out": "verification/verus/w37_c04_steps/laws.rs",
+    "proof::laws::each_frame_that_recovers_nothing_says_why": "verification/verus/w37_c04_steps/laws.rs",
+    "proof::laws::gathering_ignores_order_and_groups": "verification/verus/w37_c04_steps/laws.rs",
+    "proof::laws::a_mixed_batch_stays_mixed": "verification/verus/w37_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w37_c04_session_exact": {
+      "defect": "A read at one cut is answered at the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "        Asked::Exact(version) => Some(version),\n        Asked::Head | Asked::AtLeast(_) => None,",
+          "replace": "        Asked::Exact(_) | Asked::Head | Asked::AtLeast(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_session_least": {
+      "defect": "A read that needs a version does not wait for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "        Asked::AtLeast(version) => Some(version),\n        Asked::Head | Asked::Exact(_) => None,",
+          "replace": "        Asked::AtLeast(_) | Asked::Head | Asked::Exact(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_session_is_behind": {
+      "defect": "A head that has just reached the version counts as behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "    head < least\n",
+          "replace": "    head <= least\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "is_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_session_start": {
+      "defect": "A continuation beside a section of the query is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "    if named {\n        return Start::Twice;",
+          "replace": "    if named {\n        return Start::First;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_session_page_end": {
+      "defect": "A page that ends where the reader stands counts as progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "                PageEnd::Nothing\n",
+          "replace": "                PageEnd::Whole\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_session_may_be_decided": {
+      "defect": "A submission with an unknown fate counts as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "        Fault::Unsettled => true,",
+          "replace": "        Fault::Unsettled => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "may_be_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_retry_doublings": {
+      "defect": "A call goes on after its last send.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "find": "    if sent >= sends {\n        None\n",
+          "replace": "    if sent >= sends {\n        Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "function": "doublings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_retry_repeats": {
+      "defect": "A read of a cut that is still ahead is sent again.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "find": "    !ahead && (elsewhere || remedied || passing)\n",
+          "replace": "    elsewhere || remedied || passing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "function": "repeats",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_retry_stays_open": {
+      "defect": "A later answer hides a send that has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "find": "    open || unanswered\n",
+          "replace": "    unanswered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "function": "stays_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_retry_leaves_unsettled": {
+      "defect": "A refusal that settles nothing speaks for a lost send.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "find": "    open && !settles\n",
+          "replace": "    open && settles\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/retry/retry_step.rs",
+          "function": "leaves_unsettled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_envelope_log_standing": {
+      "defect": "A frame that no commit reaches counts as recoverable.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
+          "find": "                LogStanding::Uncommitted\n",
+          "replace": "                LogStanding::Recoverable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
+          "function": "log_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_envelope_is_restorable": {
+      "defect": "A database with an open erase gets a recovery point.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
+          "find": "        Some(_) => false,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_envelope_step.rs",
+          "function": "is_restorable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_guard_token_len": {
+      "defect": "The version has no room in the token.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/guard_token_step.rs",
+          "find": "        sealed + 4\n",
+          "replace": "        sealed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/guard_token_step.rs",
+          "function": "token_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_guard_opens": {
+      "defect": "A token of any other version opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/guard_token_step.rs",
+          "find": "    told == own\n",
+          "replace": "    told != own\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/guard_token_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_sealed_joined": {
+      "defect": "Records of two segments keep the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/sealed_w37_step.rs",
+          "find": "        return Kept::Neither;\n",
+          "replace": "        return Kept::First;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/sealed_w37_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_registers_declared_len": {
+      "defect": "A record without a length passes as an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/registers_step.rs",
+          "find": "        None => (false, 0),",
+          "replace": "        None => (true, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/registers_step.rs",
+          "function": "declared_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c04_registers_arrived_len": {
+      "defect": "A length out of range counts as nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/registers_step.rs",
+          "find": "        i64::MAX\n    }",
+          "replace": "        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/registers_step.rs",
+          "function": "arrived_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

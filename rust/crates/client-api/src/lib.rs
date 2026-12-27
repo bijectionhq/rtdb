@@ -6,6 +6,8 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod client_api_step;
 mod decision;
 mod feed;
 mod read;
@@ -89,7 +91,7 @@ pub trait Database: Send + Sync {
 
 /// Refuses a submission that names the log of another database.
 pub fn require_log(id: DatabaseId, request: &Submit) -> Result<(), SubmitError> {
-    if request.database_id == LogId::of(id).bytes() { return Ok(()); }
+    if client_api_step::same_log(&request.database_id, &LogId::of(id).bytes()) { return Ok(()); }
     Err(SubmitError::NotApplied(invalid("The submission names another database")))
 }
 

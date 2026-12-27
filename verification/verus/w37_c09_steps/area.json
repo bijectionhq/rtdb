@@ -1,0 +1,253 @@
+{
+  "summary": "Pure decisions for the connections, replies and submissions of a client, the clock rate over pools, and the closure pages of an observation.",
+  "caller_sources": [
+    "rust/crates/client/src/connections.rs",
+    "rust/crates/client/src/feed.rs",
+    "rust/crates/client-api/src/lib.rs",
+    "rust/crates/log/src/database_scope/pool_clocks.rs",
+    "rust/crates/typed/src/replication/observation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::connections_step::is_https": "rust/crates/client/src/connections/connections_step.rs",
+    "proof::connections_step::beside": "rust/crates/client/src/connections/connections_step.rs",
+    "proof::connections_step::further": "rust/crates/client/src/connections/connections_step.rs",
+    "proof::connections_step::place": "rust/crates/client/src/connections/connections_step.rs",
+    "proof::feed_step::serves": "rust/crates/client/src/feed/feed_step.rs",
+    "proof::feed_step::registration": "rust/crates/client/src/feed/feed_step.rs",
+    "proof::feed_step::act": "rust/crates/client/src/feed/feed_step.rs",
+    "proof::feed_step::goes_on": "rust/crates/client/src/feed/feed_step.rs",
+    "proof::feed_step::shown": "rust/crates/client/src/feed/feed_step.rs",
+    "proof::feed_step::asked": "rust/crates/client/src/feed/feed_step.rs",
+    "proof::client_api_step::same_log": "rust/crates/client-api/src/client_api_step.rs",
+    "proof::pool_clocks_step::wider": "rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs",
+    "proof::observation_w37_step::is_page": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
+    "proof::observation_w37_step::target": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
+    "proof::observation_w37_step::is_behind": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
+    "proof::observation_w37_step::reconciles_at": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
+    "proof::observation_w37_step::is_birth": "rust/crates/typed/src/replication/observation/observation_w37_step.rs",
+    "proof::laws::every_lane_has_a_connection": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::a_second_copy_takes_another_connection": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::no_page_counts_before_the_registration": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::only_the_cursor_registers": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::a_lapsed_chain_can_be_renewed": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::a_shown_page_is_whole": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::a_submission_has_one_log": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::a_rate_forgets_the_order_of_pools": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::a_rate_never_narrows": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::an_empty_page_stands_alone": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::laws::the_default_target_is_never_behind": "verification/verus/w37_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w37_c09_connections_is_https": {
+      "defect": "Takes a scheme that only starts with https.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/connections/connections_step.rs",
+          "find": "Some(text) => text.len() == 5\n",
+          "replace": "Some(text) => text.len() >= 5\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/connections/connections_step.rs",
+          "function": "is_https",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_connections_beside": {
+      "defect": "Sends the second copy over the connection of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/connections/connections_step.rs",
+          "find": "{ lane + 1 } else { 0 }\n",
+          "replace": "{ lane } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/connections/connections_step.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_connections_further": {
+      "defect": "Opens one connection more than the set counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/connections/connections_step.rs",
+          "find": "{ count - 1 } else { 0 }\n",
+          "replace": "{ count } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/connections/connections_step.rs",
+          "function": "further",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_connections_place": {
+      "defect": "Skips the second connection and names one that is not there.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/connections/connections_step.rs",
+          "find": "else { Some(at - 1) }\n}",
+          "replace": "else { Some(at) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/connections/connections_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_feed_serves": {
+      "defect": "Hands on a feed whose interest is not registered.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "find": "    registered && same\n",
+          "replace": "    same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_feed_registration": {
+      "defect": "Takes a registration that stands after the cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "find": "if after != cursor {",
+          "replace": "if after < cursor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_feed_act": {
+      "defect": "Ends a feed over a page that came before its registration.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "find": "if !registered { Act::Wait }",
+          "replace": "if !registered { Act::Fail }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "function": "act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_feed_goes_on": {
+      "defect": "Ends a feed for good where an erase overtook its read.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "find": "    overtaken || repeatable\n",
+          "replace": "    repeatable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_feed_shown": {
+      "defect": "Shows a page that leaves changes out.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "find": "    if !whole {\n",
+          "replace": "    if !whole && !advances {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_feed_asked": {
+      "defect": "Takes an event of an interest that nobody registered.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "find": "if interest == own {",
+          "replace": "if interest >= own {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_step.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_client_api_same_log": {
+      "defect": "Takes a submission for the log of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/client_api_step.rs",
+          "find": "if named[at] != own[at] {\n            return false;",
+          "replace": "if named[at] != own[at] {\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/client_api_step.rs",
+          "function": "same_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_pool_clocks_wider": {
+      "defect": "Forgets a wider rate that a later pool has.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs",
+          "find": "{ held } else { other }\n}\n",
+          "replace": "{ held } else { held }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs",
+          "function": "wider",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

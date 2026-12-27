@@ -21,6 +21,9 @@ use std::{
     },
 };
 
+mod sim_fs_step;
+use sim_fs_step as step;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SimFsStats {
     pub reads: u64,
@@ -46,10 +49,32 @@ struct Inode {
 
 impl Inode {
     fn edit(&mut self, start: usize) -> &mut Vec<u8> {
-        if start < self.synced && self.backup.is_none() {
+        if step::needs_backup(start, self.synced, self.backup.is_some()) {
             self.backup = Some(self.live.clone());
         }
         Arc::make_mut(&mut self.live)
+    }
+
+    /// Leaves what a crash leaves of the file, and tells how many pending bytes that keeps.
+    fn tear(&mut self, wal: bool, torn_bytes: usize) -> usize {
+        let backup = self.backup.take();
+        let kept = step::torn_tail(backup.is_some(), wal, torn_bytes, self.live.len(), self.synced);
+        if let Some(backup) = backup {
+            self.live = backup;
+        }
+        self.synced += kept;
+        self.lost = 0;
+        if step::overhangs(self.live.len(), self.synced) {
+            Arc::make_mut(&mut self.live).truncate(self.synced);
+        }
+        kept
+    }
+
+    fn settle(&mut self) {
+        if step::makes_durable(self.lost, self.synced) {
+            self.synced = self.live.len();
+            self.backup = None;
+        }
     }
 }
 
@@ -92,6 +117,26 @@ impl Disk {
         if self.images.is_some() {
             let image = Arc::new(SimFs(Mutex::new(self.image())));
             self.images.get_or_insert_default().push(image);
+        }
+    }
+
+    fn create(&mut self, path: &Path) -> u64 {
+        self.before_change();
+        self.next += 1;
+        self.files.insert(self.next, Inode::default());
+        self.live.insert(path.to_owned(), self.next);
+        self.next
+    }
+
+    fn names_wal(&self, file: u64) -> bool {
+        self.live.iter().any(|(path, id)| *id == file && path.ends_with("wal"))
+    }
+
+    /// As Linux does it after a failed sync: the pages are clean now and stay readable, so no later sync of this file
+    /// writes them.
+    fn give_up(&mut self, file: u64) {
+        if let Some(file) = self.files.get_mut(&file) {
+            file.lost = file.live.len();
         }
     }
 }
@@ -155,21 +200,11 @@ impl SimFs {
         let stable = d.stable.clone();
         let mut files = BTreeMap::new();
         for (path, id) in &stable {
-            if d.live.get(path) != Some(id) && d.live.contains_key(path) {
-                d.stats.dropped_renames += 1;
-            }
+            let dropped = step::renamed_over(*id, d.live.get(path).copied());
+            d.stats.dropped_renames += u64::from(dropped);
             let mut file = d.files.remove(id).expect("published inode");
-            if let Some(backup) = file.backup.take() {
-                file.live = backup;
-            } else if path.ends_with("wal") {
-                let keep = torn_bytes.min(file.live.len().saturating_sub(file.synced + 1));
-                file.synced += keep;
-                d.stats.torn_tails += u64::from(keep > 0);
-            }
-            file.lost = 0;
-            if file.live.len() != file.synced {
-                Arc::make_mut(&mut file.live).truncate(file.synced);
-            }
+            let kept = file.tear(path.ends_with("wal"), torn_bytes);
+            d.stats.torn_tails += u64::from(kept > 0);
             files.insert(*id, file);
         }
         d.files = files;
@@ -190,17 +225,11 @@ impl SimFs {
 
     pub fn open(self: &Arc<Self>, path: &Path, create: bool) -> io::Result<SimFile> {
         let mut d = self.disk();
-        let id = if let Some(id) = d.live.get(path) {
-            *id
-        } else if create {
-            d.before_change();
-            d.next += 1;
-            let id = d.next;
-            d.files.insert(id, Inode::default());
-            d.live.insert(path.to_owned(), id);
-            id
-        } else {
-            return Err(io::ErrorKind::NotFound.into());
+        let held = d.live.get(path).copied();
+        let id = match held {
+            Some(id) => id,
+            None if create => d.create(path),
+            None => return Err(io::ErrorKind::NotFound.into()),
         };
         Ok(SimFile {
             fs: self.clone(),
@@ -216,13 +245,9 @@ impl SimFs {
         d.before_change();
         let id = d.live.remove(from).ok_or(io::ErrorKind::NotFound)?;
         d.live.insert(to.to_owned(), id);
-        match d.stop_rename.take() {
-            Some(0) => Err(io::Error::other("interrupted after rename")),
-            left => {
-                d.stop_rename = left.map(|left| left - 1);
-                Ok(())
-            },
-        }
+        let (left, interrupted) = step::count_rename(d.stop_rename);
+        d.stop_rename = left;
+        if interrupted { Err(io::Error::other("interrupted after rename")) } else { Ok(()) }
     }
 
     pub fn sync_dir(&self, dir: &Path) {
@@ -260,7 +285,7 @@ fn stale() -> io::Error {
 impl SimFile {
     fn disk(&self) -> io::Result<MutexGuard<'_, Disk>> {
         let d = self.fs.disk();
-        if self.generation != d.generation || !d.files.contains_key(&self.id) {
+        if !step::is_current(self.generation, d.generation, d.files.contains_key(&self.id)) {
             return Err(stale());
         }
         Ok(d)
@@ -289,25 +314,13 @@ impl SimFile {
 
     pub fn sync(&self) -> io::Result<()> {
         let mut d = self.disk()?;
-        if d.stop_wal
-            && d.live
-                .iter()
-                .any(|(p, id)| *id == self.id && p.ends_with("wal"))
-        {
+        if d.stop_wal && d.names_wal(self.id) {
             d.stop_wal = false;
-            // As Linux does it: the pages are clean now and stay readable, so
-            // no later sync of this file writes them.
-            if let Some(file) = d.files.get_mut(&self.id) {
-                file.lost = file.live.len();
-            }
+            d.give_up(self.id);
             return Err(io::Error::other("interrupted before WAL sync"));
         }
         d.before_change();
-        let file = d.files.get_mut(&self.id).ok_or_else(stale)?;
-        if file.lost <= file.synced {
-            file.synced = file.live.len();
-            file.backup = None;
-        }
+        d.files.get_mut(&self.id).ok_or_else(stale)?.settle();
         d.stats.syncs += 1;
         Ok(())
     }
@@ -342,10 +355,8 @@ impl Write for SimFile {
         d.stats.writes += 1;
         let file = d.files.get_mut(&self.id).ok_or_else(stale)?;
         let bytes = file.edit(self.offset);
-        let end = self.offset.checked_add(buf.len()).ok_or(io::ErrorKind::InvalidInput)?;
-        if end > bytes.len() {
-            bytes.resize(end, 0);
-        }
+        let end = step::write_end(self.offset, buf.len()).ok_or(io::ErrorKind::InvalidInput)?;
+        bytes.resize(step::grown(bytes.len(), end), 0);
         bytes.get_mut(self.offset..end).ok_or_else(stale)?.copy_from_slice(buf);
         drop(d);
         self.offset = end;

@@ -7,11 +7,14 @@ use rtdb_adapter_api::{
     typed::{self, changes::{HostedChange, InterestChange}},
 };
 use rtdb_client_api::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
-use rtdb_typed::changes::{ChangeGroup, LeftOut, page::{InvalidPage, Window}};
+use rtdb_typed::changes::{ChangeGroup, LeftOut, page::{Admitted, InvalidPage, Window}};
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}};
 use tonic::{Request, Streaming, transport::Channel};
 
 use crate::{answers::{self, malformed}, credentials::{self, Chain}, retry::may_repeat};
+
+mod feed_step;
+use feed_step::{self as step, Act, Loss, Reply, Shown};
 
 /// A feed carries one interest under one authority, so each has the first number.
 const ONLY: u64 = 0;
@@ -55,7 +58,7 @@ impl LiveFeed {
     }
 
     /// Whether the feed goes on where `follow` does.
-    pub(crate) fn serves(&self, follow: &Follow) -> bool { self.cursor.registered && self.cursor.follow == *follow }
+    pub(crate) fn serves(&self, follow: &Follow) -> bool { step::serves(self.cursor.registered, self.cursor.follow == *follow) }
 
     /// Waits for one reply. Dropping the wait loses none.
     pub(crate) async fn hear(&mut self) -> Heard {
@@ -64,9 +67,20 @@ impl LiveFeed {
             Ok(None) => Heard::Broken(ended()),
             Err(status) => {
                 let anomaly = answers::failed(status);
-                if may_repeat(&anomaly) { Heard::Broken(anomaly) } else { Heard::Failed(anomaly) }
+                let goes_on = may_repeat(&anomaly);
+                lost(anomaly, goes_on)
             }
         }
+    }
+}
+
+/// The end of a feed that another one can take up at the same cursor, or of one that none can.
+fn lost(anomaly: Anomaly, goes_on: bool) -> Heard { if goes_on { Heard::Broken(anomaly) } else { Heard::Failed(anomaly) } }
+
+fn missing(loss: Loss) -> Anomaly {
+    match loss {
+        Loss::Page => gap(),
+        Loss::Feed => ended(),
     }
 }
 
@@ -90,30 +104,49 @@ fn commands(id: DatabaseId, database: &str, follow: &Follow, capability_chain: B
     ]
 }
 
+/// Names what an outcome is to a feed of one interest under one authority.
+fn reply_of(outcome: Outcome) -> Reply<proto::RowChangePage, proto::ChangesRestored, proto::Refusal> {
+    match outcome {
+        Outcome::Registered(proto::InterestRegistered { id, after, .. }) => Reply::Registered { id, after },
+        Outcome::Page(page) => Reply::Page(page),
+        Outcome::Restored(restored) => Reply::Restored(restored),
+        Outcome::Refusal(refusal) => Reply::Ended(Some(refusal)),
+        Outcome::InterestRefused(proto::InterestRefused { refusal, .. }) | Outcome::Ended(proto::InterestEnded { refusal, .. })
+        | Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => Reply::Ended(refusal),
+        Outcome::AuthorityEnded(proto::AuthorityEnded { refusal, .. }) => Reply::AuthorityEnded(refusal),
+        Outcome::Unregistered(_) | Outcome::AuthorityUnregistered(_) => Reply::Unasked,
+        Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
+        | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_) | Outcome::CursorAcknowledged(_)
+        | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => Reply::Quiet,
+    }
+}
+
+fn restored(restored: &proto::ChangesRestored) -> Heard {
+    answers::restore(restored).map_or_else(Heard::Failed, |restore| Heard::Told(Feed::Restored(restore)))
+}
+
 impl Cursor {
     fn hear(&mut self, reply: proto::ChangesReply) -> Heard {
         if let Err(foreign) = answers::from_database(self.id, &reply.database_id) { return Heard::Failed(foreign); }
         let Some(outcome) = reply.outcome else { return Heard::Failed(malformed()) };
-        match outcome {
-            Outcome::Registered(registered) if registered.id == ONLY => {
-                // A page went by before the registration, and nothing says what it held for this interest.
-                if registered.after != self.follow.after.0 { return Heard::Broken(gap()); }
-                self.registered = true;
-                Heard::Registered
-            }
-            Outcome::Page(page) if self.registered => self.page(&page).unwrap_or_else(Heard::Failed),
-            Outcome::Restored(restored) => answers::restore(&restored).map_or_else(Heard::Failed, |restore| Heard::Told(Feed::Restored(restore))),
-            Outcome::Refusal(refusal) => self.end(Some(refusal)),
-            Outcome::InterestRefused(proto::InterestRefused { refusal, .. }) | Outcome::Ended(proto::InterestEnded { refusal, .. })
-            | Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => self.end(refusal),
-            // The chain lapsed while the feed was open. The next feed takes a new one from the credentials.
-            Outcome::AuthorityEnded(_) if self.registered => Heard::Broken(ended()),
-            Outcome::AuthorityEnded(proto::AuthorityEnded { refusal, .. }) => self.end(refusal),
-            Outcome::Registered(_) | Outcome::Unregistered(_) | Outcome::AuthorityUnregistered(_) => Heard::Failed(malformed()),
-            Outcome::Page(_) | Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
-            | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_) | Outcome::CursorAcknowledged(_)
-            | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => Heard::Nothing,
+        self.apply(step::act(reply_of(outcome), ONLY, self.follow.after.0, self.registered))
+    }
+
+    fn apply(&mut self, act: Act<proto::RowChangePage, proto::ChangesRestored, proto::Refusal>) -> Heard {
+        match act {
+            Act::Register => self.register(),
+            Act::Read(page) => self.page(&page),
+            Act::Restore(told) => restored(&told),
+            Act::End(refusal) => self.end(refusal),
+            Act::Break(loss) => Heard::Broken(missing(loss)),
+            Act::Fail => Heard::Failed(malformed()),
+            Act::Wait => Heard::Nothing,
         }
+    }
+
+    fn register(&mut self) -> Heard {
+        self.registered = true;
+        Heard::Registered
     }
 
     fn end(&self, refusal: Option<proto::Refusal>) -> Heard {
@@ -124,26 +157,35 @@ impl Cursor {
             Err(unreadable) => return Heard::Failed(unreadable),
         }
         let anomaly = status::refused(&refusal);
-        // An erase of an ancestor passed the read of the feed. The same feed can be opened again.
+        // An erase of an ancestor passed the read of the feed.
         let overtaken = matches!(refusal.reason, Some(Reason::ReadOvertaken(_)));
-        if overtaken || may_repeat(&anomaly) { Heard::Broken(anomaly) } else { Heard::Failed(anomaly) }
+        let goes_on = step::goes_on(overtaken, may_repeat(&anomaly));
+        lost(anomaly, goes_on)
     }
 
-    fn page(&mut self, page: &proto::RowChangePage) -> Result<Heard, Anomaly> {
+    fn page(&mut self, page: &proto::RowChangePage) -> Heard { self.read(page).unwrap_or_else(Heard::Failed) }
+
+    /// What the page covers, or None where it does not follow the cursor.
+    fn admitted(&self, page: &proto::RowChangePage) -> Result<Option<Admitted>, Anomaly> {
         let window = Window { after: self.follow.after.0, through: None, groups: self.follow.limit_commits };
-        let admitted = match typed::changes::admit_page(page, window, None, None) {
-            Ok(admitted) => admitted,
-            // It does not follow the cursor.
-            Err(InvalidPage::Window) => return Ok(Heard::Broken(gap())),
-            Err(_) => return Err(malformed()),
-        };
+        match typed::changes::admit_page(page, window, None, None) {
+            Ok(admitted) => Ok(Some(admitted)),
+            Err(InvalidPage::Window) => Ok(None),
+            Err(_) => Err(malformed()),
+        }
+    }
+
+    fn read(&mut self, page: &proto::RowChangePage) -> Result<Heard, Anomaly> {
+        let Some(admitted) = self.admitted(page)? else { return Ok(Heard::Broken(gap())) };
         let through = answers::cut(self.id, page.through.as_ref().ok_or_else(malformed)?)?;
-        if typed::changes::left_out(page).map_err(|_| malformed())? != LeftOut::Nothing {
+        let whole = typed::changes::left_out(page).map_err(|_| malformed())? == LeftOut::Nothing;
+        let shown = step::shown(whole, admitted.advances);
+        if let Shown::Rebuild = shown {
             return Ok(Heard::Told(Feed::Expired(Rebuild { at_least: Some(through.basis.version()), last_restore: None })));
         }
         let projection = &self.follow.selection.projection;
-        let groups = typed::changes::from_wire_untyped(page, |interest| (interest == ONLY).then_some(projection)).map_err(|_| malformed())?;
-        if !admitted.advances { return Ok(Heard::Nothing); }
+        let groups = typed::changes::from_wire_untyped(page, |interest| step::asked(interest, ONLY, projection)).map_err(|_| malformed())?;
+        if let Shown::Nothing = shown { return Ok(Heard::Nothing); }
         self.follow.after = Version(admitted.complete_through);
         let commits = groups.into_iter().map(|ChangeGroup { at, events }| ChangeGroup { at, events: events.into_iter().map(event).collect() });
         Ok(Heard::Told(Feed::Page(ChangePage { through, commits: commits.collect() })))

@@ -7,10 +7,13 @@ use rtdb_value::error::{Failure, OutcomeClass, StorageRefusal};
 
 use crate::data::v1::{Refusal, refusal::{self, Effect, Reason}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod storage_step;
+
 /// What became of the request that `reply` refuses. Any effect but `NOT_APPLIED` leaves it unknown.
 pub fn outcome_class(reply: &Refusal) -> OutcomeClass {
     match &reply.reason {
-        Some(reason) if reply.effect == Effect::NotApplied as i32 => unapplied_class(reason),
+        Some(reason) if storage_step::is_unapplied(reply.effect, Effect::NotApplied as i32) => unapplied_class(reason),
         _ => OutcomeClass::Unknown,
     }
 }
@@ -85,23 +88,30 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
     })
 }
 
+/// A reason has one name, here and on the wire. A name that only one side has does not compile.
+macro_rules! renamed {
+    ($reason:expr, $from:ident => $to:ident $(, $other:pat => $answer:expr)?) => {
+        match $reason {
+            $($other => $answer,)?
+            $from::GuardConflict => $to::GuardConflict,
+            $from::ScopeDenied => $to::ScopeDenied,
+            $from::KeyExhausted => $to::KeyExhausted,
+            $from::HistoryTrimmed => $to::HistoryTrimmed,
+            $from::BasisAhead => $to::BasisAhead,
+            $from::QuotaExceeded => $to::QuotaExceeded,
+            $from::InvalidRequest => $to::InvalidRequest,
+            $from::NotFound => $to::NotFound,
+            $from::Closed => $to::Closed,
+            $from::Cancelled => $to::Cancelled,
+        }
+    };
+}
+
 /// The reason that a sender stated beside `Busy` or `InvalidRequest`. `None` if it stated none that this build knows.
 fn stated(class: i32) -> Option<StorageRefusal> {
     use refusal::StorageRefusal as Wire;
 
-    match Wire::try_from(class).ok()? {
-        Wire::Unspecified => None,
-        Wire::GuardConflict => Some(StorageRefusal::GuardConflict),
-        Wire::ScopeDenied => Some(StorageRefusal::ScopeDenied),
-        Wire::KeyExhausted => Some(StorageRefusal::KeyExhausted),
-        Wire::HistoryTrimmed => Some(StorageRefusal::HistoryTrimmed),
-        Wire::BasisAhead => Some(StorageRefusal::BasisAhead),
-        Wire::QuotaExceeded => Some(StorageRefusal::QuotaExceeded),
-        Wire::InvalidRequest => Some(StorageRefusal::InvalidRequest),
-        Wire::NotFound => Some(StorageRefusal::NotFound),
-        Wire::Closed => Some(StorageRefusal::Closed),
-        Wire::Cancelled => Some(StorageRefusal::Cancelled),
-    }
+    Some(renamed!(Wire::try_from(class).ok()?, Wire => StorageRefusal, Wire::Unspecified => return None))
 }
 
 /// What `Busy` and `InvalidRequest` state of `class`. Nothing is stated where the reason alone already says it.
@@ -109,19 +119,9 @@ pub(super) fn class_told(class: OutcomeClass) -> i32 {
     use refusal::StorageRefusal as Wire;
 
     let told = match class {
-        OutcomeClass::Refused(refusal) => match refusal {
-            StorageRefusal::GuardConflict => Wire::GuardConflict,
-            StorageRefusal::ScopeDenied => Wire::ScopeDenied,
-            StorageRefusal::KeyExhausted => Wire::KeyExhausted,
-            StorageRefusal::HistoryTrimmed => Wire::HistoryTrimmed,
-            StorageRefusal::BasisAhead => Wire::BasisAhead,
-            StorageRefusal::QuotaExceeded => Wire::QuotaExceeded,
-            StorageRefusal::InvalidRequest => Wire::Unspecified,
-            StorageRefusal::NotFound => Wire::NotFound,
-            StorageRefusal::Closed => Wire::Closed,
-            StorageRefusal::Cancelled => Wire::Cancelled,
-        },
-        OutcomeClass::Done | OutcomeClass::Unknown | OutcomeClass::Failed(_) => Wire::Unspecified,
+        OutcomeClass::Refused(StorageRefusal::InvalidRequest) | OutcomeClass::Done | OutcomeClass::Unknown
+        | OutcomeClass::Failed(_) => Wire::Unspecified,
+        OutcomeClass::Refused(refusal) => renamed!(refusal, StorageRefusal => Wire),
     };
     told.into()
 }
@@ -170,6 +170,19 @@ mod tests {
             assert_eq!(outcome_class(&Refusal { effect, ..refused.clone() }), OutcomeClass::Unknown);
         }
         assert_eq!(outcome_class(&Refusal { reason: None, ..refused }), OutcomeClass::Unknown);
+    }
+
+    #[test]
+    fn a_stated_reason_is_read_as_it_was_told() {
+        for number in 1..=refusal::StorageRefusal::Cancelled as i32 {
+            let reason = stated(number).unwrap();
+            let told = class_told(OutcomeClass::Refused(reason));
+            assert_eq!(told, if reason == StorageRefusal::InvalidRequest { 0 } else { number });
+        }
+        assert_eq!(stated(0), None);
+        for class in [OutcomeClass::Done, OutcomeClass::Unknown, OutcomeClass::Failed(Failure::Permanent)] {
+            assert_eq!(class_told(class), 0);
+        }
     }
 
     #[test]

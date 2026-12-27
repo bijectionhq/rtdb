@@ -12,6 +12,9 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
+mod decision_step;
+use decision_step::{Recovered, Told};
+
 /// A durable batch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Applied {
@@ -101,19 +104,33 @@ impl Decision {
 
     /// Whether the decision holds for every send of the request, an earlier one whose answer was lost included.
     pub fn settles_the_key(&self) -> bool {
+        // A key conflict says that another request holds the key for good.
+        decision_step::settles(self.told(), matches!(self.cause(), Some(Refusal::KeyConflict)))
+    }
+
+    fn told(&self) -> Told {
         match self {
-            Self::Applied(_) | Self::Refused { recorded: true, .. } => true,
-            // Another request holds the key for good.
-            Self::Refused { refusal, .. } => matches!(refusal.site_and_cause().1, Refusal::KeyConflict),
-            Self::Validated { .. } => false,
+            Self::Applied(_) => Told::Applied,
+            Self::Validated { .. } => Told::Validated,
+            Self::Refused { recorded: true, .. } => Told::Recorded,
+            Self::Refused { recorded: false, .. } => Told::Unrecorded,
+        }
+    }
+
+    fn cause(&self) -> Option<&Refusal> {
+        match self {
+            Self::Refused { refusal, .. } => Some(refusal.site_and_cause().1),
+            Self::Applied(_) | Self::Validated { .. } => None,
         }
     }
 }
 
+fn told(kind: Kind, message: &str) -> Anomaly { Anomaly::from_code(kind.code(), message) }
+
+fn not_applied(kind: Kind, message: &str) -> Option<SubmitError> { Some(SubmitError::NotApplied(told(kind, message))) }
+
 /// The error in the place of a refusal that judges nothing: the judge lacked what it needed, or the key has no answer any more.
 fn undecided(refusal: &Refusal) -> Option<SubmitError> {
-    let told = |kind: Kind, message: &str| Anomaly::from_code(kind.code(), message);
-    let not_applied = |kind, message| Some(SubmitError::NotApplied(told(kind, message)));
     match refusal.site_and_cause().1 {
         Refusal::KeyExpired => Some(SubmitError::Forgotten(told(Kind::NotFound(NotFoundKind::KeyExpired), "The retry key has expired"))),
         Refusal::RetryUnverifiable { position } => Some(SubmitError::Forgotten(told(
@@ -123,6 +140,13 @@ fn undecided(refusal: &Refusal) -> Option<SubmitError> {
         Refusal::StoredContradiction { .. } => not_applied(Kind::Fault(FaultKind::Internal), "The stored rows of a table contradict each other"),
         Refusal::HistoryRegressed { .. } => not_applied(Kind::Fault(FaultKind::Regressed), "The history of the database went back"),
         Refusal::BindingProbeRetired => not_applied(Kind::Conflict(ConflictKind::EraseRetired), "An erase entry has retired"),
+        cause => passing(cause),
+    }
+}
+
+/// The error in the place of a refusal that the same request may not meet again.
+fn passing(cause: &Refusal) -> Option<SubmitError> {
+    match cause {
         Refusal::BindingParked | Refusal::ReservationDeferred { .. } | Refusal::ScopedEvidenceMoved => {
             not_applied(Kind::Busy(BusyKind::Busy), "Another decision came between")
         }
@@ -130,8 +154,11 @@ fn undecided(refusal: &Refusal) -> Option<SubmitError> {
         | Refusal::HoldDestinationsUnread(_) | Refusal::UniqueUnread(_) | Refusal::ScopedHoldersUnread(_)
         | Refusal::ArmObservationsUnread(_) =>
             not_applied(Kind::Unavailable(UnavailableKind::Unavailable), "The evidence of the decision could not be read"),
+        // `undecided` has answered these.
+        Refusal::KeyExpired | Refusal::RetryUnverifiable { .. } | Refusal::InvalidKey | Refusal::StoredContradiction { .. }
+        | Refusal::HistoryRegressed { .. } | Refusal::BindingProbeRetired
         // Every other one judges the request. Each is named, so that a new one is placed where it is added.
-        Refusal::OutsideWindow(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. }
+        | Refusal::OutsideWindow(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. }
         | Refusal::LeadsTooFar | Refusal::ClockExhausted | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. }
         | Refusal::AssertFailed { .. } | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. }
         | Refusal::RowDeadline { .. } | Refusal::Expired { .. } | Refusal::RowAbsent { .. } | Refusal::UnknownTable { .. }
@@ -153,8 +180,7 @@ pub fn closing_request(request: &Submit) -> Submit {
 }
 
 fn closed_for_good(decision: &Decision) -> bool {
-    matches!(decision, Decision::Refused { refusal, recorded: true }
-        if matches!(refusal.site_and_cause().1, Refusal::OutsideWindow(WindowSide::Late)))
+    decision_step::closes(decision.told(), matches!(decision.cause(), Some(Refusal::OutsideWindow(WindowSide::Late))))
 }
 
 /// What the answer to the closing request settles, where it does not say that the original was first.
@@ -162,20 +188,30 @@ pub(crate) fn closed(answer: Result<Decision, SubmitError>) -> Result<Settlement
     match answer {
         Ok(decision) if closed_for_good(&decision) => Ok(Settlement::Excluded),
         Ok(_) => Err(still_open()),
-        Err(SubmitError::Forgotten(anomaly)) => Ok(Settlement::Forgotten(anomaly)),
-        Err(SubmitError::NotApplied(anomaly) | SubmitError::Unknown(anomaly)) => Err(anomaly.with_prior_use_unknown()),
+        Err(error) => unanswered(error),
     }
 }
 
 /// What the answer to the original settles, once another request is known to hold its key.
 pub(crate) fn recovered(answer: Result<Decision, SubmitError>) -> Result<Settlement, Anomaly> {
-    match answer {
-        // The key was closed by an earlier settlement.
-        Ok(Decision::Refused { refusal: Refusal::KeyConflict, .. }) => Ok(Settlement::Excluded),
-        Ok(decision) if decision.settles_the_key() => Ok(Settlement::Decided(decision)),
-        Ok(_) => Err(still_open()),
-        Err(SubmitError::Forgotten(anomaly)) => Ok(Settlement::Forgotten(anomaly)),
-        Err(SubmitError::NotApplied(anomaly) | SubmitError::Unknown(anomaly)) => Err(anomaly.with_prior_use_unknown()),
+    let decision = match answer {
+        Ok(decision) => decision,
+        Err(error) => return unanswered(error),
+    };
+    // Only an earlier settlement can have closed the key.
+    let closed = matches!(decision, Decision::Refused { refusal: Refusal::KeyConflict, .. });
+    match decision_step::recovery(closed, decision.settles_the_key()) {
+        Recovered::Excluded => Ok(Settlement::Excluded),
+        Recovered::Decided => Ok(Settlement::Decided(decision)),
+        Recovered::Open => Err(still_open()),
+    }
+}
+
+/// What a request settles that brought no decision.
+fn unanswered(error: SubmitError) -> Result<Settlement, Anomaly> {
+    match error {
+        SubmitError::Forgotten(anomaly) => Ok(Settlement::Forgotten(anomaly)),
+        SubmitError::NotApplied(anomaly) | SubmitError::Unknown(anomaly) => Err(anomaly.with_prior_use_unknown()),
     }
 }
 

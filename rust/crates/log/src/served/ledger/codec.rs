@@ -4,33 +4,19 @@
 use super::rows::ServedRecord;
 use logkeeper_contract::{DbId, Lsn, SegmentId};
 #[cfg(verus_keep_ghost)]
-use vstd::bytes::{spec_u64_from_le_bytes, spec_u64_to_le_bytes, spec_u64_to_le_bytes_to_open};
+use vstd::bytes::{spec_u64_from_le_bytes, spec_u64_to_le_bytes};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The served log's record format. The first byte of every record.
-pub const SERVED_FORMAT: u8 = 2;
-
-const CLAIM: u8 = 0;
-const KEPT: u8 = 1;
-const REVOKED: u8 = 2;
-
-/// Format, kind, database, segment, then one or two positions.
-const HEADER_LEN: usize = 1 + 1 + 16 + 16;
-const END_LEN: usize = HEADER_LEN + 8;
-const CLAIM_LEN: usize = END_LEN + 8;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod codec_step;
+#[cfg(verus_keep_ghost)]
+pub use codec_step::{id_bytes, id_value};
+pub use codec_step::SERVED_FORMAT;
+use codec_step::{END_LEN, HEADER_LEN, Shape, put_id, put_word, read_id, read_word};
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-pub open spec fn id_bytes(id: u128) -> Seq<u8> {
-    spec_u64_to_le_bytes(id as u64) + spec_u64_to_le_bytes((id >> 64) as u64)
-}
-
-pub open spec fn id_value(bytes: Seq<u8>) -> u128 {
-    (spec_u64_from_le_bytes(bytes.subrange(0, 8)) as u128) |
-        ((spec_u64_from_le_bytes(bytes.subrange(8, 16)) as u128) << 64)
-}
 
 pub open spec fn encoded(record: ServedRecord) -> Seq<u8> {
     let (kind, db, segment, body) = match record {
@@ -67,64 +53,18 @@ pub open spec fn decoded(bytes: Seq<u8>) -> Option<ServedRecord> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures
-    final(out)@ == old(out)@ + spec_u64_to_le_bytes(n)
-))]
-fn put_word(out: &mut Vec<u8>, n: u64) {
-    #[cfg(verus_keep_ghost)]
-    proof! { spec_u64_to_le_bytes_to_open(n); }
-    out.extend_from_slice(&[
-        (n & 0xff) as u8,
-        ((n >> 8) & 0xff) as u8,
-        ((n >> 16) & 0xff) as u8,
-        ((n >> 24) & 0xff) as u8,
-        ((n >> 32) & 0xff) as u8,
-        ((n >> 40) & 0xff) as u8,
-        ((n >> 48) & 0xff) as u8,
-        ((n >> 56) & 0xff) as u8,
-    ]);
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures
-    final(out)@ == old(out)@ + id_bytes(id)
-))]
-fn put_id(out: &mut Vec<u8>, id: u128) {
-    put_word(out, id as u64);
-    put_word(out, (id >> 64) as u64);
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires bytes@.len() == 8,
-    ensures out == spec_u64_from_le_bytes(bytes@),
-))]
-fn read_word(bytes: &[u8]) -> u64 {
-    let mut field = [0; 8];
-    field.copy_from_slice(bytes);
-    u64::from_le_bytes(field)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires bytes@.len() == 16,
-    ensures out == id_value(bytes@),
-))]
-fn read_id(bytes: &[u8]) -> u128 {
-    let low = read_word(&bytes[..8]);
-    let high = read_word(&bytes[8..]);
-    (low as u128) | ((high as u128) << 64)
-}
-
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ServedRecord {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == encoded(*self)))]
     pub fn encode(&self) -> Vec<u8> {
-        let (kind, len) = match self {
-            Self::Claim { .. } => (CLAIM, CLAIM_LEN),
-            Self::Kept { .. } => (KEPT, END_LEN),
-            Self::Revoked { .. } => (REVOKED, END_LEN),
+        let shape = match self {
+            Self::Claim { .. } => Shape::Claim,
+            Self::Kept { .. } => Shape::Kept,
+            Self::Revoked { .. } => Shape::Revoked,
         };
-        let mut out = Vec::with_capacity(len);
+        let mut out = Vec::with_capacity(codec_step::length(shape));
         out.push(SERVED_FORMAT);
-        out.push(kind);
+        out.push(codec_step::kind(shape));
         put_id(&mut out, self.db().0);
         put_id(&mut out, self.segment().0);
         match self {
@@ -141,20 +81,19 @@ impl ServedRecord {
     /// Reject another format, an unknown kind or any missing or trailing byte.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == decoded(bytes@)))]
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() < END_LEN || bytes[0] != SERVED_FORMAT {
+        if !codec_step::holds_fields(bytes.len()) || !codec_step::is_served(bytes[0]) {
             return None;
         }
-        match (bytes[1], bytes.len()) {
-            (CLAIM, CLAIM_LEN) | (KEPT, END_LEN) | (REVOKED, END_LEN) => {}
-            _ => return None,
-        }
+        let Some(shape) = codec_step::shape(bytes[1], bytes.len()) else {
+            return None;
+        };
         let db = DbId(read_id(&bytes[2..18]));
         let segment = SegmentId(read_id(&bytes[18..HEADER_LEN]));
         let first = Lsn(read_word(&bytes[HEADER_LEN..END_LEN]));
-        match bytes[1] {
-            CLAIM => Some(Self::Claim { db, segment, base: first, position: Lsn(read_word(&bytes[END_LEN..])) }),
-            KEPT => Some(Self::Kept { db, segment, through: first }),
-            _ => Some(Self::Revoked { db, segment, frontier: first }),
+        match shape {
+            Shape::Claim => Some(Self::Claim { db, segment, base: first, position: Lsn(read_word(&bytes[END_LEN..])) }),
+            Shape::Kept => Some(Self::Kept { db, segment, through: first }),
+            Shape::Revoked => Some(Self::Revoked { db, segment, frontier: first }),
         }
     }
 }

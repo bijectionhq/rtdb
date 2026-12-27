@@ -22,6 +22,9 @@ use rtdb_value::{
 use tokio::sync::watch;
 
 use crate::{EmbeddedDatabase, database, inline::run_inline};
+use self::session_step::{Asked, Fault, PageEnd, Start};
+
+mod session_step;
 
 /// The database under one authority. Every handle that [`Self::with_authority`] makes shares it.
 ///
@@ -70,20 +73,11 @@ impl Session {
 
     fn answer(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
         let queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
-        let options = ReadOptions {
-            max_page_bytes: request.max_page_bytes,
-            witness: if request.record { AnswerWitness::Recorded } else { AnswerWitness::Unasked },
-        };
+        let options = read_options(request);
+        let asked = asked(request.at);
         let read = |database: &mut EmbeddedDatabase| {
-            let at = match request.at {
-                ReadAt::Head => None,
-                ReadAt::Exact(version) => Some(version.0),
-                ReadAt::AtLeast(version) => {
-                    if database.cut().map_err(storage)?.basis.version() < version { return Err(basis_ahead()); }
-                    None
-                }
-            };
-            run_inline(database.read(&queries, at, &self.scope, usize::MAX, options, None))
+            require_reached(database, session_step::least(asked))?;
+            run_inline(database.read(&queries, session_step::exact(asked), &self.scope, usize::MAX, options, None))
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
                 .map_err(|refusal| refusal.reason)
@@ -109,6 +103,27 @@ impl Session {
     }
 }
 
+fn read_options(request: &ReadRequest) -> ReadOptions {
+    ReadOptions {
+        max_page_bytes: request.max_page_bytes,
+        witness: if request.record { AnswerWitness::Recorded } else { AnswerWitness::Unasked },
+    }
+}
+
+fn asked(at: ReadAt) -> Asked {
+    match at {
+        ReadAt::Head => Asked::Head,
+        ReadAt::Exact(version) => Asked::Exact(version.0),
+        ReadAt::AtLeast(version) => Asked::AtLeast(version.0),
+    }
+}
+
+fn require_reached(database: &EmbeddedDatabase, least: Option<u64>) -> Result<(), Anomaly> {
+    let Some(least) = least else { return Ok(()) };
+    if session_step::is_behind(database.cut().map_err(storage)?.basis.version().0, least) { return Err(basis_ahead()); }
+    Ok(())
+}
+
 fn first_page(snapshot: &MemoryDatabase, follow: &Follow, scope: &ScopeFilter) -> Result<Option<Feed>, Anomaly> {
     let mut after = ChangeCursor::Commit(follow.after);
     let mut limits = ChangeLimits { groups: follow.limit_commits, ..ChangeLimits::default() };
@@ -121,12 +136,19 @@ fn first_page(snapshot: &MemoryDatabase, follow: &Follow, scope: &ScopeFilter) -
             Changes::Expired(expired) => return Ok(Some(Feed::Expired(rebuild(expired)))),
         };
         join(&mut commits, groups);
-        let ChangeCursor::Event { version, .. } = cursor else {
-            if through.basis.version() == follow.after { return Ok(None); }
-            return Ok(Some(Feed::Page(ChangePage { through, commits })));
-        };
-        // The limits of a page cut this commit in two. Its rest belongs to the same page.
-        (after, end, limits) = (cursor, Some(version.0), ChangeLimits::default());
+        match session_step::page_end(cut_commit(cursor), through.basis.version().0, follow.after.0) {
+            PageEnd::Nothing => return Ok(None),
+            PageEnd::Whole => return Ok(Some(Feed::Page(ChangePage { through, commits }))),
+            PageEnd::Rest(version) => (after, end, limits) = (cursor, Some(version), ChangeLimits::default()),
+        }
+    }
+}
+
+/// The commit that the limits of a page cut in two.
+fn cut_commit(cursor: ChangeCursor) -> Option<u64> {
+    match cursor {
+        ChangeCursor::Event { version, .. } => Some(version.0),
+        ChangeCursor::Commit(_) => None,
     }
 }
 
@@ -146,10 +168,13 @@ fn rebuild(expired: ExpiredFeed) -> Rebuild {
 }
 
 fn continued(ask: &Ask) -> Result<Query, Anomaly> {
-    if ask.query.section_after.is_some() {
-        return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A continuation stands beside its query"));
-    }
-    let section_after = ask.after.as_ref().map(|after| SectionCursor::decode(after.as_bytes())).transpose()?;
+    let section_after = match session_step::start(ask.query.section_after.is_some(), ask.after.as_ref()) {
+        Start::Twice => {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A continuation stands beside its query"));
+        }
+        Start::First => None,
+        Start::After(after) => Some(SectionCursor::decode(after.as_bytes())?),
+    };
     Ok(Query { section_after, ..ask.query.clone() })
 }
 
@@ -163,15 +188,27 @@ fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD
 fn unsettled(error: io::Error) -> Anomaly { storage(error).with_prior_use_unknown() }
 
 fn undelivered(error: database::SubmitError) -> SubmitError {
+    let fault = fault_of(&error);
+    let told = Anomaly::from_code(kind_of(fault).code(), error.to_string());
+    if session_step::may_be_decided(fault) { SubmitError::Unknown(told) } else { SubmitError::NotApplied(told) }
+}
+
+fn fault_of(error: &database::SubmitError) -> Fault {
     use database::SubmitError as Failure;
-    let told = |kind: Kind| Anomaly::from_code(kind.code(), error.to_string());
-    match &error {
-        Failure::Reserved => SubmitError::NotApplied(told(Kind::Incorrect(IncorrectKind::Invalid))),
-        Failure::TooLarge => SubmitError::NotApplied(told(Kind::Busy(BusyKind::ResourceExhausted))),
-        Failure::Refused(_) => SubmitError::NotApplied(told(Kind::Unavailable(UnavailableKind::LogUnavailable))),
-        Failure::Unknown(_) | Failure::DeclaredLoss(_) | Failure::Withheld { .. } | Failure::Storage(_) => {
-            SubmitError::Unknown(told(Kind::Unavailable(UnavailableKind::OutcomeUnknown)))
-        }
+    match error {
+        Failure::Reserved => Fault::Reserved,
+        Failure::TooLarge => Fault::TooLarge,
+        Failure::Refused(_) => Fault::Refused,
+        Failure::Unknown(_) | Failure::DeclaredLoss(_) | Failure::Withheld { .. } | Failure::Storage(_) => Fault::Unsettled,
+    }
+}
+
+fn kind_of(fault: Fault) -> Kind {
+    match fault {
+        Fault::Reserved => Kind::Incorrect(IncorrectKind::Invalid),
+        Fault::TooLarge => Kind::Busy(BusyKind::ResourceExhausted),
+        Fault::Refused => Kind::Unavailable(UnavailableKind::LogUnavailable),
+        Fault::Unsettled => Kind::Unavailable(UnavailableKind::OutcomeUnknown),
     }
 }
 

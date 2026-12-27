@@ -5,6 +5,8 @@ use bijection_effects::Entropy;
 use rtdb_client_api::{Decision, SubmitError};
 use rtdb_value::error::{Anomaly, Kind, OutcomeEffect, Retry, RouteRefusal, UnavailableKind};
 
+mod retry_step;
+
 const SENDS: u32 = 4;
 const FIRST_PAUSE: Duration = Duration::from_millis(20);
 const LONGEST_PAUSE: Duration = Duration::from_secs(1);
@@ -18,8 +20,7 @@ impl Sends {
     /// The pause before the next send. `None` if this was the last one.
     pub(crate) fn pause(&mut self, anomaly: &Anomaly, entropy: &dyn Entropy) -> Option<Duration> {
         self.0 += 1;
-        if self.0 >= SENDS { return None; }
-        let longest = FIRST_PAUSE.saturating_mul(1 << (self.0 - 1)).min(LONGEST_PAUSE);
+        let longest = FIRST_PAUSE.saturating_mul(1 << retry_step::doublings(self.0, SENDS)?).min(LONGEST_PAUSE);
         // Without randomness the whole pause is waited for, which only costs time.
         let share = entropy.draw_u64().map_or(1.0, |drawn| drawn as f64 / u64::MAX as f64);
         Some(longest.mul_f64(share).max(anomaly.retry_after().unwrap_or_default()))
@@ -33,7 +34,7 @@ pub(crate) fn may_repeat(anomaly: &Anomaly) -> bool {
     let told = anomaly.remedy().is_some_and(|remedy| remedy.repeat() == rtdb_value::error::Repeat::AsItIs);
     // A read of a cut that is not there yet belongs to the caller, who knows how long it is worth waiting for.
     let ahead = matches!(anomaly.kind, Kind::Busy(rtdb_value::error::BusyKind::BasisAhead));
-    !ahead && (elsewhere || told || matches!(anomaly.kind.retry(), Retry::Later | Retry::Now))
+    retry_step::repeats(ahead, elsewhere, told, matches!(anomaly.kind.retry(), Retry::Later | Retry::Now))
 }
 
 /// What the sends of one submission have shown so far.
@@ -52,22 +53,30 @@ pub(crate) enum Next {
 impl Told {
     pub(crate) fn hear(&mut self, answer: Result<Decision, SubmitError>) -> Next {
         match answer {
-            Ok(decision) if self.open && !decision.settles_the_key() => Next::Return(Err(SubmitError::Unknown(unsettled()))),
-            Ok(decision) => Next::Return(Ok(decision)),
+            Ok(decision) => Next::Return(self.decided(decision)),
             Err(SubmitError::Forgotten(anomaly)) => Next::Return(Err(SubmitError::Forgotten(anomaly))),
             Err(SubmitError::NotApplied(anomaly)) => {
                 let again = may_repeat(&anomaly);
-                let error = if self.open { SubmitError::Unknown(anomaly.with_prior_use_unknown()) } else { SubmitError::NotApplied(anomaly) };
-                if again { Next::SendAgain(error) } else { Next::Return(Err(error)) }
+                self.failed(false, again, anomaly)
             }
             Err(SubmitError::Unknown(anomaly)) => {
-                self.open = true;
                 // The key makes a repeat safe. An answer that cannot be read would only come again.
                 let again = !matches!(anomaly.kind, Kind::Fault(_) | Kind::Unsupported(_) | Kind::Forbidden(_) | Kind::Incorrect(_));
-                let error = SubmitError::Unknown(anomaly.with_prior_use_unknown());
-                if again { Next::SendAgain(error) } else { Next::Return(Err(error)) }
+                self.failed(true, again, anomaly)
             }
         }
+    }
+
+    fn decided(&self, decision: Decision) -> Result<Decision, SubmitError> {
+        if retry_step::leaves_unsettled(self.open, decision.settles_the_key()) { return Err(SubmitError::Unknown(unsettled())); }
+        Ok(decision)
+    }
+
+    /// The end of a send that brought no decision, and no answer at all if `unanswered`.
+    fn failed(&mut self, unanswered: bool, again: bool, anomaly: Anomaly) -> Next {
+        self.open = retry_step::stays_open(self.open, unanswered);
+        let error = if self.open { SubmitError::Unknown(anomaly.with_prior_use_unknown()) } else { SubmitError::NotApplied(anomaly) };
+        if again { Next::SendAgain(error) } else { Next::Return(Err(error)) }
     }
 }
 

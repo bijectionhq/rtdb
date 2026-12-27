@@ -21,6 +21,10 @@ pub use logkeeper_contract::{EvidenceVerifier, IdentityVerifier, NoneRetired};
 
 use crate::{Trust, UrnSubjectCodec, subject::invalid};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cell_authority_step;
+use cell_authority_step as step;
+
 /// A writer opens one segment for each database and epoch. A process that reads more of them than this checks some of
 /// their certificates again.
 const MAX_CERTIFIED: usize = 4096;
@@ -70,7 +74,7 @@ impl Anchors {
         }
         let caller = self.verifier.verify_caller(at_ms, kind, bytes, signature)?;
         let mut certified = self.certified.lock();
-        if certified.len() >= MAX_CERTIFIED {
+        if step::forgets(certified.len(), MAX_CERTIFIED) {
             certified.clear();
         }
         certified.insert(question, caller.clone());
@@ -87,7 +91,7 @@ fn question(
     digest.update(&signature.scheme.to_be_bytes());
     let signed = logkeeper_contract::signed_bytes(kind, bytes);
     for part in [signed.as_slice(), signature.signature()].into_iter().chain(signature.chain().iter().map(Vec::as_slice)) {
-        digest.update(&(part.len() as u64).to_be_bytes());
+        digest.update(&step::part_length(part.len()).to_be_bytes());
         digest.update(part);
     }
     digest.finish().as_ref().try_into().ok()

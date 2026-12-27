@@ -9,6 +9,8 @@ use crate::served::ledger::rows::{advance, append, at, fold, record_index, updat
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+mod replay_step;
+
 pub(super) enum Rejected {
     Gap,
     Malformed,
@@ -167,7 +169,7 @@ impl Replay {
         }
     ))]
     pub(super) fn start(base: Lsn) -> Option<Self> {
-        if base.0 == 0 {
+        if !replay_step::is_rooted(base.0) {
             return None;
         }
         Some(Self { next: Lsn(1), base, ledger: ServedLedger::replay(&[]) })
@@ -177,14 +179,14 @@ impl Replay {
         ensures out == if self.cursor() < self.limit() { Some(Lsn(self.cursor())) } else { None },
     ))]
     pub(super) fn needed(&self) -> Option<Lsn> {
-        if self.next.0 < self.base.0 { Some(self.next) } else { None }
+        if replay_step::wants(self.next.0, self.base.0) { Some(self.next) } else { None }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.limit() - self.cursor()))]
     pub(super) fn remaining(&self) -> usize {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(self); }
-        (self.base.0 - self.next.0) as usize
+        replay_step::left(self.next.0, self.base.0) as usize
     }
 
     /// Rows at or beyond the new segment belong to the next generation.
@@ -204,10 +206,10 @@ impl Replay {
     pub(super) fn accept(self, at: Lsn, bytes: &[u8]) -> Result<Self, Rejected> {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
-        if self.next.0 == self.base.0 {
+        if replay_step::is_whole(self.next.0, self.base.0) {
             return Ok(self);
         }
-        if at.0 != self.next.0 {
+        if !replay_step::is_next(at.0, self.next.0) {
             return Err(Rejected::Gap);
         }
         let Some(event) = ServedRecord::decode(bytes) else {
@@ -222,6 +224,6 @@ impl Replay {
         out == if self.cursor() == self.limit() { Some(self.current()) } else { None },
     ))]
     pub(super) fn finish(self) -> Option<ServedLedger> {
-        if self.next.0 == self.base.0 { Some(self.ledger) } else { None }
+        if replay_step::is_whole(self.next.0, self.base.0) { Some(self.ledger) } else { None }
     }
 }

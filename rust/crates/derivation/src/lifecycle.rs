@@ -12,6 +12,9 @@ use sha2::{Digest as _, Sha256};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derivation_w34_step;
 use derivation_w34_step::{self as step, Answer, Arrival, Rebind, Resolve, Stage};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lifecycle_w37_step;
+use lifecycle_w37_step::{self as rule, Discharge, Shape};
 use crate::checkpoint::PublicationJournal;
 
 const INDEX: &[u8; 8] = b"RTDBIDX6";
@@ -230,32 +233,17 @@ impl State {
 
     pub fn decode(root: &[u8]) -> io::Result<Option<Self>> {
         if root.is_empty() { return Ok(None); }
-        if root.len() > INDEX_LIMIT as usize { return Err(invalid()); }
+        if !rule::fits(root.len(), INDEX_LIMIT as usize) { return Err(invalid()); }
         let body = root.strip_prefix(INDEX).ok_or_else(invalid)?;
         let index: Inventory = codec().deserialize(body).map_err(|_| invalid())?;
-        let mut locators = BTreeSet::new();
-        if index.entries.len() > MAX_ROUTES || index.entries.values().any(|e| {
-            let staged = e.requires_cleanup(e.generation);
-            let well_formed = match e.phase {
-                Phase::Staging { was_empty, successor, .. } | Phase::Abandoned { was_empty, successor, .. } |
-                Phase::Prepared { was_empty, successor, staged: true, .. } =>
-                    was_empty == (e.generation == 0) && (was_empty || (successor != e.head && !e.staged.contains(&e.head))),
-                Phase::Prepared { staged: false, .. } => true,
-                Phase::Published => e.generation > 0,
-                Phase::Bound => e.progress.is_empty() && e.reconciled_at.is_none(),
-                Phase::Retired { .. } => e.progress.is_empty() && e.reconciled_at.is_some(),
-            };
-            !well_formed || !valid_objects(&e.staged) ||
-            (!staged && (!e.staged.is_empty() || e.live_turn || e.cleanup_rejection.is_some())) ||
-            e.progress.len() > 1024 || !step::route_fits(e.route.len()) || !locators.insert(e.locator)
-        }) { return Err(invalid()); }
+        if !is_readable(&index) { return Err(invalid()); }
         Ok(Some(Self(index)))
     }
 
     pub fn encode(&self) -> io::Result<Vec<u8>> {
         let mut bytes = INDEX.to_vec();
         codec().serialize_into(&mut bytes, &self.0).map_err(|_| invalid())?;
-        if bytes.len() > INDEX_LIMIT as usize { return Err(invalid()); }
+        if !rule::fits(bytes.len(), INDEX_LIMIT as usize) { return Err(invalid()); }
         Ok(bytes)
     }
 
@@ -283,7 +271,7 @@ impl State {
 
     pub fn cancel_unused(&mut self, target: Destination) -> Result<(), Rejection> {
         let entry = self.0.entries.get(&target.id).ok_or(Rejection::WrongBirth)?;
-        if entry.phase != Phase::Bound || target.populated || !target.admits(target.id, entry) {
+        if !rule::may_cancel(entry.phase == Phase::Bound, target.populated, target.admits(target.id, entry)) {
             return Err(Rejection::UnexpectedHead);
         }
         self.0.entries.remove(&target.id);
@@ -299,8 +287,8 @@ impl State {
     }
 
     pub fn stage(&mut self, prior: Destination, successor: Digest, objects: Vec<Digest>) -> Result<Digest, Rejection> {
-        if !valid_objects(&objects) || prior.populated != (prior.generation != 0)
-            || (prior.populated && (prior.head == successor || objects.contains(&prior.head))) {
+        let reuses_head = prior.head == successor || objects.contains(&prior.head);
+        if !rule::may_stage(valid_objects(&objects), prior.populated, prior.generation, reuses_head) {
             return Err(Rejection::ChangedSelection);
         }
         self.begin(prior, successor, Some(objects))
@@ -321,7 +309,7 @@ impl State {
             matches!(entry.phase, Phase::Retired { .. })) { return Err(Rejection::UnexpectedHead); }
         if !matches!(entry.phase, Phase::Bound | Phase::Published) { return Err(Rejection::PublicationUnknown); }
         let was_empty = !prior.populated;
-        index.attempts = index.attempts.checked_add(1).ok_or(Rejection::BudgetExhausted)?;
+        index.attempts = rule::next_attempt(index.attempts).ok_or(Rejection::BudgetExhausted)?;
         let mut digest = Sha256::new_with_prefix(b"rtdb/derivation/publication/v3")
             .chain_update(index.source.database).chain_update(index.source.writer).chain_update(index.source.incarnation)
             .chain_update(prior.id).chain_update(index.attempts.to_be_bytes())
@@ -414,31 +402,71 @@ impl State {
     ) -> Result<bool, Rejection> {
         let entry = self.0.entries.get_mut(&id).ok_or(Rejection::WrongBirth)?;
         if matches!(entry.phase, Phase::Retired { .. }) { return Err(Rejection::UnexpectedHead); }
-        let cleanup_turn = entry.requires_cleanup(entry.generation) && !live_turn(entry);
-        let answer = visit.and_then(|visit| {
-            if matches!(visit.result, Outcome::Live | Outcome::Retired(_))
-                && !matches!(self.0.coverage, Coverage::Observed { position, .. } if position == at)
-            {
-                return Err(Rejection::AuthorityUnavailable);
-            }
-            recorded(id, entry, visit, at)
-        });
-        if let Err(reason) = answer {
-            if cleanup_turn { entry.cleanup_rejection = Some(reason); }
-            else {
-                entry.reconciled_at = None;
-                entry.rejection = Some(reason);
-            }
-        }
-        entry.live_turn = entry.requires_cleanup(entry.generation) && cleanup_turn;
+        let cleanup_turn = rule::takes_cleanup(entry.requires_cleanup(entry.generation), live_turn(entry));
+        let observed = observed_at(self.0.coverage);
+        let answer = visit.and_then(|visit| attested(visit, observed, at)).and_then(|visit| recorded(id, entry, visit, at));
+        if let Err(reason) = answer { rejected(entry, cleanup_turn, reason); }
+        entry.live_turn = rule::gives_live_turn(entry.requires_cleanup(entry.generation), cleanup_turn);
         self.0.after = Some(id);
         answer
     }
 }
 
+/// Whether every obligation of a decoded index can stand, each with a locator of its own.
+fn is_readable(index: &Inventory) -> bool {
+    let mut locators = BTreeSet::new();
+    rule::fits(index.entries.len(), MAX_ROUTES)
+        && index.entries.values().all(|entry| can_stand(entry) && locators.insert(entry.locator))
+}
+
+fn can_stand(entry: &Obligation) -> bool {
+    let owed = entry.requires_cleanup(entry.generation);
+    rule::well_formed(shape(entry), entry.generation, entry.progress.len(), entry.reconciled_at.is_some())
+        && valid_objects(&entry.staged)
+        && rule::is_accounted(owed, entry.staged.len(), entry.live_turn, entry.cleanup_rejection.is_some())
+        && rule::fits(entry.progress.len(), 1024)
+        && step::route_fits(entry.route.len())
+}
+
+fn shape(entry: &Obligation) -> Shape {
+    match entry.phase {
+        Phase::Staging { was_empty, successor, .. } | Phase::Abandoned { was_empty, successor, .. } |
+        Phase::Prepared { was_empty, successor, staged: true, .. } =>
+            Shape::Staged { was_empty, apart: successor != entry.head && !entry.staged.contains(&entry.head) },
+        Phase::Prepared { staged: false, .. } => Shape::Atomic,
+        Phase::Published => Shape::Published,
+        Phase::Bound => Shape::Bound,
+        Phase::Retired { .. } => Shape::Retired,
+    }
+}
+
+/// The position up to which the source was observed.
+fn observed_at(coverage: Coverage) -> Option<u64> {
+    match coverage {
+        Coverage::Observed { position, .. } => Some(position),
+        Coverage::Unobserved => None,
+    }
+}
+
+/// Lets a visit through that the source stands behind.
+fn attested(visit: Visit, observed: Option<u64>, at: u64) -> Result<Visit, Rejection> {
+    let settles = matches!(visit.result, Outcome::Live | Outcome::Retired(_));
+    if rule::is_attested(settles, observed, at) { Ok(visit) } else { Err(Rejection::AuthorityUnavailable) }
+}
+
+/// Keeps the failure of a visit where its turn belongs.
+fn rejected(entry: &mut Obligation, cleanup_turn: bool, reason: Rejection) {
+    if cleanup_turn {
+        entry.cleanup_rejection = Some(reason);
+    } else {
+        entry.reconciled_at = None;
+        entry.rejection = Some(reason);
+    }
+}
+
 fn valid_objects(objects: &[Digest]) -> bool {
     let mut seen = BTreeSet::new();
-    objects.len() <= MAX_STAGED_OBJECTS && objects.iter().all(|id| seen.insert(id))
+    rule::fits(objects.len(), MAX_STAGED_OBJECTS) && objects.iter().all(|id| seen.insert(id))
 }
 
 fn abandon(entry: &mut Obligation, prior: Destination, operation: Digest) -> Result<(), Rejection> {
@@ -479,45 +507,60 @@ fn selected(entry: &mut Obligation, target: Destination, operation: Digest) -> R
 fn recorded(id: RegistrationId, entry: &mut Obligation, visit: Visit, at: u64) -> Result<bool, Rejection> {
     let Visit { destination: target, result, selection } = visit;
     admitted(target, id, entry)?;
-    let answer = match &result {
-        Outcome::Abandoned(operation) if selection.is_none() => {
+    match (&result, selection) {
+        (Outcome::Abandoned(operation), None) => {
             abandon(entry, target, *operation)?;
             return Ok(true);
         }
-        Outcome::Cleaned(operation) if selection.is_none() => {
+        (Outcome::Cleaned(operation), None) => {
             cleaned(entry, target, *operation)?;
             return Ok(entry.pending());
         }
+        _ => {}
+    }
+    if !step::counts(answered(&result), target.populated) { return Err(Rejection::InvalidProgress); }
+    discharged(entry, target, selection, matches!(result, Outcome::Retired(_)))?;
+    noted(entry, target, result, at);
+    Ok(entry.pending())
+}
+
+/// What an outcome says of its destination, without its evidence.
+fn answered(result: &Outcome<()>) -> Answer {
+    match result {
         Outcome::Live => Answer::Live,
         Outcome::Deferred(progress, _) => Answer::Deferred { length: progress.len() },
         Outcome::Retired(_) => Answer::Retired,
         Outcome::Derivation(_) | Outcome::Abandoned(_) | Outcome::Cleaned(_) => Answer::Nested,
-    };
-    if !step::counts(answer, target.populated) { return Err(Rejection::InvalidProgress); }
-    if let Some(operation) = selection {
-        selected(entry, target, operation)?;
-    } else if entry.requires_cleanup(entry.generation) {
-        if target.generation != entry.generation || !target.populated || matches!(result, Outcome::Retired(_)) {
-            return Err(Rejection::CleanupRequired);
-        }
+    }
+}
+
+/// Settles what the visit shows to be published.
+fn discharged(entry: &mut Obligation, target: Destination, selection: Option<Digest>, retires: bool) -> Result<(), Rejection> {
+    if let Some(operation) = selection { return selected(entry, target, operation); }
+    let same_generation = target.generation == entry.generation;
+    match rule::discharge(entry.requires_cleanup(entry.generation), same_generation, target.populated, retires) {
+        Discharge::Settle => settle(entry, target),
         // The predecessor remains live. This visit can neither settle the
         // staged publication nor release its outstanding private objects.
-    } else {
-        settle(entry, target);
+        Discharge::Keep => {}
+        Discharge::Refuse => return Err(Rejection::CleanupRequired),
     }
+    Ok(())
+}
+
+/// Writes the cursor, the failure and the time that a visit leaves.
+fn noted(entry: &mut Obligation, target: Destination, result: Outcome<()>, at: u64) {
     entry.rejection = None;
     entry.progress.clear();
-    entry.reconciled_at = target.populated.then_some(at);
+    entry.reconciled_at = rule::visited_at(target.populated, matches!(result, Outcome::Deferred(..)), at);
     match result {
         Outcome::Deferred(progress, rejection) => {
             entry.progress = progress;
             entry.rejection = rejection;
-            entry.reconciled_at = None;
         }
         Outcome::Retired(receipt) => entry.phase = Phase::Retired { receipt },
         Outcome::Live | Outcome::Abandoned(_) | Outcome::Cleaned(_) | Outcome::Derivation(_) => {}
     }
-    Ok(entry.pending())
 }
 
 fn settle(entry: &mut Obligation, target: Destination) {
@@ -598,13 +641,11 @@ fn reserved(index: &Inventory) -> Result<(), Rejection> {
 }
 
 fn owes(entry: &Obligation, changed: bool) -> bool {
-    entry.pending() || (changed && matches!(entry.phase, Phase::Published))
+    rule::owes_visit(entry.pending(), changed, matches!(entry.phase, Phase::Published))
 }
 
 fn queue(index: &Inventory, pending_only: bool) -> Vec<RegistrationId> {
-    let mut ids: Vec<_> = index.entries.iter().filter_map(|(&id, e)| {
-        (e.pending() || (!pending_only && matches!(e.phase, Phase::Published))).then_some(id)
-    }).collect();
+    let mut ids: Vec<_> = index.entries.iter().filter_map(|(&id, e)| owes(e, !pending_only).then_some(id)).collect();
     if let Some(after) = index.after {
         let start = ids.partition_point(|id| *id <= after);
         ids.rotate_left(start);

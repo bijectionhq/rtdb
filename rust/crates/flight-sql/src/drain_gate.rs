@@ -3,6 +3,10 @@
 //! One step looks whether the gate is open and counts the entrant. A check in one step and a count in the next would let
 //! a call in after the gate was seen drained. The gate decides and does not wait: its owner keeps it under a lock.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod drain_gate_step;
+use drain_gate_step as step;
+
 /// Whether calls may still enter, and how many are inside.
 #[derive(Debug, Default)]
 pub(crate) struct DrainGate {
@@ -18,16 +22,13 @@ pub(crate) struct GateEntry(());
 impl DrainGate {
     /// Lets one more in and counts it, or refuses it: a closed gate never opens again.
     pub(crate) fn admit(&mut self) -> Option<GateEntry> {
-        if self.closed {
-            return None;
-        }
-        self.inside = self.inside.checked_add(1)?;
+        self.inside = step::entered(self.closed, self.inside)?;
         Some(GateEntry(()))
     }
 
     /// Takes back an entry that this gate gave.
     pub(crate) fn leave(&mut self, GateEntry(()): GateEntry) {
-        self.inside -= 1;
+        self.inside = step::after_leaving(self.inside);
     }
 
     /// Lets nobody in from now on.
@@ -41,7 +42,7 @@ impl DrainGate {
 
     /// Whether the gate is closed and everyone it let in has left. An open gate with nobody inside has not drained.
     pub(crate) fn drained(&self) -> bool {
-        self.closed && self.inside == 0
+        step::is_drained(self.closed, self.inside)
     }
 }
 

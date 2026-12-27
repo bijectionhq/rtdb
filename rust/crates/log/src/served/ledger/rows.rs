@@ -11,6 +11,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::std_specs::btree::btree_map_inv;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rows_step;
+
+use rows_step::{Cell, Phase};
+pub(super) use rows_step::{each_once, span};
+
 /// A claim a reader served from an unended tail: the segment's log through
 /// `position`, as the reader verified it against the segment's chain (Lean
 /// `(p, ())`: what the log holds at a position is fixed by the verified
@@ -178,10 +184,29 @@ impl State {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owes(position)))]
+    #[cfg_attr(not(verus_keep_ghost), allow(clippy::manual_map, reason = "A closure would hide the value from its contract."))]
     fn owes_claim(self, position: Lsn) -> bool {
-        match self.position() {
-            Some(p) => position.0 > p.0,
-            None => !matches!(self, Self::Revoked(_)),
+        let standing = match self.position() {
+            Some(p) => Some(p.0),
+            None => None,
+        };
+        rows_step::owes(standing, matches!(self, Self::Revoked(_)), position.0)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Empty <==> self is Empty,
+        out is Open <==> self is Open,
+        out is Kept <==> self is Kept,
+        out is Lost <==> self is Lost,
+        out is Revoked <==> self is Revoked,
+    ))]
+    fn phase(self) -> Phase {
+        match self {
+            Self::Empty => Phase::Empty,
+            Self::Open(_) => Phase::Open,
+            Self::Kept(..) => Phase::Kept,
+            Self::Lost(..) => Phase::Lost,
+            Self::Revoked(_) => Phase::Revoked,
         }
     }
 
@@ -201,29 +226,50 @@ impl State {
         (Self::Lost(claim, frontier), None)
     }
 
+    /// The state after a claim at `position`, which a loss already recorded judges at once.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures
+            out.0.valid(),
+            forall|event: ServedRecord| (event matches ServedRecord::Claim { position: p, .. } && p == position)
+                ==> out == #[trigger] self.transition(event),
+    ))]
+    fn claimed(self, position: Lsn) -> (Self, Option<(Lsn, Lsn)>) {
+        if !self.owes_claim(position) {
+            return (self, None);
+        }
+        match self {
+            Self::Lost(_, f) => Self::judge_loss(Some(position), f),
+            Self::Kept(_, e) if rows_step::keeps(position.0, e.0) => (Self::Kept(position, e), None),
+            _ => (Self::Open(position), None),
+        }
+    }
+
+    /// The state after an end that keeps every claim through `through`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures
+            out.valid(),
+            forall|event: ServedRecord| (event matches ServedRecord::Kept { through: t, .. } && t == through)
+                ==> (out, None::<(Lsn, Lsn)>) == #[trigger] self.transition(event),
+    ))]
+    fn kept(self, through: Lsn) -> Self {
+        match self {
+            Self::Open(p) | Self::Kept(p, _) => {
+                if rows_step::keeps(p.0, through.0) { Self::Kept(p, through) } else { Self::Open(p) }
+            }
+            _ => self,
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.valid(),
         ensures out == self.transition(event), out.0.valid(),
     ))]
     pub(super) fn step(self, event: ServedRecord) -> (Self, Option<(Lsn, Lsn)>) {
         match event {
-            ServedRecord::Claim { position, .. } => {
-                if !self.owes_claim(position) {
-                    return (self, None);
-                }
-                match self {
-                    Self::Lost(_, f) => Self::judge_loss(Some(position), f),
-                    Self::Kept(_, e) if position.0 <= e.0 => (Self::Kept(position, e), None),
-                    _ => (Self::Open(position), None),
-                }
-            }
-            ServedRecord::Kept { through, .. } => match self {
-                Self::Open(p) | Self::Kept(p, _) => {
-                    let next = if p.0 <= through.0 { Self::Kept(p, through) } else { Self::Open(p) };
-                    (next, None)
-                }
-                _ => (self, None),
-            },
+            ServedRecord::Claim { position, .. } => self.claimed(position),
+            ServedRecord::Kept { through, .. } => (self.kept(through), None),
             ServedRecord::Revoked { frontier, .. } => match self.loss() {
                 Some(_) => (self, None),
                 None => Self::judge_loss(self.position(), frontier),
@@ -287,7 +333,7 @@ impl ServedTail {
         out == (self.snapshot().2 is Kept || self.snapshot().2 is Lost || self.snapshot().2 is Revoked)
     ))]
     pub fn is_final(&self) -> bool {
-        !matches!(self.state, State::Empty | State::Open(_))
+        rows_step::is_final(self.state.phase())
     }
 }
 
@@ -315,99 +361,8 @@ pub struct ServedLedger {
 /// A tail's database and segment, which order the ledger.
 pub type Index = (u128, u128);
 
-/// The databases that `rows` names, each once. `rows` has the database of each row, in the order of the index.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    names_each(out@, rows@),
-    ascending(rows@) ==> forall|i: int, j: int| 0 <= i < j < out@.len() ==> (#[trigger] out@[i]).0 < (#[trigger] out@[j]).0,
-))]
-pub(super) fn each_once(rows: &[u128]) -> Vec<DbId> {
-    let mut out: Vec<DbId> = Vec::new();
-    let mut i = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            i <= rows@.len(),
-            names_each(out@, rows@.take(i as int)),
-            (out@.len() == 0) == (i == 0),
-            i > 0 ==> out@.last().0 == rows@[i - 1],
-            ascending(rows@) ==>
-                forall|a: int, b: int| 0 <= a < b < out@.len() ==> (#[trigger] out@[a]).0 < (#[trigger] out@[b]).0,
-        decreases rows@.len() - i,
-    ))]
-    while i < rows.len() {
-        let db = rows[i];
-        #[cfg(verus_keep_ghost)]
-        proof_decl! {
-            let ghost before = out@;
-            let ghost earlier = rows@.take(i as int);
-            let ghost now = rows@.take(i as int + 1);
-        }
-        if i == 0 || rows[i - 1] != db {
-            out.push(DbId(db));
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(now =~= earlier.push(db));
-            assert(out@.last().0 == db);
-            assert forall|a: int| 0 <= a < now.len() implies out@.contains(DbId(#[trigger] now[a])) by {
-                if a < i {
-                    assert(now[a] == earlier[a]);
-                    assert(before.contains(DbId(earlier[a])));
-                    let b = choose|b: int| 0 <= b < before.len() && before[b] == DbId(earlier[a]);
-                    assert(out@[b] == before[b]);
-                } else {
-                    assert(out@[out@.len() - 1] == DbId(db));
-                }
-            }
-            assert forall|a: int| 0 <= a < out@.len() implies now.contains((#[trigger] out@[a]).0) by {
-                if a < before.len() {
-                    assert(out@[a] == before[a]);
-                    assert(earlier.contains(before[a].0));
-                    let b = choose|b: int| 0 <= b < earlier.len() && earlier[b] == before[a].0;
-                    assert(now[b] == earlier[b]);
-                } else {
-                    assert(now[i as int] == db);
-                }
-            }
-            if ascending(rows@) && out@.len() > before.len() {
-                assert forall|a: int, b: int| 0 <= a < b < out@.len()
-                    implies (#[trigger] out@[a]).0 < (#[trigger] out@[b]).0 by {
-                    assert(out@[a] == before[a]);
-                    if b < before.len() {
-                        assert(out@[b] == before[b]);
-                    } else {
-                        assert(i > 0);
-                        assert(rows@[i - 1] <= rows@[i as int]);
-                        if a < before.len() - 1 { assert(before[a].0 < before[before.len() - 1].0); }
-                    }
-                }
-            }
-        }
-        i += 1;
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(rows@.take(rows@.len() as int) =~= rows@); }
-    out
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
-
-
-/// `key` is from `first` to `last`, as an ordered map sorts the pairs.
-pub open spec fn in_span(key: Index, first: Index, last: Index) -> bool {
-    &&& first.0 < key.0 || (first.0 == key.0 && first.1 <= key.1)
-    &&& key.0 < last.0 || (key.0 == last.0 && key.1 <= last.1)
-}
-
-/// `out` names each database of `rows`, and no other.
-pub open spec fn names_each(out: Seq<DbId>, rows: Seq<u128>) -> bool {
-    &&& forall|i: int| 0 <= i < rows.len() ==> out.contains(DbId(#[trigger] rows[i]))
-    &&& forall|i: int| 0 <= i < out.len() ==> rows.contains((#[trigger] out[i]).0)
-}
-
-pub open spec fn ascending(rows: Seq<u128>) -> bool {
-    forall|i: int, j: int| 0 <= i <= j < rows.len() ==> #[trigger] rows[i] <= #[trigger] rows[j]
-}
 
 pub open spec fn record_index(event: ServedRecord) -> Index {
     let (db, segment) = record_key(event);
@@ -544,7 +499,7 @@ impl Row {
     ))]
     pub(super) fn open(&self) -> Option<&ServedTail> {
         match self {
-            Self::Claimed(tail) if matches!(tail.state, State::Open(_)) => Some(tail),
+            Self::Claimed(tail) if rows_step::is_open(tail.state.phase()) => Some(tail),
             _ => None,
         }
     }
@@ -566,16 +521,14 @@ impl Row {
         };
         let (next, raised) = state.step(event);
         let segment = event.segment();
-        let base = match (first, event) {
-            (None, ServedRecord::Claim { base, .. }) => Some(base),
-            _ => first,
+        let claimed = match event {
+            ServedRecord::Claim { base, .. } => Some(base),
+            _ => None,
         };
-        let row = match base {
-            Some(base) => Some(Self::Claimed(ServedTail { segment, base, state: next })),
-            None => match next.loss() {
-                Some(f) => Some(Self::BeforeClaim(f)),
-                None => None,
-            },
+        let row = match rows_step::cell(rows_step::first_base(first, claimed), next.loss()) {
+            Cell::Claimed(base) => Some(Self::Claimed(ServedTail { segment, base, state: next })),
+            Cell::BeforeClaim(f) => Some(Self::BeforeClaim(f)),
+            Cell::Absent => None,
         };
         let incident = match raised {
             Some((position, frontier)) => Some(RevocationIncident {
@@ -696,16 +649,6 @@ impl ServedLedger {
             Some(f) if !claim_survives_loss(f.0, position.0) => Some(f),
             _ => None,
         }
-    }
-
-    /// The rows of `db`: every index that a segment of it can have, and no other.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out.0 == (db.0, 0u128), out.1 == (db.0, u128::MAX),
-            forall|key: Index| (key.0 == db.0) == (#[trigger] in_span(key, out.0, out.1)),
-    ))]
-    pub(super) fn rows_of(db: DbId) -> (Index, Index) {
-        ((db.0, 0), (db.0, u128::MAX))
     }
 
     /// Every incident in log order, including across different databases.

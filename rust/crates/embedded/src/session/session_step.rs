@@ -1,0 +1,137 @@
+//! Where a read stands and where a page of a feed ends, for one database of this process.
+//!
+//! `verification/verus/w37_c04_steps` mounts this file.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The cut that a read asks for, by its version.
+#[derive(Clone, Copy)]
+pub(super) enum Asked {
+    Head,
+    Exact(u64),
+    AtLeast(u64),
+}
+
+/// Where the answer to one query begins.
+pub(super) enum Start<T> {
+    /// The query names a section itself, beside the continuation that its caller may give.
+    Twice,
+    First,
+    After(T),
+}
+
+/// What a reader of a feed gets after one look at the changes.
+pub(super) enum PageEnd {
+    /// Nothing follows the cursor.
+    Nothing,
+    Whole,
+    /// The limits cut the commit of this version in two, and the rest of it belongs to the same page.
+    Rest(u64),
+}
+
+/// Why a submission has no decision to return.
+#[derive(Clone, Copy)]
+pub(super) enum Fault {
+    Reserved,
+    TooLarge,
+    Refused,
+    Unsettled,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn exact_of(asked: Asked) -> Option<u64> {
+    match asked {
+        Asked::Exact(version) => Some(version),
+        _ => None,
+    }
+}
+
+pub(super) open spec fn least_of(asked: Asked) -> Option<u64> {
+    match asked {
+        Asked::AtLeast(version) => Some(version),
+        _ => None,
+    }
+}
+
+/// The page ends only at the end of a commit, and one that ends where the reader stands is no page.
+pub(super) open spec fn ends_at(cut_commit: Option<u64>, through: u64, after: u64) -> PageEnd {
+    match cut_commit {
+        Some(version) => PageEnd::Rest(version),
+        None => if through == after { PageEnd::Nothing } else { PageEnd::Whole },
+    }
+}
+
+/// Only a submission whose fate nobody knows can have been decided.
+pub(super) open spec fn undecided(fault: Fault) -> bool { !(fault is Unsettled) }
+
+}
+
+/// The version of the one cut that answers, if the read names one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == exact_of(asked)))]
+pub(super) fn exact(asked: Asked) -> Option<u64> {
+    match asked {
+        Asked::Exact(version) => Some(version),
+        Asked::Head | Asked::AtLeast(_) => None,
+    }
+}
+
+/// The version that the head must have reached before it answers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == least_of(asked)))]
+pub(super) fn least(asked: Asked) -> Option<u64> {
+    match asked {
+        Asked::AtLeast(version) => Some(version),
+        Asked::Head | Asked::Exact(_) => None,
+    }
+}
+
+/// Whether the head lies before the version that a read needs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> head < least))]
+pub(super) fn is_behind(head: u64, least: u64) -> bool {
+    head < least
+}
+
+/// Where a query starts, where `named` says that it holds a section of its own and `after` is the continuation beside it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Twice <==> named,
+    !named ==> out == match after { Some(after) => Start::After(after), None => Start::First },
+))]
+pub(super) fn start<T>(named: bool, after: Option<T>) -> Start<T> {
+    if named {
+        return Start::Twice;
+    }
+    match after {
+        Some(after) => Start::After(after),
+        None => Start::First,
+    }
+}
+
+/// Where the page of a reader who stands at `after` ends, once it holds the changes through `through`. `cut_commit` is the
+/// commit that the limits cut in two.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ends_at(cut_commit, through, after)))]
+pub(super) fn page_end(cut_commit: Option<u64>, through: u64, after: u64) -> PageEnd {
+    match cut_commit {
+        Some(version) => PageEnd::Rest(version),
+        None => {
+            if through == after {
+                PageEnd::Nothing
+            } else {
+                PageEnd::Whole
+            }
+        }
+    }
+}
+
+/// Whether the submission can be decided although it was answered with this fault.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !undecided(fault)))]
+pub(super) fn may_be_decided(fault: Fault) -> bool {
+    match fault {
+        Fault::Unsettled => true,
+        Fault::Reserved | Fault::TooLarge | Fault::Refused => false,
+    }
+}

@@ -12,6 +12,9 @@ use super::{
 };
 use crate::outcome::Fate;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod storage_step;
+
 /// Why the storage decided against a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StorageRefusal {
@@ -61,17 +64,15 @@ pub enum OutcomeClass {
 impl OutcomeClass {
     /// The class of the reply to a request that was sent.
     pub fn of_reply<T>(reply: &Result<T, Anomaly>) -> Self {
-        match reply {
-            Ok(_) => Self::Done,
-            Err(error) => error.outcome_class_after_send(),
-        }
+        storage_step::stated_or(reply.as_ref().err().map(Anomaly::outcome_class_after_send), Self::Done)
     }
 
     fn ended(fate: Fate, unapplied: Self) -> Self {
-        match fate {
-            Fate::Unknown { .. } => Self::Unknown,
-            Fate::Refused | Fate::Transient => unapplied,
-        }
+        let open = match fate {
+            Fate::Unknown { .. } => true,
+            Fate::Refused | Fate::Transient => false,
+        };
+        storage_step::ended(open, Self::Unknown, unapplied)
     }
 }
 
@@ -87,10 +88,8 @@ impl Anomaly {
     /// The class if nothing was applied: a refusal or a failure. That holds for every read. For a write it names the cause
     /// beside an outcome that is unknown, and settles nothing.
     pub fn unapplied_class(&self) -> OutcomeClass {
-        match self.remedy() {
-            Some(fact) => OutcomeClass::Refused(fact.storage_refusal()),
-            None => self.kind.unapplied_class(),
-        }
+        let fact = self.remedy().map(|fact| OutcomeClass::Refused(fact.storage_refusal()));
+        storage_step::stated_or(fact, self.kind.unapplied_class())
     }
 }
 

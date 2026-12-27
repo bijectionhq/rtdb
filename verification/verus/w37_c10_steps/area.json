@@ -1,0 +1,224 @@
+{
+  "summary": "Pure decisions for the pages of closed dependencies, the memory of certified writers, the ranks of a latency sketch and the gate of a draining service.",
+  "caller_sources": [
+    "rust/crates/derivation/src/closure.rs",
+    "rust/crates/identity/src/cell_authority.rs",
+    "rust/crates/client/src/sketch.rs",
+    "rust/crates/flight-sql/src/drain_gate.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::closure_w37_step::evicts": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::fits": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::follows": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::accepts": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::revisits": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::ended": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::ordinal_of": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::is_expected": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::next_ordinal": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::settled": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::suffix_length": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::undone": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::closure_w37_step::left_after": "rust/crates/derivation/src/closure/closure_w37_step.rs",
+    "proof::cell_authority_step::forgets": "rust/crates/identity/src/cell_authority/cell_authority_step.rs",
+    "proof::cell_authority_step::part_length": "rust/crates/identity/src/cell_authority/cell_authority_step.rs",
+    "proof::sketch_step::slot": "rust/crates/client/src/sketch/sketch_step.rs",
+    "proof::sketch_step::raised": "rust/crates/client/src/sketch/sketch_step.rs",
+    "proof::sketch_step::rank_within": "rust/crates/client/src/sketch/sketch_step.rs",
+    "proof::sketch_step::passed": "rust/crates/client/src/sketch/sketch_step.rs",
+    "proof::sketch_step::exponent": "rust/crates/client/src/sketch/sketch_step.rs",
+    "proof::drain_gate_step::entered": "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs",
+    "proof::drain_gate_step::after_leaving": "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs",
+    "proof::drain_gate_step::is_drained": "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs",
+    "proof::laws::a_suffix_never_outgrows_its_limit": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::a_debt_outlasts_every_page": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::a_visit_never_repeats_an_ordinal": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::a_longer_suffix_tells_the_same": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::an_undone_insertion_leaves_one_less": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::the_verdicts_never_pass_their_limit": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::the_last_sample_ends_the_search": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::an_empty_sketch_has_no_quantile": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::ranks_keep_the_order_of_quantiles": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::a_gate_with_a_call_inside_has_not_drained": "verification/verus/w37_c10_steps/laws.rs",
+    "proof::laws::a_drained_gate_admits_nobody": "verification/verus/w37_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w37_c10_authority_forgets": {
+      "defect": "Keeps one verdict more than the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/cell_authority/cell_authority_step.rs",
+          "find": "fn forgets(held: usize, limit: usize) -> bool {\n    held >= limit",
+          "replace": "fn forgets(held: usize, limit: usize) -> bool {\n    held > limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/cell_authority/cell_authority_step.rs",
+          "function": "forgets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c10_authority_part_length": {
+      "defect": "Gives two parts one length.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/cell_authority/cell_authority_step.rs",
+          "find": "length as u64",
+          "replace": "length as u32 as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/cell_authority/cell_authority_step.rs",
+          "function": "part_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c10_sketch_slot": {
+      "defect": "Counts the longest latencies as the shortest.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "find": "fn slot(index: usize, buckets: usize) -> usize {\n    if index < buckets { index } else { buckets - 1 }",
+          "replace": "fn slot(index: usize, buckets: usize) -> usize {\n    if index < buckets { index } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "function": "slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c10_sketch_raised": {
+      "defect": "Counts no sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "find": "{ held + 1 }",
+          "replace": "{ held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c10_sketch_rank_within": {
+      "defect": "Looks for a rank before the first sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "find": "fn rank_within(asked: u64, count: u64) -> u64 {\n    if asked == 0 || count == 0 {\n        1\n    } else if asked > count {\n        count\n    } else {\n        asked\n    }",
+          "replace": "fn rank_within(asked: u64, count: u64) -> u64 {\n    if count == 0 {\n        1\n    } else if asked > count {\n        count\n    } else {\n        asked\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "function": "rank_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c10_sketch_passed": {
+      "defect": "Passes the bucket whose last sample has the rank.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "find": "bucket as u64 >= rank - seen {",
+          "replace": "bucket as u64 > rank - seen {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c10_sketch_exponent": {
+      "defect": "Reads every bucket as the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "find": "fn exponent(index: usize) -> Option<i32> {\n    if index <= 0x7fff_ffff { Some(index as i32) } else { None }",
+          "replace": "fn exponent(index: usize) -> Option<i32> {\n    if index <= 0x7fff_ffff { Some(0) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/sketch/sketch_step.rs",
+          "function": "exponent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c10_gate_entered": {
+      "defect": "Lets a call in without counting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs",
+          "find": "Some(inside + 1)",
+          "replace": "Some(inside)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs",
+          "function": "entered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c10_gate_after_leaving": {
+      "defect": "Keeps the count of a call that has left.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs",
+          "find": "fn after_leaving(inside: u64) -> u64 {\n    inside - 1",
+          "replace": "fn after_leaving(inside: u64) -> u64 {\n    inside"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs",
+          "function": "after_leaving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c10_gate_is_drained": {
+      "defect": "Takes an open gate for a drained one.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs",
+          "find": "fn is_drained(closed: bool, inside: u64) -> bool {\n    closed && inside == 0",
+          "replace": "fn is_drained(closed: bool, inside: u64) -> bool {\n    inside == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs",
+          "function": "is_drained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

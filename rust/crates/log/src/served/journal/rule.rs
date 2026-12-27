@@ -12,6 +12,10 @@ use vstd::{prelude::*, std_specs::cmp::PartialEqSpec};
 
 use super::fault::Unfolded;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rule_step;
+pub(super) use rule_step::{Ended, Room, Seat, asks_nothing, room, seat_after, takes_seat};
+
 /// What a writer says about the segment that it holds.
 pub(super) struct Held<'a, D, P, H> {
     pub(super) db: &'a D,
@@ -41,7 +45,7 @@ pub(super) fn is_own<D: PartialEq, P: PartialEq, H, F: FnOnce(&H, &H) -> bool>(
     let same_h = same_head(held.value, held.hot);
     #[cfg(verus_keep_ghost)]
     proof! { assert(call_ensures(same_head, (held.value, held.hot), same_h)); }
-    held.consistent && same(held.db, db) && same(held.pool, pool) && same_h
+    rule_step::owns(held.consistent, same(held.db, db), same(held.pool, pool), same_h)
 }
 
 /// Whether the log takes a writer that a seal gave: it is the log's own, and
@@ -58,7 +62,7 @@ pub(super) fn takes_writer<V, F: FnOnce(&V, &V) -> bool>(
     let same_v = same_head(named, sealed);
     #[cfg(verus_keep_ghost)]
     proof! { assert(call_ensures(same_head, (named, sealed), same_v)); }
-    own && same_v
+    rule_step::takes(own, same_v)
 }
 
 /// Whether a birth met a head that another process wrote, which is read then.
@@ -68,52 +72,6 @@ pub(super) fn takes_writer<V, F: FnOnce(&V, &V) -> bool>(
 ))]
 pub(super) fn is_raced(refused: Option<&Refusal>) -> bool {
     matches!(refused, Some(Refusal::Exists))
-}
-
-/// Whether an append has nothing to append. Then there is nothing that a
-/// quorum could lack, and the seat is not touched.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (records == 0)))]
-pub(super) fn asks_nothing(records: usize) -> bool {
-    records == 0
-}
-
-/// Where the append after this one goes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Room {
-    Next(u64),
-    TooMany,
-    /// No position is left.
-    Exhausted,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is TooMany == (records > most),
-    out is Exhausted == (records <= most && next + records > u64::MAX),
-    out matches Room::Next(after) ==> after == next + records,
-))]
-pub(super) fn room(next: u64, records: u64, most: u64) -> Room {
-    if records > most {
-        Room::TooMany
-    } else if records > u64::MAX - next {
-        Room::Exhausted
-    } else {
-        Room::Next(next + records)
-    }
-}
-
-/// How the append ended.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Ended {
-    Acknowledged,
-    /// The writer took the batch, and the answer proves nothing.
-    Unproved,
-    /// The segment had to roll before anything was claimed.
-    Expired,
-    Failed,
 }
 
 /// How an append failed that the writer refused or did not settle. Only a
@@ -149,37 +107,6 @@ pub(super) fn ended<T>(sent: Result<T, VerifiedAppendError>) -> (Ended, Result<(
         Err(VerifiedAppendError::Write(error)) => (failed(error.definite()), Err(error)),
         Err(unproved) => (Ended::Unproved, Err(unproved.outcome())),
     }
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Seat {
-    /// Goes on after the batch.
-    Advance,
-    /// The same writer opens its next segment at the same position.
-    Reseal,
-    /// Only a new opening, with its replay, gives one again.
-    Gone,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Advance == (ended is Acknowledged), out is Reseal == (ended is Expired),
-    out is Gone == (ended is Unproved || ended is Failed),
-))]
-pub(super) fn seat_after(ended: Ended) -> Seat {
-    match ended {
-        Ended::Acknowledged => Seat::Advance,
-        Ended::Expired => Seat::Reseal,
-        Ended::Unproved | Ended::Failed => Seat::Gone,
-    }
-}
-
-/// Whether the new segment takes the seat over: it is this log's own, and it
-/// begins where the next append goes, so nothing was claimed in between.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (own && base == next)))]
-pub(super) fn takes_seat(own: bool, base: u64, next: u64) -> bool {
-    own && base == next
 }
 
 /// What the opener learns of a page that was not folded: a refusal that it

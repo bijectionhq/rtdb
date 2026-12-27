@@ -417,7 +417,7 @@ impl WriterCore {
     pub(super) async fn abandon_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
     ) -> Result<u64> {
-        use abandon_run::{Ask, Refusal, Told};
+        use abandon_run::{Ask, Told};
         let Ok((end, _)) = drive(lent(abandon_run::begin(), self), |(ask, db)| async move {
             let told = match ask {
                 Ask::Prior => db.prior_abandon(admission, id, manifest).await.map(Told::Prior),
@@ -427,7 +427,13 @@ impl WriterCore {
             };
             Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), db))
         }).await;
-        end.map_err(|refusal| match refusal {
+        end.map_err(Self::abandon_refused)
+    }
+
+    /// What the caller of an Abandon hears of one that did not end well.
+    fn abandon_refused(refusal: abandon_run::Refusal<Anomaly>) -> Anomaly {
+        use abandon_run::Refusal;
+        match refusal {
             Refusal::Failed(error) | Refusal::Open(error) => error,
             Refusal::Foreign => {
                 let kind = Kind::Conflict(ConflictKind::KeyConflict);
@@ -435,7 +441,7 @@ impl WriterCore {
             }
             Refusal::Unsettled(error) => error.with_prior_use_unknown(),
             Refusal::Stray => super::order_error("A step of the Abandon answered another one").with_prior_use_unknown(),
-        })
+        }
     }
 
     async fn prior_abandon(

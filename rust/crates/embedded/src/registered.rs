@@ -23,6 +23,9 @@ use rtdb_value::{
 };
 
 use crate::{EmbeddedDatabase, JournalDirectory, run_inline};
+use self::registered_step::ClockWork;
+
+mod registered_step;
 
 type Clock = Box<dyn Fn() -> Timestamp + Send + Sync>;
 
@@ -91,8 +94,10 @@ impl EmbeddedDatabase<Registered> {
     /// Settle outstanding clock work before projecting a turn. In a group
     /// the caller must still defer the provisional answer with its ReplyTurn.
     pub fn settle_turn(&mut self) -> io::Result<()> {
-        if self.owner.session.grouping() { self.owner.session.flush() }
-        else { self.owner.session.finish_reply(()) }
+        match registered_step::clock_work(self.owner.session.grouping()) {
+            ClockWork::Group => self.owner.session.flush(),
+            ClockWork::Alone => self.owner.session.finish_reply(()),
+        }
     }
 
     pub fn submit_projected<T>(

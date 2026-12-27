@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod custody_step;
 use custody_step::{self as step, Stage};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod custody_w37_step;
+use custody_w37_step::{self as cleanup, Debt};
 
 pub type RegistrationId = [u8; 32];
 
@@ -101,19 +104,23 @@ impl std::error::Error for Rejection {}
 impl Obligation {
     /// An observed predecessor cannot discharge possible physical copies.
     pub fn requires_cleanup(&self, generation: u64) -> bool {
-        match self.phase {
-            Phase::Staging { .. } | Phase::Abandoned { .. } => true,
-            Phase::Prepared { staged, .. } => staged && generation == self.generation,
-            Phase::Bound | Phase::Published | Phase::Retired { .. } => false,
-        }
+        cleanup::owes_cleanup(self.debt(), generation == self.generation)
     }
 
     pub fn outstanding(&self) -> Option<Rejection> {
-        self.rejection.or(self.cleanup_rejection)
+        cleanup::first_failure(self.rejection, self.cleanup_rejection)
     }
 
     pub fn pending(&self) -> bool {
         step::is_pending(self.stage(), self.reconciled_at.is_some())
+    }
+
+    fn debt(&self) -> Debt {
+        match self.phase {
+            Phase::Staging { .. } | Phase::Abandoned { .. } => Debt::Unsettled,
+            Phase::Prepared { staged, .. } => Debt::Prepared { staged },
+            Phase::Bound | Phase::Published | Phase::Retired { .. } => Debt::Clear,
+        }
     }
 
     fn stage(&self) -> Stage {

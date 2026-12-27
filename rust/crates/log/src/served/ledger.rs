@@ -63,7 +63,7 @@ pub(super) mod rows;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail_end;
 
-use rows::each_once;
+use rows::{each_once, span};
 pub use rows::{RevocationIncident, ServedClaim};
 pub(super) use rows::{ServedLedger, ServedRecord, ServedTail};
 pub(super) use tail_end::{TailEnd, TailSettled};
@@ -134,14 +134,14 @@ impl Default for ServedLedger {
 impl ServedLedger {
     /// The tails of `db` still owed a settlement.
     pub fn open(&self, db: DbId) -> impl Iterator<Item = &ServedTail> {
-        let (first, last) = Self::rows_of(db);
+        let (first, last) = span(db.0);
         self.tails.range(first..=last).filter_map(|(_, row)| row.open())
     }
 
     /// Every database with a tail still owed a settlement.
     pub fn open_databases(&self) -> Vec<DbId> {
         let rows: Vec<u128> = self.tails.iter().filter_map(|((db, _), row)| row.open().map(|_| *db)).collect();
-        each_once(&rows)
+        each_once(&rows).into_iter().map(DbId).collect()
     }
 
     /// The record that settles `tail` of `db` by `end`, if `end` decides it.

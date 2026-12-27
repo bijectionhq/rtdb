@@ -1,5 +1,9 @@
 //! Bounded point reads of the home cell's admission records.
 
+#[path = "registers_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod registers_step;
+
 use std::time::Duration;
 
 use aws_sdk_s3::{
@@ -53,10 +57,7 @@ impl S3IssuerRegisters {
             Ok(object) => object,
             Err(error) => return unread(&error, &key),
         };
-        let (has_len, len) = match object.content_length() {
-            Some(len) => (true, len),
-            None => (false, 0),
-        };
+        let (has_len, len) = registers_step::declared_len(object.content_length());
         if !crate::aws_step::register_size_valid(has_len, len, MAX_RECORD_BYTES) {
             return Err(unavailable("Invalid issuer register size"));
         }
@@ -71,7 +72,7 @@ async fn whole_record(mut body: ByteStream) -> Result<Vec<u8>> {
     let mut record = Vec::new();
     while let Some(chunk) = body.next().await {
         record.extend_from_slice(&chunk.map_err(unavailable)?);
-        let read = i64::try_from(record.len()).unwrap_or(i64::MAX);
+        let read = registers_step::arrived_len(record.len());
         if !crate::aws_step::register_size_valid(true, read, MAX_RECORD_BYTES) {
             return Err(unavailable("Invalid issuer register size"));
         }

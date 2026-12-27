@@ -36,6 +36,8 @@ use super::ledger::{ServedLedger, ServedRecord};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fault;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod journal_step;
 #[allow(clippy::indexing_slicing, reason = "The cursor never advances beyond the page or the fenced base.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay;
@@ -208,7 +210,7 @@ fn commitment(bytes: &[u8]) -> [u8; 32] {
 async fn replay(reads: &dyn HeadReads, db: &DbRef, base: Lsn) -> Result<ServedLedger, ServedLogError> {
     let mut prefix = Replay::start(base).ok_or(ServedLogError::Read(Refusal::Corrupted))?;
     while let Some(from) = prefix.needed() {
-        match reads.feed(db, from, REPLAY_PAGE.min(prefix.remaining())).await.map_err(ServedLogError::Read)? {
+        match reads.feed(db, from, journal_step::rows_taken(REPLAY_PAGE, prefix.remaining())).await.map_err(ServedLogError::Read)? {
             Feed::History { through } => return Err(ServedLogError::Parked { through }),
             Feed::Records { records, .. } => prefix = fold_page(prefix, records)?,
         }
@@ -217,9 +219,10 @@ async fn replay(reads: &dyn HeadReads, db: &DbRef, base: Lsn) -> Result<ServedLe
 }
 
 fn fold_page(prefix: Replay, page: Vec<(Lsn, Record)>) -> Result<Replay, ServedLogError> {
-    let mut rows = Vec::with_capacity(page.len().min(prefix.remaining()));
-    for (at, stored) in page.iter().take(prefix.remaining()) {
-        if stored.masking || commitment(&stored.bytes) != stored.plain_commit {
+    let taken = journal_step::rows_taken(page.len(), prefix.remaining());
+    let mut rows = Vec::with_capacity(taken);
+    for (at, stored) in page.iter().take(taken) {
+        if !journal_step::is_intact(stored.masking, commitment(&stored.bytes) == stored.plain_commit) {
             return Err(ServedLogError::Read(Refusal::Corrupted));
         }
         rows.push((*at, stored.bytes.as_ref()));

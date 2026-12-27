@@ -10,7 +10,10 @@ use crate::{archive::{codec, MAX_BYTES}, closure, lifecycle::Destination};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod checkpoint_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod checkpoint_w37_step;
 use checkpoint_step::{self as step, Held, Retire};
+use checkpoint_w37_step::{self as window_step, Landed, Selection};
 
 /// A checkpoint journal has no suffix. Reject a stopped or uncommitted
 /// opening. Preflight never publishes. An unknown write stops this opening
@@ -124,31 +127,50 @@ impl<S: JournalSource + closure::Source + ?Sized> JournalLoan<'_, S> {
     }
 }
 
-enum Selection {
-    Reading,
-    Attempted,
-    Selected(Destination),
-}
-
 /// One synchronous publication opportunity. A rejected or ambiguous
 /// checkpoint cannot be followed by a disclosure or a second selection.
 pub struct JournalWindow<'a, S: ?Sized> {
     permit: JournalPermit<'a>,
     source: &'a S,
     journal: &'a mut dyn PublicationJournal,
-    state: Selection,
+    state: Selection<Destination>,
 }
 
 impl<S: JournalSource + ?Sized> JournalWindow<'_, S> {
     pub fn release<T, E>(self, send: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal> {
-        let expected = match self.state {
-            Selection::Reading => *self.permit.prior,
-            Selection::Attempted => return Err(Refusal::PublicationUnknown),
-            Selection::Selected(next) => next,
-        };
+        let expected = window_step::disclosed(self.state, *self.permit.prior).ok_or(Refusal::PublicationUnknown)?;
         let observed = Destination::attachment(self.journal).map_err(|_| Refusal::AuthorityUnavailable)?;
         if observed != expected { return Err(Refusal::SourceChanged); }
         self.source.release(&self.permit, send)
+    }
+
+    /// Spends the only selection of this window. Answers the admitted destination and the generation that follows it.
+    fn attempt(&mut self, image: &[u8]) -> Result<(Destination, u64), CommitError> {
+        let before = std::mem::replace(&mut self.state, Selection::Attempted);
+        if !matches!(before, Selection::Reading) { return Err(refused()); }
+        let prior = Destination::attachment(self.journal).map_err(CommitError::Refused)?;
+        if !window_step::may_send(prior == *self.permit.prior, image.is_empty()) { return Err(refused()); }
+        let generation = window_step::next_generation(prior.generation()).ok_or_else(refused)?;
+        Ok((prior, generation))
+    }
+
+    /// Reads the journal again and selects what it holds, if that is the image `next` at `generation`.
+    fn select(
+        &mut self, held: Expectation, prior: Destination, generation: u64, next: [u8; 32],
+    ) -> Result<Expectation, CommitError> {
+        let observed = Destination::attachment(self.journal).map_err(|error| CommitError::Unknown(held, error))?;
+        let seen = Landed {
+            same_birth: held.incarnation == self.journal.incarnation(),
+            at_checkpoint: matches!(held.position, rtdb_effects::journal::Position::Checkpoint(_)),
+            same_destination: observed.id() == prior.id(),
+            same_image: observed.predecessor() == Some(next),
+            generation: observed.generation(),
+        };
+        if !window_step::has_landed(seen, generation) { return Err(CommitError::Unknown(held, invalid())); }
+        self.source.selected(&self.permit, observed)
+            .map_err(|why| CommitError::Unknown(held, io::Error::other(why)))?;
+        self.state = Selection::Selected(observed);
+        Ok(held)
     }
 }
 
@@ -160,30 +182,12 @@ impl<S: JournalSource + ?Sized> PublicationJournal for JournalWindow<'_, S> {
 
     fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
         use sha2::{Digest as _, Sha256};
-        let before = std::mem::replace(&mut self.state, Selection::Attempted);
-        if !matches!(before, Selection::Reading) { return Err(refused()); }
-        let prior = Destination::attachment(self.journal).map_err(CommitError::Refused)?;
-        if prior != *self.permit.prior || image.is_empty() { return Err(refused()); }
-        let generation = prior.generation().checked_add(1).ok_or_else(refused)?;
+        let (prior, generation) = self.attempt(image)?;
         let next = Sha256::digest(image).into();
         self.source.authorize(prior).and_then(|()| self.source.prepared(&self.permit, prior.predecessor(), next))
             .map_err(refusal)?;
         match self.journal.checkpoint(image) {
-            Ok(held) => {
-                let observed = Destination::attachment(self.journal)
-                    .map_err(|error| CommitError::Unknown(held, error))?;
-                if held.incarnation != self.journal.incarnation()
-                    || !matches!(held.position, rtdb_effects::journal::Position::Checkpoint(_))
-                    || observed.id() != prior.id() || observed.generation() != generation
-                    || observed.predecessor() != Some(next)
-                {
-                    return Err(CommitError::Unknown(held, invalid()));
-                }
-                self.source.selected(&self.permit, observed)
-                    .map_err(|why| CommitError::Unknown(held, io::Error::other(why)))?;
-                self.state = Selection::Selected(observed);
-                Ok(held)
-            }
+            Ok(held) => self.select(held, prior, generation, next),
             Err(error @ CommitError::Refused(_)) => {
                 self.source.excluded(&self.permit, next).map_err(|why| CommitError::Refused(io::Error::other(why)))?;
                 Err(error)
@@ -331,7 +335,7 @@ pub fn reconcile(
         Registration::Active { tip, .. } => tip,
     };
     admitted.with_closures(&tip, |at, closed, mut window| {
-        if closed.is_empty() { Ok(None) } else { retire(&mut window, &tip, at).map(Some) }
+        if window_step::retires_after(closed.len()) { retire(&mut window, &tip, at).map(Some) } else { Ok(None) }
     }).map_err(refusal)?
 }
 
@@ -347,7 +351,7 @@ pub async fn reconcile_observed(
         Registration::Active { tip, .. } => tip,
     };
     admitted.with_observed(&tip, |at, closed, mut window| {
-        if closed.is_empty() { Ok(None) } else { retire(&mut window, &tip, at).map(Some) }
+        if window_step::retires_after(closed.len()) { retire(&mut window, &tip, at).map(Some) } else { Ok(None) }
     }).await.map_err(refusal)?
 }
 

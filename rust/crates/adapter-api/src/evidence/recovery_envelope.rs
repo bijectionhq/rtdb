@@ -6,6 +6,10 @@
 //!
 //! The caller obtains the trust roots apart from the certificate. A root that came with the envelope proves nothing.
 
+#[path = "recovery_envelope_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recovery_envelope_step;
+
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_history::{
@@ -17,6 +21,7 @@ use rtdb_keys::family_head::recovery::cell::{CellCertificate, verify_cell_cut};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
+use self::recovery_envelope_step::LogStanding;
 use super::{certificate, commit, recovery_certificate};
 use crate::{cell::v1 as cell, data::v1 as proto};
 
@@ -136,8 +141,7 @@ pub fn verify_recovery_certificate(
 fn verify_hosted_quorum(certificate: &CellCertificate, cell: &str, view: &cell::CellRecoveryView) -> Result<VerifiedRecovery> {
     let view = recovery_certificate::decode_view(view)?;
     let cut = verify_cell_cut(certificate, cell, &view)?;
-    // An open erase of whole rows keeps the image of its database from being imported.
-    let points = cut.living().filter(|(entry, _)| entry.open_erase.is_none()).map(|(entry, _)| RecoveryPoint {
+    let points = cut.living().filter(|(entry, _)| recovery_envelope_step::is_restorable(entry.open_erase)).map(|(entry, _)| RecoveryPoint {
         database: entry.bucket.database,
         position: entry.covered_position,
         version: entry.covered_version,
@@ -157,9 +161,16 @@ fn verify_single_log(
         Invalid::Identity.anomaly(), || frame.verify_writer(writers).map_err(Invalid::anomaly),
     )?;
     let opened = frame.open().map_err(Invalid::anomaly)?;
-    if !opened.header.witnesses_version() { return Err(Invalid::SingleLog.anomaly()); }
-    let commit = commit::from_wire(proof.commit.as_ref()).map_err(Invalid::anomaly)?;
-    if !frame.committed(&commit, writers).map_err(Invalid::anomaly)?.is_committed() { return Err(Invalid::Downgrade.anomaly()); }
+    // The commit is read only for a frame that shows a version.
+    let committed = opened.header.witnesses_version().then(|| -> Result<bool> {
+        let commit = commit::from_wire(proof.commit.as_ref()).map_err(Invalid::anomaly)?;
+        Ok(frame.committed(&commit, writers).map_err(Invalid::anomaly)?.is_committed())
+    }).transpose()?;
+    match recovery_envelope_step::log_standing(committed) {
+        LogStanding::Recoverable => {}
+        LogStanding::Versionless => return Err(Invalid::SingleLog.anomaly()),
+        LogStanding::Uncommitted => return Err(Invalid::Downgrade.anomaly()),
+    }
     let point = RecoveryPoint { database, position: opened.at, version: opened.version, time: opened.header.system_time()? };
     Ok(VerifiedRecovery { digest: opened.header.digest(), points: vec![point] })
 }

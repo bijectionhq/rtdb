@@ -3,6 +3,10 @@
 //! A guarded read answers with a token, and the caller passes the same bytes back in a Submit. The premises inside, their
 //! index sections and their summaries are RTDB's alone, so a caller neither decodes a token nor builds one.
 
+#[path = "guard_token_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod guard_token_step;
+
 use rtdb_value::error::Result;
 
 use crate::read_token::{AnswerReadToken, DerivedReadToken, TokenPayload};
@@ -34,7 +38,7 @@ impl GuardToken {
 
     /// The bytes that the caller holds: the version, big-endian, then the sealed premise.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(size_of::<u32>().saturating_add(self.bytes.len()));
+        let mut out = Vec::with_capacity(guard_token_step::token_len(self.bytes.len()));
         out.extend_from_slice(&self.version.to_be_bytes());
         out.extend_from_slice(&self.bytes);
         out
@@ -43,7 +47,7 @@ impl GuardToken {
     /// The sealed premise of a token that a caller returned. It is still to be authenticated by the sealer that opens it.
     pub fn open(token: &[u8]) -> Result<&[u8]> {
         match token.split_first_chunk() {
-            Some((version, sealed)) if u32::from_be_bytes(*version) == Self::VERSION => Ok(sealed),
+            Some((version, sealed)) if guard_token_step::opens(u32::from_be_bytes(*version), Self::VERSION) => Ok(sealed),
             _ => Err(DerivedReadToken::invalid()),
         }
     }

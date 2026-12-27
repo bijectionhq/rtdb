@@ -1,0 +1,250 @@
+{
+  "summary": "Pure decisions for the rows and databases of the served ledger, the refusals that a client reads and the envelope and erases of an append.",
+  "caller_sources": [
+    "rust/crates/log/src/served/ledger/rows.rs",
+    "rust/crates/log/src/served/ledger.rs",
+    "rust/crates/adapter-api/src/status/received.rs",
+    "rust/crates/adapter-api/src/typed/append.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::rows_step::owes": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+    "proof::rows_step::keeps": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+    "proof::rows_step::first_base": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+    "proof::rows_step::cell": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+    "proof::rows_step::is_open": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+    "proof::rows_step::is_final": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+    "proof::rows_step::span": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+    "proof::rows_step::each_once": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+    "proof::received_step::may_have_applied": "rust/crates/adapter-api/src/status/received/received_step.rs",
+    "proof::received_step::states_code": "rust/crates/adapter-api/src/status/received/received_step.rs",
+    "proof::received_step::request": "rust/crates/adapter-api/src/status/received/received_step.rs",
+    "proof::received_step::chosen": "rust/crates/adapter-api/src/status/received/received_step.rs",
+    "proof::append_w37_step::envelope": "rust/crates/adapter-api/src/typed/append/append_w37_step.rs",
+    "proof::append_w37_step::with_erase": "rust/crates/adapter-api/src/typed/append/append_w37_step.rs",
+    "proof::laws::a_standing_claim_is_not_owed_again": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::a_claim_implies_every_lower_one": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::a_claimed_row_keeps_its_base": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::the_first_claim_after_a_loss_gives_the_base": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::an_open_tail_is_not_final": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::a_kept_claim_keeps_what_it_implies": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::the_rows_of_two_databases_are_apart": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::no_rows_name_no_database": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::an_unread_field_offers_no_remedy": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::only_a_stated_effect_rules_a_prior_use_out": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::erases_add_up_in_any_order": "verification/verus/w37_c06_steps/laws.rs",
+    "proof::laws::a_part_is_never_divided": "verification/verus/w37_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w37_c06_rows_owes": {
+      "defect": "A claim that already stands is written again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "find": "        Some(highest) => highest < position,\n        None => true,\n    }\n}\n\n/// Whether a surviving",
+          "replace": "        Some(highest) => highest <= position,\n        None => true,\n    }\n}\n\n/// Whether a surviving"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "function": "owes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_rows_keeps": {
+      "defect": "An end leaves the claim at its own position open.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "find": "{ position <= end }",
+          "replace": "{ position < end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "function": "keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_rows_first_base": {
+      "defect": "A later claim moves the base of its segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "find": "        Some(base) => Some(base),\n        None => claimed,\n",
+          "replace": "        Some(base) => if claimed.is_some() { claimed } else { Some(base) },\n        None => claimed,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "function": "first_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_rows_cell": {
+      "defect": "A loss before the first claim is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "find": "        (None, Some(frontier)) => Cell::BeforeClaim(frontier),\n        (None, None) => Cell::Absent,\n    }\n}\n\n/// Whether the tail",
+          "replace": "        (None, Some(_)) => Cell::Absent,\n        (None, None) => Cell::Absent,\n    }\n}\n\n/// Whether the tail"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "function": "cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_rows_is_open": {
+      "defect": "A kept tail is settled again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "find": "{ matches!(phase, Phase::Open) }",
+          "replace": "{ matches!(phase, Phase::Open | Phase::Kept) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "function": "is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_rows_is_final": {
+      "defect": "A tail without a claim passes for settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "find": "{ !matches!(phase, Phase::Empty | Phase::Open) }",
+          "replace": "{ !matches!(phase, Phase::Open) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "function": "is_final",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_rows_span": {
+      "defect": "The first segment of a database is left out of its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "find": "    ((db, 0), (db, u128::MAX))\n",
+          "replace": "    ((db, 1), (db, u128::MAX))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_rows_each_once": {
+      "defect": "No database is owed a settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "find": "    out\n}",
+          "replace": "    let _ = out;\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/ledger/rows/rows_step.rs",
+          "function": "each_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_received_may_have_applied": {
+      "defect": "A refusal without an effect is read as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
+          "find": "{ !not_applied }",
+          "replace": "{ not_applied }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
+          "function": "may_have_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_received_states_code": {
+      "defect": "An empty code is told as the code of the producer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
+          "find": "{ length > 0 }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
+          "function": "states_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_received_request": {
+      "defect": "A request that the server could not read is offered a remedy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
+          "find": "    if unread {\n        Request::Unread\n",
+          "replace": "    if unread && !remedy {\n        Request::Unread\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
+          "function": "request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c06_received_chosen": {
+      "defect": "A listed code falls back to plain pressure.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
+          "find": "        Some(kind) => kind,\n        None => rest,\n    }\n}\n",
+          "replace": "        Some(_) => rest,\n        None => rest,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/received/received_step.rs",
+          "function": "chosen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

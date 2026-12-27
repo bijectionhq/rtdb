@@ -5,6 +5,9 @@ use rtdb_trust::capability::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADE
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind};
 use tonic::{Request, metadata::AsciiMetadataValue};
 
+mod credentials_step;
+use credentials_step::Length;
+
 /// The text of one capability chain, as its header carries it.
 #[derive(Clone)]
 pub struct Chain(AsciiMetadataValue);
@@ -16,9 +19,12 @@ impl std::fmt::Debug for Chain {
 impl Chain {
     pub fn new(text: &str) -> Result<Self, Anomaly> {
         let refused = |kind, message: &str| Anomaly::from_code(Kind::Incorrect(kind).code(), message);
-        if text.is_empty() { return Err(refused(IncorrectKind::Invalid, "A capability chain is not empty")); }
-        if text.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES {
-            return Err(refused(IncorrectKind::LimitExceeded(LimitKind::RequestSize), "The capability chain is too long"));
+        match credentials_step::measured(text.len(), MAX_CAPABILITY_CHAIN_HEADER_BYTES) {
+            Length::Empty => return Err(refused(IncorrectKind::Invalid, "A capability chain is not empty")),
+            Length::TooLong => {
+                return Err(refused(IncorrectKind::LimitExceeded(LimitKind::RequestSize), "The capability chain is too long"));
+            }
+            Length::Fits => {}
         }
         let mut value = AsciiMetadataValue::try_from(text)
             .map_err(|_| refused(IncorrectKind::Invalid, "A capability chain is ASCII text"))?;

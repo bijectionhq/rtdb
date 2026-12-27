@@ -3,6 +3,10 @@
 //! A caller hands over opaque bytes and, beside them, the time until which a repeat is answered. How the two share one
 //! ledger word is this crate's matter alone.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod idempotency_step;
+
 use super::{INVALID_RETRY_IDENTITY, MAX_NONCE_BYTES, MIN_NONCE_BYTES, RetryIdentity};
 use crate::{error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -14,7 +18,7 @@ pub struct IdempotencyKey(Vec<u8>);
 impl IdempotencyKey {
     pub fn new(bytes: impl Into<Vec<u8>>) -> Result<Self> {
         let bytes = bytes.into();
-        if !(MIN_NONCE_BYTES..=MAX_NONCE_BYTES).contains(&bytes.len()) || bytes.iter().all(|byte| *byte == 0) {
+        if !idempotency_step::is_key(&bytes, MIN_NONCE_BYTES, MAX_NONCE_BYTES) {
             return Err(Anomaly::from_code(INVALID_RETRY_IDENTITY, "An idempotency key needs 16 to 56 bytes that are not all zero"));
         }
         Ok(Self(bytes))

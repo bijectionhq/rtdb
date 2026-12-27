@@ -12,6 +12,10 @@ use crate::typed::{self as typed_wire, append};
 mod submit_refusal_step;
 use submit_refusal_step::{Gap, Named, Report, Unnamed, binding_coordinates};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_refusal_w37_step;
+use submit_refusal_w37_step::{Raised, binding_indices};
+
 pub fn submit_cut_to_wire(database: DatabaseId, head: tx::Head) -> proto::Cut {
     proto::Cut {
         database_id: Bytes::copy_from_slice(&database.0),
@@ -285,19 +289,18 @@ fn fence_received(cause: &refusal::Fenced) -> Result<Option<tx::Refusal>, Status
     // Without a fence it is the epoch of a writer that was fenced, which judges no request.
     let Some(named) = &cause.fence else { return Ok(None) };
     let fence = typed_wire::fences::id(Some(named))?;
-    let current = match (&cause.current, cause.raised_at) {
-        (None, None) => None,
-        (Some(value), Some(raised_at)) => {
+    let current = match submit_refusal_w37_step::raised(cause.current.as_ref(), cause.raised_at) {
+        Raised::Unread => None,
+        Raised::At(value, raised_at) => {
             Some(FenceState { fence, value: typed_wire::fences::value(Some(value))?, raised_at: Version(raised_at) })
         }
-        _ => return Err(malformed()),
+        Raised::Torn => return Err(malformed()),
     };
     Ok(Some(tx::Refusal::Fence(FenceRefusal::Fenced { fence, current })))
 }
 
 fn capacity_received(cause: &refusal::CapacityExceeded) -> Result<Option<tx::Refusal>, Status> {
-    // A full pin register is no bound of a submission.
-    if cause.pin_class != 0 || !cause.pin_account.is_empty() { return Ok(None); }
+    if submit_refusal_w37_step::is_pin_register(cause.pin_class, cause.pin_account.is_empty()) { return Ok(None); }
     let Some(full) = cause.full else {
         return Ok(Some(tx::Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: None }))));
     };
@@ -323,7 +326,7 @@ fn capacity_received(cause: &refusal::CapacityExceeded) -> Result<Option<tx::Ref
 fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
     use refusal::outside_window::Side;
 
-    let index = |index: u32| index as usize;
+    let index = submit_refusal_w37_step::index;
     Ok(Some(match reason {
         Reason::OutsideWindow(window) => tx::Refusal::OutsideWindow(match window.side() {
             Side::Early => tx::WindowSide::Early,
@@ -418,23 +421,23 @@ fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Statu
             cause.guard_ordinal.map_or(tx::Refusal::GlobalChanged, |guard| tx::Refusal::GlobalChangedAt { guard: index(guard) })
         }
         Reason::BindingClosed(cause) => {
-            let (Some(mutation), Some(reference)) = (cause.mutation_ordinal, cause.binding_ref_index) else { return Ok(None) };
+            let Some((mutation, binding_ref_index)) = binding_indices(cause.mutation_ordinal, cause.binding_ref_index) else { return Ok(None) };
             tx::Refusal::BindingClosed {
-                mutation: index(mutation), binding_ref_index: index(reference),
+                mutation, binding_ref_index,
                 binding_ref: append::binding_ref_from_wire(cause.binding_ref.as_ref().ok_or_else(malformed)?)?,
             }
         }
         Reason::BindingConflict(cause) => {
-            let (Some(mutation), Some(reference)) = (cause.mutation_ordinal, cause.binding_ref_index) else { return Ok(None) };
+            let Some((mutation, binding_ref_index)) = binding_indices(cause.mutation_ordinal, cause.binding_ref_index) else { return Ok(None) };
             tx::Refusal::BindingConflict {
-                mutation: index(mutation), binding_ref_index: index(reference),
+                mutation, binding_ref_index,
                 current: BoundUnit::from_bytes(&cause.current_unit).ok_or_else(malformed)?,
                 binding_ref: append::binding_ref_from_wire(cause.binding_ref.as_ref().ok_or_else(malformed)?)?,
             }
         }
         Reason::BindingProposalExpired(cause) => {
-            let (Some(mutation), Some(reference)) = (cause.mutation_ordinal, cause.binding_ref_index) else { return Ok(None) };
-            tx::Refusal::BindingProposalExpired { mutation: index(mutation), binding_ref_index: index(reference) }
+            let Some((mutation, binding_ref_index)) = binding_indices(cause.mutation_ordinal, cause.binding_ref_index) else { return Ok(None) };
+            tx::Refusal::BindingProposalExpired { mutation, binding_ref_index }
         }
         Reason::ScopedEvidenceMoved(_) => tx::Refusal::ScopedEvidenceMoved,
         Reason::IncarnationChanged(_) => tx::Refusal::IncarnationChanged,
