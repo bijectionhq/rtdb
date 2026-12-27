@@ -37,8 +37,8 @@
   {
     "name": "an_unrelated_staging_edit_is_allowed",
     "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
-    "find": "!edits && !floors && settlement != Some(false)",
-    "replace": "!edits && !floors",
+    "find": "!edits && settlement != Some(false)",
+    "replace": "settlement != Some(false)",
     "theorem": "link_resolution_metadata"
   },
   {

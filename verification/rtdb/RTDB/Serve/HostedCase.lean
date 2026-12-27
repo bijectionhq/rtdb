@@ -9,9 +9,7 @@ inductive Case where
   | RefusalQueryWork
   | RefusalSubmitWork
   | AnswerRecipeBudget
-  | OrderedUnitBindingProposals
-  | UnitBindingLineage
-  | UnitBindingAdoption
+  | FamilyScopeKeys
   | UnwitnessedRead
   | Join
   deriving DecidableEq, Repr
@@ -24,15 +22,13 @@ inductive Feature where
   | QueryWorkPlan
   | RefusalSubmitWork
   | SharedAnswerRecipeBudget
-  | OrderedUnitBindingProposals
-  | UnitBindingLineage
-  | UnitBindingAdoption
+  | FamilyScopeKeys
   | UnwitnessedRead
   | Join
   deriving DecidableEq, Repr
 
 def requiresFamily : Case → Bool
-  | .OrderedUnitBindingProposals | .UnitBindingLineage | .UnitBindingAdoption => true
+  | .FamilyScopeKeys => true
   | _ => false
 
 def features : Case → List Feature
@@ -42,9 +38,7 @@ def features : Case → List Feature
   | .RefusalQueryWork => [.RefusalQueryWork, .QueryWorkPlan]
   | .RefusalSubmitWork => [.RefusalSubmitWork]
   | .AnswerRecipeBudget => [.SharedAnswerRecipeBudget]
-  | .OrderedUnitBindingProposals => [.OrderedUnitBindingProposals]
-  | .UnitBindingLineage => [.UnitBindingLineage]
-  | .UnitBindingAdoption => [.UnitBindingAdoption]
+  | .FamilyScopeKeys => [.FamilyScopeKeys]
   | .UnwitnessedRead => [.UnwitnessedRead]
   | .Join => [.Join]
 
@@ -57,9 +51,7 @@ def owner : Feature → Case
   | .QueryWorkPlan => .RefusalQueryWork
   | .RefusalSubmitWork => .RefusalSubmitWork
   | .SharedAnswerRecipeBudget => .AnswerRecipeBudget
-  | .OrderedUnitBindingProposals => .OrderedUnitBindingProposals
-  | .UnitBindingLineage => .UnitBindingLineage
-  | .UnitBindingAdoption => .UnitBindingAdoption
+  | .FamilyScopeKeys => .FamilyScopeKeys
   | .UnwitnessedRead => .UnwitnessedRead
   | .Join => .Join
 
@@ -67,7 +59,7 @@ theorem coverage (c : Case) (f : Feature) : f ∈ features c ↔ owner f = c := 
   cases c <;> cases f <;> decide
 
 def familyFeatures : List Feature :=
-  [.OrderedUnitBindingProposals, .UnitBindingLineage, .UnitBindingAdoption]
+  [.FamilyScopeKeys]
 
 theorem fixture_exact (c : Case) (f : Feature) (h : f ∈ features c) :
     requiresFamily c = true ↔ f ∈ familyFeatures := by

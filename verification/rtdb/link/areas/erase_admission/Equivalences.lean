@@ -104,12 +104,12 @@ theorem link_resolution_receipt (canonical slot fingerprint applied adapter : Bo
       EraseAdmission.resolutionReceipt canonical slot fingerprint applied adapter start commit := by
   cases adapter <;> simp [resolution_receipt, EraseAdmission.resolutionReceipt, EraseAdmission.sameOrder, and_assoc]
 
-theorem link_resolution_metadata (edits floors : Bool) (settlement : Option Bool) :
-    resolution_metadata edits floors settlement ↔ EraseAdmission.resolutionMetadata edits floors settlement := by
+theorem link_resolution_metadata (edits : Bool) (settlement : Option Bool) :
+    resolution_metadata edits settlement ↔ EraseAdmission.resolutionMetadata edits false settlement := by
   cases settlement with
-  | none => cases edits <;> cases floors <;> simp [resolution_metadata, EraseAdmission.resolutionMetadata]
+  | none => cases edits <;> simp [resolution_metadata, EraseAdmission.resolutionMetadata]
   | some release =>
-    cases release <;> cases edits <;> cases floors <;> simp [resolution_metadata, EraseAdmission.resolutionMetadata]
+    cases release <;> cases edits <;> simp [resolution_metadata, EraseAdmission.resolutionMetadata]
 
 theorem link_takes_models (part : Nat) :
     takes_models part ↔ EraseAdmission.takesModels part := by

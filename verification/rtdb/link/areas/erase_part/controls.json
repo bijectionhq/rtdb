@@ -51,8 +51,8 @@
   {
     "name": "limit_a_changed_history",
     "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-    "find": "    !changed && !system",
-    "replace": "!system",
+    "find": "fn may_limit_history_spec(changed: bool) -> bool {\n    !changed\n}",
+    "replace": "fn may_limit_history_spec(changed: bool) -> bool {\n    true\n}",
     "theorem": "link_may_limit_history_spec"
   },
   {
@@ -84,10 +84,10 @@
     "theorem": "link_image_required_spec"
   },
   {
-    "name": "changed_or_system_rows_can_be_split",
+    "name": "never_limit_an_unchanged_history",
     "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-    "find": "    !changed && !system",
-    "replace": "    !changed || !system",
+    "find": "fn may_limit_history_spec(changed: bool) -> bool {\n    !changed\n}",
+    "replace": "fn may_limit_history_spec(changed: bool) -> bool {\n    false\n}",
     "theorem": "link_may_limit_history_spec"
   },
   {

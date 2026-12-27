@@ -9,9 +9,9 @@ theorem link_image_required_spec (copies hold : Bool) :
     image_required_spec copies hold ↔ PartRead.imageRequired copies hold := by
   cases copies <;> cases hold <;> simp [image_required_spec, PartRead.imageRequired]
 
-theorem link_may_limit_history_spec (changed system : Bool) :
-    may_limit_history_spec changed system ↔ PartRead.mayLimitHistory changed system := by
-  cases changed <;> cases system <;> simp [may_limit_history_spec, PartRead.mayLimitHistory]
+theorem link_may_limit_history_spec (changed : Bool) :
+    may_limit_history_spec changed ↔ PartRead.mayLimitHistory changed false := by
+  cases changed <;> simp [may_limit_history_spec, PartRead.mayLimitHistory]
 
 theorem link_row_complete_spec (named loaded beyond : Nat) :
     row_complete_spec named loaded beyond ↔ PartRead.rowComplete named loaded beyond := by

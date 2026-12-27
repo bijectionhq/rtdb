@@ -10,9 +10,7 @@ def toCase : HostedCase → RTDB.Serve.HostedCase.Case
   | .RefusalQueryWork => .RefusalQueryWork
   | .RefusalSubmitWork => .RefusalSubmitWork
   | .AnswerRecipeBudget => .AnswerRecipeBudget
-  | .OrderedUnitBindingProposals => .OrderedUnitBindingProposals
-  | .UnitBindingLineage => .UnitBindingLineage
-  | .UnitBindingAdoption => .UnitBindingAdoption
+  | .FamilyScopeKeys => .FamilyScopeKeys
   | .UnwitnessedRead => .UnwitnessedRead
   | .Join => .Join
 
@@ -24,9 +22,7 @@ def toFeature : Feature → RTDB.Serve.HostedCase.Feature
   | .QueryWorkPlan => .QueryWorkPlan
   | .RefusalSubmitWork => .RefusalSubmitWork
   | .SharedAnswerRecipeBudget => .SharedAnswerRecipeBudget
-  | .OrderedUnitBindingProposals => .OrderedUnitBindingProposals
-  | .UnitBindingLineage => .UnitBindingLineage
-  | .UnitBindingAdoption => .UnitBindingAdoption
+  | .FamilyScopeKeys => .FamilyScopeKeys
   | .UnwitnessedRead => .UnwitnessedRead
   | .Join => .Join
 
