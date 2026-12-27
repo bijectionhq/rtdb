@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the entries of a change, the cuts that an answer is recorded at and the parts of a composed view.",
   "caller_sources": [
     "rust/crates/index/src/derive.rs",
-    "rust/crates/unit-store/src/ephemeral.rs",
+    "rust/crates/reclaim-ledger/src/held_answers/recording.rs",
     "rust/crates/unit-store/src/unit_store.rs"
   ],
   "flags": [
@@ -15,8 +15,8 @@
   "required_functions": {
     "proof::derive_w35_step::holds_instant": "rust/crates/index/src/derive/derive_w35_step.rs",
     "proof::derive_w35_step::delta_sides": "rust/crates/index/src/derive/derive_w35_step.rs",
-    "proof::ephemeral_w35_step::names_cut": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
-    "proof::ephemeral_w35_step::has_ended": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+    "proof::ephemeral_w35_step::names_cut": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
+    "proof::ephemeral_w35_step::has_ended": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
     "proof::unit_store_w35_step::part_end": "rust/crates/unit-store/src/unit_store/unit_store_w35_step.rs",
     "proof::laws::slices_that_meet_partition_the_whole": "verification/verus/w35_c10_steps/laws.rs",
     "proof::laws::a_retraction_takes_back_what_was_asserted": "verification/verus/w35_c10_steps/laws.rs",
@@ -64,14 +64,14 @@
       "defect": "Records an answer at the greatest signed number, which names no cut.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
           "find": "    position < i64::MAX as u64\n",
           "replace": "    position <= i64::MAX as u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
           "function": "names_cut",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "Refuses the first cut that the fence still admits.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
           "find": "    position < floor\n",
           "replace": "    position <= floor\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
           "function": "has_ended",
           "category": "postcondition not satisfied"
         }

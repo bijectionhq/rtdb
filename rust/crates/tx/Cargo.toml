@@ -17,6 +17,7 @@ verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-crypto/verus", "rtdb-
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true
+rtdb-token-issuer.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true

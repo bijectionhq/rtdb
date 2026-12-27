@@ -4216,6 +4216,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-schema-vocab",
  "rtdb-text-epochs",
+ "rtdb-token-issuer",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-typed",
@@ -4954,6 +4955,7 @@ dependencies = [
  "rtdb-store",
  "rtdb-text",
  "rtdb-text-epochs",
+ "rtdb-token-issuer",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-typed",
@@ -5675,11 +5677,13 @@ dependencies = [
  "rtdb-log",
  "rtdb-log-release",
  "rtdb-reclaim",
+ "rtdb-seal",
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tracing",
  "uuid",
@@ -6049,6 +6053,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-token-issuer"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bijection-effects",
+ "rtdb-blob",
+ "rtdb-crypto",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-index",
+ "rtdb-index-witness",
+ "rtdb-keys",
+ "rtdb-read-token",
+ "rtdb-store",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "rtdb-trust"
 version = "0.1.0"
 dependencies = [
@@ -6104,6 +6133,7 @@ dependencies = [
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-text-epochs",
+ "rtdb-token-issuer",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
@@ -6198,12 +6228,10 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-index",
- "rtdb-index-witness",
  "rtdb-keys",
  "rtdb-layout",
  "rtdb-observe",
  "rtdb-read-tiers",
- "rtdb-read-token",
  "rtdb-reclaim",
  "rtdb-recovery-proof",
  "rtdb-scratch",
@@ -6211,7 +6239,6 @@ dependencies = [
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",
- "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -6319,6 +6346,7 @@ dependencies = [
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-text-epochs",
+ "rtdb-token-issuer",
  "rtdb-tx",
  "rtdb-typed",
  "rtdb-unit-store",

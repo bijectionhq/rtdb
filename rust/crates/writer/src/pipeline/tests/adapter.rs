@@ -2427,7 +2427,7 @@ async fn fresh_versions_use_the_staged_catalog_and_never_a_departed_writers_pref
     let next = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"v")]));
     let first = stage_local(&mut writer, GuardedWrite::adapter(PRINCIPAL, declaration)).await;
     assert_eq!(writer.head().meta.index().table_versions().catalog, catalog);
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let error = writer.writes().decide_one(&next, TransactionOrder::Bound { epoch }, &claims, None, premises)
         .await.err().unwrap();
     assert_eq!(VersionMismatch::of_anomaly(&error).unwrap().observed.catalog, catalog + 1);
@@ -2447,7 +2447,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     cell.create(DATABASE).await;
     cell.logs.set_time(50_000);
     let mut writer = cell.writer(DATABASE, 1).await;
-    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
+    let claims = rtdb_token_issuer::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
     ).await;
 
@@ -7518,7 +7518,7 @@ async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purg
     let adapter::Mutation::Put { table, mut row } = put_unit(b"wrapped", b"sealed", &generation(9, 8)) else { unreachable!() };
     row.units.insert(generation(7, 3));
     let stale = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Put { table: table.clone(), row: row.clone() }]));
-    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
+    let claims = rtdb_token_issuer::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
     ).await;
     let prefetched = writer.writes().prefetch_at_snapshot(&stale, &claims).await.unwrap();
@@ -7590,7 +7590,7 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _epoch) = writer_with_history(&cell).await;
-    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
+    let claims = rtdb_token_issuer::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
     ).await;
     let typed = |submit| GuardedWrite::adapter(PRINCIPAL, submit);
@@ -8742,7 +8742,7 @@ async fn a_family_resolution_waits_for_the_writes_in_flight() {
     let authority = fork.authority().unwrap();
     end_idle_hold(&fork).await;
     let request = submission(&cell, &fork, 2, vec![], vec![put_unit(b"kept", b"value", b"unit/other")]);
-    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
+    let claims = rtdb_token_issuer::verify_claims_in(
         fork.options.database, fork.tokens.as_ref(), std::iter::empty(), None,
     ).await;
     let crate::pipeline::writer::Planned::Append(write) = fork.writes()
@@ -9162,7 +9162,7 @@ async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Resul
     let put = GuardedWrite::adapter(
         PRINCIPAL, submission(&cell, &child, 1, vec![], vec![put_unit(b"late", b"value", written)]),
     );
-    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
+    let claims = rtdb_token_issuer::verify_claims_in(
         CHILD, child.tokens.as_ref(), std::iter::empty(), None,
     ).await;
     let crate::pipeline::writer::Planned::Append(write) =

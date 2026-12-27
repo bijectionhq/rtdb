@@ -2050,7 +2050,7 @@ impl FlushWriter<'_> {
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let previous = writer.pipeline.durable().head().clone();
         writer.pipeline.rebase_acknowledged(resident.clone())?;
-        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let claims = rtdb_token_issuer::VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(
             rtdb_tx::transact::Frame::at(at),
             Timestamp::MIN,

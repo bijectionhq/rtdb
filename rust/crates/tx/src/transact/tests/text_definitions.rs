@@ -60,7 +60,7 @@ impl Docs {
             GuardedWrite { then: sql, ..native_request(&[key; 16]) }
         };
         let state = &self.seats.author;
-        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let claims = rtdb_token_issuer::VerifiedClaims::default();
         let mut reads = ReadSet::empty(state.cut());
         let mut budget = read_admission(64 << 20)?;
         let append = loop {

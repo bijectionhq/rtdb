@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::{Next, Plan};
-use super::fence_step::WitnessFence;
+use rtdb_unit_store::ephemeral::WitnessFence;
 #[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 

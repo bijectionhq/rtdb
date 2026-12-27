@@ -856,7 +856,7 @@ async fn the_history_window_ends_a_held_answer_once_the_head_refuses_its_cut() {
     writer.flush_writer().flush().await.unwrap();
     writer.flush_read().collect().await.unwrap();
     assert!(!refused_below_the_floor(&writer, &last));
-    let home = rtdb_unit_store::ephemeral::AnswerHome::new(DATABASE, names);
+    let home = rtdb_reclaim_ledger::held_answers::AnswerHome::new(DATABASE, names);
     for (receipt, handle) in receipts.iter().zip(&handles) {
         assert!(refused_below_the_floor(&writer, receipt), "no guard at this cut can be judged any more");
         assert!(held.get(*handle).await.is_err());

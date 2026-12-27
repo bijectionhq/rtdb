@@ -525,7 +525,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     async fn pair(cell: &Cell, writer: &mut WriterCore, decision: &GuardedWrite, key: u8) -> Vec<rtdb_tx::transact::Receipt> {
         let sibling = empty_fallback(key);
         let mut writes = Vec::new();
-        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let claims = rtdb_token_issuer::VerifiedClaims::default();
         let time = writer.head().cut().system_time.0;
         for request in [decision, &sibling] {
             cell.reach(time + 1 + writes.len() as i64);

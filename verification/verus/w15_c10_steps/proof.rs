@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/unit-store/src/crypt/tokens/tokens_step.rs"]
+#[path = "../../../rust/crates/token-issuer/src/tokens_step.rs"]
 mod tokens_step;
 #[path = "../../../rust/crates/value/src/scope/tag_step.rs"]
 mod tag_step;

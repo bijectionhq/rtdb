@@ -1436,7 +1436,7 @@ mod tests {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.authority().unwrap();
-        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let claims = rtdb_token_issuer::VerifiedClaims::default();
         let request = crate::pipeline::tests::put(1, 1, "slipped past admission");
         let planned = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
         let Planned::Append(write) = planned else { panic!("expected a fresh decision") };

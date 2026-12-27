@@ -142,7 +142,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/tokens.rs"
+        "rust/crates/token-issuer/src/lib.rs"
       ],
       "require": {
         "the shared witness opener authenticates before decoding either representation": "let payload = open_read_token::<DerivedReadToken>\\(database, keys, GuardToken::open\\(token\\)\\?\\)\\.await\\?;\\s*WitnessEvidence::decode\\(&payload\\)"

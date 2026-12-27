@@ -70581,8 +70581,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -72195,8 +72195,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -93973,6 +93973,13 @@
         "rtdb_reclaim_ledger::held_answers::ended::redeem": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
         "rtdb_reclaim_ledger::held_answers::held_answers_step::cut_end": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
         "rtdb_reclaim_ledger::held_answers::held_answers_step::ends_any": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
+        "rtdb_reclaim_ledger::held_answers::hold_run::HoldRun::step": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+        "rtdb_reclaim_ledger::held_answers::hold_run::begin": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
+        "rtdb_reclaim_ledger::held_answers::position_step::has_ended": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
+        "rtdb_reclaim_ledger::held_answers::position_step::names_cut": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
+        "rtdb_reclaim_ledger::held_answers::reserve_run::ReserveRun::step": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
+        "rtdb_reclaim_ledger::held_answers::reserve_run::begin": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
+        "rtdb_reclaim_ledger::held_answers::reserve_run::confirm": "rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs",
         "rtdb_reclaim_ledger::receipt_seals::address::at_position": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::receipt_seals::address::at_version": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::receipt_seals::address::publication_slot": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
@@ -94676,6 +94683,20 @@
           "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
           "find": "recorded && readable && named <= capacity\n}",
           "replace": "recorded && named <= capacity\n}"
+        },
+        "w35_c10_ephemeral_has_ended": {
+          "function": "rtdb_reclaim_ledger::held_answers::position_step::has_ended",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
+          "find": "    position < floor\n",
+          "replace": "    position <= floor\n",
+          "defect": "Refuses the first cut that the fence still admits."
+        },
+        "w35_c10_ephemeral_names_cut": {
+          "function": "rtdb_reclaim_ledger::held_answers::position_step::names_cut",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/position_step.rs",
+          "find": "    position < i64::MAX as u64\n",
+          "replace": "    position <= i64::MAX as u64\n",
+          "defect": "Records an answer at the greatest signed number, which names no cut."
         }
       },
       "areas_only": [
@@ -102746,8 +102767,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
-          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
+          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
+          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
@@ -103728,6 +103749,138 @@
           "file": "rust/crates/text-epochs/src/corpus_step.rs",
           "find": "{ -(length as i128) }",
           "replace": "{ length as i128 }"
+        }
+      }
+    },
+    "rust/crates/token-issuer": {
+      "required": {
+        "rtdb_token_issuer::token_keys::token_keys_step::begun": "rust/crates/token-issuer/src/token_keys_step.rs",
+        "rtdb_token_issuer::token_keys::token_keys_step::is_foreign": "rust/crates/token-issuer/src/token_keys_step.rs",
+        "rtdb_token_issuer::token_keys::token_keys_step::may_follow": "rust/crates/token-issuer/src/token_keys_step.rs",
+        "rtdb_token_issuer::token_keys::token_keys_step::next_number": "rust/crates/token-issuer/src/token_keys_step.rs",
+        "rtdb_token_issuer::token_keys::token_keys_step::settled": "rust/crates/token-issuer/src/token_keys_step.rs",
+        "rtdb_token_issuer::token_keys::token_keys_step::start": "rust/crates/token-issuer/src/token_keys_step.rs",
+        "rtdb_token_issuer::token_keys::token_keys_step::walked": "rust/crates/token-issuer/src/token_keys_step.rs",
+        "rtdb_token_issuer::token_keys::token_keys_step::went_on": "rust/crates/token-issuer/src/token_keys_step.rs",
+        "rtdb_token_issuer::tokens_step::behind": "rust/crates/token-issuer/src/tokens_step.rs",
+        "rtdb_token_issuer::tokens_step::enveloped": "rust/crates/token-issuer/src/tokens_step.rs",
+        "rtdb_token_issuer::tokens_step::erasure_width": "rust/crates/token-issuer/src/tokens_step.rs",
+        "rtdb_token_issuer::tokens_step::export_width": "rust/crates/token-issuer/src/tokens_step.rs",
+        "rtdb_token_issuer::tokens_step::joined": "rust/crates/token-issuer/src/tokens_step.rs",
+        "rtdb_token_issuer::tokens_step::page_width": "rust/crates/token-issuer/src/tokens_step.rs",
+        "rtdb_token_issuer::tokens_step::payload_fits": "rust/crates/token-issuer/src/tokens_step.rs",
+        "rtdb_token_issuer::tokens_step::reading_identity": "rust/crates/token-issuer/src/tokens_step.rs",
+        "rtdb_token_issuer::tokens_step::room_for": "rust/crates/token-issuer/src/tokens_step.rs",
+        "rtdb_token_issuer::tokens_step::wrapped_fits": "rust/crates/token-issuer/src/tokens_step.rs"
+      },
+      "controls": {
+        "w15_c10_tokens_step_behind": {
+          "function": "rtdb_token_issuer::tokens_step::behind",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "Some(&bytes[prefix.len()..])",
+          "replace": "None"
+        },
+        "w15_c10_tokens_step_enveloped": {
+          "function": "rtdb_token_issuer::tokens_step::enveloped",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "proof! { assert(bytes@ =~= format@ + (generation@ + wrapped@)); }\n    bytes\n",
+          "replace": "proof! { assert(bytes@ =~= format@ + (generation@ + wrapped@)); }\n    Vec::new()\n"
+        },
+        "w15_c10_tokens_step_erasure_width": {
+          "function": "rtdb_token_issuer::tokens_step::erasure_width",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "    export_width(cut) + 24\n",
+          "replace": "    export_width(cut) + 16\n"
+        },
+        "w15_c10_tokens_step_export_width": {
+          "function": "rtdb_token_issuer::tokens_step::export_width",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "    cut + 16 + 32\n",
+          "replace": "    cut + 16 + 16\n"
+        },
+        "w15_c10_tokens_step_joined": {
+          "function": "rtdb_token_issuer::tokens_step::joined",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "proof! { assert(bytes@ =~= head@ + body@); }\n    bytes\n",
+          "replace": "proof! { assert(bytes@ =~= head@ + body@); }\n    Vec::new()\n"
+        },
+        "w15_c10_tokens_step_page_width": {
+          "function": "rtdb_token_issuer::tokens_step::page_width",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "    cut + 8 + 8 + 32 + 32 + 32 + 8\n",
+          "replace": "    cut + 8 + 8 + 32 + 32 + 32\n"
+        },
+        "w15_c10_tokens_step_payload_fits": {
+          "function": "rtdb_token_issuer::tokens_step::payload_fits",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "{\n    length <= most\n}",
+          "replace": "{\n    length < most\n}"
+        },
+        "w15_c10_tokens_step_reading_identity": {
+          "function": "rtdb_token_issuer::tokens_step::reading_identity",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "        Some(namespace) => namespace,\n",
+          "replace": "        Some(_) => database,\n"
+        },
+        "w15_c10_tokens_step_room_for": {
+          "function": "rtdb_token_issuer::tokens_step::room_for",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "{ head + body } else { head }",
+          "replace": "{ head } else { head }"
+        },
+        "w15_c10_tokens_step_wrapped_fits": {
+          "function": "rtdb_token_issuer::tokens_step::wrapped_fits",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
+          "find": "length > 0 && length <= most",
+          "replace": "length <= most"
+        },
+        "w23_c10_token_keys_begun": {
+          "function": "rtdb_token_issuer::token_keys::token_keys_step::begun",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
+          "find": "Some(key) => Some(Walk { number, key, open: true }),",
+          "replace": "Some(key) => Some(Walk { number, key, open: false }),"
+        },
+        "w23_c10_token_keys_is_foreign": {
+          "function": "rtdb_token_issuer::token_keys::token_keys_step::is_foreign",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
+          "find": "    !held && !same_domain\n",
+          "replace": "    held && !same_domain\n"
+        },
+        "w23_c10_token_keys_may_follow": {
+          "function": "rtdb_token_issuer::token_keys::token_keys_step::may_follow",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
+          "find": "    open && number < u64::MAX\n",
+          "replace": "    number < u64::MAX\n"
+        },
+        "w23_c10_token_keys_next_number": {
+          "function": "rtdb_token_issuer::token_keys::token_keys_step::next_number",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
+          "find": "{ Some(walk.number + 1) } else { None }",
+          "replace": "{ Some(walk.number) } else { None }"
+        },
+        "w23_c10_token_keys_settled": {
+          "function": "rtdb_token_issuer::token_keys::token_keys_step::settled",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
+          "find": "Err(error) => Err(Some(error)),",
+          "replace": "Err(_) => Err(None),"
+        },
+        "w23_c10_token_keys_start": {
+          "function": "rtdb_token_issuer::token_keys::token_keys_step::start",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
+          "find": "        Some(key) => Start::Held(key),\n        None => Start::Create,",
+          "replace": "        Some(key) => Start::Held(key),\n        None => Start::Foreign,"
+        },
+        "w23_c10_token_keys_walked": {
+          "function": "rtdb_token_issuer::token_keys::token_keys_step::walked",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
+          "find": "        None => Walk { number: walk.number, key: walk.key, open: false },\n    }\n}\n\n/// Whether a walk",
+          "replace": "        None => Walk { number: walk.number, key: walk.key, open: true },\n    }\n}\n\n/// Whether a walk"
+        },
+        "w23_c10_token_keys_went_on": {
+          "function": "rtdb_token_issuer::token_keys::token_keys_step::went_on",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
+          "find": "    first < reached\n",
+          "replace": "    first <= reached\n"
         }
       }
     },
@@ -125753,24 +125906,6 @@
         "rtdb_unit_store::collection_kind::collection_kind_step::record_offset": "rust/crates/unit-store/src/collection_kind_step.rs",
         "rtdb_unit_store::collection_kind::collection_kind_step::slash": "rust/crates/unit-store/src/collection_kind_step.rs",
         "rtdb_unit_store::copy_trust::stands": "rust/crates/unit-store/src/copy_trust.rs",
-        "rtdb_unit_store::crypt::token_keys::token_keys_step::begun": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-        "rtdb_unit_store::crypt::token_keys::token_keys_step::is_foreign": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-        "rtdb_unit_store::crypt::token_keys::token_keys_step::may_follow": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-        "rtdb_unit_store::crypt::token_keys::token_keys_step::next_number": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-        "rtdb_unit_store::crypt::token_keys::token_keys_step::settled": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-        "rtdb_unit_store::crypt::token_keys::token_keys_step::start": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-        "rtdb_unit_store::crypt::token_keys::token_keys_step::walked": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-        "rtdb_unit_store::crypt::token_keys::token_keys_step::went_on": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::behind": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::enveloped": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::erasure_width": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::export_width": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::joined": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::page_width": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::payload_fits": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::reading_identity": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::room_for": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-        "rtdb_unit_store::crypt::tokens::tokens_step::wrapped_fits": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
         "rtdb_unit_store::damaged::damaged_step::names_object": "rust/crates/unit-store/src/damaged_step.rs",
         "rtdb_unit_store::damaged::damaged_step::remembering": "rust/crates/unit-store/src/damaged_step.rs",
         "rtdb_unit_store::decoded_cache::decoded_cache_step::admits": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
@@ -125788,15 +125923,8 @@
         "rtdb_unit_store::digest_step::digest_is": "rust/crates/unit-store/src/digest_step.rs",
         "rtdb_unit_store::ephemeral::ephemeral_step::lists_leases": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
         "rtdb_unit_store::ephemeral::ephemeral_step::reads_register": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
-        "rtdb_unit_store::ephemeral::ephemeral_w35_step::has_ended": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
-        "rtdb_unit_store::ephemeral::ephemeral_w35_step::names_cut": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
         "rtdb_unit_store::ephemeral::fence_step::WitnessFence::admits": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
         "rtdb_unit_store::ephemeral::fence_step::WitnessFence::changed": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
-        "rtdb_unit_store::ephemeral::hold_run::HoldRun::step": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
-        "rtdb_unit_store::ephemeral::hold_run::begin": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
-        "rtdb_unit_store::ephemeral::reserve_run::ReserveRun::step": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
-        "rtdb_unit_store::ephemeral::reserve_run::begin": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
-        "rtdb_unit_store::ephemeral::reserve_run::confirm": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
         "rtdb_unit_store::layout::layout_step::epoch_suffix": "rust/crates/unit-store/src/layout_step.rs",
         "rtdb_unit_store::layout::layout_step::has_partitions": "rust/crates/unit-store/src/layout_step.rs",
         "rtdb_unit_store::layout::layout_step::in_range": "rust/crates/unit-store/src/layout_step.rs",
@@ -126491,66 +126619,6 @@
           "find": "    length - length % page\n",
           "replace": "    length\n"
         },
-        "w15_c10_tokens_step_behind": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::behind",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "Some(&bytes[prefix.len()..])",
-          "replace": "None"
-        },
-        "w15_c10_tokens_step_enveloped": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::enveloped",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "proof! { assert(bytes@ =~= format@ + (generation@ + wrapped@)); }\n    bytes\n",
-          "replace": "proof! { assert(bytes@ =~= format@ + (generation@ + wrapped@)); }\n    Vec::new()\n"
-        },
-        "w15_c10_tokens_step_erasure_width": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::erasure_width",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "    export_width(cut) + 24\n",
-          "replace": "    export_width(cut) + 16\n"
-        },
-        "w15_c10_tokens_step_export_width": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::export_width",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "    cut + 16 + 32\n",
-          "replace": "    cut + 16 + 16\n"
-        },
-        "w15_c10_tokens_step_joined": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::joined",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "proof! { assert(bytes@ =~= head@ + body@); }\n    bytes\n",
-          "replace": "proof! { assert(bytes@ =~= head@ + body@); }\n    Vec::new()\n"
-        },
-        "w15_c10_tokens_step_page_width": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::page_width",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "    cut + 8 + 8 + 32 + 32 + 32 + 8\n",
-          "replace": "    cut + 8 + 8 + 32 + 32 + 32\n"
-        },
-        "w15_c10_tokens_step_payload_fits": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::payload_fits",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "{\n    length <= most\n}",
-          "replace": "{\n    length < most\n}"
-        },
-        "w15_c10_tokens_step_reading_identity": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::reading_identity",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "        Some(namespace) => namespace,\n",
-          "replace": "        Some(_) => database,\n"
-        },
-        "w15_c10_tokens_step_room_for": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::room_for",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "{ head + body } else { head }",
-          "replace": "{ head } else { head }"
-        },
-        "w15_c10_tokens_step_wrapped_fits": {
-          "function": "rtdb_unit_store::crypt::tokens::tokens_step::wrapped_fits",
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-          "find": "length > 0 && length <= most",
-          "replace": "length <= most"
-        },
         "w18_c05_ephemeral_lists_leases": {
           "function": "rtdb_unit_store::ephemeral::ephemeral_step::lists_leases",
           "file": "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs",
@@ -126892,54 +126960,6 @@
           "find": "    Some(from + word.len())\n",
           "replace": "    Some(from)\n"
         },
-        "w23_c10_token_keys_begun": {
-          "function": "rtdb_unit_store::crypt::token_keys::token_keys_step::begun",
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-          "find": "Some(key) => Some(Walk { number, key, open: true }),",
-          "replace": "Some(key) => Some(Walk { number, key, open: false }),"
-        },
-        "w23_c10_token_keys_is_foreign": {
-          "function": "rtdb_unit_store::crypt::token_keys::token_keys_step::is_foreign",
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-          "find": "    !held && !same_domain\n",
-          "replace": "    held && !same_domain\n"
-        },
-        "w23_c10_token_keys_may_follow": {
-          "function": "rtdb_unit_store::crypt::token_keys::token_keys_step::may_follow",
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-          "find": "    open && number < u64::MAX\n",
-          "replace": "    number < u64::MAX\n"
-        },
-        "w23_c10_token_keys_next_number": {
-          "function": "rtdb_unit_store::crypt::token_keys::token_keys_step::next_number",
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-          "find": "{ Some(walk.number + 1) } else { None }",
-          "replace": "{ Some(walk.number) } else { None }"
-        },
-        "w23_c10_token_keys_settled": {
-          "function": "rtdb_unit_store::crypt::token_keys::token_keys_step::settled",
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-          "find": "Err(error) => Err(Some(error)),",
-          "replace": "Err(_) => Err(None),"
-        },
-        "w23_c10_token_keys_start": {
-          "function": "rtdb_unit_store::crypt::token_keys::token_keys_step::start",
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-          "find": "        Some(key) => Start::Held(key),\n        None => Start::Create,",
-          "replace": "        Some(key) => Start::Held(key),\n        None => Start::Foreign,"
-        },
-        "w23_c10_token_keys_walked": {
-          "function": "rtdb_unit_store::crypt::token_keys::token_keys_step::walked",
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-          "find": "        None => Walk { number: walk.number, key: walk.key, open: false },\n    }\n}\n\n/// Whether a walk",
-          "replace": "        None => Walk { number: walk.number, key: walk.key, open: true },\n    }\n}\n\n/// Whether a walk"
-        },
-        "w23_c10_token_keys_went_on": {
-          "function": "rtdb_unit_store::crypt::token_keys::token_keys_step::went_on",
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-          "find": "    first < reached\n",
-          "replace": "    first <= reached\n"
-        },
         "w23_c11_collection_kind_after": {
           "function": "rtdb_unit_store::collection_kind::collection_kind_step::after",
           "file": "rust/crates/unit-store/src/collection_kind_step.rs",
@@ -127258,20 +127278,6 @@
           "file": "rust/crates/unit-store/src/allocation_step.rs",
           "find": "    start + 2\n}",
           "replace": "    start + 1\n}"
-        },
-        "w35_c10_ephemeral_has_ended": {
-          "function": "rtdb_unit_store::ephemeral::ephemeral_w35_step::has_ended",
-          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
-          "find": "    position < floor\n",
-          "replace": "    position <= floor\n",
-          "defect": "Refuses the first cut that the fence still admits."
-        },
-        "w35_c10_ephemeral_names_cut": {
-          "function": "rtdb_unit_store::ephemeral::ephemeral_w35_step::names_cut",
-          "file": "rust/crates/unit-store/src/ephemeral/ephemeral_w35_step.rs",
-          "find": "    position < i64::MAX as u64\n",
-          "replace": "    position <= i64::MAX as u64\n",
-          "defect": "Records an answer at the greatest signed number, which names no cut."
         },
         "w35_c10_unit_store_part_end": {
           "function": "rtdb_unit_store::unit_store::unit_store_w35_step::part_end",

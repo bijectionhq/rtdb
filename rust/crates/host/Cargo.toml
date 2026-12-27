@@ -183,6 +183,7 @@ rtdb-schema-vocab.workspace = true
 rtdb-sql-indexes.workspace = true
 mimalloc.workspace = true
 rtdb-database = { workspace = true, features = ["test-support"] }
+rtdb-token-issuer.workspace = true
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 bcrypt = "=0.19.3"
 rtdb-read-token.workspace = true

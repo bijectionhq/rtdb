@@ -17,6 +17,7 @@ verus = ["logkeeper-contract/verus", "logkeeper-effects/verus", "rtdb-budget/ver
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-dr-recovery.workspace = true
+rtdb-token-issuer.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true

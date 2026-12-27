@@ -100,7 +100,7 @@ use rtdb_log::SegmentLogError;
 use rtdb_row_deadlines::DeadlineStore;
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
-use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
+use rtdb_token_issuer::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, read_until};

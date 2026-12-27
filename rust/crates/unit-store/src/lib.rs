@@ -8,7 +8,6 @@
 #[cfg(test)]
 extern crate self as rtdb_unit_store;
 
-pub mod crypt;
 pub mod cache;
 pub mod cache_budget;
 pub mod collection_kind;

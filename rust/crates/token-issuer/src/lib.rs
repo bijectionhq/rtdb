@@ -1,3 +1,10 @@
+//! The tokens that a read hands out and takes back: page tokens, claims, exports and recorded answers, sealed under the
+//! token keys of a database, and the stored keys that they are sealed under.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 use std::sync::Arc;
 
 use {
@@ -18,7 +25,9 @@ use zeroize::Zeroizing;
 
 use {rtdb_keys::{KeyService, random_key, record_key_failure}, rtdb_keys::names::KeyName as ServiceGeneration};
 
+pub mod errors;
 mod stored;
+pub mod token_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tokens_step;
 

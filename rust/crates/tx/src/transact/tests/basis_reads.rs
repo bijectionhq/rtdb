@@ -133,7 +133,7 @@ async fn decide(seats: &BoundedSeats, request: &GuardedWrite, now: i64) -> Resul
     let state = &seats.author;
     let iid = state.head().snapshot().row_iid(&table().table_ref(), &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
     let whole = ReadKey::Point { table: table().table_ref(), iid };
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let mut budget = read_admission(4 << 20)?;
     let mut keys = state.read_keys(request, None);
     let mut reads = ReadSet::empty(state.cut());
@@ -246,7 +246,7 @@ async fn a_receipt_names_the_unit_of_the_version_at_the_basis_and_of_no_older_on
         assert_eq!(seats.adopt_and_replay_prepared(append, 7).await?.outcome, Outcome::Then);
         let owner = TransactState::new(seats.author.head().with_lineage_erasures(Arc::new(masks)), Arc::clone(seats.author.memory()));
 
-        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let claims = rtdb_token_issuer::VerifiedClaims::default();
         let mut budget = read_admission(4 << 20)?;
         let reads = prefetch(owner.head(), &seats.buffers, &owner.read_keys(&guarded, None), owner.cut(), &mut budget).await?;
         let Resolved::Answered(retry) = owner.resolve(&guarded, &reads, 8, Timestamp(180), &[], &claims)?

@@ -10,7 +10,8 @@ use {
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_tx::transact::AnswerHolds as _;
 use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer}};
-use rtdb_unit_store::{crypt::tokens, crypt::tokens::TokenIssuer, ephemeral::EphemeralCustody};
+use rtdb_token_issuer::{self as tokens, TokenIssuer};
+use rtdb_unit_store::ephemeral::EphemeralCustody;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
 use rtdb_value::{coord::{Cut as Basis, PageToken, Version}, error::Result, scope::{ScopeGrant, ScopeFilter}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -161,22 +162,22 @@ impl ReadTokens {
         RecordedAnswer::open_recorded(handle, &retained, &recipe)
     }
 
-    pub(crate) async fn admit_answers(&self) -> Result<rtdb_unit_store::ephemeral::WitnessAdmission> {
+    pub(crate) async fn admit_answers(&self) -> Result<rtdb_reclaim_ledger::held_answers::WitnessAdmission> {
         self.answers.home.admit().await
     }
 
     pub(crate) async fn reserve_answers(
-        &self, admission: rtdb_unit_store::ephemeral::WitnessAdmission, handles: std::collections::BTreeSet<AnswerHandle>,
-    ) -> Result<rtdb_unit_store::ephemeral::WitnessBatch> {
+        &self, admission: rtdb_reclaim_ledger::held_answers::WitnessAdmission, handles: std::collections::BTreeSet<AnswerHandle>,
+    ) -> Result<rtdb_reclaim_ledger::held_answers::WitnessBatch> {
         self.answers.home.reserve(admission, handles).await
     }
 
-    pub(crate) async fn confirm_answers(&self, batch: &rtdb_unit_store::ephemeral::WitnessBatch) -> Result<()> {
+    pub(crate) async fn confirm_answers(&self, batch: &rtdb_reclaim_ledger::held_answers::WitnessBatch) -> Result<()> {
         self.answers.home.confirm(batch).await
     }
 
     pub(crate) async fn seal_answer(
-        &self, admission: &mut rtdb_unit_store::ephemeral::WitnessBatch, evidence: &RecordedAnswer,
+        &self, admission: &mut rtdb_reclaim_ledger::held_answers::WitnessBatch, evidence: &RecordedAnswer,
     ) -> Result<AnswerObservation> {
         if !self.is_own(evidence.witness().cut().basis.database_id()) {
             return Err(AnswerReadToken::invalid());

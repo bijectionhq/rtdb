@@ -73,7 +73,7 @@ impl Passthrough {
     }
 
     /// `~rtdb-v1/<name>`: a token key the key service wrapped.
-    pub(crate) fn wrapped_token_key(name: &str) -> Result<Self> {
+    pub fn wrapped_token_key(name: &str) -> Result<Self> {
         Self::publication(format!("~rtdb-v1/{}", segment(name)?))
     }
 

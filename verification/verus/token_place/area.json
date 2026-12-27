@@ -9,7 +9,7 @@
   ],
   "caller_sources": [
     "rust/crates/read-token/src/lib.rs",
-    "rust/crates/unit-store/src/crypt/tokens.rs"
+    "rust/crates/token-issuer/src/lib.rs"
   ],
   "required_functions": {
     "proof::token_place::parts_stand": "rust/crates/read-token/src/token_place.rs",

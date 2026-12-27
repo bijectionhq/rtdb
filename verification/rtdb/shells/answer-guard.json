@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
       "require": {
         "read evidence names the answered cut and failure work requires the delivery grant": "(?s)async fn read\\(&self, request: DecodedRead\\).*?if !adapter_step::all_place_series_admitted\\(\\s*request\\.records_all_place_series\\(\\), self\\.writer_epoch\\.is_some\\(\\),\\s*self\\.database\\.catalog\\(\\)\\.is_some\\(\\), at == typed_wire::ReadAt::Speculative,\\s*\\) \\{\\s*return Err\\(Reason::Unauthorized.*?let read_evidence = if request\\.cut_evidence \\{ AdapterReadEvidence::Exact \\} else \\{ AdapterReadEvidence::None \\};.*?let cut = read_cut\\(database, &read\\)\\?;\\s*let answered = read\\.cut\\.basis\\.position\\(\\);\\s*let \\(mut evidence, scan_opening\\) = if let Some\\(scan\\) = &read\\.scan \\{\\s*let \\(evidence, opening\\) = crate::protocol::pages::strict_scan_evidence\\(&read, scan\\).*?\\} else \\{\\s*let evidence = match adapter_step::cut_proof\\(matches!\\(read_evidence, AdapterReadEvidence::Exact\\), read\\.birth\\.is_some\\(\\), answered\\) \\{\\s*CutProof::Omit => None,\\s*CutProof::Birth => \\{\\s*read\\.birth\\.as_deref\\(\\)\\.map\\(crate::protocol::pages::birth_cut_evidence\\)\\.transpose\\(\\).*?CutProof::Frame \\{ seal \\} => \\{\\s*let exact = if seal \\{ Some\\(sealed_exactly\\(read\\.exact_seal\\.clone\\(\\), &cut\\)\\?\\) \\} else \\{ None \\};\\s*let frame = read\\.frame\\.as_ref\\(\\)\\.map\\(crate::protocol::seal_evidence::frame_evidence\\)\\.transpose\\(\\).*?crate::protocol::pages::cut_evidence\\(read\\.frame_digest, exact\\).*?rtdb_adapter_api::evidence::read_selection::seal\\(\\s*&cut, certificate, request\\.query_digest, &read\\.read_bindings,.*?if adapter_step::should_collect_read_witnesses\\(unwitnessed, redeems_count, read\\.local_sections, speculative\\.is_some\\(\\)\\).*?if adapter_step::speculative_cursor_refused\\(speculative\\.is_some\\(\\), read\\.answers\\.iter\\(\\)\\.any\\(answer_has_retained_cursor\\)\\).*?if page\\.is_err\\(\\) && request\\.work\\.enabled\\(\\)\\s*&& let Err\\(error\\) = view\\.grant\\(&self\\.cancellation\\)\\.await\\s*\\{\\s*request\\.work\\.discard\\(\\);\\s*return Err\\(refusal_of\\(&error\\)\\.into\\(\\)\\);"
       }
@@ -25,7 +27,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/continuation.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/continuation.rs"
+      ],
       "require": {
         "only the erase sentinel ends a page for a busy database": "fn page_event\\(reason: &Reason\\) -> Event \\{\\s*use Reason::\\*;\\s*match reason \\{\\s*Busy\\(busy\\) => continuation_step::busy_event\\(busy\\.code\\.as_bytes\\(\\), ERASED_SINCE_BASIS\\.name\\.as_bytes\\(\\)\\),",
         "the classified event selects the corresponding page loss": "fn page_loss\\(reason: &Reason\\) -> Option<PageLoss> \\{\\s*continuation_step::loss\\(page_event\\(reason\\), PageLoss::Erased, PageLoss::Retired, PageLoss::Restored, PageLoss::Differs\\)\\s*\\}",
@@ -35,7 +39,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/continuation_step.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/continuation_step.rs"
+      ],
       "require": {
         "the busy event carries exact code equality": "fn busy_event\\(code: &\\[u8\\], erase_code: &\\[u8\\]\\) -> Event \\{\\s*Event::Busy\\(same_code\\(code, erase_code\\)\\)\\s*\\}",
         "only an erase or a matching busy code selects erase loss": "fn is_erase\\(event: Event\\) -> bool \\{\\s*matches!\\(event, Event::Erase \\| Event::Busy\\(true\\)\\)\\s*\\}",
@@ -52,13 +58,17 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/pages.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/pages.rs"
+      ],
       "require": {
         "final charge measures the completed ReadPage": "(?s)fn bounded_read_page.*?u64::try_from\\(prost::Message::encoded_len\\(&page\\)\\)\\.map_or\\(true, \\|bytes\\| bytes > limit\\).*?Reason::LimitExceeded.*?LimitKind::PageBytes.*?limit: Some\\(limit\\),\\s*feed_item: None,.*?Ok\\(page\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
       "require": {
         "all successful read routes transfer the ingress admission into the bounded stream": "(?s)async fn read_with_report\\(.*?let controls = self\\.admit_controls\\(&admitted,\\s*request\\.metadata\\(\\), true\\)\\?;.*?let charged = charge\\(admitted\\.memory\\(\\),.*?let response = self\\.route_read\\(.*?\\)\\.await\\?;\\s*Ok\\(response\\.map\\(\\|replies\\| Self::read_replies\\(replies, controls, charged,",
         "the outer read stream retains both obligations across its yields": "(?s)fn read_replies\\(.*?try_stream! \\{\\s*let _admission = \\(controls, charged\\);\\s*let mut replies = replies;.*?while let Some\\(reply\\) = replies\\.next\\(\\)\\.await.*?yield reply;",
@@ -66,7 +76,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs"
+      ],
       "require": {
         "sealed delivery charges the clock evidence": "(?s)let mut page = typed_read_page.*?page\\.clock_bounds = Some.*?bounded_read_page\\(page, crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES as u64\\)"
       }
@@ -98,14 +110,33 @@
     },
     {
       "paths": [
+        "rust/crates/reclaim-ledger/src/held_answers/recording.rs"
+      ],
+      "require": {
+        "reservation precedes fence validation and the only fill uses its tag": "(?s)pub\\s*async\\s*fn\\s*reserve\\(.*?if\\s*!self\\.issued\\(&admission\\).*?let\\s*minimum\\s*=\\s*handles\\.iter\\(\\)\\.map\\(\\|handle\\|\\s*handle\\.position\\)\\.min\\(\\).*?let\\s*wanted\\s*=\\s*reserve_run::Wanted\\s*\\{\\s*admitted:\\s*admission\\.fence,\\s*minimum,\\s*total:\\s*handles\\.len\\(\\)\\s*\\};.*?self\\.reservation_act\\(sampled,\\s*handles,\\s*&mut\\s*slots,\\s*ask\\)\\.await;.*?drive\\(lent\\(reserve_run::begin\\(wanted\\),\\s*BTreeMap::new\\(\\)\\),\\s*port\\)\\.await;\\s*let\\s*fence\\s*=\\s*end\\.map_err\\(ended_read\\)\\?;\\s*Ok\\(WitnessBatch\\s*\\{\\s*admission:\\s*WitnessAdmission\\s*\\{\\s*fence,\\s*\\.\\.admission\\s*\\},\\s*slots\\s*\\}\\).*?return\\s*Ok\\(reserve_run::Told::Fence\\(self\\.custody\\.fence\\(admission\\.database\\)\\.await\\?\\)\\),.*?let\\s*handle\\s*=\\s*\\*handles\\.get\\(index\\).*?let\\s*slot\\s*=\\s*self\\.custody\\.announce_lease\\(&self\\.home\\.key\\(handle\\)\\?,\\s*admission\\.fence\\.generation\\)\\.await\\?\\s*\\.map_or\\(WitnessSlot::Compare,\\s*WitnessSlot::Reserved\\);\\s*slots\\.insert\\(handle,\\s*slot\\);\\s*Ok\\(reserve_run::Told::Announced\\).*?pub\\s*async\\s*fn\\s*hold\\(.*?let\\s*slot\\s*=\\s*batch\\.slots\\.get_mut\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;.*?let\\s*tag\\s*=\\s*match\\s*std::mem::replace\\(slot,\\s*WitnessSlot::Compare\\)\\s*\\{\\s*WitnessSlot::Reserved\\(tag\\)\\s*=>\\s*Some\\(tag\\),\\s*WitnessSlot::Compare\\s*\\|\\s*WitnessSlot::Held\\s*=>\\s*None,\\s*\\};.*?self\\.custody\\.fill_lease\\(name,\\s*&tag,\\s*answer\\.clone\\(\\)\\)\\.await\\s*\\{\\s*Ok\\(ReplaceOutcome::Replaced\\(_\\)\\)\\s*=>\\s*hold_run::Told::Filled,\\s*Ok\\(ReplaceOutcome::Conflict\\)\\s*=>\\s*hold_run::Told::Changed,.*?self\\.custody\\.read_exact\\(name,\\s*answer\\.len\\(\\)\\)\\.await\\s*\\{\\s*Ok\\(found\\)\\s*if\\s*found\\s*==\\s*\\*answer\\s*=>\\s*hold_run::Told::Same,.*?drive\\(hold_run::begin\\(tag\\),\\s*port\\)\\.await;.*?\\}\\)\\?;\\s*\\*slot\\s*=\\s*WitnessSlot::Held;\\s*Ok\\(\\(\\)\\)",
+        "a held answer is sealed before it is stored": "(?s)pub async fn hold.*?let sealed = self\\.home\\.seal\\(&key, &bytes\\)\\?;.*?self\\.hold_in\\(slot, tag, &key, &sealed\\)\\.await",
+        "an admission is spent only by its own database on its own mount": "admission\\.database == self\\.home\\.database\\(\\) && admission\\.mount\\.is_of\\(&self\\.custody\\)",
+        "only bound handles spend a read admission": "(?s)pub async fn hold.*?if !self\\.issued\\(&batch\\.admission\\).*?LeaseSpace::is_pending\\(&bytes\\).*?AnswerHandle::from_body\\(handle\\.position, &bytes\\) != handle.*?return Err\\(AnswerReadToken::invalid\\(\\)\\);.*?batch\\.slots\\.get_mut\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?",
+        "confirmation checks the entire batch on the issuing mount": "(?s)pub\\s*async\\s*fn\\s*confirm\\(.*?if\\s*!self\\.issued\\(&batch\\.admission\\).*?return\\s*Err\\(AnswerReadToken::invalid\\(\\)\\);.*?let\\s*minimum\\s*=\\s*batch\\.slots\\.keys\\(\\)\\.map\\(\\|handle\\|\\s*handle\\.position\\)\\.min\\(\\).*?let\\s*held\\s*=\\s*batch\\.slots\\.values\\(\\)\\.filter\\(\\|slot\\|\\s*matches!\\(slot,\\s*WitnessSlot::Held\\)\\)\\.count\\(\\);.*?match\\s*self\\.custody\\.fence\\(batch\\.admission\\.database\\)\\.await\\s*\\{\\s*Ok\\(fence\\)\\s*=>\\s*reserve_run::Told::Fence\\(fence\\),.*?drive\\(reserve_run::confirm\\(batch\\.admission\\.fence,\\s*minimum,\\s*held,\\s*batch\\.slots\\.len\\(\\)\\),\\s*port\\)\\.await;\\s*end\\.map\\(drop\\)\\.map_err\\(ended_read\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/held_answers/home.rs"
+      ],
+      "require": {
+        "a held answer is named under the key of its lineage, never by the digest of its body": "pub\\s+fn\\s+key\\(\\&self,\\s+handle:\\s+AnswerHandle\\)\\s+\\->\\s+Result<ObjectKey>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?chain_update\\(handle\\.digest\\)\\.finalize\\(\\)\\.into\\(\\);\\s+for\\s+byte\\s+in\\s+self\\.names\\.name\\(\\&address\\)\\s+\\{\\s+write!\\(\\&mut\\s+name,",
+        "a held answer is stored under a key of its lineage, bound to its name": "(?s)KeyMaterial::new\\(self\\.names\\.name\\(.*?Binding::new\\(\"rtdb/held-answer\"\\)\\.with_str\\(key\\.as_str\\(\\)\\).*?Record::seal\\(&self\\.body_key\\(\\), &Self::binding\\(key\\), NonceMode::Derived, body\\).*?Record::open_bytes\\(&self\\.body_key\\(\\), &Self::binding\\(key\\), sealed\\)\\.ok\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/unit-store/src/ephemeral.rs"
       ],
       "require": {
-        "reservation precedes fence validation and the only fill uses its tag": "(?s)pub\\s*async\\s*fn\\s*reserve\\(.*?if\\s*admission\\.database\\s*!=\\s*database\\s*\\|\\|\\s*!admission\\.provider\\.ptr_eq\\(&Arc::downgrade\\(&self\\.inner\\)\\).*?let\\s*minimum\\s*=\\s*handles\\.iter\\(\\)\\.map\\(\\|handle\\|\\s*handle\\.position\\)\\.min\\(\\).*?let\\s*wanted\\s*=\\s*reserve_run::Wanted\\s*\\{\\s*admitted:\\s*admission\\.fence,\\s*minimum,\\s*total:\\s*handles\\.len\\(\\)\\s*\\};.*?self\\.reservation_act\\(sampled,\\s*home,\\s*handles,\\s*&mut\\s*slots,\\s*ask\\)\\.await;.*?drive\\(lent\\(reserve_run::begin\\(wanted\\),\\s*BTreeMap::new\\(\\)\\),\\s*port\\)\\.await;\\s*let\\s*fence\\s*=\\s*end\\.map_err\\(ended_read\\)\\?;\\s*Ok\\(WitnessBatch\\s*\\{\\s*admission:\\s*WitnessAdmission\\s*\\{\\s*fence,\\s*\\.\\.admission\\s*\\},\\s*slots\\s*\\}\\).*?return\\s*Ok\\(reserve_run::Told::Fence\\(self\\.fence\\(admission\\.database\\)\\.await\\?\\)\\),.*?let\\s*handle\\s*=\\s*\\*handles\\.get\\(index\\).*?let\\s*\\(generation,\\s*random\\)\\s*=\\s*nonce\\.split_at_mut\\(8\\);\\s*generation\\.copy_from_slice\\(&admission\\.fence\\.generation\\.to_be_bytes\\(\\)\\);\\s*self\\.entropy\\.fill_bytes\\(random\\).*?self\\.inner\\.leases\\.reserve\\(&key,\\s*nonce\\)\\.await\\?.*?self\\.inner\\.leases\\.resume\\(&key,\\s*nonce,\\s*&self\\.read_ctx\\.current\\(\\)\\)\\.await\\?.*?slots\\.insert\\(handle,\\s*slot\\);\\s*Ok\\(reserve_run::Told::Announced\\).*?pub\\s*async\\s*fn\\s*hold\\(.*?let\\s*slot\\s*=\\s*batch\\.slots\\.get_mut\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;.*?let\\s*tag\\s*=\\s*match\\s*std::mem::replace\\(slot,\\s*WitnessSlot::Compare\\)\\s*\\{\\s*WitnessSlot::Reserved\\(tag\\)\\s*=>\\s*Some\\(tag\\),\\s*WitnessSlot::Compare\\s*\\|\\s*WitnessSlot::Held\\s*=>\\s*None,\\s*\\};.*?self\\.inner\\.leases\\.fill\\(name,\\s*&tag,\\s*answer\\.clone\\(\\)\\)\\.await\\s*\\{\\s*Ok\\(ReplaceOutcome::Replaced\\(_\\)\\)\\s*=>\\s*hold_run::Told::Filled,\\s*Ok\\(ReplaceOutcome::Conflict\\)\\s*=>\\s*hold_run::Told::Changed,.*?self\\.read_exact\\(name,\\s*answer\\.len\\(\\)\\)\\.await\\s*\\{\\s*Ok\\(found\\)\\s*if\\s*found\\s*==\\s*\\*answer\\s*=>\\s*hold_run::Told::Same,.*?drive\\(hold_run::begin\\(tag\\),\\s*port\\)\\.await;.*?\\}\\)\\?;\\s*\\*slot\\s*=\\s*WitnessSlot::Held;\\s*Ok\\(\\(\\)\\)",
-        "a held answer is named under the key of its lineage, never by the digest of its body": "pub\\s+fn\\s+key\\(\\&self,\\s+handle:\\s+AnswerHandle\\)\\s+\\->\\s+Result<ObjectKey>\\s+\\{(?:(?!\\n    \\}\\n|\\n\\}\\n)[\\s\\S])*?chain_update\\(handle\\.digest\\)\\.finalize\\(\\)\\.into\\(\\);\\s+for\\s+byte\\s+in\\s+self\\.names\\.name\\(\\&address\\)\\s+\\{\\s+write!\\(\\&mut\\s+name,",
-        "a held answer is stored under a key of its lineage, bound to its name": "(?s)KeyMaterial::new\\(self\\.names\\.name\\(.*?Binding::new\\(\"rtdb/held-answer\"\\)\\.with_str\\(key\\.as_str\\(\\)\\).*?Record::seal\\(&self\\.body_key\\(\\), &Self::binding\\(key\\), NonceMode::Derived, body\\).*?Record::open_bytes\\(&self\\.body_key\\(\\), &Self::binding\\(key\\), sealed\\)\\.ok\\(\\)\\?;.*?pub async fn hold.*?let sealed = home\\.seal\\(&key, &bytes\\)\\?;",
-        "only bound handles spend a read admission": "(?s)pub async fn hold.*?if batch\\.admission\\.database != database \\|\\| !batch\\.admission\\.provider\\.ptr_eq\\(&Arc::downgrade\\(&self\\.inner\\)\\).*?LeaseSpace::is_pending\\(&bytes\\).*?AnswerHandle::from_body\\(handle\\.position, &bytes\\) != handle.*?return Err\\(AnswerReadToken::invalid\\(\\)\\);.*?batch\\.slots\\.get_mut\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?",
-        "confirmation checks the entire batch on the issuing mount": "(?s)pub\\s*async\\s*fn\\s*confirm\\(.*?if\\s*batch\\.admission\\.database\\s*!=\\s*database\\s*\\|\\|\\s*!batch\\.admission\\.provider\\.ptr_eq\\(&Arc::downgrade\\(&self\\.inner\\)\\).*?return\\s*Err\\(AnswerReadToken::invalid\\(\\)\\);.*?let\\s*minimum\\s*=\\s*batch\\.slots\\.keys\\(\\)\\.map\\(\\|handle\\|\\s*handle\\.position\\)\\.min\\(\\).*?let\\s*held\\s*=\\s*batch\\.slots\\.values\\(\\)\\.filter\\(\\|slot\\|\\s*matches!\\(slot,\\s*WitnessSlot::Held\\)\\)\\.count\\(\\);.*?match\\s*self\\.fence\\(database\\)\\.await\\s*\\{\\s*Ok\\(fence\\)\\s*=>\\s*reserve_run::Told::Fence\\(fence\\),.*?drive\\(reserve_run::confirm\\(batch\\.admission\\.fence,\\s*minimum,\\s*held,\\s*batch\\.slots\\.len\\(\\)\\),\\s*port\\)\\.await;\\s*end\\.map\\(drop\\)\\.map_err\\(ended_read\\)"
+        "a lease is announced under the generation of its reader and taken over only through that marker": "(?s)pub async fn announce_lease\\(.*?Self::lease\\(key\\)\\?;.*?let \\(purge, random\\) = nonce\\.split_at_mut\\(8\\);\\s*purge\\.copy_from_slice\\(&generation\\.to_be_bytes\\(\\)\\);\\s*self\\.entropy\\.fill_bytes\\(random\\).*?self\\.inner\\.leases\\.reserve\\(key, nonce\\)\\.await\\?.*?self\\.inner\\.leases\\.resume\\(key, nonce, &self\\.read_ctx\\.current\\(\\)\\)\\.await\\?",
+        "a lease is filled only by the tag of its marker": "(?s)pub async fn fill_lease\\(.*?\\{\\s*Self::lease\\(key\\)\\?;\\s*self\\.inner\\.leases\\.fill\\(key, tag, bytes\\)\\.await\\s*\\}",
+        "a mount is told by the provider that a custody holds": "self\\.0\\.ptr_eq\\(&Arc::downgrade\\(&custody\\.inner\\)\\)"
       }
     },
     {

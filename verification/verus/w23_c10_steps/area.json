@@ -2,7 +2,7 @@
   "summary": "Pure steps for spatial joins, token keys, member ranks, batch times, index entries and point reads of history.",
   "caller_sources": [
     "rust/crates/typed/src/query/spatial_join.rs",
-    "rust/crates/unit-store/src/crypt/token_keys.rs",
+    "rust/crates/token-issuer/src/token_keys.rs",
     "rust/crates/cell-membership/src/rank.rs",
     "rust/crates/fold-persisted/src/persisted/batch_times.rs",
     "rust/crates/index/src/encoding.rs",
@@ -68,14 +68,14 @@
     "proof::spatial_join_step::join_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::nearest_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
     "proof::spatial_join_step::origin_point": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
-    "proof::token_keys_step::is_foreign": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-    "proof::token_keys_step::start": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-    "proof::token_keys_step::settled": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-    "proof::token_keys_step::begun": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-    "proof::token_keys_step::may_follow": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-    "proof::token_keys_step::next_number": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-    "proof::token_keys_step::walked": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
-    "proof::token_keys_step::went_on": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+    "proof::token_keys_step::is_foreign": "rust/crates/token-issuer/src/token_keys_step.rs",
+    "proof::token_keys_step::start": "rust/crates/token-issuer/src/token_keys_step.rs",
+    "proof::token_keys_step::settled": "rust/crates/token-issuer/src/token_keys_step.rs",
+    "proof::token_keys_step::begun": "rust/crates/token-issuer/src/token_keys_step.rs",
+    "proof::token_keys_step::may_follow": "rust/crates/token-issuer/src/token_keys_step.rs",
+    "proof::token_keys_step::next_number": "rust/crates/token-issuer/src/token_keys_step.rs",
+    "proof::token_keys_step::walked": "rust/crates/token-issuer/src/token_keys_step.rs",
+    "proof::token_keys_step::went_on": "rust/crates/token-issuer/src/token_keys_step.rs",
     "proof::laws::a_page_with_a_pending_fact_keeps_its_left_page": "verification/verus/w23_c10_steps/laws.rs",
     "proof::laws::a_nonzero_skip_without_a_probe_accounts_for_the_page": "verification/verus/w23_c10_steps/laws.rs",
     "proof::laws::an_absent_key_ends_a_walk": "verification/verus/w23_c10_steps/laws.rs",
@@ -605,14 +605,14 @@
       "defect": "Makes a key of another domain.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "find": "    !held && !same_domain\n",
           "replace": "    held && !same_domain\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "function": "is_foreign",
           "category": "postcondition not satisfied"
         }
@@ -622,14 +622,14 @@
       "defect": "Refuses an install where a key could be made.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "find": "        Some(key) => Start::Held(key),\n        None => Start::Create,",
           "replace": "        Some(key) => Start::Held(key),\n        None => Start::Foreign,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "function": "start",
           "category": "postcondition not satisfied"
         }
@@ -639,14 +639,14 @@
       "defect": "Loses the error of the write.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "find": "Err(error) => Err(Some(error)),",
           "replace": "Err(_) => Err(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -656,14 +656,14 @@
       "defect": "Starts a walk that is over.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "find": "Some(key) => Some(Walk { number, key, open: true }),",
           "replace": "Some(key) => Some(Walk { number, key, open: false }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "function": "begun",
           "category": "postcondition not satisfied"
         }
@@ -673,14 +673,14 @@
       "defect": "Goes on after an absent key.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "find": "    open && number < u64::MAX\n",
           "replace": "    number < u64::MAX\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "function": "may_follow",
           "category": "postcondition not satisfied"
         }
@@ -690,14 +690,14 @@
       "defect": "Reads the same number again.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "find": "{ Some(walk.number + 1) } else { None }",
           "replace": "{ Some(walk.number) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "function": "next_number",
           "category": "postcondition not satisfied"
         }
@@ -707,14 +707,14 @@
       "defect": "Leaves a walk open after an absent key.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "find": "        None => Walk { number: walk.number, key: walk.key, open: false },\n    }\n}\n\n/// Whether a walk",
           "replace": "        None => Walk { number: walk.number, key: walk.key, open: true },\n    }\n}\n\n/// Whether a walk"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "function": "walked",
           "category": "postcondition not satisfied"
         }
@@ -724,14 +724,14 @@
       "defect": "Moves the start of later walks where none went on.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "find": "    first < reached\n",
           "replace": "    first <= reached\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
           "function": "went_on",
           "category": "postcondition not satisfied"
         }

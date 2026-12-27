@@ -11,7 +11,7 @@
 //! held without a barrier, while the floor that ends it is a durable Settlement fact
 //! ([`CollectionRecords::raise_held_answer_floor`]).
 
-use rtdb_unit_store::{ephemeral::{ANSWER_SEAL_BYTES, AnswerHome, WitnessAdmission, WitnessBatch}, unit_store::UnitStore};
+use rtdb_unit_store::unit_store::UnitStore;
 
 use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_keys::lineage::ObjectNameKey;
@@ -23,6 +23,16 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended;
 use ended::{Fate, Redemption};
+mod home;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hold_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod position_step;
+mod recording;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reserve_run;
+pub use home::{ANSWER_SEAL_BYTES, AnswerHome};
+pub use recording::{WitnessAdmission, WitnessBatch};
 #[path = "held_answers_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_answers_step;
@@ -85,27 +95,6 @@ impl HeldAnswers {
 
     fn key(&self, handle: AnswerHandle) -> Result<ObjectKey> {
         Ok(self.home.key(handle)?)
-    }
-
-    pub async fn admit(&self) -> Result<WitnessAdmission> {
-        Ok(self.custody.admit(self.home.database()).await?)
-    }
-
-    pub async fn reserve(
-        &self, admission: WitnessAdmission, handles: std::collections::BTreeSet<AnswerHandle>,
-    ) -> Result<WitnessBatch> {
-        self.custody.reserve(admission, &self.home, handles).await
-    }
-
-    pub async fn hold(&self, admission: &mut WitnessBatch, handle: AnswerHandle, body: Vec<u8>) -> Result<()> {
-        if !ended::may_hold(body.len(), MAX_HELD_ANSWER_BYTES, witness_usable(handle.position, admission.floor(), true)) {
-            return Err(AnswerReadToken::invalid());
-        }
-        self.custody.hold(admission, &self.home, handle, body.into()).await
-    }
-
-    pub async fn confirm(&self, batch: &WitnessBatch) -> Result<()> {
-        self.custody.confirm(batch, self.home.database()).await
     }
 
     pub async fn get(&self, handle: AnswerHandle) -> Result<bytes::Bytes> {

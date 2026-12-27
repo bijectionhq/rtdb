@@ -21,7 +21,7 @@
       }
     },
     {
-      "paths": ["rust/crates/unit-store/src/crypt/tokens.rs"],
+      "paths": ["rust/crates/token-issuer/src/lib.rs"],
       "require": {
         "a refused claim reports the typed invalid claim anomaly": "token_payload!\\(QueryClaim, \"rtdb\\.read/claim\", MAX_CLAIM_PAYLOAD_BYTES,\\s*Anomaly::from_code\\(crate::errors::INVALID_CLAIM, \"Invalid query claim\"\\)\\);"
       }
@@ -191,7 +191,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/tokens.rs"
+        "rust/crates/token-issuer/src/lib.rs"
       ],
       "require": {
         "a page token at its sealed end is refused before its contents are compared": "if !lasts\\(now\\.0, expires_at\\) \\{\\s*return Err\\(page_token_expired\\(\\)\\);",
@@ -213,7 +213,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/ephemeral.rs"
+        "rust/crates/reclaim-ledger/src/held_answers/home.rs"
       ],
       "require": {
         "a held answer is sealed for its own key": "Binding::new\\(\"rtdb/held\\-answer\"\\)\\.with_str\\(key\\.as_str\\(\\)\\)"
@@ -238,7 +238,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/token_keys.rs"
+        "rust/crates/token-issuer/src/token_keys.rs"
       ],
       "require": {
         "a stored token key is taken only as the generation of its name": "if key\\.generation\\(\\) != KeyName::token\\(self\\.domain, number\\) \\{\\s*return Err\\(invalid_metadata\\(\\)\\);"
@@ -246,7 +246,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/tokens.rs"
+        "rust/crates/token-issuer/src/lib.rs"
       ],
       "require": {
         "a token key is unwrapped only for its own domain": "if key\\.generation\\.space != self\\.domain \\{\\s*return Err\\(invalid_metadata\\(\\)\\);"

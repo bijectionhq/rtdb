@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions of read tokens, label scopes, ids, submissions, argument memory and table statistics.",
   "caller_sources": [
-    "rust/crates/unit-store/src/crypt/tokens.rs",
+    "rust/crates/token-issuer/src/lib.rs",
     "rust/crates/value/src/scope.rs",
     "rust/crates/value/src/id.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
@@ -17,16 +17,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::tokens_step::wrapped_fits": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-    "proof::tokens_step::payload_fits": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-    "proof::tokens_step::behind": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-    "proof::tokens_step::room_for": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-    "proof::tokens_step::joined": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-    "proof::tokens_step::enveloped": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-    "proof::tokens_step::reading_identity": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-    "proof::tokens_step::export_width": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-    "proof::tokens_step::erasure_width": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
-    "proof::tokens_step::page_width": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::wrapped_fits": "rust/crates/token-issuer/src/tokens_step.rs",
+    "proof::tokens_step::payload_fits": "rust/crates/token-issuer/src/tokens_step.rs",
+    "proof::tokens_step::behind": "rust/crates/token-issuer/src/tokens_step.rs",
+    "proof::tokens_step::room_for": "rust/crates/token-issuer/src/tokens_step.rs",
+    "proof::tokens_step::joined": "rust/crates/token-issuer/src/tokens_step.rs",
+    "proof::tokens_step::enveloped": "rust/crates/token-issuer/src/tokens_step.rs",
+    "proof::tokens_step::reading_identity": "rust/crates/token-issuer/src/tokens_step.rs",
+    "proof::tokens_step::export_width": "rust/crates/token-issuer/src/tokens_step.rs",
+    "proof::tokens_step::erasure_width": "rust/crates/token-issuer/src/tokens_step.rs",
+    "proof::tokens_step::page_width": "rust/crates/token-issuer/src/tokens_step.rs",
     "proof::tag_step::named": "rust/crates/value/src/scope/tag_step.rs",
     "proof::tag_step::admits_write": "rust/crates/value/src/scope/tag_step.rs",
     "proof::tag_step::restricts": "rust/crates/value/src/scope/tag_step.rs",
@@ -128,14 +128,14 @@
       "defect": "Admits an empty wrapped key.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "length > 0 && length <= most",
           "replace": "length <= most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "wrapped_fits",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "Refuses a payload at the limit.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "{\n    length <= most\n}",
           "replace": "{\n    length < most\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "payload_fits",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "Finds no payload behind its own prefix.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "Some(&bytes[prefix.len()..])",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "behind",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "Leaves no room for the second part.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "{ head + body } else { head }",
           "replace": "{ head } else { head }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "room_for",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "Returns nothing of the two parts.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "proof! { assert(bytes@ =~= head@ + body@); }\n    bytes\n",
           "replace": "proof! { assert(bytes@ =~= head@ + body@); }\n    Vec::new()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "Returns nothing of a stored key.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "proof! { assert(bytes@ =~= format@ + (generation@ + wrapped@)); }\n    bytes\n",
           "replace": "proof! { assert(bytes@ =~= format@ + (generation@ + wrapped@)); }\n    Vec::new()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "enveloped",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Seals a scoped page for the whole database.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "        Some(namespace) => namespace,\n",
           "replace": "        Some(_) => database,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "reading_identity",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Leaves out half of the manifest digest.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "    cut + 16 + 32\n",
           "replace": "    cut + 16 + 16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "export_width",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "Leaves out one word of the evidence.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "    export_width(cut) + 24\n",
           "replace": "    export_width(cut) + 16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "erasure_width",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Leaves out the expiry of a page.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "    cut + 8 + 8 + 32 + 32 + 32 + 8\n",
           "replace": "    cut + 8 + 8 + 32 + 32 + 32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "function": "page_width",
           "category": "postcondition not satisfied"
         }

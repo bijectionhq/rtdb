@@ -34,7 +34,7 @@ pub(super) async fn end_idle_hold(writer: &WriterCore) {
 }
 
 async fn stage_local(writer: &mut WriterCore, request: GuardedWrite) -> writer::Append {
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let planned = writer.writes().decide_one(&request, writer::TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
     let writer::Planned::Append(mut write) = planned else { panic!("expected a fresh decision") };
     write.materialize_entry().unwrap();

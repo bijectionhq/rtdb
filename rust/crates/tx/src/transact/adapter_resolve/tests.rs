@@ -1274,7 +1274,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
             .settle_publication(StagingRootEdit::new(held.clone(), StagingRoot::EMPTY))?;
         let intent = request.retained_publication_intent().unwrap();
         let mut writer = TransactState::new(opened.clone(), Arc::clone(&memory));
-        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let claims = rtdb_token_issuer::VerifiedClaims::default();
         let (append, _) = read_until(writer.head(), &buffers, &mut read_admission(4 << 20)?,
             writer.read_keys(&request, None), |reads| {
                 Ok(match writer.resolve(&request, reads, 4, Timestamp(80), &[], &claims)? {

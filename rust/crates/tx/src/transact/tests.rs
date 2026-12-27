@@ -246,7 +246,7 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
     let unattached = rtdb_history::Entry::single(&admission)?;
     assert!(EntryBatch::read(&unattached).is_err());
     let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None };
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let predecessor = state.cut();
     let mut reads = ReadSet::empty(predecessor);
     let mut budget = read_admission(4 << 20)?;
@@ -2199,7 +2199,7 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
         alternative: None, within: None,
     };
     let request = GuardedWrite::adapter(principal, submit.clone()).with_fence_actor(Some(actor));
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let predecessor = state.cut();
     let mut reads = ReadSet::empty(predecessor);
     let mut budget = read_admission(4 << 20)?;
@@ -2248,7 +2248,7 @@ async fn resolve_typed(
     let predecessor = state.cut();
     let mut reads = ReadSet::empty(predecessor);
     let mut budget = read_admission(4 << 20)?;
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     loop {
         let now = Timestamp(20 * position as i64);
         let resolved = match authority {
@@ -2465,7 +2465,7 @@ impl BoundedSeats {
         let now = Timestamp(20 * position as i64);
         let time = GrantedTime { predecessor: granted_after, request: crate::system_time::TimeReq::Observed(now.0), lead: None };
         let frame = Frame::at(rtdb_value::coord::Version(position)).granted(time).with_census_moment(now).with_witnessed_upper(now);
-        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let claims = rtdb_token_issuer::VerifiedClaims::default();
         let mut reads = ReadSet::empty(head.cut());
         let mut budget = read_admission(4 << 20)?;
         loop {
@@ -2501,7 +2501,7 @@ async fn an_add_to_a_counter_reads_the_version_that_stands_and_not_its_history()
     let iid = seats.author.head().snapshot().row_iid(&table, &EntityId::Binary(rtdb_value::place::row_key(b"home", &[1])), None)?;
     let whole = ReadKey::Point { table: table.clone(), iid };
     let request = add(61);
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let mut budget = read_admission(4 << 20)?;
     let mut keys = seats.author.read_keys(&request, None);
     let mut reads = ReadSet::empty(seats.author.cut());
@@ -2801,7 +2801,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
         answers.push((request, seats.adopt_and_replay_prepared(append, position).await?));
     }
 
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     for owner in [&seats.author, &seats.follower] {
         for (request, receipt) in &answers {
             let mut budget = read_admission(4 << 20)?;
@@ -2845,7 +2845,7 @@ async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<
 
     let erase = Mutation::Erase(EraseUnits { units: [b"unit/over".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
     seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionScope::unrestricted()), 3).await?;
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let mut budget = rtdb_fold_persisted::persisted::read_admission(4 << 20)?;
     let mut reads = rtdb_fold_persisted::persisted::ReadSet::empty(seats.author.cut());
     let refused = loop {
@@ -2879,7 +2879,7 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
     assert!(matches!(&first.adapter, Some(Evidence::Refused(refusal))
         if matches!(refusal.site_and_cause().1, Refusal::CapacityExceeded(_))));
 
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let retry = async |seats: &BoundedSeats, owner: &TransactState, position| -> Result<Receipt> {
         let mut budget = read_admission(4 << 20)?;
         let reads = prefetch(owner.head(), &seats.buffers, &owner.read_keys(&request, None), owner.cut(), &mut budget).await?;
@@ -3048,7 +3048,7 @@ async fn one_selected_write_at_five_survives_replay_and_a_rival_at_seven() -> Re
     assert_eq!(seats.follower.apply(5, TransactionRecord::Tx(record)).unwrap_err().code, invalid_record().code);
 
     seats.adopt_and_replay(&put(6, 0), 6).await?;
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let rival = put(5, 43);
     for owner in [&seats.author, &seats.follower] {
         let mut budget = read_admission(4 << 20)?;
@@ -3078,7 +3078,7 @@ async fn lost_debit_and_refund_replies_cannot_move_the_replayed_balance_again() 
     let returned = seats.adopt_and_replay(&refund, 3).await?;
     assert_eq!(paid.outcome, Outcome::Then);
     assert_eq!(returned.outcome, Outcome::Then);
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     for owner in [&seats.author, &seats.follower] {
         for (request, receipt) in [(&refund, &returned), (&debit, &paid), (&refund, &returned)] {
             let mut budget = read_admission(4 << 20)?;
@@ -3477,7 +3477,7 @@ async fn empty_selected_arm_records_a_receipt_while_guard_only_validation_does_n
     write.guards.push(Guard::Version {
         table: table.clone(), id: id.clone(), valid_at: None, expect: super::Version::Present,
     });
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     let predecessor = state.cut();
     let mut reads = ReadSet::empty(predecessor);
     let mut budget = read_admission(4 << 20)?;
@@ -3987,7 +3987,7 @@ async fn registered_denial_survives_restock_and_follower_replay() -> Result<()> 
     drop(registry);
 
     async fn compare_on_both(seats: &BoundedSeats, exact: GuardedWrite, collision: GuardedWrite, committed: Receipt) -> Result<()> {
-        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let claims = rtdb_token_issuer::VerifiedClaims::default();
         for owner in [&seats.author, &seats.follower] {
             let cut = owner.cut();
             let next = cut.basis.position() + 1;
@@ -4013,7 +4013,7 @@ async fn registered_denial_survives_restock_and_follower_replay() -> Result<()> 
     }
 
     compare_on_both(&seats, reopened, rival, receipt).await?;
-    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let claims = rtdb_token_issuer::VerifiedClaims::default();
     for owner in [&seats.author, &seats.follower] {
         let mut budget = read_admission(4 << 20)?;
         let keys = owner.read_keys(&reopened_sale, None);

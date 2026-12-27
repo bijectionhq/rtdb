@@ -1,6 +1,6 @@
 //! Which positions a read can record an answer at.
 //!
-//! `verification/verus/w35_c10_steps` mounts this file and `rust/crates/unit-store` verifies it in place.
+//! `verification/verus/w35_c10_steps` mounts this file and `rust/crates/reclaim-ledger` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

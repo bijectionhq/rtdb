@@ -72,7 +72,7 @@ pub mod page_reference;
 pub mod witness_fence;
 #[path = "../../../rust/crates/reclaim-ledger/src/receipt_seals/stored.rs"]
 pub mod restore_pointer;
-#[path = "../../../rust/crates/unit-store/src/crypt/tokens/stored.rs"]
+#[path = "../../../rust/crates/token-issuer/src/stored.rs"]
 pub mod token_payloads;
 
 pub mod samples;

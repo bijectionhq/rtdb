@@ -1,0 +1,41 @@
+[package]
+name = "rtdb-token-issuer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = ["logkeeper-effects/verus", "rtdb-blob/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-keys/verus", "rtdb-read-token/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+
+[dependencies]
+logkeeper-effects.workspace = true
+rtdb-blob.workspace = true
+rtdb-domain.workspace = true
+rtdb-effects.workspace = true
+rtdb-index.workspace = true
+rtdb-index-witness.workspace = true
+rtdb-keys.workspace = true
+rtdb-read-token.workspace = true
+rtdb-store.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+rtdb-crypto.workspace = true
+rtdb-keys = { workspace = true, features = ["test-support"] }
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
+sha2.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

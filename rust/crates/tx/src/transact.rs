@@ -152,9 +152,9 @@ pub async fn open_adapter_answer(
     answers: &dyn AnswerHolds, sealed: &[u8], recipe: &[u8],
 ) -> Result<rtdb_typed::recorded_answer::RecordedAnswer> {
     use rtdb_index::{guard_token::GuardToken, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken}};
-    let address = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(sealed)?).await?;
+    let address = rtdb_token_issuer::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(sealed)?).await?;
     let handle = AnswerHandle::from_bytes(&address)?;
-    let recipe = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await?;
+    let recipe = rtdb_token_issuer::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await?;
     let held = answers.redeem(handle).await?;
     rtdb_typed::recorded_answer::RecordedAnswer::open_recorded(handle, &held, &recipe)
 }
@@ -165,7 +165,7 @@ async fn open_adapter_guards(
     answers: &dyn AnswerHolds, round: Option<GuardRound>, is_writer_bound: bool,
 ) {
     use rtdb_typed::submit::{Branch, Guard};
-    use rtdb_unit_store::crypt::tokens;
+    use rtdb_token_issuer as tokens;
 
     let submit = &adapter.submit;
     let guards = submit.selection_guards().filter(|_| round.is_none_or(|round| round == GuardRound::Selection))

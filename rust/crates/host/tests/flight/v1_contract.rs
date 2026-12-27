@@ -605,12 +605,12 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let token_gen = fixture_generation(token_db);
     let data_gen = fixture_generation(database);
     let successor_gen = fixture_generation(successor_db);
-    let token_key = rtdb_unit_store::crypt::tokens::TokenKey::create(keys.as_ref(), token_gen).await.unwrap();
+    let token_key = rtdb_token_issuer::TokenKey::create(keys.as_ref(), token_gen).await.unwrap();
     keys.create(data_gen).await.unwrap();
     keys.create(successor_gen).await.unwrap();
 
     let tokens: Arc<dyn rtdb_keys::tokens::TokenKeyRing> = Arc::new(
-        rtdb_unit_store::crypt::tokens::StoredTokenKeyRing::new(Arc::clone(&keys), token_gen.space, Arc::new(FixtureTokenKeys(token_key))),
+        rtdb_token_issuer::StoredTokenKeyRing::new(Arc::clone(&keys), token_gen.space, Arc::new(FixtureTokenKeys(token_key))),
     );
 
     /// The Multi writer's reads, under page tokens from `tokens` and the key generation the test names active.
@@ -1958,17 +1958,17 @@ async fn rtdb_v1_native_consumer() {
     running.stop().await;
 }
 
-struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
+struct FixtureTokenKeys(rtdb_token_issuer::TokenKey);
 
 fn fixture_generation(database: uuid::Uuid) -> rtdb_keys::names::KeyName {
     rtdb_keys::names::KeyName::token(rtdb_value::coord::SpaceId::catalog(database.into()), 1)
 }
 
 #[async_trait]
-impl rtdb_unit_store::crypt::tokens::WrappedTokenKeys for FixtureTokenKeys {
-    async fn current(&self) -> Result<rtdb_unit_store::crypt::tokens::TokenKey> { Ok(self.0.clone()) }
+impl rtdb_token_issuer::WrappedTokenKeys for FixtureTokenKeys {
+    async fn current(&self) -> Result<rtdb_token_issuer::TokenKey> { Ok(self.0.clone()) }
 
-    async fn get(&self, number: u64) -> Result<Option<rtdb_unit_store::crypt::tokens::TokenKey>> {
+    async fn get(&self, number: u64) -> Result<Option<rtdb_token_issuer::TokenKey>> {
         Ok((number == self.0.generation().generation).then(|| self.0.clone()))
     }
 }

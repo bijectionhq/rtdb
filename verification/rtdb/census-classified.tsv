@@ -28887,20 +28887,16 @@ rust/crates/reclaim-ledger/src/collection/staged_payload.rs	forget_staged_payloa
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	retire_staged_payload	shell	witnesses retirement before settling, follows before_cut and is_gone for the regional evidence, and refreshes the witness before deleting custody
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	staged_payload_page	shell	advances ListingWalk on the returned token, parses scoped keys and decodes each fresh object, skipping only MissingObject and forwarding all other errors
 rust/crates/reclaim-ledger/src/collection/trim.rs	trim_basis	shell	reads the register and object, forwards register selection and cut validation to select and basis, and translates confirm_trim refusals
-rust/crates/reclaim-ledger/src/held_answers.rs	admit	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	collect_retired	shell	checks custody and uses ends_any on the observed floor before passing it unchanged to retire
-rust/crates/reclaim-ledger/src/held_answers.rs	confirm	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	directory	shell	converts the scoped prefix for this home database to an object key and propagates errors
 rust/crates/reclaim-ledger/src/held_answers.rs	floor	shell	takes the floor of the fence; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	get	shell	reads the initial fence for this home database and forwards it with the requested handle to redeem_since
-rust/crates/reclaim-ledger/src/held_answers.rs	hold	shell	passes the body length and witness lease verdict to may_hold before filling the reservation in custody
 rust/crates/reclaim-ledger/src/held_answers.rs	key	shell	delegates the handle unchanged to AnswerHome::key and propagates errors
 rust/crates/reclaim-ledger/src/held_answers.rs	listed_cut	shell	cut_end says where the cut ends and parse_u64_hex16 reads it
 rust/crates/reclaim-ledger/src/held_answers.rs	prefix	shell	delegates the database unchanged to AnswerHome::directory and propagates errors
 rust/crates/reclaim-ledger/src/held_answers.rs	purge_matching	shell	passes both mount observations to authorize_purge, writes the fence and forwards the fresh floor and authorized predicate to retire for every page
 rust/crates/reclaim-ledger/src/held_answers.rs	redeem_since	shell	checks ended_at before the fresh read, passes only authenticated bytes and their handle comparison to addressed, and maps redeem after the second fence and lease observation
 rust/crates/reclaim-ledger/src/held_answers.rs	remove	shell	reads the listed size and asks the matcher only about a body that opens under its own name
-rust/crates/reclaim-ledger/src/held_answers.rs	reserve	shell	passes the call to the custody
 rust/crates/reclaim-ledger/src/held_answers.rs	retire	shell	advances ListingWalk on each custody reply and awaits retirement of every key from retirement_keys before the next page
 rust/crates/reclaim-ledger/src/held_answers.rs	retirement_keys	shell	passes each listed cut to fate and invokes only its returned predicate through remove, preserving errors and collecting only selected names
 rust/crates/reclaim-ledger/src/held_answers.rs	stored_size	shell	ended::read_size decides for an object that is there; an absent one is an invalid witness
@@ -39081,42 +39077,42 @@ rust/crates/unit-store/src/collection_kind.rs	on_disposal	shell	returns the disp
 rust/crates/unit-store/src/collection_kind.rs	pool	shell	builds the directory of a single pool
 rust/crates/unit-store/src/collection_kind.rs	read	shell	slices the key at checked component boundaries and parses the declared kind and canonical UUID
 rust/crates/unit-store/src/collection_kind.rs	require_removable	shell	applies the declared disposal rule to collection deletions and formats unsupported errors
-rust/crates/unit-store/src/crypt/token_keys.rs	current	shell	Reads the numbers that step::next_number gives and hands each answer to step::walked.
-rust/crates/unit-store/src/crypt/token_keys.rs	decode	shell	Decodes a stored key and refuses one that names another generation than the number asked for.
-rust/crates/unit-store/src/crypt/token_keys.rs	get	shell	Answers from the cache, or reads, decodes and caches a stored key; an absent key is never cached.
-rust/crates/unit-store/src/crypt/token_keys.rs	install	shell	Reads, creates, wraps and writes in order; step::start and step::settled say what follows from each read.
-rust/crates/unit-store/src/crypt/token_keys.rs	invalid_metadata	shell	Forms the one anomaly for metadata of another domain or generation.
-rust/crates/unit-store/src/crypt/token_keys.rs	path	shell	takes the key of the write
-rust/crates/unit-store/src/crypt/token_keys.rs	unavailable	shell	Forms the one anomaly for an authority without a key.
-rust/crates/unit-store/src/crypt/token_keys.rs	write	shell	Names the object of a token key by its database and number.
-rust/crates/unit-store/src/crypt/tokens.rs	check_readable	shell	refuses a destroyed generation; the key service states it
-rust/crates/unit-store/src/crypt/tokens.rs	create	shell	creates the generation and then wraps a key under it; open callees: create (unit-store/src/unit_store.rs), wrapped (this file)
-rust/crates/unit-store/src/crypt/tokens.rs	current	shell	unwraps the current key of the ring; open callees: unwrap_material (this file)
-rust/crates/unit-store/src/crypt/tokens.rs	decode	shell	certified: behind and wrapped_fits decide; restore reads the generation
-rust/crates/unit-store/src/crypt/tokens.rs	get	shell	compares the stored generation with the one asked for and unwraps the key
-rust/crates/unit-store/src/crypt/tokens.rs	invalid	shell	builds the refusal of a token purpose
-rust/crates/unit-store/src/crypt/tokens.rs	invalid_metadata	shell	builds one refusal
-rust/crates/unit-store/src/crypt/tokens.rs	issuer	shell	pairs the ring with its current key
-rust/crates/unit-store/src/crypt/tokens.rs	open_claim	shell	certified: of_reader decides; open_token reads the evidence
-rust/crates/unit-store/src/crypt/tokens.rs	open_derived_witness	shell	open_read_token decides whether the token is authentic; WitnessEvidence::decode reads it; open callees: open_read_token (this file), decode (this file)
-rust/crates/unit-store/src/crypt/tokens.rs	open_page	shell	passes the token on without a scope
-rust/crates/unit-store/src/crypt/tokens.rs	open_page_in	shell	certified: lasts and of_reader decide; read_image reads the page
-rust/crates/unit-store/src/crypt/tokens.rs	open_read_token	shell	open_token and check_readable decide; hides why a token was not found
-rust/crates/unit-store/src/crypt/tokens.rs	open_scoped_claim	shell	certified: behind and of_reader decide; read_image reads the claim
-rust/crates/unit-store/src/crypt/tokens.rs	open_token	shell	the sealer decides whether the token is authentic; compares the generation of the key
-rust/crates/unit-store/src/crypt/tokens.rs	page_token_expired	shell	builds one refusal
-rust/crates/unit-store/src/crypt/tokens.rs	resume_page_in	shell	open_page_in decides; pairs the page with an issuer
-rust/crates/unit-store/src/crypt/tokens.rs	seal_claim	shell	certified: of_reader decides; seals the evidence
-rust/crates/unit-store/src/crypt/tokens.rs	seal_derived_read	shell	passes the evidence to seal_read_token
-rust/crates/unit-store/src/crypt/tokens.rs	seal_page_in	shell	certified: reading_identity and of_reader decide; seals the page
-rust/crates/unit-store/src/crypt/tokens.rs	seal_read_token	shell	passes the payload to seal_token; open callees: seal_token (this file)
-rust/crates/unit-store/src/crypt/tokens.rs	seal_scoped_claim	shell	certified: of_reader decides; joined gives the bytes to seal
-rust/crates/unit-store/src/crypt/tokens.rs	seal_token	shell	certified: payload_fits decides; seals the payload
-rust/crates/unit-store/src/crypt/tokens.rs	union	shell	keeps the first result of each claim
-rust/crates/unit-store/src/crypt/tokens.rs	unwrap_material	shell	compares the space of the key with its own and unwraps it
-rust/crates/unit-store/src/crypt/tokens.rs	verify	shell	reads the result of a claim; an unknown one is refused
-rust/crates/unit-store/src/crypt/tokens.rs	verify_claims_in	shell	opens each distinct claim once under the scope
-rust/crates/unit-store/src/crypt/tokens.rs	wrapped	shell	certified: wrapped_fits decides; wraps a new key
+rust/crates/token-issuer/src/token_keys.rs	current	shell	Reads the numbers that step::next_number gives and hands each answer to step::walked.
+rust/crates/token-issuer/src/token_keys.rs	decode	shell	Decodes a stored key and refuses one that names another generation than the number asked for.
+rust/crates/token-issuer/src/token_keys.rs	get	shell	Answers from the cache, or reads, decodes and caches a stored key; an absent key is never cached.
+rust/crates/token-issuer/src/token_keys.rs	install	shell	Reads, creates, wraps and writes in order; step::start and step::settled say what follows from each read.
+rust/crates/token-issuer/src/token_keys.rs	invalid_metadata	shell	Forms the one anomaly for metadata of another domain or generation.
+rust/crates/token-issuer/src/token_keys.rs	path	shell	takes the key of the write
+rust/crates/token-issuer/src/token_keys.rs	unavailable	shell	Forms the one anomaly for an authority without a key.
+rust/crates/token-issuer/src/token_keys.rs	write	shell	Names the object of a token key by its database and number.
+rust/crates/token-issuer/src/lib.rs	check_readable	shell	refuses a destroyed generation; the key service states it
+rust/crates/token-issuer/src/lib.rs	create	shell	creates the generation and then wraps a key under it; open callees: create (unit-store/src/unit_store.rs), wrapped (this file)
+rust/crates/token-issuer/src/lib.rs	current	shell	unwraps the current key of the ring; open callees: unwrap_material (this file)
+rust/crates/token-issuer/src/lib.rs	decode	shell	certified: behind and wrapped_fits decide; restore reads the generation
+rust/crates/token-issuer/src/lib.rs	get	shell	compares the stored generation with the one asked for and unwraps the key
+rust/crates/token-issuer/src/lib.rs	invalid	shell	builds the refusal of a token purpose
+rust/crates/token-issuer/src/lib.rs	invalid_metadata	shell	builds one refusal
+rust/crates/token-issuer/src/lib.rs	issuer	shell	pairs the ring with its current key
+rust/crates/token-issuer/src/lib.rs	open_claim	shell	certified: of_reader decides; open_token reads the evidence
+rust/crates/token-issuer/src/lib.rs	open_derived_witness	shell	open_read_token decides whether the token is authentic; WitnessEvidence::decode reads it; open callees: open_read_token (this file), decode (this file)
+rust/crates/token-issuer/src/lib.rs	open_page	shell	passes the token on without a scope
+rust/crates/token-issuer/src/lib.rs	open_page_in	shell	certified: lasts and of_reader decide; read_image reads the page
+rust/crates/token-issuer/src/lib.rs	open_read_token	shell	open_token and check_readable decide; hides why a token was not found
+rust/crates/token-issuer/src/lib.rs	open_scoped_claim	shell	certified: behind and of_reader decide; read_image reads the claim
+rust/crates/token-issuer/src/lib.rs	open_token	shell	the sealer decides whether the token is authentic; compares the generation of the key
+rust/crates/token-issuer/src/lib.rs	page_token_expired	shell	builds one refusal
+rust/crates/token-issuer/src/lib.rs	resume_page_in	shell	open_page_in decides; pairs the page with an issuer
+rust/crates/token-issuer/src/lib.rs	seal_claim	shell	certified: of_reader decides; seals the evidence
+rust/crates/token-issuer/src/lib.rs	seal_derived_read	shell	passes the evidence to seal_read_token
+rust/crates/token-issuer/src/lib.rs	seal_page_in	shell	certified: reading_identity and of_reader decide; seals the page
+rust/crates/token-issuer/src/lib.rs	seal_read_token	shell	passes the payload to seal_token; open callees: seal_token (this file)
+rust/crates/token-issuer/src/lib.rs	seal_scoped_claim	shell	certified: of_reader decides; joined gives the bytes to seal
+rust/crates/token-issuer/src/lib.rs	seal_token	shell	certified: payload_fits decides; seals the payload
+rust/crates/token-issuer/src/lib.rs	union	shell	keeps the first result of each claim
+rust/crates/token-issuer/src/lib.rs	unwrap_material	shell	compares the space of the key with its own and unwraps it
+rust/crates/token-issuer/src/lib.rs	verify	shell	reads the result of a claim; an unknown one is refused
+rust/crates/token-issuer/src/lib.rs	verify_claims_in	shell	opens each distinct claim once under the scope
+rust/crates/token-issuer/src/lib.rs	wrapped	shell	certified: wrapped_fits decides; wraps a new key
 rust/crates/unit-store/src/damaged.rs	first	shell	takes the step of damaged_step::remembering under the lock of the told objects
 rust/crates/unit-store/src/damaged.rs	found	shell	tells of a damaged object that first admits, and names it where damaged_step::names_object says so
 rust/crates/unit-store/src/damaged.rs	tell	shell	raises the incident, or logs it where the process has no sink
@@ -39157,34 +39153,35 @@ rust/crates/unit-store/src/decoded_cache.rs	sweep_for	shell	the memory budget al
 rust/crates/unit-store/src/decoded_cache.rs	sweep_pressure	shell	sums and stops by decoded_cache_step, one shard lock at a time
 rust/crates/unit-store/src/decoded_cache.rs	sweep_start	shell	indexes the shard that decoded_cache_step computes
 rust/crates/unit-store/src/decoded_cache.rs	unlink	shell	writes the list ends and index that decoded_cache_step returns
-rust/crates/unit-store/src/ephemeral.rs	admit	shell	pairs the provider with the fence that it read
-rust/crates/unit-store/src/ephemeral.rs	body_key	shell	derives the key of the bodies from the lineage key
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	admit	shell	pairs the provider with the fence that it read
+rust/crates/reclaim-ledger/src/held_answers/home.rs	body_key	shell	derives the key of the bodies from the lineage key
 rust/crates/unit-store/src/ephemeral.rs	change_witness_fence	shell	WitnessFence::changed decides what is written; reads and swaps the register until one swap holds
-rust/crates/unit-store/src/ephemeral.rs	confirm	shell	ReserveRun decides from the fence; counts the answers that are held
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	confirm	shell	ReserveRun decides from the fence; counts the answers that are held
 rust/crates/unit-store/src/ephemeral.rs	covered_by	shell	RetirementHandle::covers_leases decides; open callees: covers_leases (blob/src/spaces.rs)
 rust/crates/unit-store/src/ephemeral.rs	decode	shell	format_tag::body and the codec decide what the bytes hold; no register is the first fence
-rust/crates/unit-store/src/ephemeral.rs	directory	shell	names the directory of a database
+rust/crates/reclaim-ledger/src/held_answers/home.rs	directory	shell	names the directory of a database
 rust/crates/unit-store/src/ephemeral.rs	encode	shell	puts the image behind its tag
-rust/crates/unit-store/src/ephemeral.rs	ended_read	shell	says for each end of a run what the reader is told
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	ended_read	shell	says for each end of a run what the reader is told
 rust/crates/unit-store/src/ephemeral.rs	fence	shell	reads one register; WitnessFence::decode decides what it holds; open callees: decode (this file), read_register (this file)
 rust/crates/unit-store/src/ephemeral.rs	head_fresh	shell	one fresh head after lease, which decides whether the key is a lease; open callees: lease (this file), head_fresh (unit-store/src/unit_store.rs)
-rust/crates/unit-store/src/ephemeral.rs	hold	shell	checks the admission and the name of the answer, seals it and spends the tag of its slot
-rust/crates/unit-store/src/ephemeral.rs	hold_in	shell	hold_run decides; fills or compares the lease and maps the refusal
-rust/crates/unit-store/src/ephemeral.rs	key	shell	names the object of a fence, and that of an answer by a digest under the lineage key
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	hold	shell	checks the admission and the name of the answer, seals it and spends the tag of its slot
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	hold_in	shell	hold_run decides; fills or compares the lease and maps the refusal
+rust/crates/unit-store/src/ephemeral.rs	key	shell	names the object of a fence
+rust/crates/reclaim-ledger/src/held_answers/home.rs	key	shell	names an answer by a digest under the lineage key
 rust/crates/unit-store/src/ephemeral.rs	lease	shell	refuses a key that KeyFamily::custody puts in durable custody
 rust/crates/unit-store/src/ephemeral.rs	list_page	shell	lists_leases decides whether the directory is of leases
-rust/crates/unit-store/src/ephemeral.rs	open	shell	opens the body under its own name; one that does not open is no answer
-rust/crates/unit-store/src/ephemeral.rs	passed_cut	shell	words a refusal
+rust/crates/reclaim-ledger/src/held_answers/home.rs	open	shell	opens the body under its own name; one that does not open is no answer
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	passed_cut	shell	words a refusal
 rust/crates/unit-store/src/ephemeral.rs	read_exact	shell	one fresh read after lease, which decides whether the key is a lease; open callees: lease (this file), read_object (unit-store/src/unit_store.rs)
 rust/crates/unit-store/src/ephemeral.rs	read_register	shell	reads_register decides whether the key is a register
-rust/crates/unit-store/src/ephemeral.rs	require_recordable	shell	ephemeral_w35_step decides over each position; names the refusal
-rust/crates/unit-store/src/ephemeral.rs	reservation_act	shell	carries out one act that ReserveRun asked for
-rust/crates/unit-store/src/ephemeral.rs	reserve	shell	require_recordable refuses the handles and reserve_run decides; carries out its acts
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	require_recordable	shell	position_step decides over each position; names the refusal
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	reservation_act	shell	carries out one act that ReserveRun asked for
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	reserve	shell	require_recordable refuses the handles and reserve_run decides; carries out its acts
 rust/crates/unit-store/src/ephemeral.rs	same_provider	shell	compares two pointers
-rust/crates/unit-store/src/ephemeral.rs	seal	shell	seals the body under its own name
+rust/crates/reclaim-ledger/src/held_answers/home.rs	seal	shell	seals the body under its own name
 rust/crates/unit-store/src/ephemeral.rs	space_of	shell	names each space for ephemeral_step
 rust/crates/unit-store/src/ephemeral.rs	swap_witness_fence	shell	one create or one conditional replace of the register
-rust/crates/unit-store/src/ephemeral.rs	told_unlike	shell	tells other bytes, a missing lease and a corrupt one alike, and passes any other failure
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	told_unlike	shell	tells other bytes, a missing lease and a corrupt one alike, and passes any other failure
 rust/crates/unit-store/src/layout.rs	key	shell	Renders the version, optional epoch and optional partition directory selected by the layout steps.
 rust/crates/unit-store/src/layout.rs	new	shell	Constructs the default storage root from the single partition coordinates.
 rust/crates/unit-store/src/layout.rs	nonnegative	shell	Translates an absent storage position into the named negative-position anomaly.
@@ -43091,3 +43088,8 @@ rust/crates/xtql/src/literal.rs	utc_instant	shell	complete abbreviated UTC dates
 rust/crates/xtql/src/literal.rs	value	shell	dispatch scalar EDN forms and tagged values
 rust/crates/xtql/src/literal.rs	within_limit	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/literal.rs	zoned_instant	shell	select the requested zone representation after parsing
+rust/crates/unit-store/src/ephemeral.rs	announce_lease	shell	stores a marker or resumes one after lease, which decides whether the key is one; LeaseSpace::resume decides which marker gives way
+rust/crates/unit-store/src/ephemeral.rs	fill_lease	shell	one conditional replace after lease, which decides whether the key is one
+rust/crates/unit-store/src/ephemeral.rs	is_of	shell	compares two pointers
+rust/crates/unit-store/src/ephemeral.rs	mount	shell	hands out the identity of the provider
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	issued	shell	compares the database and the mount of an admission

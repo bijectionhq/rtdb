@@ -94,9 +94,9 @@ class Architecture(unittest.TestCase):
 
     def test_the_two_storage_side_bands_are_level_and_name_every_edge_between_them(self):
         self.assertEqual(ideal.BAND_RANK['Transport and security'], ideal.BAND_RANK['Storage and log'])
-        for src, dst in (('unit-store', 'trust'), ('identity', 'store'), ('identity-aws', 'blob')):
+        for src, dst in (('identity', 'store'), ('identity-aws', 'blob')):
             self.assertTrue(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
-        for src, dst in (('log', 'trust'), ('principal', 'keys'), ('auth', 'store'), ('trust', 'principal'), ('trust', 'auth')):
+        for src, dst in (('unit-store', 'trust'), ('log', 'trust'), ('principal', 'keys'), ('auth', 'store'), ('trust', 'principal'), ('trust', 'auth')):
             self.assertFalse(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
 
     def test_no_artifact_depends_on_another(self):

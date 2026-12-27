@@ -1,12 +1,12 @@
-use crate::unit_store::UnitStore;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
-use {rtdb_keys::database_keys::DatabaseKeys, crate::crypt::tokens::{TokenKey, WrappedTokenKeys}};
+use {rtdb_keys::database_keys::DatabaseKeys, crate::{TokenKey, WrappedTokenKeys}};
 use rtdb_blob::key::ObjectKey;
-use crate::passthrough::Passthrough;
+use rtdb_unit_store::passthrough::Passthrough;
 use {rtdb_value::{error::{Anomaly, Result}}, rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
 
 #[path = "token_keys_step.rs"]
@@ -83,7 +83,11 @@ impl WrappedTokenKeys for StoredTokenKeys {
             return Ok(Some(key));
         }
         let read = self.store.read_object(&self.path(number)?, ObjectRead::Fresh).await;
-        let Some(bytes) = crate::answer_step::found(read)? else { return Ok(None) };
+        let bytes = match read {
+            Ok(bytes) => bytes,
+            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
         let key = self.decode(number, &bytes)?;
         self.cached.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(number, key.clone());
         Ok(Some(key))
@@ -110,7 +114,7 @@ mod tests {
 
     #[tokio::test]
     async fn stored_token_keys_caches_present_generations_and_observes_new_installs() {
-        let store = crate::memory::writer();
+        let store = rtdb_unit_store::memory::writer();
         let domain = SpaceId([9; 32]);
         let kms = Arc::new(
             rtdb_keys::BucketKeyService::memory(rtdb_domain::storage_domain::StorageDomain::new("token-keys-cache").unwrap(), &rtdb_effects::system::effects())

@@ -64,7 +64,7 @@ use crate::feeds::{AdapterChanges, AdapterChangesRequest, adapter_read_step};
 /// `work` is read off the same view as the answers, in request order when asked for.
 #[derive(Debug)]
 pub struct AdapterRows {
-    custody: Option<rtdb_unit_store::ephemeral::WitnessBatch>,
+    custody: Option<rtdb_reclaim_ledger::held_answers::WitnessBatch>,
     pub cut: Cut,
     /// The serving head's keeper-witnessed lower bound on now, whatever `cut` is.
     pub witnessed_lo: Option<Timestamp>,
@@ -129,7 +129,7 @@ impl AdapterRows {
     /// Bind the admission to the outputs of this evaluation, including fused components.
     /// The public rows may subsequently be projected or rearranged for the wire.
     pub(crate) async fn bind_answers(
-        &mut self, tokens: &crate::read_tokens::ReadTokens, admission: rtdb_unit_store::ephemeral::WitnessAdmission, head: &CapturedHead,
+        &mut self, tokens: &crate::read_tokens::ReadTokens, admission: rtdb_reclaim_ledger::held_answers::WitnessAdmission, head: &CapturedHead,
     ) -> Result<()> {
         let mut handles = BTreeSet::new();
         for answer in self.recorded_answers.iter().chain(self.fuse_records.values().flatten()).flatten() {
@@ -8394,7 +8394,7 @@ mod covering_scan_tests {
         );
         let domain = SpaceId([0x44; 32]);
         let db_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&kms), db_uuid, domain);
-        let stored_keys = Arc::new(rtdb_unit_store::crypt::token_keys::StoredTokenKeys::new(
+        let stored_keys = Arc::new(rtdb_token_issuer::token_keys::StoredTokenKeys::new(
             Arc::clone(&store_backend),
             db_uuid.simple().to_string(),
             domain,
@@ -8402,7 +8402,7 @@ mod covering_scan_tests {
         ));
         stored_keys.install(&db_keys, 1).await.unwrap();
         let ring: Arc<dyn rtdb_keys::tokens::TokenKeyRing> = Arc::new(
-            rtdb_unit_store::crypt::tokens::StoredTokenKeyRing::new(kms, domain, stored_keys),
+            rtdb_token_issuer::StoredTokenKeyRing::new(kms, domain, stored_keys),
         );
         let tokens = crate::read_tokens::ReadTokens::new(
             db_uuid, ring, store_backend.ephemeral_custody(), Arc::clone(store_backend.keys().entropy()),

@@ -84,6 +84,7 @@
         "rtdb_store_fs": [],
         "rtdb_text": [],
         "rtdb_text_epochs": [],
+        "rtdb_token_issuer": [],
         "rtdb_trust": [
           "relay"
         ],
