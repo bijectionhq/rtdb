@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(flight-sql): share analytical serving settings with host (unverified)
+  Run `cargo test --locked -p rtdb-host --features flight-sql analytical` and `cargo test --locked -p rtdb-flight-sql analytical`, host Flight partition tests and host without servers. Refresh w11_cchb_steps after removal of the mirrored reader tag.
+
 - refactor(sql): share control modes from syntax through execution (unverified)
   Run `cargo test --locked -p rtdb-sql --test control`, session control and host session tests, and the SQL-enabled ffi-core ABI tests. Refresh the persisted-name inventory and w16_c09_steps mounts for shared schema vocabulary and removed identity conversions.
 

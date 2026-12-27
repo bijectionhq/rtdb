@@ -483,7 +483,7 @@ impl ServerDriver {
                         analytical_directory.as_ref().map(|directory| {
                             Arc::new(LiveAnalyticalRouter::new(
                                 Arc::clone(directory),
-                                config.analytical.analytical_endpoints.clone(),
+                                config.analytical.endpoints().to_vec(),
                             )) as Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>
                         })
                     };
@@ -678,7 +678,7 @@ mod tests {
     use rtdb_cell::analytical_pool::{AnalyticalReaderDirectory, AnalyticalReaderEndpoint};
     use rtdb_database::serving::ServingRole;
     use rtdb_domain::names::NodeId as DomainNodeId;
-    use rtdb_flight_sql::AnalyticalMode;
+    use rtdb_wire::analytical::AnalyticalSettings;
     use rtdb_store::register::Pool;
 
     fn test_keyring() -> rtdb_session::portable::SessionStateKeyring {
@@ -701,10 +701,10 @@ mod tests {
         assert!(handle.node().is_stateless_analytical());
         let transport = handle.flight_transport().expect("Flight SQL transport mounted");
         assert_eq!(
-            transport.analytical_mode,
-            AnalyticalMode::StatelessReader { analytical_memory_bytes: 33_554_432 },
+            transport.analytical,
+            AnalyticalSettings::StatelessReader { analytical_memory_bytes: 33_554_432 },
         );
-        assert!(transport.analytical_endpoints.is_empty());
+        assert!(transport.analytical.endpoints().is_empty());
         driver.close_without_run().await.unwrap();
     }
 
@@ -743,13 +743,13 @@ mod tests {
         assert_eq!(handle.node().serving_role(), ServingRole::ReadWrite);
         assert!(handle.analytical_directory().is_some());
         let transport = handle.flight_transport().expect("Flight SQL transport mounted");
-        assert_eq!(transport.analytical_mode, AnalyticalMode::ReadWrite);
-        assert_eq!(transport.parallel_slices, 4);
+        assert!(matches!(transport.analytical, AnalyticalSettings::ReadWrite { .. }));
+        assert_eq!(transport.analytical.parallel_slices(), 4);
         assert_eq!(transport.effective_parallel_slices(), 4);
-        assert!(transport.analytical_endpoints.contains(&"grpc+tls://reader-1.internal:50051".to_owned()));
-        assert!(transport.analytical_endpoints.contains(&"grpc+tls://reader-3.internal:50051".to_owned()));
-        assert!(transport.analytical_endpoints.contains(&"grpc+tls://static-reader.internal:50051".to_owned()));
-        assert!(!transport.analytical_endpoints.contains(&"grpc+tls://reader-2.internal:50051".to_owned()));
+        assert!(transport.analytical.endpoints().contains(&"grpc+tls://reader-1.internal:50051".to_owned()));
+        assert!(transport.analytical.endpoints().contains(&"grpc+tls://reader-3.internal:50051".to_owned()));
+        assert!(transport.analytical.endpoints().contains(&"grpc+tls://static-reader.internal:50051".to_owned()));
+        assert!(!transport.analytical.endpoints().contains(&"grpc+tls://reader-2.internal:50051".to_owned()));
 
         // Dynamic live router reflects directory updates after startup without restarting the server.
         let router = handle.analytical_router().expect("live analytical endpoint router");

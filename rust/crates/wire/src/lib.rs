@@ -13,6 +13,7 @@ pub const DESCRIPTOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/core-des
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 
+pub mod analytical;
 pub mod basis;
 pub mod error {
     pub mod v1 {

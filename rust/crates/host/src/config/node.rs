@@ -1,6 +1,6 @@
 #[path = "node_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod node_step;
+pub(super) mod node_step;
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -9,7 +9,8 @@ use rtdb_auth::AuthConfig;
 use rtdb_session::node_runtime::NodeOptions;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{AnalyticalReaderMode, FlightSettings, NodeConfiguration, invalid, setting_step::{self, ShareFault}, validate_analytical_endpoint_uri};
+use rtdb_wire::analytical::AnalyticalSettings;
+use super::{FlightSettings, NodeConfiguration, invalid, setting_step::{self, ShareFault}, validate_analytical_endpoint_uri};
 
 impl NodeConfiguration {
     pub(crate) fn validate_client_auth(&self) -> Result<()> {
@@ -66,7 +67,6 @@ impl NodeConfiguration {
 
     /// Validates analytical reader mode, memory budget, parallel slices, endpoint URIs, and Flight SQL compatibility.
     pub(crate) fn validate_analytical(&self) -> Result<()> {
-        self.analytical.validate()?;
         let flight = self.grpc.as_ref().and_then(|grpc| grpc.flight_sql.as_ref()).is_some();
         if !node_step::flight_available(self.analytical.is_stateless_reader(), flight) {
             return Err(invalid("analytical.mode 'stateless_reader' requires Flight SQL to be enabled"));
@@ -80,18 +80,17 @@ impl NodeConfiguration {
 
     /// Sealed serving role (`ReadWrite` or `StatelessAnalytical`) selected by host configuration.
     pub(crate) fn serving_role(&self) -> rtdb_database::serving::ServingRole {
-        match self.analytical.mode {
-            AnalyticalReaderMode::ReadWrite => rtdb_database::serving::ServingRole::ReadWrite,
-            AnalyticalReaderMode::StatelessReader => rtdb_database::serving::ServingRole::StatelessAnalytical,
+        match self.analytical {
+            AnalyticalSettings::ReadWrite { .. } => rtdb_database::serving::ServingRole::ReadWrite,
+            AnalyticalSettings::StatelessReader { .. } => rtdb_database::serving::ServingRole::StatelessAnalytical,
         }
     }
 
     /// Effective isolated analytical memory budget for a `StatelessReader` node (`None` in `ReadWrite` mode).
     pub(crate) fn analytical_memory_bytes(&self, execution_memory_bytes: usize) -> Result<Option<usize>> {
-        match self.analytical.mode {
-            AnalyticalReaderMode::ReadWrite => Ok(None),
-            AnalyticalReaderMode::StatelessReader => {
-                let explicit = self.analytical.analytical_memory_bytes;
+        match self.analytical {
+            AnalyticalSettings::ReadWrite { .. } => Ok(None),
+            AnalyticalSettings::StatelessReader { analytical_memory_bytes: explicit } => {
                 if !node_step::valid_budget(explicit, execution_memory_bytes) {
                     return Err(invalid(if explicit.is_some() {
                         "analytical.analyticalMemoryBytes must be positive"
@@ -115,14 +114,14 @@ impl NodeConfiguration {
             }
             if !endpoints.contains(uri) { endpoints.push(uri.clone()); }
         }
-        for uri in &self.analytical.analytical_endpoints {
+        for uri in self.analytical.endpoints() {
             validate_analytical_endpoint_uri(uri)?;
             if !endpoints.contains(uri) { endpoints.push(uri.clone()); }
         }
         Ok(endpoints)
     }
 
-    /// Builds the validated `FlightTransport` carrying `AnalyticalMode`, live + static analytical endpoints, and slice count.
+    /// Builds the validated `FlightTransport` carrying `AnalyticalSettings`, live + static analytical endpoints, and slice count.
     #[cfg(feature = "flight-sql")]
     pub(crate) fn flight_transport(
         &self,
@@ -132,26 +131,20 @@ impl NodeConfiguration {
         dynamic_endpoints: &[String],
     ) -> Result<rtdb_flight_sql::FlightTransport> {
         self.validate_analytical()?;
-        let analytical_mode = match self.analytical_memory_bytes(execution_memory_bytes)? {
-            Some(analytical_memory_bytes) => rtdb_flight_sql::AnalyticalMode::StatelessReader {
-                analytical_memory_bytes,
+        let analytical = match self.analytical_memory_bytes(execution_memory_bytes)? {
+            Some(analytical_memory_bytes) => AnalyticalSettings::StatelessReader { analytical_memory_bytes },
+            None => AnalyticalSettings::ReadWrite {
+                parallel_slices: self.analytical.parallel_slices(),
+                endpoints: self.reader_endpoints(dynamic_endpoints)?,
             },
-            None => rtdb_flight_sql::AnalyticalMode::ReadWrite,
         };
-        let analytical_endpoints = match analytical_mode {
-            rtdb_flight_sql::AnalyticalMode::StatelessReader { .. } => Vec::new(),
-            rtdb_flight_sql::AnalyticalMode::ReadWrite => self.reader_endpoints(dynamic_endpoints)?,
-        };
-        let parallel_slices = node_step::slice_count(self.analytical.parallel_slices);
         Ok(rtdb_flight_sql::FlightTransport {
             transaction_idle_timeout: flight_settings.transaction_idle_timeout,
             prepared_statement_idle_timeout: flight_settings.prepared_statement_idle_timeout,
             session_idle_timeout: flight_settings.session_idle_timeout,
             session_unclaimed_timeout: flight_settings.session_unclaimed_timeout,
             page_token_ttl,
-            analytical_mode,
-            analytical_endpoints,
-            parallel_slices,
+            analytical,
             ..Default::default()
         })
     }

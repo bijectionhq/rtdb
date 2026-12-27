@@ -12,6 +12,7 @@ mod domain;
 
 use std::{collections::BTreeSet, path::PathBuf, time::Duration};
 use rtdb_auth::AuthConfig;
+use rtdb_wire::analytical::AnalyticalSettings;
 use rtdb_outbound::binding::ExportEndpoint;
 use rtdb_telemetry::settings::{ModuleSettings, OtlpSettings, TracingSettings};
 use setting_step::SizeFault;
@@ -47,52 +48,6 @@ pub struct FlightSettings {
 }
 impl Default for FlightSettings {
     fn default() -> Self { Self { transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60) } }
-}
-
-/// Sealed execution role for Flight SQL analytical serving on a node.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum AnalyticalReaderMode {
-    /// Standard read-write coordinator node; plans parallel `PartitionSlice` tickets across live analytical readers.
-    #[default]
-    ReadWrite,
-    /// Disaggregated stateless analytical reader; holds no writer tenure or write seat and refuses all writes.
-    StatelessReader,
-}
-
-/// `analytical`: disaggregated Flight SQL analytical reader mode, isolated memory budget, and parallel slice routing.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct AnalyticalSettings {
-    pub mode: AnalyticalReaderMode,
-    pub analytical_memory_bytes: Option<u64>,
-    pub parallel_slices: Option<u32>,
-    pub analytical_endpoints: Vec<String>,
-}
-
-impl AnalyticalSettings {
-    pub(crate) fn is_stateless_reader(&self) -> bool {
-        let tag = match self.mode {
-            AnalyticalReaderMode::ReadWrite => config_step::AnalyticalModeTag::ReadWrite,
-            AnalyticalReaderMode::StatelessReader => config_step::AnalyticalModeTag::StatelessReader,
-        };
-        config_step::analytical_mode_is_reader(tag)
-    }
-
-    pub(crate) fn validate(&self) -> Result<()> {
-        if let Some(fault) = setting_step::analytical_fault(setting_step::Analytical {
-            reader: self.is_stateless_reader(), memory_bytes: self.analytical_memory_bytes, slices: self.parallel_slices,
-            endpoints: !self.analytical_endpoints.is_empty(),
-        }) {
-            return Err(invalid(fault.reason()));
-        }
-        if let Some(bytes) = self.analytical_memory_bytes {
-            usize::try_from(bytes)
-                .map_err(|_| invalid("analytical.analyticalMemoryBytes exceeds addressable memory"))?;
-        }
-        for uri in &self.analytical_endpoints {
-            validate_analytical_endpoint_uri(uri)?;
-        }
-        Ok(())
-    }
 }
 
 pub(crate) fn validate_analytical_endpoint_uri(uri: &str) -> Result<()> {
@@ -182,7 +137,7 @@ pub struct NodeConfiguration {
     /// Overrides the per-query spill limit: `query.spillLimitBytes`.
     pub query_spill_limit_bytes: Option<u64>,
     pub domain_storage: DomainSettings,
-    pub(crate) analytical: AnalyticalSettings,
+    pub(crate) analytical: AnalyticalSettings<Option<u64>>,
 }
 impl std::fmt::Debug for NodeConfiguration {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -266,7 +221,7 @@ fn decode_shared_fields(fields: &mut YamlFields) -> Result<SharedConfigFields> {
     Ok(SharedConfigFields { memory_cache, disk_cache, peer_cache, node_id, query_spill_limit_bytes, domain_storage })
 }
 
-fn decode_serving_services(fields: &mut YamlFields) -> Result<(Option<PgwireSettings>, Option<GrpcSettings>, AnalyticalSettings, Option<String>, Option<Duration>)> {
+fn decode_serving_services(fields: &mut YamlFields) -> Result<(Option<PgwireSettings>, Option<GrpcSettings>, AnalyticalSettings<Option<u64>>, Option<String>, Option<Duration>)> {
     let pgwire = Some(match fields.take("pgwire").map(pgwire).transpose()? {
         Some(v) => v,
         None => PgwireSettings::default(),
@@ -390,16 +345,6 @@ fn flight(value: Yaml) -> Result<FlightSettings> {
     fields.finish()?;
     Ok(config)
 }
-fn parse_analytical_mode(raw: Option<&str>) -> Result<AnalyticalReaderMode> {
-    match raw {
-        None | Some("read_write") => Ok(AnalyticalReaderMode::ReadWrite),
-        Some("stateless_reader") => Ok(AnalyticalReaderMode::StatelessReader),
-        Some(other) => Err(invalid(format!(
-            "analytical.mode must be 'read_write' or 'stateless_reader', got '{other}'"
-        ))),
-    }
-}
-
 fn parse_analytical_u64(fields: &mut YamlFields) -> Result<Option<u64>> {
     match fields.nullable_string("analyticalMemoryBytes")? {
         Some(text) => Ok(Some(text.parse::<u64>().map_err(|_| invalid("analytical.analyticalMemoryBytes must be a positive integer"))?)),
@@ -421,19 +366,39 @@ fn parse_analytical_endpoints(fields: &mut YamlFields) -> Result<Vec<String>> {
     }
 }
 
-fn analytical(value: Option<Yaml>) -> Result<AnalyticalSettings> {
+fn analytical(value: Option<Yaml>) -> Result<AnalyticalSettings<Option<u64>>> {
     let Some(value) = value else {
         return Ok(AnalyticalSettings::default());
     };
     let mut fields = YamlFields::new(value, "analytical")?;
-    let mode = parse_analytical_mode(fields.string("mode")?.as_deref())?;
+    let reader = match fields.string("mode")?.as_deref() {
+        None | Some("read_write") => false,
+        Some("stateless_reader") => true,
+        Some(other) => return Err(invalid(format!(
+            "analytical.mode must be 'read_write' or 'stateless_reader', got '{other}'"
+        ))),
+    };
     let analytical_memory_bytes = parse_analytical_u64(&mut fields)?;
     let parallel_slices = parse_analytical_u32(&mut fields)?;
     let analytical_endpoints = parse_analytical_endpoints(&mut fields)?;
     fields.finish()?;
-    let settings = AnalyticalSettings { mode, analytical_memory_bytes, parallel_slices, analytical_endpoints };
-    settings.validate()?;
-    Ok(settings)
+    if let Some(fault) = setting_step::analytical_fault(setting_step::Analytical {
+        reader, memory_bytes: analytical_memory_bytes, slices: parallel_slices, endpoints: !analytical_endpoints.is_empty(),
+    }) {
+        return Err(invalid(fault.reason()));
+    }
+    if reader {
+        if let Some(bytes) = analytical_memory_bytes {
+            usize::try_from(bytes).map_err(|_| invalid("analytical.analyticalMemoryBytes exceeds addressable memory"))?;
+        }
+        Ok(AnalyticalSettings::StatelessReader { analytical_memory_bytes })
+    } else {
+        for uri in &analytical_endpoints { validate_analytical_endpoint_uri(uri)?; }
+        Ok(AnalyticalSettings::ReadWrite {
+            parallel_slices: node::node_step::slice_count(parallel_slices),
+            endpoints: analytical_endpoints,
+        })
+    }
 }
 
 fn memory_cache(value: Yaml) -> Result<MemoryCacheSettings> {
@@ -679,6 +644,9 @@ mod tests {
         assert!(reader.is_stateless_analytical_reader());
         assert_eq!(reader.serving_role(), rtdb_database::serving::ServingRole::StatelessAnalytical);
         assert_eq!(reader.analytical_memory_bytes(16 << 20).unwrap(), Some(67_108_864));
+        let inherited = decode("analytical: {mode: stateless_reader}").unwrap();
+        assert_eq!(inherited.analytical_memory_bytes(16 << 20).unwrap(), Some(16 << 20));
+        assert!(inherited.analytical_memory_bytes(0).is_err());
 
         let coordinator = decode(
             "analytical: {mode: read_write, parallelSlices: 4, analyticalEndpoints: ['grpc+tls://r1:50051', 'grpc+tls://r2:50051']}",
@@ -690,10 +658,10 @@ mod tests {
             let transport = coordinator
                 .flight_transport(flight_settings, Duration::from_secs(900), 16 << 20, &["grpc+tls://live-r0:50051".into()])
                 .unwrap();
-            assert_eq!(transport.analytical_mode, rtdb_flight_sql::AnalyticalMode::ReadWrite);
-            assert_eq!(transport.parallel_slices, 4);
+            assert!(matches!(transport.analytical, AnalyticalSettings::ReadWrite { .. }));
+            assert_eq!(transport.analytical.parallel_slices(), 4);
             assert_eq!(
-                transport.analytical_endpoints,
+                transport.analytical.endpoints(),
                 vec![
                     "grpc+tls://live-r0:50051".to_owned(),
                     "grpc+tls://r1:50051".to_owned(),

@@ -1,5 +1,6 @@
 use std::{net::IpAddr, sync::Arc, time::Duration};
 use crate::flight_step;
+use rtdb_wire::analytical::AnalyticalSettings;
 use rtdb_session::node_runtime::Database;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -77,20 +78,6 @@ pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
     fn verify(&self, proof: &str, attachment: &Database) -> Result<IpAddr>;
 }
 
-/// Sealed execution mode of a Flight SQL service.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AnalyticalMode {
-    /// Standard read-write Flight SQL service.
-    #[default]
-    ReadWrite,
-    /// Disaggregated stateless read-only analytical reader node: holds no writer tenure,
-    /// enforces an isolated analytical [`rtdb_budget::memory::MemoryBudget`], and refuses
-    /// all write, DML, and ingest statements.
-    StatelessReader {
-        analytical_memory_bytes: usize,
-    },
-}
-
 /// Pure transport and session-lease tunables for the Flight SQL service a gRPC listener mounts (Pass N §3.3).
 /// Collaborator ports are supplied separately via [`FlightPorts`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,13 +93,7 @@ pub struct FlightTransport {
     /// The sessions, open transactions and prepared statements the service leases at once, all callers together. One
     /// caller has at most three quarters of them, or all of them if only one account can call.
     pub maximum_leases: usize,
-    /// Execution mode of this Flight SQL service (`ReadWrite` or `StatelessReader`).
-    pub analytical_mode: AnalyticalMode,
-    /// Advertised stateless analytical reader endpoints returned in parallel `GetFlightInfo` responses.
-    /// Empty means single-node local redemption.
-    pub analytical_endpoints: Vec<String>,
-    /// Number of disjoint `PartitionSlice` tickets emitted by `GetFlightInfo` for eligible read-only queries.
-    pub parallel_slices: u32,
+    pub analytical: AnalyticalSettings,
 }
 
 impl Default for FlightTransport {
@@ -127,28 +108,26 @@ impl Default for FlightTransport {
             maximum_message_bytes: rtdb_wire::limits::MAX_MESSAGE_BYTES,
             maximum_concurrent_calls: 256,
             maximum_leases: 8192,
-            analytical_mode: AnalyticalMode::ReadWrite,
-            analytical_endpoints: Vec::new(),
-            parallel_slices: 1,
+            analytical: AnalyticalSettings::default(),
         }
     }
 }
 
 impl FlightTransport {
     pub fn is_stateless_analytical(&self) -> bool {
-        matches!(self.analytical_mode, AnalyticalMode::StatelessReader { .. })
+        self.analytical.is_stateless_reader()
     }
 
     pub fn analytical_memory_bytes(&self) -> Option<usize> {
-        match self.analytical_mode {
-            AnalyticalMode::ReadWrite => None,
-            AnalyticalMode::StatelessReader { analytical_memory_bytes } => Some(analytical_memory_bytes),
+        match self.analytical {
+            AnalyticalSettings::ReadWrite { .. } => None,
+            AnalyticalSettings::StatelessReader { analytical_memory_bytes } => Some(analytical_memory_bytes),
         }
     }
 
     /// Effective number of disjoint partition slices `GetFlightInfo` emits for eligible read-only queries.
     pub fn effective_parallel_slices(&self) -> u32 {
-        flight_step::effective_parallel_slices(self.parallel_slices, self.analytical_endpoints.len())
+        flight_step::effective_parallel_slices(self.analytical.parallel_slices(), self.analytical.endpoints().len())
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -167,9 +146,9 @@ impl FlightTransport {
             self.maximum_message_bytes,
             self.maximum_concurrent_calls,
             self.maximum_leases,
-            self.parallel_slices,
-            matches!(self.analytical_mode, AnalyticalMode::StatelessReader { analytical_memory_bytes: 0 }),
-            self.analytical_endpoints.iter().any(|uri| uri.trim().is_empty()),
+            self.analytical.parallel_slices(),
+            matches!(self.analytical, AnalyticalSettings::StatelessReader { analytical_memory_bytes: 0 }),
+            self.analytical.endpoints().iter().any(|uri| uri.trim().is_empty()),
         ) {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "Flight timeouts, memory budgets, slice counts and endpoint URIs must be positive and non-empty"));
         }
@@ -184,7 +163,7 @@ pub struct FlightPorts {
     /// Admits a capability chain opening a session; absent (no trust roots), a chain is refused.
     pub chains: Option<rtdb_auth::chain::ChainAdmission>,
     /// Dynamic live analytical endpoint router queried on every `GetFlightInfo`.
-    /// Absent, static endpoints from `FlightTransport::analytical_endpoints` are used.
+    /// Absent, static endpoints from `FlightTransport::analytical` are used.
     pub analytical_router: Option<Arc<dyn AnalyticalEndpointRouter>>,
 }
 
@@ -210,33 +189,37 @@ mod tests {
         assert!(default.validate().is_ok());
 
         let reader = FlightTransport {
-            analytical_mode: AnalyticalMode::StatelessReader { analytical_memory_bytes: 64 << 20 },
-            analytical_endpoints: vec![
-                "grpc+tls://r1:50051".into(),
-                "grpc+tls://r2:50051".into(),
-            ],
-            parallel_slices: 1,
+            analytical: AnalyticalSettings::StatelessReader { analytical_memory_bytes: 64 << 20 },
             ..Default::default()
         };
         assert!(reader.is_stateless_analytical());
         assert_eq!(reader.analytical_memory_bytes(), Some(64 << 20));
-        assert_eq!(reader.effective_parallel_slices(), 2);
+        assert_eq!(reader.effective_parallel_slices(), 1);
+        let coordinator = FlightTransport {
+            analytical: AnalyticalSettings::ReadWrite {
+                parallel_slices: 1,
+                endpoints: vec!["grpc+tls://r1:50051".into(), "grpc+tls://r2:50051".into()],
+            },
+            ..Default::default()
+        };
+        assert_eq!(coordinator.effective_parallel_slices(), 2);
+        assert!(coordinator.validate().is_ok());
         assert!(reader.validate().is_ok());
 
         let zero_mem = FlightTransport {
-            analytical_mode: AnalyticalMode::StatelessReader { analytical_memory_bytes: 0 },
+            analytical: AnalyticalSettings::StatelessReader { analytical_memory_bytes: 0 },
             ..Default::default()
         };
         assert_eq!(zero_mem.validate().unwrap_err().code, crate::errors::CONFIGURATION);
 
         let zero_slices = FlightTransport {
-            parallel_slices: 0,
+            analytical: AnalyticalSettings::ReadWrite { parallel_slices: 0, endpoints: Vec::new() },
             ..Default::default()
         };
         assert_eq!(zero_slices.validate().unwrap_err().code, crate::errors::CONFIGURATION);
 
         let blank_uri = FlightTransport {
-            analytical_endpoints: vec!["   ".into()],
+            analytical: AnalyticalSettings::ReadWrite { parallel_slices: 1, endpoints: vec!["   ".into()] },
             ..Default::default()
         };
         assert_eq!(blank_uri.validate().unwrap_err().code, crate::errors::CONFIGURATION);

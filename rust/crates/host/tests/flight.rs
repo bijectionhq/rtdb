@@ -16,6 +16,13 @@ use tonic::{Request, Status, metadata::MetadataMap};
 
 mod fixtures;
 
+fn parallel_transport() -> FlightTransport {
+    FlightTransport {
+        analytical: rtdb_wire::analytical::AnalyticalSettings::ReadWrite { parallel_slices: 4, endpoints: Vec::new() },
+        ..Default::default()
+    }
+}
+
 #[path = "flight/adapter.rs"]
 mod adapter;
 
@@ -250,7 +257,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
         model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Instant, Mutation, PutRow, Submit, Term},
     };
 
-    let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
+    let running = Running::start(None, parallel_transport()).await;
     let mut client = Client::connect(&running.server, None).await;
     let seat = running.seat(DEFAULT_DATABASE);
     let handle = seat.handle().as_ref();
@@ -485,7 +492,7 @@ async fn flight_redeems_ordered_distinct_from_index_batches_at_the_ticket_basis(
 
 #[tokio::test]
 async fn the_endpoints_of_a_query_give_each_row_once_and_in_order() {
-    let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
+    let running = Running::start(None, parallel_transport()).await;
     let mut client = Client::connect(&running.server, None).await;
     let rows: Vec<String> = (1..=40).map(|id| format!("{{_id: {id}, kind: {}}}", id % 7)).collect();
     client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
@@ -533,7 +540,7 @@ async fn endpoint_refusal(client: &mut Client, info: &FlightInfo, endpoint: usiz
 #[tokio::test]
 async fn the_endpoints_of_a_query_keep_its_cut_over_writes_flushes_and_compactions_between_them() {
     for named in [false, true] {
-        let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
+        let running = Running::start(None, parallel_transport()).await;
         let mut client = Client::connect(&running.server, None).await;
         let rows: Vec<String> = (1..=40).map(|id| format!("{{_id: {id}, n: {}}}", id * 10)).collect();
         client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
@@ -570,7 +577,7 @@ async fn the_endpoints_of_a_query_keep_its_cut_over_writes_flushes_and_compactio
 
 #[tokio::test]
 async fn an_erase_between_two_endpoints_refuses_the_later_ones() {
-    let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
+    let running = Running::start(None, parallel_transport()).await;
     let mut client = Client::connect(&running.server, None).await;
     let rows: Vec<String> = (1..=40).map(|id| format!("{{_id: {id}}}")).collect();
     client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
@@ -595,7 +602,7 @@ async fn a_write_that_changes_a_column_of_the_answer_refuses_the_later_endpoints
         ("SELECT * FROM docs", "INSERT INTO docs RECORDS {_id: 41, n: 41, added: 1}"),
         ("SELECT n FROM docs", "INSERT INTO docs RECORDS {_id: 41, n: 'text'}"),
     ] {
-        let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
+        let running = Running::start(None, parallel_transport()).await;
         let mut client = Client::connect(&running.server, None).await;
         let rows: Vec<String> = (1..=40).map(|id| format!("{{_id: {id}, n: {id}}}")).collect();
         client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;

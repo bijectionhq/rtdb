@@ -18,15 +18,6 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const MAX_CA_CERT_BYTES: usize = 64 * 1024;
 
-/// Pure tag mirroring `AnalyticalReaderMode`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum AnalyticalModeTag {
-    ReadWrite,
-    StatelessReader,
-}
-
 /// Pure tag mirroring how `flightSql` was supplied in node configuration.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -64,17 +55,6 @@ pub(crate) fn default_compaction_threads_for(parallelism: usize) -> usize {
         half
     } else {
         1
-    }
-}
-
-/// Whether an analytical mode tag represents a disaggregated stateless reader.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (mode is StatelessReader),
-))]
-pub(crate) fn analytical_mode_is_reader(mode: AnalyticalModeTag) -> bool {
-    match mode {
-        AnalyticalModeTag::StatelessReader => true,
-        AnalyticalModeTag::ReadWrite => false,
     }
 }
 

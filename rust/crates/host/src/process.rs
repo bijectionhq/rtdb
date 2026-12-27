@@ -2007,7 +2007,7 @@ mod tests {
     use crate::memory::MemoryMedia;
     use crate::spec::{NodeSections, ProcessSpec, Role};
     use rtdb_database::serving::ServingRole;
-    use rtdb_flight_sql::AnalyticalMode;
+    use rtdb_wire::analytical::AnalyticalSettings;
 
     fn node_spec_from_yaml(media: &MemoryMedia, cache: &std::path::Path, yaml: &str) -> ProcessSpec {
         let configuration = NodeConfiguration::from_engine(crate::config::yaml::parse_yaml(yaml).unwrap(), std::time::UNIX_EPOCH).unwrap();
@@ -2099,8 +2099,8 @@ mod tests {
         assert!(reader_server.node().stateless_analytical().is_some());
         let reader_transport = reader_server.flight_transport().expect("stateless reader Flight SQL transport");
         assert_eq!(
-            reader_transport.analytical_mode,
-            AnalyticalMode::StatelessReader { analytical_memory_bytes: 33_554_432 },
+            reader_transport.analytical,
+            AnalyticalSettings::StatelessReader { analytical_memory_bytes: 33_554_432 },
         );
         let attach_err = reader_handle
             .attach("analytics_db")

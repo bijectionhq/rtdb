@@ -28,7 +28,7 @@ mod ticket;
 pub mod errors;
 
 pub use config::{
-    AnalyticalEndpointRouter, AnalyticalMode, CUT_HEADER, FORWARDED_PEER_HEADER,
+    AnalyticalEndpointRouter, CUT_HEADER, FORWARDED_PEER_HEADER,
     FlightPeerVerifier, FlightPorts, FlightTransport, READ_FILTER_HEADER, StaticAnalyticalRouter,
     VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER,
 };

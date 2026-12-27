@@ -216,7 +216,7 @@ impl Service {
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let FlightPorts { forwarded_peer, chains, analytical_router } = ports;
         let analytical_router = analytical_router.unwrap_or_else(|| {
-            Arc::new(StaticAnalyticalRouter::new(transport.analytical_endpoints.clone()))
+            Arc::new(StaticAnalyticalRouter::new(transport.analytical.endpoints().to_vec()))
         });
         let analytical_memory = transport.analytical_memory_bytes().map(MemoryBudget::new);
         let limits = rtdb_grpc::admission::CallLimits::new(transport.maximum_concurrent_calls, &auth, chains.is_some());
@@ -259,7 +259,7 @@ impl Service {
     }
     pub(crate) fn parallel_slice_count(&self) -> u32 {
         crate::flight_step::effective_parallel_slices(
-            self.0.transport.parallel_slices,
+            self.0.transport.analytical.parallel_slices(),
             self.0.analytical_router.eligible_count(),
         )
     }
