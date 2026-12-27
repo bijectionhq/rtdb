@@ -1,0 +1,198 @@
+[
+  {
+    "name": "nonempty_window_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn nonempty_window_spec(slots: usize) -> usize {\n    if slots > 0 { slots } else { 1 }",
+    "replace": "pub open spec fn nonempty_window_spec(slots: usize) -> usize {\n    slots",
+    "theorem": "link_nonempty_window_spec"
+  },
+  {
+    "name": "mutation_cost_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn mutation_cost_spec(records: usize) -> nat {\n    if records > 0 { records as nat } else { 1 }",
+    "replace": "pub open spec fn mutation_cost_spec(records: usize) -> nat {\n    records as nat",
+    "theorem": "link_mutation_cost_spec"
+  },
+  {
+    "name": "append_idle_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn append_idle_spec(in_flight: bool, unclaimed: bool) -> bool {\n    !(in_flight || unclaimed)",
+    "replace": "pub open spec fn append_idle_spec(in_flight: bool, unclaimed: bool) -> bool {\n    !in_flight",
+    "theorem": "link_append_idle_spec"
+  },
+  {
+    "name": "deadline_must_wait_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn deadline_must_wait_spec(deadlines: bool, in_flight: bool) -> bool {\n    in_flight && deadlines",
+    "replace": "pub open spec fn deadline_must_wait_spec(deadlines: bool, in_flight: bool) -> bool {\n    deadlines || in_flight",
+    "theorem": "link_deadline_must_wait_spec"
+  },
+  {
+    "name": "burst_drained_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn burst_drained_spec(preparing: bool, unclaimed: bool, staged: bool, refresh: bool) -> bool {\n    !preparing && !unclaimed && !staged && !refresh",
+    "replace": "pub open spec fn burst_drained_spec(preparing: bool, unclaimed: bool, staged: bool, refresh: bool) -> bool {\n    !(preparing || unclaimed || staged)",
+    "theorem": "link_burst_drained_spec"
+  },
+  {
+    "name": "intake_open_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn intake_open_spec(allows: bool, pending: bool, barrier: bool, held: bool) -> bool {\n    allows && !(pending || barrier || held)",
+    "replace": "pub open spec fn intake_open_spec(allows: bool, pending: bool, barrier: bool, held: bool) -> bool {\n    allows && !pending && !barrier",
+    "theorem": "link_intake_open_spec"
+  },
+  {
+    "name": "can_fill_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn can_fill_spec(queued: usize, limit: usize, full: bool, barrier: bool, priority: bool) -> bool {\n    queued < limit && !(full || barrier || priority)",
+    "replace": "pub open spec fn can_fill_spec(queued: usize, limit: usize, full: bool, barrier: bool, priority: bool) -> bool {\n    queued <= limit && !full && !barrier && !priority",
+    "theorem": "link_can_fill_spec"
+  },
+  {
+    "name": "requires_individual_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn requires_individual_spec(publication: bool, fence: bool) -> bool {\n    !(!publication && !fence)",
+    "replace": "pub open spec fn requires_individual_spec(publication: bool, fence: bool) -> bool {\n    publication && fence",
+    "theorem": "link_requires_individual_spec"
+  },
+  {
+    "name": "bypasses_refresh_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn bypasses_refresh_spec(pinned: bool, individual: bool, batchable: bool) -> bool {\n    batchable && !(pinned || individual)",
+    "replace": "pub open spec fn bypasses_refresh_spec(pinned: bool, individual: bool, batchable: bool) -> bool {\n    !individual && batchable",
+    "theorem": "link_bypasses_refresh_spec"
+  },
+  {
+    "name": "refresh_priority_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn refresh_priority_spec(held: bool, active_batches: bool) -> bool {\n    active_batches || held",
+    "replace": "pub open spec fn refresh_priority_spec(held: bool, active_batches: bool) -> bool {\n    active_batches",
+    "theorem": "link_refresh_priority_spec"
+  },
+  {
+    "name": "start_refresh_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "find": "pub open spec fn start_refresh_spec(active: bool, pending: bool) -> bool {\n    pending && !active",
+    "replace": "pub open spec fn start_refresh_spec(active: bool, pending: bool) -> bool {\n    pending",
+    "theorem": "link_start_refresh_spec"
+  },
+  {
+    "name": "oversized_copies_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn oversized_copies_spec(record_too_large: bool, reads_too_long: bool) -> bool {\n    !(!record_too_large && !reads_too_long)",
+    "replace": "pub open spec fn oversized_copies_spec(record_too_large: bool, reads_too_long: bool) -> bool {\n    record_too_large",
+    "theorem": "link_oversized_copies_spec"
+  },
+  {
+    "name": "wait_for_copies_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn wait_for_copies_spec(too_large: bool, reserve_lent: bool) -> bool {\n    reserve_lent && !too_large",
+    "replace": "pub open spec fn wait_for_copies_spec(too_large: bool, reserve_lent: bool) -> bool {\n    reserve_lent",
+    "theorem": "link_wait_for_copies_spec"
+  },
+  {
+    "name": "installed_tail_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn installed_tail_spec(installed: usize) -> Option<usize> {\n    if installed > 0 { Some((installed - 1) as usize) } else { None }",
+    "replace": "pub open spec fn installed_tail_spec(installed: usize) -> Option<usize> {\n    if installed <= 0 { None } else { Some(installed) }",
+    "theorem": "link_installed_tail_spec"
+  },
+  {
+    "name": "stop_at_pinned_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn stop_at_pinned_spec(missed: bool, pinned: bool) -> bool {\n    pinned && missed",
+    "replace": "pub open spec fn stop_at_pinned_spec(missed: bool, pinned: bool) -> bool {\n    pinned",
+    "theorem": "link_stop_at_pinned_spec"
+  },
+  {
+    "name": "wave_capacity_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn wave_capacity_spec(requests: usize, room: usize) -> usize {\n    if requests <= room { requests } else { room }",
+    "replace": "pub open spec fn wave_capacity_spec(requests: usize, room: usize) -> usize {\n    requests",
+    "theorem": "link_wave_capacity_spec"
+  },
+  {
+    "name": "needs_staged_versions_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn needs_staged_versions_spec(index: usize, checks_versions: bool) -> bool {\n    checks_versions && index > 0",
+    "replace": "pub open spec fn needs_staged_versions_spec(index: usize, checks_versions: bool) -> bool {\n    checks_versions",
+    "theorem": "link_needs_staged_versions_spec"
+  },
+  {
+    "name": "repair_charge_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn repair_charge_spec(charged: u64, bytes: u64) -> u64 {\n    if charged >= bytes { charged } else { bytes }",
+    "replace": "pub open spec fn repair_charge_spec(charged: u64, bytes: u64) -> u64 {\n    charged",
+    "theorem": "link_repair_charge_spec"
+  },
+  {
+    "name": "needs_read_task_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn needs_read_task_spec(missing: bool, replay: bool) -> bool {\n    replay || missing",
+    "replace": "pub open spec fn needs_read_task_spec(missing: bool, replay: bool) -> bool {\n    missing && replay",
+    "theorem": "link_needs_read_task_spec"
+  },
+  {
+    "name": "rebase_locally_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn rebase_locally_spec(same_cut: bool, needs_task: bool) -> bool {\n    !(same_cut || needs_task)",
+    "replace": "pub open spec fn rebase_locally_spec(same_cut: bool, needs_task: bool) -> bool {\n    !same_cut",
+    "theorem": "link_rebase_locally_spec"
+  },
+  {
+    "name": "erase_room_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn erase_room_spec(closing: usize, removals: usize) -> usize {\n    if closing + removals <= usize::MAX { (closing + removals) as usize } else { usize::MAX }",
+    "replace": "pub open spec fn erase_room_spec(closing: usize, removals: usize) -> usize {\n    if closing + removals <= usize::MAX { (closing + removals) as usize } else { closing }",
+    "theorem": "link_erase_room_spec"
+  },
+  {
+    "name": "complete_attempt_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "find": "pub open spec fn complete_attempt_spec(replayed: bool, suspended: bool) -> bool {\n    !(replayed || suspended)",
+    "replace": "pub open spec fn complete_attempt_spec(replayed: bool, suspended: bool) -> bool {\n    !replayed",
+    "theorem": "link_complete_attempt_spec"
+  },
+  {
+    "name": "check_register_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "find": "pub open spec fn check_register_spec(same_head: bool, same_limit: bool) -> bool {\n    same_limit && same_head",
+    "replace": "pub open spec fn check_register_spec(same_head: bool, same_limit: bool) -> bool {\n    same_head",
+    "theorem": "link_check_register_spec"
+  },
+  {
+    "name": "retained_cut_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "find": "pub open spec fn retained_cut_spec(proposed: u64, current: u64, loss: Option<u64>) -> u64 {\n    match loss {\n        None => 0,\n        Some(cap) => if proposed >= current {\n            if proposed <= cap { proposed } else { cap }\n        } else if current <= cap { current } else { cap },\n    }",
+    "replace": "pub open spec fn retained_cut_spec(proposed: u64, current: u64, loss: Option<u64>) -> u64 {\n    match loss { None => current, Some(cap) => if proposed >= current { if proposed <= cap { proposed } else { cap } } else if current <= cap { current } else { cap } }",
+    "theorem": "link_retained_cut_spec"
+  },
+  {
+    "name": "same_predecessor_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "find": "pub open spec fn same_predecessor_spec(through: u64, at: u64, expected_through: u64, expected_at: u64) -> bool {\n    at == expected_at && through == expected_through",
+    "replace": "pub open spec fn same_predecessor_spec(through: u64, at: u64, expected_through: u64, expected_at: u64) -> bool {\n    through == expected_through",
+    "theorem": "link_same_predecessor_spec"
+  },
+  {
+    "name": "must_reprepare_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "find": "pub open spec fn must_reprepare_spec(exact: bool, ordered: bool) -> bool {\n    ordered && !exact",
+    "replace": "pub open spec fn must_reprepare_spec(exact: bool, ordered: bool) -> bool {\n    !exact",
+    "theorem": "link_must_reprepare_spec"
+  },
+  {
+    "name": "job_head_matches_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "find": "pub open spec fn job_head_matches_spec(head: u64, through: u64, same_meta: bool) -> bool {\n    same_meta && head == through",
+    "replace": "pub open spec fn job_head_matches_spec(head: u64, through: u64, same_meta: bool) -> bool {\n    head == through",
+    "theorem": "link_job_head_matches_spec"
+  },
+  {
+    "name": "boundary_matches_wrong_result",
+    "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "find": "pub open spec fn boundary_matches_spec(base: u64, first: u64, sealed: u64, end: u64) -> bool {\n    sealed == end && first == base",
+    "replace": "pub open spec fn boundary_matches_spec(base: u64, first: u64, sealed: u64, end: u64) -> bool {\n    base == first",
+    "theorem": "link_boundary_matches_spec"
+  }
+]

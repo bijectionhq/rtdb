@@ -70,6 +70,7 @@ import RTDB.Due.Arming
 import RTDB.Due.Report
 import RTDB.Writer.BasisHeld
 import RTDB.Writer.BoundWalk
+import RTDB.Writer.Burst
 import RTDB.Writer.BurstStep
 import RTDB.Writer.Safety
 import RTDB.Writer.AppendWitness

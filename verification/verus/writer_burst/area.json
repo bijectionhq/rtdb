@@ -1,0 +1,519 @@
+{
+  "summary": "Burst intake and refresh barriers, speculative wave admission, and the predecessor and retention tests for publishing a cut.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/submission.rs",
+    "rust/crates/writer/src/pipeline/writer/decisions.rs",
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::intake_step::nonempty_window": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::mutation_cost": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::append_idle": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::deadline_must_wait": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::burst_drained": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::intake_open": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::can_fill": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::requires_individual": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::bypasses_refresh": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::refresh_priority": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::intake_step::start_refresh": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+    "proof::resolution_step::oversized_copies": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::wait_for_copies": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::installed_tail": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::stop_at_pinned": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::wave_capacity": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::needs_staged_versions": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::repair_charge": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::needs_read_task": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::rebase_locally": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::erase_room": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::complete_attempt": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::publication_step::check_register": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "proof::publication_step::retained_cut": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "proof::publication_step::same_predecessor": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "proof::publication_step::must_reprepare": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "proof::publication_step::job_head_matches": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+    "proof::publication_step::boundary_matches": "rust/crates/writer/src/pipeline/flush/publication_step.rs"
+  },
+  "controls": {
+    "writer_burst_nonempty_window": {
+      "defect": "Allow a zero-length window.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    if slots < 1 { 1 } else { slots }\n}",
+          "replace": "    slots\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "nonempty_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_mutation_cost": {
+      "defect": "Admit a mutation with no records for free.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    if records == 0 { 1 } else { records as u64 }\n}",
+          "replace": "    records as u64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "mutation_cost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_append_idle": {
+      "defect": "Report idle while unclaimed work remains.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !in_flight && !unclaimed\n}",
+          "replace": "    !in_flight\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "append_idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_deadline_must_wait": {
+      "defect": "Wait even if only one of deadlines and flight is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    deadlines && in_flight\n}",
+          "replace": "    deadlines || in_flight\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "deadline_must_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_burst_drained": {
+      "defect": "Report a drained burst during refresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !(preparing || unclaimed || staged || refresh)\n}",
+          "replace": "    !(preparing || unclaimed || staged)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "burst_drained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_intake_open": {
+      "defect": "Open intake while held.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    allows && !pending && !barrier && !held\n}",
+          "replace": "    allows && !pending && !barrier\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "intake_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_can_fill": {
+      "defect": "Fill at the queue limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    queued < limit && !full && !barrier && !priority\n}",
+          "replace": "    queued <= limit && !full && !barrier && !priority\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "can_fill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_requires_individual": {
+      "defect": "Require both a publication and a fence to isolate a request.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    publication || fence\n}",
+          "replace": "    publication && fence\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "requires_individual",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_bypasses_refresh": {
+      "defect": "Let pinned work bypass refresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !pinned && !individual && batchable\n}",
+          "replace": "    !individual && batchable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "bypasses_refresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_refresh_priority": {
+      "defect": "Ignore the held request when prioritizing refresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    held || active_batches\n}",
+          "replace": "    active_batches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "refresh_priority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_start_refresh": {
+      "defect": "Restart a refresh already in progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "find": "    !active && pending\n}",
+          "replace": "    pending\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
+          "function": "start_refresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_oversized_copies": {
+      "defect": "Ignore an excessive read length.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    record_too_large || reads_too_long\n}",
+          "replace": "    record_too_large\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "oversized_copies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_wait_for_copies": {
+      "defect": "Wait for a reserve even when copies cannot fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    !too_large && reserve_lent\n}",
+          "replace": "    reserve_lent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "wait_for_copies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_installed_tail": {
+      "defect": "Index one past the installed tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    if installed == 0 { None } else { Some(installed - 1) }\n}",
+          "replace": "    if installed == 0 { None } else { Some(installed) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "installed_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_stop_at_pinned": {
+      "defect": "Stop at a pin even without a miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    missed && pinned\n}",
+          "replace": "    pinned\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "stop_at_pinned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_wave_capacity": {
+      "defect": "Allocate more requests than room permits.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    if room < requests { room } else { requests }\n}",
+          "replace": "    requests\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "wave_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_needs_staged_versions": {
+      "defect": "Consult staged versions for the first member.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    index != 0 && checks_versions\n}",
+          "replace": "    checks_versions\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "needs_staged_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_repair_charge": {
+      "defect": "Keep an insufficient charge after repair.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    if bytes > charged { bytes } else { charged }\n}",
+          "replace": "    charged\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "repair_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_needs_read_task": {
+      "defect": "Require a read to be both missing and replayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    missing || replay\n}",
+          "replace": "    missing && replay\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "needs_read_task",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_rebase_locally": {
+      "defect": "Allow a local rebase while a read task is needed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    !same_cut && !needs_task\n}",
+          "replace": "    !same_cut\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "rebase_locally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_erase_room": {
+      "defect": "Drop removals on overflow instead of saturating.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    if removals > usize::MAX - closing { usize::MAX } else { closing + removals }\n}",
+          "replace": "    if removals > usize::MAX - closing { closing } else { closing + removals }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "erase_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_complete_attempt": {
+      "defect": "Complete a suspended attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "    !replayed && !suspended\n}",
+          "replace": "    !replayed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "complete_attempt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_check_register": {
+      "defect": "Accept a changed register limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    same_head && same_limit\n}",
+          "replace": "    same_head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "function": "check_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_retained_cut": {
+      "defect": "Retain the floor when there is no loss bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    let floor = if proposed > current { proposed } else { current };\n    match loss {\n        Some(cap) => if cap < floor { cap } else { floor },\n        None => 0,\n    }\n}",
+          "replace": "    let floor = if proposed > current { proposed } else { current };\n    match loss {\n        Some(cap) => if cap < floor { cap } else { floor },\n        None => floor,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "function": "retained_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_same_predecessor": {
+      "defect": "Accept a different predecessor time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    through == expected_through && at == expected_at\n}",
+          "replace": "    through == expected_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "function": "same_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_must_reprepare": {
+      "defect": "Reprepare an unordered mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    !exact && ordered\n}",
+          "replace": "    !exact\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "function": "must_reprepare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_job_head_matches": {
+      "defect": "Publish despite a metadata mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    head == through && same_meta\n}",
+          "replace": "    head == through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "function": "job_head_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_boundary_matches": {
+      "defect": "Accept a mismatched sealed boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "find": "    base == first && sealed == end\n}",
+          "replace": "    base == first\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
+          "function": "boundary_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
