@@ -1338,6 +1338,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_witness_ignores_spending": {
+      "defect": "Delivers a witness before the request was spent.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_idx_engine_steps/laws.rs",
+          "find": "if spent { unique } else { None }",
+          "replace": "unique"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_idx_engine_steps/laws.rs",
+          "function": "peer_witness_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

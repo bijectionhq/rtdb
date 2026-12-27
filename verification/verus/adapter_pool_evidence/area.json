@@ -212,6 +212,74 @@
       "defect": "The last live microsecond is refused.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "now as i128 <= end", "replace": "(now as i128) < end"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "live", "category": "postcondition not satisfied"}]
+    },
+    "law_canonical_end_drops_valid_cause": {
+      "defect": "Discards a valid end after decoding it.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "find": "Some(cause) => Some(write_end(cause))",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "function": "canonical_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_clock_accepts_foreign_database": {
+      "defect": "Checks the signed clock against a cut from any database.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "find": "binds_clock(same_database, signed, cut, bounds)",
+          "replace": "binds_clock(true, signed, cut, bounds)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "function": "clock_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_end_round_trip_loses_cause": {
+      "defect": "Serializes every end as an unconditional end.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "find": "read_end(write_end(cause))",
+          "replace": "read_end(write_end(EndCause::Ended))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "function": "end_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_scan_reuses_binding": {
+      "defect": "Lets a strict scan reuse a binding.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "find": "can_seal(bindings, already_bound)",
+          "replace": "can_seal(bindings, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_pool_evidence/laws.rs",
+          "function": "strict_scan_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

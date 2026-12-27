@@ -750,6 +750,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_funding_loses_owner": {
+      "defect": "Drops the owner paying for a compared input.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c01_steps/laws.rs",
+          "find": "    admission(funding)\n}",
+          "replace": "    let (source, _, relayout) = admission(funding);\n    (source, None, relayout)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c01_steps/laws.rs",
+          "function": "a_compared_input_is_paid_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

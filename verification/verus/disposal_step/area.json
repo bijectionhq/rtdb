@@ -386,6 +386,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_seal_ignores_pending": {
+      "defect": "Publishes with a pending completion.",
+      "mutate": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "find": "prepared.joined(pending, leases)",
+          "replace": "prepared.joined(false, leases)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "function": "the_final_read_covers_the_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

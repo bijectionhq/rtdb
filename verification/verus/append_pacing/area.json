@@ -664,6 +664,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_failure_restarts_probe": {
+      "defect": "Starts another probe after a failed round.",
+      "mutate": [
+        {
+          "file": "verification/verus/append_pacing/laws.rs",
+          "find": "pace.unknown(second);",
+          "replace": "pace.unknown(second);\n    pace.probing = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/append_pacing/laws.rs",
+          "function": "one_failed_round_shrinks_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

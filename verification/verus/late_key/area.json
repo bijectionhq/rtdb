@@ -256,6 +256,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_failed_retirement_reported_complete": {
+      "defect": "Suppresses the original error without a successful retirement.",
+      "mutate": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "find": "late_key::after_failed_cut(error, retired)",
+          "replace": "late_key::after_failed_cut(error, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "function": "family_recovery_preserves_the_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

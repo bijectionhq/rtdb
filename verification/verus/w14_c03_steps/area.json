@@ -1216,6 +1216,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_batch_forgets_dictionary": {
+      "defect": "Starts charging the batch at the pre-dictionary total.",
+      "mutate": [
+        {
+          "file": "verification/verus/w14_c03_steps/laws.rs",
+          "find": "retained_frame(next, bh, bb, owner)",
+          "replace": "retained_frame(held, bh, bb, owner)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w14_c03_steps/laws.rs",
+          "function": "dictionary_then_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

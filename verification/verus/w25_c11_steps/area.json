@@ -750,6 +750,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_renewal_swaps_wait_and_budget": {
+      "defect": "Reports the patience as elapsed time.",
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c11_steps/laws.rs",
+          "find": "(waited, budget, verdict)",
+          "replace": "(budget, waited, verdict)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c11_steps/laws.rs",
+          "function": "saturation_never_reopens_a_spent_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

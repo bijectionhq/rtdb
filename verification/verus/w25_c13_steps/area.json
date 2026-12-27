@@ -896,6 +896,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_redirect_loses_database": {
+      "defect": "Redirects a malformed request to the zero identifier.",
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c13_steps/laws.rs",
+          "find": "    route_identifier(requested, bound)",
+          "replace": "    route_identifier(requested, [0u8; 16])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c13_steps/laws.rs",
+          "function": "a_wrong_width_request_is_redirected_to_the_bound_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

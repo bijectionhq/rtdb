@@ -358,6 +358,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_certificate_bypasses_readback": {
+      "defect": "Admits a put without readback.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "find": "uncertified(names_bytes, reads_back)",
+          "replace": "uncertified(names_bytes, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "function": "a_registered_put_matches_its_certificate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_publication_skips_seal": {
+      "defect": "Omits the seal from the names checked.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "find": "publication_checks(published, seal)",
+          "replace": "publication_checks(published, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_identity/laws.rs",
+          "function": "all_and_only_requested_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

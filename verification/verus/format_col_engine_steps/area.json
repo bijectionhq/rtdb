@@ -594,6 +594,23 @@
       "defect": "Inserts duplicate empty recency column on non-empty batches.",
       "mutate": [{"file": "rust/crates/format/src/batch/batch_step.rs", "find": "    recency && events_empty\n}", "replace": "    recency\n}"}],
       "expect": [{"file": "rust/crates/format/src/batch/batch_step.rs", "function": "needs_empty_recency_column", "category": "postcondition not satisfied"}]
+    },
+    "law_gather_omits_cells": {
+      "defect": "Charges the schema but drops all cell bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/format_col_engine_steps/laws.rs",
+          "find": "spill_column_cell_bound(base, cell)",
+          "replace": "spill_column_cell_bound(base, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/format_col_engine_steps/laws.rs",
+          "function": "gather_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

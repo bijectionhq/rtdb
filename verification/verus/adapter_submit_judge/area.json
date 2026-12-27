@@ -2643,6 +2643,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_crossed_groups_lost": {
+      "defect": "Forgets the groups whose operations exceeded their limits.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "Some(crossed)\n}",
+          "replace": "Some(Vec::new())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "crossed_groups",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

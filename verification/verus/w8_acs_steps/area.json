@@ -1415,6 +1415,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_speculative_cursor_allowed": {
+      "defect": "Allows speculative reads with a retained cursor.",
+      "mutate": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "find": "speculative_cursor_refused(is_speculative, has_retained_cursor)",
+          "replace": "speculative_cursor_refused(false, has_retained_cursor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "adapter_read_series_and_speculative_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_zero_page_treated_as_positive": {
+      "defect": "Checks a positive page size in place of the forbidden zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "find": "let page = max_page_bytes_valid(Some(0));",
+          "replace": "let page = max_page_bytes_valid(Some(1));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "decode_data_bounds_fail_closed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_feed_cursor_loses_event": {
+      "defect": "Loses the event inside the feed position.",
+      "mutate": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "find": "read_feed_cursor(at, within)",
+          "replace": "read_feed_cursor(at, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "feed_cursor_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_strict_scan_continues": {
+      "defect": "Keeps a strict scan open until completion.",
+      "mutate": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "find": "read_stream_should_stop(complete, strict)",
+          "replace": "read_stream_should_stop(complete, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w8_acs_steps/laws.rs",
+          "function": "verbs_strict_scan_certificate_and_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

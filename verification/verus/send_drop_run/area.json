@@ -235,6 +235,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_opening_ignores_journal": {
+      "defect": "Treats recorded retirement authority as absent.",
+      "mutate": [
+        {
+          "file": "verification/verus/send_drop_run/laws.rs",
+          "find": "run.on(admission(state))",
+          "replace": "run.on(admission::<D, G, F, R>(None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/send_drop_run/laws.rs",
+          "function": "journal_authority_controls_the_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

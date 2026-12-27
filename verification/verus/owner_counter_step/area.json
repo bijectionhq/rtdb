@@ -473,6 +473,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_settlement_loses_witness": {
+      "defect": "Drops the time witnessed by a settlement.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "    step::edit(actor, rows, settlement, witnessed)",
+          "replace": "    step::edit(actor, rows, settlement, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "edit_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_image_loses_state": {
+      "defect": "Rejects a well-formed image as missing its state.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "            Ok(_) => same_image(*image, read->Ok_0),\n        }\n    }\n    read\n}",
+          "replace": "            Ok(_) => same_image(*image, read->Ok_0),\n        }\n    }\n    Err(ImageFault::State)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "image_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_zero_total_admitted": {
+      "defect": "Returns a zero total even though the reader rejects it.",
+      "mutate": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "find": "            assert((value as i128) as u128 == value) by (bit_vector);\n        }\n    }\n    read\n}",
+          "replace": "            assert((value as i128) as u128 == value) by (bit_vector);\n        }\n    }\n    Some(total)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owner_counter_step/proof.rs",
+          "function": "total_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

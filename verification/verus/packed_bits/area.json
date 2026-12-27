@@ -471,6 +471,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_filter_spare_bit_false_alarm": {
+      "defect": "Reports stray bits in a canonical stored filter.",
+      "mutate": [
+        {
+          "file": "verification/verus/packed_bits/laws.rs",
+          "find": "    read\n}",
+          "replace": "    Err(Misread::Spare)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/packed_bits/laws.rs",
+          "function": "a_stored_filter_reads_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

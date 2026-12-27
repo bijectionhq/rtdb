@@ -148,6 +148,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_installed_hint_left_behind": {
+      "defect": "Skips cleanup of the installed hint.",
+      "mutate": [
+        {
+          "file": "verification/verus/demand_run/laws.rs",
+          "find": "run.on(fence_result(installed, observed))",
+          "replace": "run.on(fence_result(false, observed))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/demand_run/laws.rs",
+          "function": "cleanup_of_an_open_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

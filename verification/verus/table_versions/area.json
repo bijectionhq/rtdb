@@ -513,6 +513,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_invalid_change_emitted": {
+      "defect": "Emits a change when decoding failed.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "find": "same_claim(&decoded, claim),\n        Err(_) => false",
+          "replace": "same_claim(&decoded, claim),\n        Err(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "emitted_change_is_nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_valid_frame_lost": {
+      "defect": "Drops a length-matched observation frame.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "find": "Some((keys, values)) => exact_frame(keys, values)",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "observation_frame_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

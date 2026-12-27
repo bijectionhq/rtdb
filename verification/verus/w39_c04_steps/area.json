@@ -505,6 +505,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_complete_prefix_restarts": {
+      "defect": "Treats a full prefix as empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c04_steps/laws.rs",
+          "find": "pages::taken(page, wanted, wanted)",
+          "replace": "pages::taken(page, wanted, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c04_steps/laws.rs",
+          "function": "a_complete_prefix_takes_no_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_prefix_omits_first_page": {
+      "defect": "Reports only the second page contribution.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c04_steps/laws.rs",
+          "find": "initial + pages::taken(second, wanted, initial)",
+          "replace": "pages::taken(second, wanted, initial)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c04_steps/laws.rs",
+          "function": "a_prefix_stops_at_its_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

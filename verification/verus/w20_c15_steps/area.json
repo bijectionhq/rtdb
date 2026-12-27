@@ -814,6 +814,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_precision_used_for_scale": {
+      "defect": "Writes precision into both decimal slots.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c15_steps/laws.rs",
+          "find": "decimal_patch::write(bytes, s, scale)",
+          "replace": "decimal_patch::write(bytes, s, precision)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c15_steps/laws.rs",
+          "function": "decimal_words_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_slot_returns_start": {
+      "defect": "Reports the first byte as the end of the parameter.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c15_steps/laws.rs",
+          "find": "Ok(stop) => stop,",
+          "replace": "Ok(stop) => slot,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c15_steps/laws.rs",
+          "function": "slot_and_parameter_compose",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

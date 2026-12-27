@@ -653,6 +653,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_snapshot_rewinds_start": {
+      "defect": "Resets the offset of a decoded snapshot cursor.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "find": "route_feed_step::cursor_fields(question, start)\n}",
+          "replace": "route_feed_step::cursor_fields(question, (0, start.1))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "function": "snapshot_cursor_canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_snapshot_swaps_question": {
+      "defect": "Interchanges the two parts of the snapshot question.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "find": "cursor_binding(route_feed_step::cursor_fields(question, start))",
+          "replace": "cursor_binding(route_feed_step::cursor_fields((question.1, question.0), start))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c02_steps/laws.rs",
+          "function": "snapshot_cursor_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

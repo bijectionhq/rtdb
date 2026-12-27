@@ -1161,6 +1161,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_measurement_keeps_negative_zero": {
+      "defect": "Restores the raw sign of zero on the second pass.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c19_steps/laws.rs",
+          "find": "Some(stored) => measurement_step::canonical_finite(stored)",
+          "replace": "Some(_) => Some(bits)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c19_steps/laws.rs",
+          "function": "a_measurement_is_already_an_operation_constant",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

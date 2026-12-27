@@ -492,6 +492,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_wall_window_reversed": {
+      "defect": "Reverses the wall samples around the observation.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "find": "    crate::witness_step::wall_error(before, after, span.0, span.1)",
+          "replace": "    crate::witness_step::wall_error(after, before, span.0, span.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "function": "an_accurate_wall_reports_no_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

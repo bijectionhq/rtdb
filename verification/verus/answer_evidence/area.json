@@ -205,6 +205,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_answer_bypasses_commit": {
+      "defect": "Returns an answer at a reached but uncommitted cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/answer_evidence/proof.rs",
+          "find": "Some(standing) => judge::committed_only(standing, answer)",
+          "replace": "Some(_) => Some(answer)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/answer_evidence/proof.rs",
+          "function": "committed_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

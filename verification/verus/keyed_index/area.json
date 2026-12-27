@@ -732,6 +732,40 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "law_second_map_repeats_one_event": {
+      "defect": "Replays one membership twice and loses the other.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "two_memberships::<G, T, S, M>(right, second, first);",
+          "replace": "two_memberships::<G, T, S, M>(right, second, second);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "independent_memberships_commute",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_replay_discards_history": {
+      "defect": "Resets the replay history after computing it.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "        assert(first@ =~= second@);\n    }",
+          "replace": "        assert(first@ =~= second@);\n    }\n    *second = BTreeMap::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "repeated_events_ask_for_the_same_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

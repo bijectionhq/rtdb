@@ -779,6 +779,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_floor_omits_evidence": {
+      "defect": "Reopens the floor without its evidence.",
+      "mutate": [
+        {
+          "file": "verification/verus/w12_ta_steps/laws.rs",
+          "find": "read_floor(Some(evidence), frame)",
+          "replace": "read_floor(None, frame)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_ta_steps/laws.rs",
+          "function": "floor_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

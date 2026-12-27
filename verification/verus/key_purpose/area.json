@@ -85,6 +85,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_absent_comparison_reversed": {
+      "defect": "Inverts the grouping decision for two absent keys.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_purpose/laws.rs",
+          "find": "    crate::purpose::groups_absent(nulls)\n}",
+          "replace": "    !crate::purpose::groups_absent(nulls)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_purpose/laws.rs",
+          "function": "decoded_comparison",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

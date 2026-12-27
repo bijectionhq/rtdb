@@ -1219,6 +1219,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_firing_reopened_as_trailing": {
+      "defect": "Rejects an exact firing as having trailing bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/w15_c09_steps/laws.rs",
+          "find": "ticket_step::read_firing(times, ids, certificate, true)",
+          "replace": "ticket_step::read_firing(times, ids, certificate, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w15_c09_steps/laws.rs",
+          "function": "writing_a_firing_keeps_the_deadline_event_generation_and_certificate",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

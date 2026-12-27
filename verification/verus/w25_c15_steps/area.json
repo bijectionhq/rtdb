@@ -529,6 +529,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_range_ignores_index": {
+      "defect": "Excludes the index bytes from the raw overflow test.",
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c15_steps/laws.rs",
+          "find": "    range::range_check(index, Some(lower), Some(upper))",
+          "replace": "    range::range_check(0, Some(lower), Some(upper))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c15_steps/laws.rs",
+          "function": "raw_overflow_wins_even_with_two_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1051,6 +1051,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_version_swaps_bucket_key": {
+      "defect": "Interchanges bucket and key on persistence.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c08_steps/laws.rs",
+          "find": "write::<T, E>(bucket, key, version)",
+          "replace": "write::<T, E>(key, bucket, version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c08_steps/laws.rs",
+          "function": "published_version_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

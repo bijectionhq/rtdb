@@ -647,6 +647,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_unsigned_ignores_time": {
+      "defect": "Allows a timed reply to lose its signature.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c08_steps/laws.rs",
+          "find": "reply_step::erased_form(position, seal, frame, committed, timed)",
+          "replace": "reply_step::erased_form(position, seal, frame, committed, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c08_steps/laws.rs",
+          "function": "an_unsigned_answer_lost_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

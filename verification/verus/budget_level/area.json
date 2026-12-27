@@ -855,6 +855,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_denial_reported_live": {
+      "defect": "Reports a live reservation even when the initial charge failed.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "(books, admitted)\n}",
+          "replace": "(books, true)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "live_across_uses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_second_claim_reported_as_first": {
+      "defect": "Attributes the remaining charge to the wrong claim.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "(books, kept, joined)",
+          "replace": "(books, joined, kept)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "overlapping_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

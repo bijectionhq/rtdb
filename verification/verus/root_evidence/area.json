@@ -402,6 +402,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_staged_drop_masks_error": {
+      "defect": "Treats every failed drop as already gone.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "find": "staged_puncture(Err((gone, drop_error)))",
+          "replace": "staged_puncture(Err((true, drop_error)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "function": "staged_failures",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_staged_image_ignores_owner": {
+      "defect": "Admits a staged image owned by a different child.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "find": "parent, child, Some((owner, (bytes, value)))",
+          "replace": "parent, owner, Some((owner, (bytes, value)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_evidence/laws.rs",
+          "function": "staged_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

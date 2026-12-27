@@ -159,6 +159,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_field_reopens_as_bytes": {
+      "defect": "Reopens every field as length-delimited bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/w26_c07_steps/laws.rs",
+          "find": "    reopened\n}",
+          "replace": "    Framing::Bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w26_c07_steps/laws.rs",
+          "function": "reopen_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

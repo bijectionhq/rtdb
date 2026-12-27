@@ -1451,6 +1451,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_probe_forgets_version": {
+      "defect": "Omits the version when reading a probe point.",
+      "mutate": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "find": "read_probe_point(Some(id), field)",
+          "replace": "read_probe_point(Some(id), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/family_member/laws.rs",
+          "function": "point_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

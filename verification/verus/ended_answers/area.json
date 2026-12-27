@@ -357,6 +357,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_initial_fence_skipped": {
+      "defect": "Substitutes the later floor for the first fence.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "find": "match ended_at(cut, initial)",
+          "replace": "match ended_at(cut, floor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "function": "both_fences_preserve_the_authenticated_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_other_handle_accepted": {
+      "defect": "Treats a body for a different handle as the requested one.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "find": "addressed(same_handle, opened)",
+          "replace": "addressed(true, opened)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_answers/laws.rs",
+          "function": "only_the_requested_body_can_return",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -211,6 +211,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_position_keeps_global_index": {
+      "defect": "Returns the global index inside each part.",
+      "mutate": [
+        {
+          "file": "verification/verus/submit_order/laws.rs",
+          "find": "(part, index - base)",
+          "replace": "(part, index)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/submit_order/laws.rs",
+          "function": "guard_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

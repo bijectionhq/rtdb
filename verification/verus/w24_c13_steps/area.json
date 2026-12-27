@@ -644,6 +644,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_probe_reverses_comparison": {
+      "defect": "Reverses the eligibility comparison at the midpoint.",
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c13_steps/laws.rs",
+          "find": "search::narrow(low, high, middle, number, requested)",
+          "replace": "search::narrow(low, high, middle, requested, number)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c13_steps/laws.rs",
+          "function": "a_projected_probe_preserves_the_last_eligible_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

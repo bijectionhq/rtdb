@@ -1547,6 +1547,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_sequence_reuses_previous": {
+      "defect": "Issues the same observation identifier twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "find": "let second = next_nonzero_sequence(first);",
+          "replace": "let second = next_nonzero_sequence(prev);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/infra_small_crates/laws.rs",
+          "function": "observe_sequence_never_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

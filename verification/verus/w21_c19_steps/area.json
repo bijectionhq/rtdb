@@ -727,6 +727,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_shared_cut_zero_position": {
+      "defect": "Rewrites the position of a valid cut to zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c19_steps/laws.rs",
+          "find": "Some(end::write_shared(at, observed))",
+          "replace": "Some(end::write_shared(0, observed))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c19_steps/laws.rs",
+          "function": "accepted_shared_cut_is_canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_member_header_as_shared": {
+      "defect": "Recognizes a shared cut as a member read.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c19_steps/laws.rs",
+          "find": "member::statement_header(items)",
+          "replace": "end::is_shared_cut(items)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c19_steps/laws.rs",
+          "function": "evidence_headers_are_disjoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_birth_reuses_first_database": {
+      "defect": "Tests the first database for both births.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c19_steps/laws.rs",
+          "find": "end::names_birth(db == b, key)",
+          "replace": "end::names_birth(db == a, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c19_steps/laws.rs",
+          "function": "one_birth_cannot_answer_for_two_databases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_shared_cut_loses_time": {
+      "defect": "Omits the time of the emitted shared cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c19_steps/laws.rs",
+          "find": "end::read_shared(items, position, Some(time))",
+          "replace": "end::read_shared(items, position, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c19_steps/laws.rs",
+          "function": "shared_cut_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

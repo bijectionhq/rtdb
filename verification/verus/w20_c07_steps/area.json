@@ -751,6 +751,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_cause_fields_lost": {
+      "defect": "Drops a cause whose fields were well formed.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "find": "Some(cause) => Some(pool_step::write_end(cause))",
+          "replace": "Some(_) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "function": "a_read_cause_has_its_own_facts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_cause_confuses_headers": {
+      "defect": "Checks the statement width twice in place of testing the shared header.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "find": "let mistaken = database_end_step::is_statement(shared);",
+          "replace": "let mistaken = database_end_step::is_statement(count);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "function": "a_written_cause_is_read_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

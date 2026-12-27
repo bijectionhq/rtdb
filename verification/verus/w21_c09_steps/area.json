@@ -585,6 +585,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_foreign_revocation_accepted": {
+      "defect": "Checks a revocation belonging to another cell.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c09_steps/laws.rs",
+          "find": "identified_row(identity, same_cell, row)",
+          "replace": "identified_row(identity, true, row)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c09_steps/laws.rs",
+          "function": "only_a_settled_local_revocation_can_be_checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

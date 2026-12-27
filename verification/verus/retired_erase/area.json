@@ -64,6 +64,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_restore_reverses_cut": {
+      "defect": "Checks the erase frontier against the cut in the wrong order.",
+      "mutate": [
+        {
+          "file": "verification/verus/retired_erase/laws.rs",
+          "find": "!loses_names(cut, unnamed)",
+          "replace": "!loses_names(unnamed, cut)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retired_erase/laws.rs",
+          "function": "an_accepted_restore_undoes_no_forgotten_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
