@@ -177,6 +177,10 @@ The connections are the exception, which tonic drives on the runtime over the ne
 ### Connections
 
 `Connections` is what a process has to one cell, and all its databases there share it.
+`Connections::connect` builds the TCP transport and host effects from the HTTPS endpoint, installation anchors and optional client identity.
+`Connections::new` accepts a network and effects supplied by the caller through its origin and clock configuration.
+`HandleEvidence::account` binds receipts to a name and account incarnation.
+`HandleEvidence::member` binds them to a cell and stable member digest across signing key rotations.
 Calls take turns over eight HTTP/2 connections.
 Feeds have four of their own, because a feed holds a stream for as long as it is followed.
 A cell is reached over TLS with the certificate of the caller. Without TLS only a loopback address is accepted.

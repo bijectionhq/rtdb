@@ -11806,3 +11806,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `cargo test --locked -p rtdb-testkit --test hosted` and `python3 tools/crate-graph/ideal.py`.
   Verify the lockfile and production feature isolation, replay the same seed twice and compare observations, then exercise disk failures, client delays, keeper crashes and early scenario exits.
   Confirm an external suite can create and read a database and verify receipts with only the testkit and client as RTDB dependencies.
+
+- feat(client): construct hosted connections and receipt owners from SDK inputs (unverified)
+  Run `cargo test --locked -p rtdb-client connections`, `cargo test --locked -p rtdb-client evidence` and `cargo test --locked -p rtdb-testkit --test hosted`.
+  Verify the standalone HTTPS setup and compare account and member receipt addresses with server-issued decisions across rotations.

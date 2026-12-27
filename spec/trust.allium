@@ -4,6 +4,8 @@
 -- Assignment requires a capability and sends no account login.
 -- Consent to publish a fresh audience names the prepared child, effective feed, fork key, timed source, name and audience terms.
 -- Clients project commissioned accounts and stable capability members through the same receipt owner encoding as authentication.
+-- Grant rotation preserves the receipt owner of a stable commissioned member.
+-- Reassigning an account name with a new incarnation starts a distinct receipt namespace.
 -- A prospective receipt namespace grants no authority.
 -- Symmetric primitives consume caller-provided keys and nonces.
 -- Their callers own entropy selection and draw failures.

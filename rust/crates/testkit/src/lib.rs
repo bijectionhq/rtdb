@@ -11,7 +11,7 @@ use logkeeper_effects::Skew;
 use rtdb_auth::{AuthConfig, ROOT_USERNAME, Secret};
 use rtdb_client::{
     AdminClient, CellName, CellTrustAnchors, Connections, Effects, FixedCredentials, HandleEvidence, HostedConfig,
-    HostedDatabase, Origin, OwnerId, PoolName,
+    HostedDatabase, Origin, PoolName,
     admin::{AdminConfig, CreateDatabase, Login}, api::{Anomaly, DatabaseId},
 };
 use rtdb_effects::deterministic::{Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, SiteFilter, StreamFault};
@@ -186,9 +186,7 @@ pub fn run<T>(
             let pool = process.host.pool().ok_or_else(|| unavailable("Node has no pool"))?;
             tokio::time::timeout(WITHIN, control.host.wait_for_pool_capacity(pool, &**effects.wall())).await
                 .map_err(|_| unavailable("No placement capacity"))?;
-            let server = process.host.server().ok_or_else(|| unavailable("Missing client service"))?;
-            let principal = server.authenticator().verify_password(ROOT_USERNAME, PASSWORD).await?;
-            let owner = OwnerId::from_digest(principal.receipt_namespace().into_bytes());
+            let evidence = HandleEvidence::account(anchors.clone(), ROOT_USERNAME, rtdb_auth::AccountIncarnation::ROOT.as_bytes());
             let client = ProcessIdentity::new(format!("client-{address}"));
             let network = Arc::new(Faulty::new(media.network(), consultation.clone(), client.clone()));
             let origin = Origin::loopback(network, *address)?;
@@ -197,7 +195,7 @@ pub fn run<T>(
             }));
             endpoints.push(Endpoint {
                 connections, entry: PoolName::try_from(POOL.to_owned())?, login: Login::password(ROOT_USERNAME, PASSWORD)?,
-                evidence: HandleEvidence { anchors: anchors.clone(), owner }, client, consultation: consultation.clone(),
+                evidence, client, consultation: consultation.clone(),
             });
         }
         let mut cluster = Cluster { media, endpoints };

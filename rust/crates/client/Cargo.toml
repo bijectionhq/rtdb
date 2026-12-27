@@ -13,6 +13,7 @@ verify = true
 verus = [
     "rtdb-adapter-api/verus",
     "rtdb-domain/verus",
+    "rtdb-effects/verus",
     "rtdb-frame-evidence/verus",
     "rtdb-history/verus",
     "rtdb-identity/verus",
@@ -39,6 +40,7 @@ rtdb-arrow-ipc.workspace = true
 rtdb-client-api.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
+rtdb-effects.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true

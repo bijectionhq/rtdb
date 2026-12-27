@@ -29,6 +29,14 @@ pub struct Effects {
     pub entropy: Arc<dyn Entropy>,
 }
 
+impl Effects {
+    /// Use the host clock and operating system entropy outside a simulation.
+    pub fn system() -> Self {
+        let effects = rtdb_effects::system::effects();
+        Self { clock: effects.monotonic().clone(), entropy: effects.entropy().clone() }
+    }
+}
+
 #[async_trait]
 impl SchemaHost for Effects {
     fn draw(&self) -> Result<[u8; 16], Anomaly> {
@@ -123,6 +131,16 @@ pub struct Connections {
 }
 
 impl Connections {
+    /// Call inside Tokio to open an HTTPS endpoint with the installation's connection roots.
+    pub fn connect(
+        uri: &str, anchors: &crate::CellTrustAnchors, identity: Option<crate::ClientIdentity>,
+    ) -> Result<Arc<Self>, Anomaly> {
+        let effects = Effects::system();
+        let network = Arc::new(crate::TcpNetwork::new(effects.clock.clone()));
+        let origin = Origin::tls(network, uri, anchors.tls(identity))?;
+        Ok(Arc::new(Self::new(&origin, effects)))
+    }
+
     /// Connects to nothing yet. Call it inside a Tokio runtime, which then drives the connections.
     pub fn new(origin: &Origin, effects: Effects) -> Self {
         Self { channels: Channels::open(origin), hedges: Hedges::new(), submit_hedges: Hedges::new(), effects }

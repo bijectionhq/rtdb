@@ -4169,6 +4169,7 @@ dependencies = [
  "rtdb-client-api",
  "rtdb-crypto",
  "rtdb-domain",
+ "rtdb-effects",
  "rtdb-frame-evidence",
  "rtdb-history",
  "rtdb-identity",

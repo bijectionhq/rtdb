@@ -330,6 +330,18 @@ mod tests {
     }
 
     #[test]
+    fn sdk_uses_commissioned_receipt_owners_and_requires_https() {
+        use crate::{Connections, HandleEvidence};
+        let cell = anchors("cell");
+        assert!(Connections::connect("http://cell.example", &cell, None).is_err());
+        let local = |incarnation| HandleEvidence::account(cell.clone(), "reader", &[incarnation; 16]).owner;
+        assert_ne!(local(1), local(2));
+        let member = HandleEvidence::member(cell, [7; 32]);
+        assert_ne!(member.owner, HandleEvidence::member(anchors("other"), [7; 32]).owner);
+        assert_eq!(member.owner, HandleEvidence::member(anchors("cell"), [7; 32]).owner);
+    }
+
+    #[test]
     fn anchors_take_no_pool_key_of_another_cell() {
         assert!(anchors("other").with_pool_key(key("pool", &PoolSigner::new(1, &[7; 32]))).is_err());
     }

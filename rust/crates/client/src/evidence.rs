@@ -143,6 +143,18 @@ pub struct HandleEvidence {
 }
 
 impl HandleEvidence {
+    /// The receipt address of the configured account, independent of its password.
+    pub fn account(anchors: CellTrustAnchors, name: &str, incarnation: &[u8; 16]) -> Self {
+        let namespace = rtdb_trust::principal::receipt_owner::configured_account(name, incarnation);
+        Self { anchors, owner: OwnerId::from_digest(namespace.into_bytes()) }
+    }
+
+    /// The stable commissioned member owns receipts across rotations of a signing leaf.
+    pub fn member(anchors: CellTrustAnchors, member_digest: [u8; 32]) -> Self {
+        let namespace = rtdb_trust::principal::receipt_owner::capability_member(anchors.cell(), member_digest);
+        Self { anchors, owner: OwnerId::from_digest(namespace.into_bytes()) }
+    }
+
     /// Verifies the record at the cut of a page. `cut` is that cut, decoded.
     pub(crate) fn page(&self, id: DatabaseId, cut: TimedCut, page: &proto::ReadPage) -> Result<VerifiedCut, Anomaly> {
         let verifier = self.anchors.replies(id);
