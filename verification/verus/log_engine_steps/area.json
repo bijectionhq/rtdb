@@ -18,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::opening_step::intervening": "rust/crates/log/src/seat/opening_step.rs",
     "proof::prior_step::fenced": "rust/crates/log/src/segment_continuity/prior_step.rs",
     "proof::prior_step::names_prior": "rust/crates/log/src/segment_continuity/prior_step.rs",
     "proof::prior_step::checkpoint_of": "rust/crates/log/src/segment_continuity/prior_step.rs",
@@ -108,6 +109,11 @@
     "proof::laws::idle_floor_rejects_overflow": "verification/verus/log_engine_steps/laws.rs"
   },
   "controls": {
+    "opening_step_intervening": {
+      "defect": "Reopens the page on a direct link instead of checking its digest against the held tail.",
+      "mutate": [{"file": "rust/crates/log/src/seat/opening_step.rs", "find": "    previous != stood\n", "replace": "    previous == stood\n"}],
+      "expect": [{"file": "rust/crates/log/src/seat/opening_step.rs", "function": "intervening", "category": "postcondition not satisfied"}]
+    },
     "prior_step_fenced": {
       "defect": "Accepts a writer-only checkpoint as a fence.",
       "mutate": [{"file": "rust/crates/log/src/segment_continuity/prior_step.rs", "find": "Some(sealed) => sealed, None => true", "replace": "Some(sealed) => true, None => true"}],

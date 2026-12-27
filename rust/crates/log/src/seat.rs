@@ -389,47 +389,44 @@ impl Stand {
             return false;
         }
         let Some(prev) = page.previous else { return false };
-        if prev.segment() == stood.segment() {
-            return false;
-        }
-        let Some(before) = (if self.segment.id == page.segment {
-            Some(self.tail.as_slice())
-        } else {
-            self.tail
-                .iter()
-                .position(|segment| segment.id == page.segment)
-                .and_then(|pos| self.tail.get(..pos))
-        }) else {
-            return false;
-        };
+        if !opening_step::intervening(prev.segment().0, stood.segment().0) { return false; }
+        let Some(before) = self.before_page(page.segment) else { return false };
+        Self::walk_empty(before, page.base, prev, stood)
+    }
+
+    fn before_page(&self, page: SegmentId) -> Option<&[SegmentRef]> {
+        if self.segment.id == page { return Some(&self.tail); }
+        let pos = self.tail.iter().position(|segment| segment.id == page)?;
+        self.tail.get(..pos)
+    }
+
+    fn walk_empty(
+        before: &[SegmentRef], base: Lsn, prev: logkeeper_contract::Tail, stood: logkeeper_contract::Tail,
+    ) -> bool {
         let mut target = (prev.segment(), prev.last(), prev.chain());
-        let mut crossed = false;
+        let reached = |(id, end, chain): (SegmentId, Lsn, Digest32)| opening_step::reaches_tail(
+            id.0, stood.segment().0, end.0, stood.last().0, logkeeper_contract::digest_eq(&chain, &stood.chain()),
+        );
         for candidate in before.iter().rev() {
-            if opening_step::reaches_tail(
-                target.0.0, stood.segment().0, target.1.0, stood.last().0, logkeeper_contract::digest_eq(&target.2, &stood.chain()),
-            ) {
-                return crossed;
-            }
-            if !opening_step::empty_link(candidate.id.0, target.0.0, candidate.genesis.base.0, page.base.0, target.1.0, stood.last().0) {
-                return false;
-            }
-            if !logkeeper_contract::digest_eq(&target.2, &logkeeper_contract::chain_base(candidate.id)) {
-                return false;
-            }
-            let Some(next) = (match &candidate.genesis.predecessor {
-                logkeeper_contract::Predecessor::Segment { id, end, chain, .. } => Some((*id, *end, *chain)),
-                logkeeper_contract::Predecessor::Checkpoint(cp) => Some((cp.genesis().id(), cp.through, cp.chain)),
-                logkeeper_contract::Predecessor::Empty { .. } => None,
-            }) else {
-                return false;
-            };
+            if reached(target) { return true; }
+            let Some(next) = Self::empty_predecessor(candidate, target, base, stood.last()) else { return false };
             target = next;
-            crossed = true;
         }
-        crossed
-            && opening_step::reaches_tail(
-                target.0.0, stood.segment().0, target.1.0, stood.last().0, logkeeper_contract::digest_eq(&target.2, &stood.chain()),
-            )
+        reached(target)
+    }
+
+    fn empty_predecessor(
+        candidate: &SegmentRef, (id, end, chain): (SegmentId, Lsn, Digest32), base: Lsn, last: Lsn,
+    ) -> Option<(SegmentId, Lsn, Digest32)> {
+        if !opening_step::empty_link(candidate.id.0, id.0, candidate.genesis.base.0, base.0, end.0, last.0) {
+            return None;
+        }
+        if !logkeeper_contract::digest_eq(&chain, &logkeeper_contract::chain_base(candidate.id)) { return None; }
+        match &candidate.genesis.predecessor {
+            logkeeper_contract::Predecessor::Segment { id, end, chain, .. } => Some((*id, *end, *chain)),
+            logkeeper_contract::Predecessor::Checkpoint(cp) => Some((cp.genesis().id(), cp.through, cp.chain)),
+            logkeeper_contract::Predecessor::Empty { .. } => None,
+        }
     }
 
     /// Re-evaluate the retained certificate at use. Ownership survives eviction,

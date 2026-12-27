@@ -71110,6 +71110,7 @@
         "rtdb_log::seat::held::PacketsHeldNow::holds": "rust/crates/log/src/seat/held.rs",
         "rtdb_log::seat::opening_step::bridges_tail": "rust/crates/log/src/seat/opening_step.rs",
         "rtdb_log::seat::opening_step::empty_link": "rust/crates/log/src/seat/opening_step.rs",
+        "rtdb_log::seat::opening_step::intervening": "rust/crates/log/src/seat/opening_step.rs",
         "rtdb_log::seat::opening_step::observes_install": "rust/crates/log/src/seat/opening_step.rs",
         "rtdb_log::seat::opening_step::reaches_tail": "rust/crates/log/src/seat/opening_step.rs",
         "rtdb_log::seat::opening_step::same_opening": "rust/crates/log/src/seat/opening_step.rs",

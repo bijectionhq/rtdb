@@ -24924,6 +24924,7 @@ rust/crates/log/src/seat.rs	append_tick	shell	thin adapter delegating to log con
 rust/crates/log/src/seat.rs	append_with_ceiling	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	append_with_ceiling_stand	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	at	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	before_page	shell	Finds the retained slice before the named page, using the whole tail for the active segment.
 rust/crates/log/src/seat.rs	begin	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	bind_origin	shell	turn::tenure_holds decides; thin structural adapter
 rust/crates/log/src/seat.rs	capture_pending	shell	thin structural dispatch over log state and verified helpers
@@ -24936,11 +24937,13 @@ rust/crates/log/src/seat.rs	committed_seal	shell	thin async I/O shell delegating
 rust/crates/log/src/seat.rs	committed_seal_holding	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	confirm_claims	shell	Applies settlement_agrees and drops the held writer on a terminal settlement refusal.
 rust/crates/log/src/seat.rs	continue_recovery_seal_error	shell	turn::after_seal decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	continues_across_empty	shell	Applies bridges_tail and intervening before walking the prefix retained by this stand.
 rust/crates/log/src/seat.rs	crowded	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	declared_loss	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	definite	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/seat.rs	demand_database	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	drop	shell	turn::leaves_nothing decides; thin structural adapter
+rust/crates/log/src/seat.rs	empty_predecessor	shell	Applies empty_link and Logkeeper chain-base equality before projecting the segment or checkpoint predecessor.
 rust/crates/log/src/seat.rs	fence_seen	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
 rust/crates/log/src/seat.rs	floor	shell	selection::prior_roll, selection::between decides; thin structural adapter
 rust/crates/log/src/seat.rs	forget	shell	turn::dropped_prefix decides; thin structural adapter
@@ -25037,6 +25040,7 @@ rust/crates/log/src/seat.rs	truncate_pending	shell	thin structural dispatch over
 rust/crates/log/src/seat.rs	unknown_seen	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
 rust/crates/log/src/seat.rs	verify_loss_link	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	wait_for_pipeline_room	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	walk_empty	shell	Traverses retained segments newest first and checks the target against reaches_tail before and after each predecessor.
 rust/crates/log/src/seat.rs	with_lease_clock	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	with_segment_registration	shell	turn::registered decides; thin structural adapter
 rust/crates/log/src/seat.rs	withdraw	shell	thin async I/O shell delegating to head, segment, or keeper ports

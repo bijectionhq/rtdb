@@ -28,12 +28,20 @@ pub(super) fn observes_install(same_head: bool, observed: u64, installed: u64) -
     same_head && observed >= installed
 }
 
+/// A direct link belongs to Tail::advance, including when its digest disagrees.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> previous != stood))]
+pub(super) fn intervening(previous: u128, stood: u128) -> bool {
+    previous != stood
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn empty_rolls_cannot_wrap_or_substitute_the_stood_chain() {
+        assert!(!intervening(1, 1));
+        assert!(intervening(2, 1));
         assert!(bridges_tail(2, 1, 7, 8, 7));
         assert!(!bridges_tail(2, 1, u64::MAX, 0, u64::MAX));
         assert!(!bridges_tail(2, 1, 6, 8, 7));

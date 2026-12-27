@@ -4039,7 +4039,7 @@ class WriterShellTests(ShellCase):
     def test_multi_writer_requires_won_authority_and_a_settled_cut(self):
         shell = "multi-replay"
         for original, mutant in (
-            ("\n            || observed.head.version < installed.version", ""),
+            ("observed.head.version.0, installed.version.0,", "installed.version.0, installed.version.0,"),
             ("observed.opened_by(writer.as_ref()).ok_or(Refusal::Fenced)?;", "Named::learn(true, observed.writer_epoch, None, 0, true);"),
             ("OnceLock::from((log.clone(), named.epoch()))", "OnceLock::from((log.clone(), observed.writer_epoch))"),
         ):
