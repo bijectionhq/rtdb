@@ -82,6 +82,8 @@ mod quiet;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replay_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roots;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packet;
@@ -854,6 +856,19 @@ fn fold_fact(
     newest_fact::fold(newest, bound, fact, fact.safe_lower_us(), logkeeper_contract::DurableTimeFact::max_floor)
 }
 
+/// The publication of another root than the one that this prefix holds or builds.
+fn other_root() -> Anomaly { invalid("The publication names a catalog root other than the applied one") }
+
+/// The cover of an admitted root. [`roots::refused`] admits only a positioned cover without live rows, so the coverage was
+/// read and is a root's.
+fn root_cover(coverage: Option<Cover>) -> Result<RootCover> {
+    match coverage {
+        Some(Cover::Complete(covered)) => Ok(RootCover::Complete(covered)),
+        Some(Cover::TimesLive) => Ok(RootCover::TimesLive),
+        Some(Cover::RowsLive) | None => Err(invalid("The published root covers live rows no file it names holds")),
+    }
+}
+
 fn invalid_import(reason: birth::Refusal) -> Anomaly {
     invalid(match reason {
         birth::Refusal::MissingImage => "The imported genesis has no birth image",
@@ -983,35 +998,54 @@ impl Committed {
         // its coverage is read.
         let coverage = if positioned { Some(head.coverage(publish.frontier)?.root) } else { None };
         let meta = cut.map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
-        let existing = self.publication_at(through);
-        let mismatch = || invalid("The publication names a catalog root other than the applied one");
-        // The step's admission (Lean `PublicationStep.factsAdmit`), each fact read off the applied head.
-        let refused = roots::refused(
+        if let Some(refused) = self.refused_publication(positioned, coverage.as_ref(), meta, publish) {
+            return Err(Self::publication_refusal(refused));
+        }
+        let cover = root_cover(coverage)?;
+        let fresh = self.publication_at(through).is_none();
+        let image = self.publication_image(meta, publish).await?;
+        let window = meta.readable_window();
+        let mut unpinned = image.fold().clone();
+        unpinned.fold_publish(publish.t_through, window, None);
+        if !roots::lease_within(publish.reader_lease_floor.0, unpinned.read_floor().0) {
+            return Err(invalid("The published reader lease floor exceeds the history floor"));
+        }
+        Ok(AdmittedImage { image, cover, window, fresh })
+    }
+
+    /// The step's admission (Lean `PublicationStep.factsAdmit`), each fact read off the applied head. `meta` is that of the
+    /// pending cut, or the head's where no cut is pending.
+    fn refused_publication(
+        &self, positioned: bool, coverage: Option<&Cover>, meta: &DbHead, publish: &RootPublish,
+    ) -> Option<roots::Refused> {
+        let through = Lsn(publish.through.0);
+        let cut = self.cut.as_ref();
+        roots::refused(
             positioned,
             matches!(coverage, Some(Cover::RowsLive)),
-            existing.is_some_and(|previous| previous != publish),
+            self.publication_at(through).is_some_and(|previous| previous != publish),
             self.catalog_dirty_since_root() && self.newest_root().is_some_and(|root| root.names_root_of(publish)),
             cut.map_or(self.chain, |cut| cut.chain).is_some_and(|chain| chain.names(through.0, &publish.chain)),
             publish.t_through == meta.head().system_time,
-        );
-        if let Some(refused) = refused {
-            return Err(match refused {
-                roots::Refused::Unpositioned => invalid("The publication names a position other than the one its root covers"),
-                roots::Refused::RowsLive => invalid("The published root covers live rows no file it names holds"),
-                roots::Refused::Conflicting => invalid("The publication changes the facts of an existing root"),
-                roots::Refused::RenamesDirty => invalid("The re-published root is not the applied catalog"),
-                roots::Refused::OtherChain => invalid("The publication names another frame chain than the one replayed through its cut"),
-                roots::Refused::TimeMismatch => mismatch(),
-            });
+        )
+    }
+
+    fn publication_refusal(refused: roots::Refused) -> Anomaly {
+        match refused {
+            roots::Refused::Unpositioned => invalid("The publication names a position other than the one its root covers"),
+            roots::Refused::RowsLive => invalid("The published root covers live rows no file it names holds"),
+            roots::Refused::Conflicting => invalid("The publication changes the facts of an existing root"),
+            roots::Refused::RenamesDirty => invalid("The re-published root is not the applied catalog"),
+            roots::Refused::OtherChain => invalid("The publication names another frame chain than the one replayed through its cut"),
+            roots::Refused::TimeMismatch => other_root(),
         }
-        // `roots::refused` admitted a positioned cover without live rows, so the coverage was read and is a root's.
-        let cover = match coverage {
-            Some(Cover::Complete(covered)) => RootCover::Complete(covered),
-            Some(Cover::TimesLive) => RootCover::TimesLive,
-            Some(Cover::RowsLive) | None => return Err(invalid("The published root covers live rows no file it names holds")),
-        };
-        let fresh = existing.is_none();
-        let image = match existing {
+    }
+
+    /// The image that an admitted publication installs: the one the head holds, or a new one that names its files.
+    async fn publication_image(&self, meta: &DbHead, publish: &RootPublish) -> Result<Arc<BoundedCatalog>> {
+        let mismatch = other_root;
+        let head = self.transactions.head();
+        let image = match self.publication_at(Lsn(publish.through.0)) {
             Some(_) => Arc::clone(head.catalog()),
             None => {
                 let base = self.delta_base().map_or(0, |base| base.next_page());
@@ -1022,13 +1056,7 @@ impl Committed {
         // The step's image fact (Lean `PublicationStep.Admission.imageMatches`): the image installed, the existing root's
         // or the one built for the publication, reproduces the publication's top and fold digests (`readback::same_image`).
         if image.matches_publication(publish).ok() != Some(true) { return Err(mismatch()); }
-        let window = meta.readable_window();
-        let mut unpinned = image.fold().clone();
-        unpinned.fold_publish(publish.t_through, window, None);
-        if !roots::lease_within(publish.reader_lease_floor.0, unpinned.read_floor().0) {
-            return Err(invalid("The published reader lease floor exceeds the history floor"));
-        }
-        Ok(AdmittedImage { image, cover, window, fresh })
+        Ok(image)
     }
 
     fn install_publication(&mut self, admitted: AdmittedRoot) -> Result<()> {
@@ -1360,7 +1388,7 @@ impl Committed {
                     Err(error) => return Err(replay_scan_failure(error, Some(state))),
                 };
                 if let Some(floor) = records.floor() {
-                    if floor > state.floor {
+                    if replay_w31_step::raises_floor(state.floor.0, floor.0) {
                         state.trim_to(floor);
                     }
                     state.log_floor = floor;
@@ -1554,7 +1582,7 @@ impl Committed {
         }
         state.frame_facts = db_log.facts();
         state.pending_fork = pending_fork;
-        if state.root.is_none() && forked.is_some() {
+        if replay_w31_step::inherits_base(state.root.is_some(), forked.is_some()) {
             // The child's first cut writes its pages as a delta over the inherited catalog.
             state.since_root.delta_base = Some(Arc::clone(state.transactions.head().catalog()));
         }

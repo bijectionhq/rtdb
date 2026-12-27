@@ -7,6 +7,8 @@ mod plan_page_step;
 mod adapter_read_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_read_w30_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_read_w31_step;
 pub use strict_scan::ScanPage;
 pub(crate) use strict_scan::read_strict_scan_at;
 
@@ -1570,14 +1572,9 @@ async fn visit_row_versions(
         let mut shown = timeline.take(timeline_edit(header, put.is_some())).into_iter().peekable();
         let Some((mut row, written)) = put else { continue; };
         if shown.peek().is_none() { continue; }
-        let origin = match recorded_origin(own, written, header) {
-            Some(origin) => origin,
-            None => AdapterOrigin::Committed { database: None, position: captured.written_at(header.system_from).await? },
-        };
+        let origin = row_origin(captured, own, written, header).await?;
         while let Some((from, to)) = shown.next() {
-            if valid_time {
-                row.valid = ValidTime::stored(from, to);
-            }
+            row.valid = slice_valid(valid_time, row.valid, from, to);
             if shown.peek().is_none() {
                 visit(header.version().into(), (row, origin))?;
                 break;
@@ -1587,6 +1584,21 @@ async fn visit_row_versions(
         }
     }
     Ok(())
+}
+
+/// The valid time that a slice of a row states. A table without valid time keeps what the row holds.
+fn slice_valid(valid_time: bool, held: ValidTime, from: i64, to: i64) -> ValidTime {
+    if valid_time { ValidTime::stored(from, to) } else { held }
+}
+
+/// The version that wrote a row: the one that it records, else the one that committed at its time.
+async fn row_origin(
+    captured: &OrderedRanges<'_>, own: [u8; 16], written: Option<Basis>, header: EventHeader,
+) -> Result<AdapterOrigin> {
+    Ok(match recorded_origin(own, written, header) {
+        Some(origin) => origin,
+        None => AdapterOrigin::Committed { database: None, position: captured.written_at(header.system_from).await? },
+    })
 }
 
 /// A version as the row's timeline reads it, given whether the read may show its row.
@@ -3708,32 +3720,8 @@ fn fast_path_plan_receipt(
         .sanitize_for_disclosure(&disclosure, allow_cost)
 }
 
-/// Executes [`rtdb_index::coverage::IndexCoveragePlan::IndexOnlyCount`] with zero base-table page reads.
-#[allow(clippy::too_many_arguments)]
-async fn eval_index_only_count(
-    source: &DurableSections<'_>,
-    defined: &Defined,
-    query: &Query,
-    planned: &TypedCoveringPlan,
-    visibility: Option<&Visibility>,
-    access: RowAccess<'_>,
-    can_record: bool,
-    started: Option<std::time::Instant>,
-    now_clock: &(dyn Fn() -> std::time::Instant + Sync),
-    budget: &mut ReadBudget,
-) -> Result<(TypedAnswer, Option<QueryWork>)> {
-    use rtdb_index::{
-        coverage::IndexCoverageExecutor,
-        zone_map::section_label_mask,
-    };
-    use rtdb_index_witness::witness::DerivedFootprint;
-    use rtdb_typed::{
-        index_projection::ordered_slices,
-        query::{Answer, ReadFootprint},
-        summary_witness::SummaryWitness,
-    };
-
-    let window = planned.window.as_ref().ok_or_else(|| broken_read("An index-only count has no key window"))?;
+/// The key ranges of a count, in ascending order.
+fn counted_ranges(query: &Query, window: &rtdb_typed::seek::OrderedWindow, budget: &mut ReadBudget) -> Result<Vec<KeyRange>> {
     let mut ranges = Vec::new();
     for range in query.predicate.places.iter().flat_map(|place| window.ranges(place)) {
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
@@ -3741,102 +3729,123 @@ async fn eval_index_only_count(
     }
     // Fetch order only: a count or a presence has no row order.
     ranges.sort_unstable();
+    Ok(ranges)
+}
 
-    let enclosing = ranges
-        .first()
-        .zip(ranges.last())
-        .map(|(first, last)| (first.0.clone(), last.1.clone()));
-    let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
+/// The admitted entries of the ascending `ranges`, and the digest of the versions that contribute to their count.
+#[allow(clippy::too_many_arguments)]
+async fn count_entries(
+    source: &DurableSections<'_>,
+    defined: &Defined,
+    query: &Query,
+    planned: &TypedCoveringPlan,
+    access: RowAccess<'_>,
+    ranges: &[KeyRange],
+    temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
+    budget: &mut ReadBudget,
+) -> Result<(u64, rtdb_index::section::ContributorDigest)> {
+    use rtdb_index::{coverage::IndexCoverageExecutor, zone_map::section_label_mask};
 
-    let (count, contributors) = if let Some(enclosing_range) = enclosing {
-        let held = source.sections(&planned.section_key, &KeyRanges::from(&enclosing_range), &[], budget).await?;
-        let base_read = held.read();
-        let zone_maps: Vec<_> = base_read
-            .sections()
-            .iter()
-            .map(|s| s.zone_map(&INDEX_ZONE_MAP_SALT))
-            .collect();
-        let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
-        let valid_win = temporal.map(|(w, _)| w);
-        let read = base_read.with_zone_maps(&zone_maps, clearance, valid_win);
-        let executor = IndexCoverageExecutor::new(&planned.descriptor);
-        let use_fast_summary = plan_page_step::sums_sections(planned.predicate_in_ranges, planned.indexed_visibility_column.is_some());
-        let (count, contributors, stats) = executor.execute_count(
-            &read,
-            &ranges,
-            temporal,
-            use_fast_summary,
-            |decoded| {
-                let row = decoded_entry_to_row(defined, planned, decoded);
-                entry_visibility_admitted(&row, planned.indexed_visibility_column.as_deref(), access)
-                    && query.predicate.valid.admits(&row.valid)
-                    && query.predicate.matches(&row)
-            },
-        )?;
-        source.record_index_scan(
-            stats.sections_considered,
-            stats.sections_pruned_zone_map,
-            stats.entries_examined,
-        );
-        (count, contributors)
-    } else {
-        (0, rtdb_index::section::ContributorDigest::default())
+    let Some((first, last)) = ranges.first().zip(ranges.last()) else {
+        return Ok((0, rtdb_index::section::ContributorDigest::default()));
     };
+    let enclosing_range = (first.0.clone(), last.1.clone());
+    let held = source.sections(&planned.section_key, &KeyRanges::from(&enclosing_range), &[], budget).await?;
+    let base_read = held.read();
+    let zone_maps: Vec<_> = base_read
+        .sections()
+        .iter()
+        .map(|s| s.zone_map(&INDEX_ZONE_MAP_SALT))
+        .collect();
+    let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
+    let valid_win = temporal.map(|(w, _)| w);
+    let read = base_read.with_zone_maps(&zone_maps, clearance, valid_win);
+    let executor = IndexCoverageExecutor::new(&planned.descriptor);
+    let use_fast_summary = plan_page_step::sums_sections(planned.predicate_in_ranges, planned.indexed_visibility_column.is_some());
+    let (count, contributors, stats) = executor.execute_count(
+        &read,
+        ranges,
+        temporal,
+        use_fast_summary,
+        |decoded| {
+            let row = decoded_entry_to_row(defined, planned, decoded);
+            entry_visibility_admitted(&row, planned.indexed_visibility_column.as_deref(), access)
+                && query.predicate.valid.admits(&row.valid)
+                && query.predicate.matches(&row)
+        },
+    )?;
+    source.record_index_scan(
+        stats.sections_considered,
+        stats.sections_pruned_zone_map,
+        stats.entries_examined,
+    );
+    Ok((count, contributors))
+}
 
-    // The erasure obligation covers every admitted valid version in each
-    // selected place, including versions outside the predicate ranges.
+/// The erasure obligation of a recorded count, where its index entries alone give it. It covers every admitted valid version in
+/// each selected place, including versions outside the predicate ranges.
+async fn count_erasure(
+    source: &DurableSections<'_>,
+    defined: &Defined,
+    query: &Query,
+    planned: &TypedCoveringPlan,
+    can_record: bool,
+    temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
+    budget: &mut ReadBudget,
+) -> Result<Option<rtdb_typed::recorded_answer::RowEvidence>> {
     let meta = &source.head.fold().meta;
-    let ancestry = !meta.ancestors().is_empty() || !meta.fork_caps().is_empty();
-    let row_erasure = if adapter_read_w29_step::obliges_entries(
+    let ancestry = adapter_read_w31_step::has_ancestry(meta.ancestors().is_empty(), meta.fork_caps().is_empty());
+    if !adapter_read_w29_step::obliges_entries(
         can_record, planned.indexed_visibility_column.is_some(), defined.def.table.is_legal_hold(), ancestry,
-    ) && !table_has_any_units(source.head, &defined.def.table)
+    ) || table_has_any_units(source.head, &defined.def.table)
     {
-        let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
-        for place in &query.predicate.places {
-            let range = prefix_range(ordered_place(place));
-            let held = source.sections(&planned.section_key, &KeyRanges::from(&range), &[], budget).await?;
-            let read = held.read();
-            let mut scanned = 0;
-            let record = |entry: &rtdb_index::section::SignedEntry| {
-                scanned += 1;
-                erasure.add_version_id(&planned.section_key.table, entry.version, budget)
-            };
-            if let Some((window, now)) = temporal {
-                read.scan_valid_slices(&range, window, now).try_for_each(record)?;
-            } else {
-                read.entries(&range, ScanDirection::Forward).try_for_each(record)?;
-            }
-            source.record_index_scan(read.sections().len(), 0, scanned);
-            if let Some(stats) = &source.index_stats && let Ok(mut stats) = stats.lock() {
-                stats.custody_entries = stats.custody_entries.saturating_add(scanned as u64);
-            }
+        return Ok(None);
+    }
+    let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
+    for place in &query.predicate.places {
+        let scanned = place_erasure(source, planned, place, temporal, &mut erasure, budget).await?;
+        if let Some(stats) = &source.index_stats && let Ok(mut stats) = stats.lock() {
+            stats.custody_entries = adapter_read_w31_step::counted_on(stats.custody_entries, scanned);
         }
-        Some(erasure.into())
-    } else {
-        None
-    };
+    }
+    Ok(Some(erasure.into()))
+}
 
-    let derived = if planned.predicate_in_ranges {
-        DerivedFootprint::summary(
-            planned.section_key.clone(),
-            ranges,
-            SummaryWitness::Count { covered: None, count, contributors },
-        )
+/// Adds the versions of one place to `erasure`, and tells how many entries it read.
+async fn place_erasure(
+    source: &DurableSections<'_>,
+    planned: &TypedCoveringPlan,
+    place: &[u8],
+    temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
+    erasure: &mut rtdb_typed::recorded_answer::AnswerErasure,
+    budget: &mut ReadBudget,
+) -> Result<u64> {
+    let range = prefix_range(ordered_place(place));
+    let held = source.sections(&planned.section_key, &KeyRanges::from(&range), &[], budget).await?;
+    let read = held.read();
+    let mut scanned = 0;
+    let record = |entry: &rtdb_index::section::SignedEntry| {
+        scanned += 1;
+        erasure.add_version_id(&planned.section_key.table, entry.version, budget)
+    };
+    if let Some((window, now)) = temporal {
+        read.scan_valid_slices(&range, window, now).try_for_each(record)?;
     } else {
-        DerivedFootprint::ranges(planned.section_key.clone(), ranges)
-    };
-    let footprint = ReadFootprint {
-        derived: Some(derived),
-        count_contributor_digest: Some(contributors.bytes()),
-        aggregate_contributor_digest: None,
-        ..(&query.predicate).into()
-    };
+        read.entries(&range, ScanDirection::Forward).try_for_each(record)?;
+    }
+    source.record_index_scan(read.sections().len(), 0, scanned);
+    Ok(scanned as u64)
+}
 
-    let query_work = started.map(|started| QueryWork {
+/// The work of a count that `took` this long over its index entries.
+fn count_work(
+    defined: &Defined, planned: &TypedCoveringPlan, has_visibility: bool, access: RowAccess<'_>, count: u64, took: std::time::Duration,
+) -> QueryWork {
+    QueryWork {
         choice: None,
         plan: Some(fast_path_plan_receipt(
             &defined.def,
-            visibility.is_some(),
+            has_visibility,
             access,
             access == RowAccess::All,
             rtdb_typed::planning::PlanDomain::Group,
@@ -3853,11 +3862,57 @@ async fn eval_index_only_count(
         rows_returned: 0,
         ranked_candidates: 0,
         sections_read: adapter_read_w30_step::told_sections(count),
-        serve_ns: plan_page_step::told_nanos(now_clock().saturating_duration_since(started).as_nanos()),
+        serve_ns: plan_page_step::told_nanos(took.as_nanos()),
         exact: true,
         exact_fallback: None,
         member_roots: 0,
-    });
+    }
+}
+
+/// Executes [`rtdb_index::coverage::IndexCoveragePlan::IndexOnlyCount`] with zero base-table page reads.
+#[allow(clippy::too_many_arguments)]
+async fn eval_index_only_count(
+    source: &DurableSections<'_>,
+    defined: &Defined,
+    query: &Query,
+    planned: &TypedCoveringPlan,
+    visibility: Option<&Visibility>,
+    access: RowAccess<'_>,
+    can_record: bool,
+    started: Option<std::time::Instant>,
+    now_clock: &(dyn Fn() -> std::time::Instant + Sync),
+    budget: &mut ReadBudget,
+) -> Result<(TypedAnswer, Option<QueryWork>)> {
+    use rtdb_index_witness::witness::DerivedFootprint;
+    use rtdb_typed::{
+        index_projection::ordered_slices,
+        query::{Answer, ReadFootprint},
+        summary_witness::SummaryWitness,
+    };
+
+    let window = planned.window.as_ref().ok_or_else(|| broken_read("An index-only count has no key window"))?;
+    let ranges = counted_ranges(query, window, budget)?;
+    let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
+    let (count, contributors) = count_entries(source, defined, query, planned, access, &ranges, temporal, budget).await?;
+    let row_erasure = count_erasure(source, defined, query, planned, can_record, temporal, budget).await?;
+    let derived = if planned.predicate_in_ranges {
+        DerivedFootprint::summary(
+            planned.section_key.clone(),
+            ranges,
+            SummaryWitness::Count { covered: None, count, contributors },
+        )
+    } else {
+        DerivedFootprint::ranges(planned.section_key.clone(), ranges)
+    };
+    let footprint = ReadFootprint {
+        derived: Some(derived),
+        count_contributor_digest: Some(contributors.bytes()),
+        aggregate_contributor_digest: None,
+        ..(&query.predicate).into()
+    };
+    let query_work = started.map(|started| count_work(
+        defined, planned, visibility.is_some(), access, count, now_clock().saturating_duration_since(started),
+    ));
     let answer = TypedAnswer {
         def: Arc::new(defined.def.clone()),
         visibility_column: visibility.map(|v| v.column.clone()),

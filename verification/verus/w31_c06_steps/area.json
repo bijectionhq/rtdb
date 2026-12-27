@@ -1,0 +1,176 @@
+{
+  "summary": "Pure decisions for the passive decision journal, embedded read admission, join and total pages, and checkpoint attempts.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/decisions.rs",
+    "rust/crates/typed-memory/src/memory/reads.rs",
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/writer/src/pipeline/writer.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::decisions_step::next_position": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
+    "proof::decisions_step::images_fit": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
+    "proof::decisions_step::evidence_prefix": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
+    "proof::decisions_step::image_limit": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
+    "proof::decisions_step::is_whole": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
+    "proof::decisions_step::advanced": "rust/crates/typed-memory/src/durable/decisions/decisions_step.rs",
+    "proof::reads_w31_step::admits_cut": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+    "proof::reads_w31_step::redeems_unwitnessed": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+    "proof::reads_w31_step::resumes_outside": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+    "proof::read_w31_step::next_left": "rust/crates/typed/src/read/read_w31_step.rs",
+    "proof::read_w31_step::moving_boundary": "rust/crates/typed/src/read/read_w31_step.rs",
+    "proof::read_w31_step::reads_group": "rust/crates/typed/src/read/read_w31_step.rs",
+    "proof::writer_w31_step::next_attempt": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
+    "proof::writer_w31_step::backlog_began": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
+    "proof::laws::a_later_body_has_a_later_position": "verification/verus/w31_c06_steps/laws.rs",
+    "proof::laws::a_position_has_one_predecessor": "verification/verus/w31_c06_steps/laws.rs",
+    "proof::laws::evidence_always_has_its_length": "verification/verus/w31_c06_steps/laws.rs",
+    "proof::laws::a_limit_is_applied_once": "verification/verus/w31_c06_steps/laws.rs",
+    "proof::laws::a_join_passes_only_a_complete_fact": "verification/verus/w31_c06_steps/laws.rs",
+    "proof::laws::an_overtaken_checkpoint_nears_its_limit": "verification/verus/w31_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w31_c06_reads_w31_admits_cut": {
+      "defect": "Admits a cut that the database never stamped.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "find": "    embedded && stamped\n",
+          "replace": "    embedded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "function": "admits_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c06_reads_w31_redeems_unwitnessed": {
+      "defect": "Refuses every unwitnessed read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "find": "    unwitnessed && redeems\n",
+          "replace": "    unwitnessed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "function": "redeems_unwitnessed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c06_reads_w31_resumes_outside": {
+      "defect": "Refuses a scan that starts anew.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "function": "resumes_outside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c06_read_w31_next_left": {
+      "defect": "Reads a complete left fact again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w31_step.rs",
+          "find": "        at + 1\n",
+          "replace": "        at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w31_step.rs",
+          "function": "next_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c06_read_w31_moving_boundary": {
+      "defect": "Gives a total at a fixed valid time a boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w31_step.rs",
+          "find": "{ next } else { None }",
+          "replace": "{ next } else { next }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w31_step.rs",
+          "function": "moving_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c06_read_w31_reads_group": {
+      "defect": "Passes over a group whose key has no label.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w31_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w31_step.rs",
+          "function": "reads_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c06_writer_w31_next_attempt": {
+      "defect": "Counts an overtaken attempt as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
+          "find": "-> usize {\n    if attempt < usize::MAX { attempt + 1 }",
+          "replace": "-> usize {\n    if attempt < usize::MAX { attempt }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
+          "function": "next_attempt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c06_writer_w31_backlog_began": {
+      "defect": "Wakes residency for as long as a backlog stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
+          "find": "    behind && !was_behind\n",
+          "replace": "    behind\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs",
+          "function": "backlog_began",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

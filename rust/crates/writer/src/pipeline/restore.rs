@@ -288,18 +288,36 @@ mod attempt {
                 Ok(RestoreStep::Unchanged) => (Work::Nothing, None, None),
                 Err(error) => (Work::Refused(error), None, None),
             };
-            let known = match &self.stage {
+            self.end(work, sending, prepared).await
+        }
+
+        /// What this writer knows of the private segment.
+        fn known(&self) -> Known {
+            match &self.stage {
                 Stage::Unstarted => Known::Unreserved,
                 Stage::Resumed(_) | Stage::Reserved { .. } => Known::Reserved,
                 Stage::Reserving if self.claim.is_none() => Known::Unreserved,
                 Stage::Reserving => Known::Asked,
-            };
+            }
+        }
+
+        async fn end<T>(
+            self, work: Work<Landed, Anomaly>, sending: Option<(Lsn, SealedRecord, Option<Arc<HoldGate>>)>, prepared: Option<T>,
+        ) -> Result<Option<(Landed, T)>> {
+            let known = self.known();
             let segment = OnceLock::new();
             let port = EndPort { attempt: &self, segment: &segment, sending, started: None, fence: None };
             let Ok((end, _)) = drive(lent(attempt_run::begin(known, work), port), |(ask, mut port)| async move {
                 let told = port.answer(ask).await.unwrap_or_else(Told::Failed);
                 Ok::<_, Infallible>((told, port))
             }).await;
+            Self::told_end(end, prepared)
+        }
+
+        /// The answer of an attempt that ended. Its error says whether the restore may have been applied.
+        fn told_end<T>(
+            end: std::result::Result<Ended<Landed>, attempt_run::Refusal<Anomaly>>, prepared: Option<T>,
+        ) -> Result<Option<(Landed, T)>> {
             match end {
                 Ok(Ended::Landed(landed)) => Ok(Some((landed, prepared.ok_or_else(invalid_restore)?))),
                 Ok(Ended::Unchanged) => Ok(None),
@@ -365,6 +383,38 @@ mod attempt {
     }
 
     impl EndPort<'_, '_> {
+        async fn land(&mut self) -> Result<Told<Landed, Anomaly>> {
+            let (at, started) = self.started.take().ok_or_else(invalid_restore)?;
+            Ok(match self.attempt.land(at, started).await {
+                Ok(landed) => Told::Landed(landed),
+                Err(NotLanded::Refused(error)) => Told::NotTaken(error),
+                Err(NotLanded::Unknown(error)) => Told::Maybe(error),
+            })
+        }
+
+        /// The private log answers only under this claim's turn. A seal still on its way meets the released head and is
+        /// refused there.
+        async fn look(&mut self) -> Result<Told<Landed, Anomaly>> {
+            let attempt = self.attempt;
+            let segment = attempt.log.head().await.map_err(log_anomaly)?.value.segment();
+            let reserved = segment.is_some();
+            if let Some(segment) = segment { self.segment.get_or_init(|| segment); }
+            Ok(Told::Segment(reserved))
+        }
+
+        async fn close(&mut self) -> Result<Told<Landed, Anomaly>> {
+            let attempt = self.attempt;
+            let segment = match &attempt.stage {
+                Stage::Resumed(segment) => self.segment.get_or_init(|| segment.clone()),
+                Stage::Reserved { writer, .. } => self.segment.get_or_init(|| writer.segment().clone()),
+                Stage::Unstarted | Stage::Reserving => self.segment.get().ok_or_else(invalid_restore)?,
+            };
+            let fence = attempt.log.fence_restore(segment).await?;
+            let holds = fence.settled()? == RestoreEnd::Recorded;
+            self.fence = Some(fence);
+            Ok(Told::Holds(holds))
+        }
+
         async fn answer(&mut self, ask: Ask) -> Result<Told<Landed, Anomaly>> {
             let attempt = self.attempt;
             Ok(match ask {
@@ -373,33 +423,9 @@ mod attempt {
                     self.started = Some((at, attempt.start_append(at, record, gate.as_deref()).await?));
                     Told::Sent
                 }
-                Ask::Land => {
-                    let (at, started) = self.started.take().ok_or_else(invalid_restore)?;
-                    match attempt.land(at, started).await {
-                        Ok(landed) => Told::Landed(landed),
-                        Err(NotLanded::Refused(error)) => Told::NotTaken(error),
-                        Err(NotLanded::Unknown(error)) => Told::Maybe(error),
-                    }
-                }
-                // The private log answers only under this claim's turn. A seal still on its way meets the released head and
-                // is refused there.
-                Ask::Look => {
-                    let segment = attempt.log.head().await.map_err(log_anomaly)?.value.segment();
-                    let reserved = segment.is_some();
-                    if let Some(segment) = segment { self.segment.get_or_init(|| segment); }
-                    Told::Segment(reserved)
-                }
-                Ask::Fence => {
-                    let segment = match &attempt.stage {
-                        Stage::Resumed(segment) => self.segment.get_or_init(|| segment.clone()),
-                        Stage::Reserved { writer, .. } => self.segment.get_or_init(|| writer.segment().clone()),
-                        Stage::Unstarted | Stage::Reserving => self.segment.get().ok_or_else(invalid_restore)?,
-                    };
-                    let fence = attempt.log.fence_restore(segment).await?;
-                    let holds = fence.settled()? == RestoreEnd::Recorded;
-                    self.fence = Some(fence);
-                    Told::Holds(holds)
-                }
+                Ask::Land => self.land().await?,
+                Ask::Look => self.look().await?,
+                Ask::Fence => self.close().await?,
                 Ask::Release => {
                     self.fence.take().ok_or_else(invalid_restore)?.cancel_empty().await.map_err(log_anomaly)?;
                     Told::Done
@@ -1306,7 +1332,7 @@ impl Forks<'_> {
             pack: None, deadlines: None, sealed: None,
         };
         let Ok((shown, port)) = drive(lent(show_run::begin(log.scoped_heads().is_some()), port), |(ask, mut port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(show_run::Told::Failed);
+            let told = port.act(ask).await.unwrap_or_else(show_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
         shown.map_err(|refusal| match refusal {
@@ -1501,7 +1527,7 @@ impl Forks<'_> {
         let Some(checkpoint) = base.value.checkpoint() else { return Ok(()) };
         let port = ParkedDropPort { database: &*self.database, log, base, checkpoint, segment: None, gone: false, unclear: None };
         let Ok((end, port)) = drive(lent(parked_drop_run::begin(), port), |(ask, mut port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(parked_drop_run::Told::Failed);
+            let told = port.act(ask).await.unwrap_or_else(parked_drop_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
         end.map_err(|refusal| undropped(refusal, port.unclear))
@@ -1945,7 +1971,7 @@ struct ShowPort<'r, 'a> {
 }
 
 impl ShowPort<'_, '_> {
-    async fn answer(&mut self, ask: show_run::Ask) -> Result<show_run::Told<Anomaly>> {
+    async fn act(&mut self, ask: show_run::Ask) -> Result<show_run::Told<Anomaly>> {
         use show_run::{Ask, Told};
 
         let Self { forks, ordinary_log, log, base, working, epoch, at, root, segment, end, retry, recorded, sealed_restore, .. } = *self;
@@ -2096,7 +2122,7 @@ impl StampPort<'_, '_> {
     async fn answer(&mut self, ask: stamp_run::Ask) -> Result<stamp_run::Told<Anomaly>> {
         use stamp_run::{Ask, Told};
 
-        let Self { forks, log, hot, epoch, root, segment, end, seal, opening, recorded, .. } = *self;
+        let Self { forks, log, epoch, segment, seal, opening, recorded, .. } = *self;
         let (options, store) = (&forks.database.options, self.publication.store.as_ref());
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
             forks.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication(),
@@ -2114,20 +2140,7 @@ impl StampPort<'_, '_> {
                 self.publication.keys.publish().await?;
                 archive.publish(pack).await?;
             }
-            Ask::Park => {
-                let birth = if opening.header.is_genesis() && log.scoped_heads().is_some() {
-                    let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
-                    let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening.clone()], log.verifier.now().replication())?;
-                    Some(SealedBirth::from_batch(batch)?)
-                } else {
-                    None
-                };
-                let park = root.park(end)?;
-                self.sealed = Some(match birth {
-                    Some(proof) => log.seal_parked_with_birth(hot.version, park, recorded.cut(), &proof).await,
-                    None => log.seal_parked(hot.version, park, recorded.cut()).await,
-                }.map_err(write_anomaly)?);
-            }
+            Ask::Park => self.park().await?,
             Ask::Show => {
                 let sealed = self.sealed.as_ref().ok_or_else(invalid_restore)?;
                 let admission = self.admission.take().ok_or_else(invalid_restore)?;
@@ -2135,6 +2148,24 @@ impl StampPort<'_, '_> {
             }
         }
         Ok(Told::Done)
+    }
+
+    /// Parks the stamped head, with the proof of its birth where it is the first record of the log.
+    async fn park(&mut self) -> Result<()> {
+        let Self { log, hot, root, segment, end, seal, opening, recorded, .. } = *self;
+        let birth = if opening.header.is_genesis() && log.scoped_heads().is_some() {
+            let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
+            let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening.clone()], log.verifier.now().replication())?;
+            Some(SealedBirth::from_batch(batch)?)
+        } else {
+            None
+        };
+        let park = root.park(end)?;
+        self.sealed = Some(match birth {
+            Some(proof) => log.seal_parked_with_birth(hot.version, park, recorded.cut(), &proof).await,
+            None => log.seal_parked(hot.version, park, recorded.cut()).await,
+        }.map_err(write_anomaly)?);
+        Ok(())
     }
 }
 
@@ -2248,33 +2279,44 @@ impl HiddenReceipt {
     pub async fn read(
         store: &rtdb_unit_store::unit_store::UnitStore, domain: &str, hidden: &rtdb_log::HiddenBase,
     ) -> Result<Self> {
-        let (log, retry) = (&hidden.log, hidden.retry);
-        let database = log.database();
+        let log = &hidden.log;
+        let fits = |kept: &[u8]| -> Result<Option<bool>> {
+            // A private head without a segment gives nothing to check the receipt against, so nothing is proven.
+            let Some(segment) = hidden.working.value.segment() else { return Ok(None) };
+            let through = hidden.base.head.value.recorded();
+            Ok(Some(log.kept_end(&segment, through, next(through)?, kept).is_some()))
+        };
+        Self::judged(Self::found(store, domain, hidden, log.database(), hidden.retry, fits).await?)
+    }
+
+    async fn found(
+        store: &rtdb_unit_store::unit_store::UnitStore, domain: &str, hidden: &rtdb_log::HiddenBase, database: Uuid, retry: [u8; 32],
+        fits: impl Fn(&[u8]) -> Result<Option<bool>>,
+    ) -> Result<HiddenVerdict> {
         let parked = matches!(hidden.working.value, Head::Cold(..)) && hidden.working.version > hidden.base.head.version;
         let word = match receipt_seals::restore(store, domain, database, &retry).await {
             Ok(Some(bytes)) if !StoredReceipt::knows(&bytes) => StoredWord::OtherFormat,
-            Ok(Some(bytes)) => match StoredReceipt::decode(&bytes, database, retry, log.facts(), log.verifier.now().replication()) {
-                Err(_) => StoredWord::Damaged,
-                Ok(StoredReceipt::GivenUp) => StoredWord::GivenUp,
-                Ok(StoredReceipt::Saved(SavedRestore::Stamp(_))) => StoredWord::Stamp,
-                Ok(StoredReceipt::Saved(SavedRestore::Rewind(recorded))) => {
-                    // A private head without a segment gives nothing to check the receipt against, so nothing is proven.
-                    let fits = match hidden.working.value.segment() {
-                        Some(segment) => {
-                            let through = hidden.base.head.value.recorded();
-                            Some(log.kept_end(&segment, through, next(through)?, &recorded.end).is_some())
-                        }
-                        None => None,
-                    };
-                    StoredWord::Rewind { fits }
-                }
-            },
+            Ok(Some(bytes)) => Self::word(&hidden.log, &bytes, retry, fits)?,
             Ok(None) => StoredWord::Absent,
             // The provider's own bytes and the tombstone in the key home decide these two, and neither changes again.
             Err(error) if [rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::UNIT_UNREADABLE].contains(&error.code) => StoredWord::Damaged,
             Err(error) => return Err(error),
         };
-        Ok(match judge_step::hidden(word, parked) {
+        Ok(judge_step::hidden(word, parked))
+    }
+
+    /// What the stored `bytes` say. `fits` checks the end that the receipt of a rewind keeps.
+    fn word(log: &DatabaseLog, bytes: &[u8], retry: [u8; 32], fits: impl Fn(&[u8]) -> Result<Option<bool>>) -> Result<StoredWord> {
+        Ok(match StoredReceipt::decode(bytes, log.database(), retry, log.facts(), log.verifier.now().replication()) {
+            Err(_) => StoredWord::Damaged,
+            Ok(StoredReceipt::GivenUp) => StoredWord::GivenUp,
+            Ok(StoredReceipt::Saved(SavedRestore::Stamp(_))) => StoredWord::Stamp,
+            Ok(StoredReceipt::Saved(SavedRestore::Rewind(recorded))) => StoredWord::Rewind { fits: fits(&recorded.end)? },
+        })
+    }
+
+    fn judged(verdict: HiddenVerdict) -> Result<Self> {
+        Ok(match verdict {
             HiddenVerdict::Settles => Self::Settles,
             HiddenVerdict::NeedsKeepers => Self::Stamp,
             HiddenVerdict::Lost => Self::Unreadable,
@@ -2910,24 +2952,10 @@ impl GiveUpPort<'_, '_> {
         use give_up_run::{Ask, Told};
 
         let log = self.log;
-        match (ask, &self.by) {
-            (Ask::Judge, GivenUpBy::Loss(evidence)) => match log.hidden_restore(evidence).await? {
-                rtdb_log::HiddenRestore::Settles => return Ok(Told::Settles),
-                rtdb_log::HiddenRestore::Unproven { refusal, .. } => return Err(log_anomaly(refusal)),
-                rtdb_log::HiddenRestore::Lost(lost) => self.lost = Some(lost),
-            },
-            (Ask::Judge, GivenUpBy::Refusal(_)) => {
-                let standing = match log.scoped_heads() {
-                    Some(_) => Some(log.standing_retry().await?.is_some()),
-                    None => None,
-                };
-                if restore_step::leaves_nothing(standing) { return Ok(Told::Settles); }
-                let base = log.head().await.map_err(log_anomaly)?;
-                if !matches!(base.value, Head::Cold(_)) { return Ok(Told::Settles); }
-                self.base = Some(base);
-            }
-            (Ask::Word, by) => {
-                let (base, retry) = match (by, &self.lost, &self.base) {
+        match ask {
+            Ask::Judge => return self.judge().await,
+            Ask::Word => {
+                let (base, retry) = match (&self.by, &self.lost, &self.base) {
                     (GivenUpBy::Loss(_), Some(lost), _) => (&lost.base, lost.retry),
                     (GivenUpBy::Refusal(retry), _, Some(base)) => (base, *retry),
                     _ => return Err(invalid_restore()),
@@ -2935,15 +2963,46 @@ impl GiveUpPort<'_, '_> {
                 self.forks.store_given_up(log, base, retry).await?;
                 return Ok(Told::Done);
             }
-            (Ask::Release, _) => {
+            Ask::Release => {
                 let lost = self.lost.take().ok_or_else(invalid_restore)?;
                 let segment = lost.segment.id;
                 lost.release().await?;
                 tracing::warn!(database = %log.database(), segment = %format_args!("{:032x}", segment.0),
                     "A declared loss gave up a pending restore whose own segment lost its keepers; the database is as it was before that restore");
-                return Ok(Told::Done);
             }
         }
+        Ok(Told::Done)
+    }
+
+    /// Whether the restore can be given up: its own segment is proven lost, or its order was refused and hides no head.
+    async fn judge(&mut self) -> Result<give_up_run::Told<Anomaly>> {
+        use give_up_run::Told;
+
+        let log = self.log;
+        let evidence = match self.by {
+            GivenUpBy::Loss(evidence) => evidence,
+            GivenUpBy::Refusal(_) => return self.judge_refusal().await,
+        };
+        match log.hidden_restore(evidence).await? {
+            rtdb_log::HiddenRestore::Settles => return Ok(Told::Settles),
+            rtdb_log::HiddenRestore::Unproven { refusal, .. } => return Err(log_anomaly(refusal)),
+            rtdb_log::HiddenRestore::Lost(lost) => self.lost = Some(lost),
+        }
+        Ok(Told::Open)
+    }
+
+    async fn judge_refusal(&mut self) -> Result<give_up_run::Told<Anomaly>> {
+        use give_up_run::Told;
+
+        let log = self.log;
+        let standing = match log.scoped_heads() {
+            Some(_) => Some(log.standing_retry().await?.is_some()),
+            None => None,
+        };
+        if restore_step::leaves_nothing(standing) { return Ok(Told::Settles); }
+        let base = log.head().await.map_err(log_anomaly)?;
+        if !matches!(base.value, Head::Cold(_)) { return Ok(Told::Settles); }
+        self.base = Some(base);
         Ok(Told::Open)
     }
 }
@@ -3099,7 +3158,7 @@ impl ParkedDropPort<'_> {
         }
     }
 
-    async fn answer(&mut self, ask: parked_drop_run::Ask) -> Result<parked_drop_run::Told<Anomaly>> {
+    async fn act(&mut self, ask: parked_drop_run::Ask) -> Result<parked_drop_run::Told<Anomaly>> {
         use parked_drop_run::{Ask, Told};
 
         let Self { database, log, base, checkpoint, gone, .. } = *self;
@@ -3183,29 +3242,40 @@ struct AwakePort<'r, 'd> {
 }
 
 impl AwakePort<'_, '_> {
+    /// Orders the asked cut against the head as it is, under the seat's own epoch.
+    async fn judge(&mut self) -> Result<rewind_run::Told<Anomaly>> {
+        use rewind_run::Told;
+
+        let forks = &mut *self.forks;
+        let writer_epoch = forks.database.authority()?;
+        let seat = forks.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let log = &seat.log;
+        let observed = log.observe_head().await.map_err(log_anomaly)?;
+        if admit_step::seat_stands(seat.epoch.0, writer_epoch.epoch.0, seat.matches_observed(&observed)) {
+            let history = forks.database.fork_history();
+            let (floor, _) = history.restore_floor(log, &observed).await?;
+            let selected = history.open_restore_basis(&observed, floor, BasisRequest::AsOf(self.asked)).await?;
+            let position = selected.cut().position();
+            self.recorded = selected.recorded_time();
+            self.pin = Some(forks.database.read_pins.pin(Version(position), self.recorded.unwrap_or(Timestamp::MIN)));
+            forks.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
+            history.require_unretired_basis(position, floor.position).await?;
+            return Ok(Told::Ordered(history.ordered_restore(selected.cut().version(), false, true)?));
+        }
+        Err(rtdb_log::no_writer())
+    }
+
+    fn place(&self) -> Result<rewind_run::Told<Anomaly>> {
+        let at = self.forks.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
+        Ok(rewind_run::Told::Stands { last: self.forks.database.require_prefix()?.head.0, at: at.0 })
+    }
+
     async fn answer(&mut self, ask: rewind_run::Ask) -> Result<rewind_run::Told<Anomaly>> {
         use rewind_run::{Ask, Told};
 
         let forks = &mut *self.forks;
         match ask {
-            Ask::Judge => {
-                let writer_epoch = forks.database.authority()?;
-                let seat = forks.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-                let log = &seat.log;
-                let observed = log.observe_head().await.map_err(log_anomaly)?;
-                if !admit_step::seat_stands(seat.epoch.0, writer_epoch.epoch.0, seat.matches_observed(&observed)) {
-                    return Err(rtdb_log::no_writer());
-                }
-                let history = forks.database.fork_history();
-                let (floor, _) = history.restore_floor(log, &observed).await?;
-                let selected = history.open_restore_basis(&observed, floor, BasisRequest::AsOf(self.asked)).await?;
-                let position = selected.cut().position();
-                self.recorded = selected.recorded_time();
-                self.pin = Some(forks.database.read_pins.pin(Version(position), self.recorded.unwrap_or(Timestamp::MIN)));
-                forks.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
-                history.require_unretired_basis(position, floor.position).await?;
-                return Ok(Told::Ordered(history.ordered_restore(selected.cut().version(), false, true)?));
-            }
+            Ask::Judge => return self.judge().await,
             Ask::Flush => {
                 let observed = forks.database.require_prefix()?.stream.version(forks.database.require_prefix()?.head)?;
                 let (registered, _) = forks.local_retained_root_covering(observed).await?;
@@ -3226,10 +3296,7 @@ impl AwakePort<'_, '_> {
                 forks.require_restorable_lane_history(seat_log, &rechecked.head, Version(position), rechecked_floor.position).await?;
                 self.floor = rechecked_floor.position;
             }
-            Ask::Place => {
-                let at = forks.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
-                return Ok(Told::Stands { last: forks.database.require_prefix()?.head.0, at: at.0 });
-            }
+            Ask::Place => return self.place(),
             Ask::Erases => forks.database.erasure_work().refresh_ledgers_now().await?,
             Ask::Name { position } => forks.database.fork_history().require_named_erases(position, self.floor)?,
         }
@@ -3270,12 +3337,7 @@ impl HiddenPort<'_, '_> {
             }
             // The head is parked, so every row of it is in its root.
             Ask::Flush => {}
-            // A head in the register is hidden by the mark. Without one, the bare head can still have moved.
-            Ask::Keep { position } => if log.scoped_heads().is_none() {
-                let current = log.head().await.map_err(log_anomaly)?;
-                if !evidence_step::unmoved(current.version.0, self.working.0) { return Err(head_moved()); }
-                require_kept_basis(RestorableFloor::from_head(&current).map_err(log_anomaly)?.position, position)?;
-            },
+            Ask::Keep { position } => self.keep(position).await?,
             Ask::Place => return Ok(Told::Stands { last: forks.database.require_prefix()?.head.0, at: self.at.0 }),
             // This reading covers every erase that the restore follows. The hold party stops a new hold and not an erase. An
             // ancestor can still erase: its entry stands in its own ledger, and every read and every finisher of this
@@ -3284,6 +3346,17 @@ impl HiddenPort<'_, '_> {
             Ask::Name { position } => forks.database.fork_history().require_named_erases(position, self.floor)?,
         }
         Ok(Told::Done)
+    }
+
+    /// A head in the register is hidden by the mark. Without one, the bare head can still have moved.
+    async fn keep(&mut self, position: u64) -> Result<()> {
+        let log = self.log;
+        if log.scoped_heads().is_none() {
+            let current = log.head().await.map_err(log_anomaly)?;
+            if !evidence_step::unmoved(current.version.0, self.working.0) { return Err(head_moved()); }
+            require_kept_basis(RestorableFloor::from_head(&current).map_err(log_anomaly)?.position, position)?;
+        }
+        Ok(())
     }
 }
 

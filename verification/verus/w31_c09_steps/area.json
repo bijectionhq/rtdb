@@ -1,0 +1,154 @@
+{
+  "summary": "Pure decisions for regional drops, pool routes and segment fences, local journal records, and the stored versions that a guard judges.",
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
+    "rust/crates/typed-memory/src/durable/local.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::database_scope_w31_step::acknowledges": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+    "proof::database_scope_w31_step::rerouted": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+    "proof::database_scope_w31_step::tells_node_logs": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+    "proof::database_scope_w31_step::fence_request": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+    "proof::local_w31_step::follows_end": "rust/crates/typed-memory/src/durable/local_w31_step.rs",
+    "proof::local_w31_step::binds_record": "rust/crates/typed-memory/src/durable/local_w31_step.rs",
+    "proof::rows_w31_step::standing_in": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+    "proof::rows_w31_step::erased_after": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+    "proof::rows_w31_step::window_micros": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+    "proof::laws::an_acknowledgement_names_one_segment": "verification/verus/w31_c09_steps/laws.rs",
+    "proof::laws::a_second_route_to_the_same_pool_moves_nothing": "verification/verus/w31_c09_steps/laws.rs",
+    "proof::laws::a_replay_takes_what_the_journal_took": "verification/verus/w31_c09_steps/laws.rs",
+    "proof::laws::a_decision_follows_one_end": "verification/verus/w31_c09_steps/laws.rs",
+    "proof::laws::a_current_version_was_current_before": "verification/verus/w31_c09_steps/laws.rs",
+    "proof::laws::an_erase_after_the_head_is_after_the_basis": "verification/verus/w31_c09_steps/laws.rs",
+    "proof::laws::a_wider_window_reaches_as_far": "verification/verus/w31_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w31_c09_database_scope_acknowledges": {
+      "defect": "Lets the drop of one segment speak for each other one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "    same_database && dropped == asked\n}\n\n/// A handle",
+          "replace": "    same_database\n}\n\n/// A handle"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "acknowledges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c09_database_scope_rerouted": {
+      "defect": "Keeps the authority of the node in another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "        Reroute::Moved\n    }\n}\n",
+          "replace": "        Reroute::Kept\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "rerouted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c09_database_scope_tells_node_logs": {
+      "defect": "Tells logs that have another address.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "    serves && !elsewhere\n",
+          "replace": "    serves\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "tells_node_logs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c09_database_scope_fence_request": {
+      "defect": "Asks for the fence of a segment that contradicts its genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "        FenceRequest::Corrupt\n",
+          "replace": "        FenceRequest::Ask\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "fence_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c09_rows_standing_in": {
+      "defect": "Takes a version that does not say when it was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+          "find": "        None => Standing::Untold,\n        Some(at) => if",
+          "replace": "        None => Standing::Current,\n        Some(at) => if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+          "function": "standing_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c09_rows_erased_after": {
+      "defect": "Counts an erase at the position itself as a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+          "find": "        Some(at) => at > than,\n",
+          "replace": "        Some(at) => at >= than,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+          "function": "erased_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c09_rows_window_micros": {
+      "defect": "Counts a window too long for a timestamp as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+          "find": "{ micros as i64 } else { i64::MAX }\n",
+          "replace": "{ micros as i64 } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs",
+          "function": "window_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

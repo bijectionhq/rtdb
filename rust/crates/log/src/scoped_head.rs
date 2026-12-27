@@ -331,6 +331,17 @@ impl RecordedTenure {
 
 pub type LastRestoreEvidence = SealedRestore;
 
+/// Why one conditional write of restore evidence did not land.
+enum RestoreWrite {
+    /// Another writer changed the head first.
+    Lost,
+    Failed(rtdb_value::error::Anomaly),
+}
+
+impl From<rtdb_value::error::Anomaly> for RestoreWrite {
+    fn from(error: rtdb_value::error::Anomaly) -> Self { Self::Failed(error) }
+}
+
 struct RestoreHeadEvidence {
     last: LastRestoreEvidence,
     prior: Vec<RestoreMark>,
@@ -1426,26 +1437,38 @@ impl ScopedHeadRegisters {
             if restore::marked(bytes) {
                 return Err(crate::log_error(Refusal::Busy));
             }
-            let (prior, ..) = split_birth(bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
-            let (head, epoch, cut, raw, last_seal) = decode(bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
-            if head.db != *db { return Err(crate::log_error(Refusal::Corrupted)); }
-            let existing = decode_restores(db, prior.restores, self.facts, self.replication)?;
-            let shown = existing.as_ref().map(|head| head.last.marker_position().0);
-            if head_step::restored_past(shown, last_restore.marker_position().0) {
-                return Ok(());
-            }
-            let Some(next_restores) = encode_restores(existing, db, last_restore, self.facts, self.replication)? else {
-                return Ok(());
-            };
-            let next = encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal)
-                .map_err(read_error).map_err(crate::log_error)?;
-            match self.write_head(&object, next).await {
-                Ok(_) => return Ok(()),
-                Err(RegisterError::Lost) => continue,
-                Err(error) => return Err(crate::log_error(read_error(error))),
+            match self.write_last_restore(db, &object, last_restore).await {
+                Ok(()) => return Ok(()),
+                Err(RestoreWrite::Lost) => continue,
+                Err(RestoreWrite::Failed(error)) => return Err(error),
             }
         }
         Err(crate::log_error(Refusal::Busy))
+    }
+
+    /// Writes `last_restore` over the head `object`, unless that head already shows it or a later one.
+    async fn write_last_restore(
+        &self, db: &DbRef, object: &HeadObject, last_restore: &LastRestoreEvidence,
+    ) -> Result<(), RestoreWrite> {
+        let bytes = object.bytes();
+        let (prior, ..) = split_birth(bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+        let (head, epoch, cut, raw, last_seal) = decode(bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+        if head.db != *db { return Err(crate::log_error(Refusal::Corrupted).into()); }
+        let existing = decode_restores(db, prior.restores, self.facts, self.replication)?;
+        let shown = existing.as_ref().map(|head| head.last.marker_position().0);
+        if head_step::restored_past(shown, last_restore.marker_position().0) {
+            return Ok(());
+        }
+        let Some(next_restores) = encode_restores(existing, db, last_restore, self.facts, self.replication)? else {
+            return Ok(());
+        };
+        let next = encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal)
+            .map_err(read_error).map_err(crate::log_error)?;
+        match self.write_head(object, next).await {
+            Ok(_) => Ok(()),
+            Err(RegisterError::Lost) => Err(RestoreWrite::Lost),
+            Err(error) => Err(RestoreWrite::Failed(crate::log_error(read_error(error)))),
+        }
     }
 }
 

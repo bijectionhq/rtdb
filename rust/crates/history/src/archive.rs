@@ -1,7 +1,14 @@
 //! Passive history index for portable, sealed row archives.
 //! The caller authenticates the index and supplies current erasure evidence.
 //! A cut names one logical version independent of physical segment boundaries.
+
+#![allow(unexpected_cfgs)]
+
 use serde::{Deserialize, Serialize};
+
+#[path = "archive_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod archive_step;
 
 pub type Digest = [u8; 32];
 pub type RowKey = [u8; 32];
@@ -114,15 +121,23 @@ pub enum RestoreTarget {
 impl RestoreTarget {
     pub fn includes(self, point: ArchivePoint) -> bool {
         match self {
-            Self::TimestampUs(time) => point.timestamp_us <= time,
-            Self::CommitSeq(seq) => point.commit_seq <= seq,
+            Self::TimestampUs(time) => archive_step::reaches(point.timestamp_us, time),
+            Self::CommitSeq(seq) => archive_step::reaches(point.commit_seq, seq),
         }
     }
 
     fn past(self, point: ArchivePoint) -> bool {
         match self {
-            Self::TimestampUs(time) => time > point.timestamp_us,
-            Self::CommitSeq(seq) => seq > point.commit_seq,
+            Self::TimestampUs(time) => archive_step::lies_past(time, point.timestamp_us),
+            Self::CommitSeq(seq) => archive_step::lies_past(seq, point.commit_seq),
+        }
+    }
+
+    /// Whether the segment `next`, which this target does not include, holds a part of what it asks for after `prior`.
+    fn opens(self, prior: IndexEntry, next: &IndexEntry) -> bool {
+        match self {
+            Self::TimestampUs(time) => archive_step::reaches(next.first_timestamp_us, time),
+            Self::CommitSeq(seq) => archive_step::lies_past(seq, prior.point.commit_seq),
         }
     }
 }
@@ -141,9 +156,42 @@ impl Epoch {
     }
 
     fn follows(prior: IndexEntry, entry: IndexEntry) -> bool {
-        entry.point.commit_seq > prior.point.commit_seq
-            && entry.first_timestamp_us >= prior.point.timestamp_us
-            && entry.first_timestamp_us <= entry.point.timestamp_us
+        archive_step::follows(
+            (prior.point.commit_seq, prior.point.timestamp_us),
+            entry.point.commit_seq,
+            entry.first_timestamp_us,
+            entry.point.timestamp_us,
+        )
+    }
+
+    /// Whether this epoch can stand after `last`, or first where there is none.
+    fn is_admitted(&self, last: Option<&Self>) -> bool {
+        let rooted = archive_step::is_rooted(
+            self.base.first_timestamp_us == self.base.point.timestamp_us,
+            self.previous.is_some(),
+            self.base.point.cut_digest == self.base.object_digest,
+        );
+        let continued = last.map(|prior| {
+            let tip = prior.tip();
+            archive_step::continues(
+                !prior.segments.is_empty(),
+                self.previous == Some(tip.object_digest),
+                self.base.point == tip.point,
+            )
+        });
+        archive_step::is_admitted(rooted, continued)
+    }
+
+    /// Whether each segment goes on from the one before it, and the first one from the base.
+    fn is_ordered(&self) -> bool {
+        let mut prior = self.base;
+        for &entry in &self.segments {
+            if !Self::follows(prior, entry) {
+                return false;
+            }
+            prior = entry;
+        }
+        true
     }
 }
 
@@ -159,22 +207,8 @@ impl TryFrom<Vec<Epoch>> for ArchiveIndex {
     fn try_from(epochs: Vec<Epoch>) -> Result<Self, Self::Error> {
         let mut last: Option<&Epoch> = None;
         for epoch in &epochs {
-            if epoch.base.first_timestamp_us != epoch.base.point.timestamp_us
-                || (epoch.previous.is_none() && epoch.base.point.cut_digest != epoch.base.object_digest)
-                || last.is_some_and(|prior| {
-                    prior.segments.is_empty()
-                        || epoch.previous != Some(prior.tip().object_digest)
-                        || epoch.base.point != prior.tip().point
-                })
-            {
+            if !epoch.is_admitted(last) || !epoch.is_ordered() {
                 return Err(Refusal::Corrupt);
-            }
-            let mut prior = epoch.base;
-            for &entry in &epoch.segments {
-                if !Epoch::follows(prior, entry) {
-                    return Err(Refusal::Corrupt);
-                }
-                prior = entry;
             }
             last = Some(epoch);
         }
@@ -259,7 +293,7 @@ impl ArchiveIndex {
         base_seq: u64,
         mut pins: impl Iterator<Item = &'a ArchivePoint>,
     ) -> Result<(), Refusal> {
-        if pins.any(|point| point.commit_seq < base_seq) {
+        if pins.any(|point| archive_step::is_pinned(point.commit_seq, base_seq)) {
             return Err(Refusal::Pinned);
         }
         let at = self
@@ -276,17 +310,13 @@ impl ArchiveIndex {
             return Err(Refusal::OutsideArchive);
         }
         let count = self.0.partition_point(|epoch| target.includes(epoch.base.point));
-        let epoch = count
-            .checked_sub(1)
+        let epoch = archive_step::last_of(count)
             .and_then(|i| self.0.get(i))
             .ok_or(Refusal::OutsideArchive)?;
         let n = epoch.segments.partition_point(|entry| target.includes(entry.point));
         let (complete, rest) = epoch.segments.split_at_checked(n).ok_or(Refusal::Corrupt)?;
         let prior = complete.last().copied().unwrap_or(epoch.base);
-        let partial = rest.first().copied().filter(|next| match target {
-            RestoreTarget::TimestampUs(time) => time >= next.first_timestamp_us,
-            RestoreTarget::CommitSeq(seq) => seq > prior.point.commit_seq,
-        });
+        let partial = rest.first().copied().filter(|next| target.opens(prior, next));
         Ok(Selection {
             previous: epoch.previous,
             base: epoch.base,

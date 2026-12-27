@@ -26,6 +26,8 @@ mod erasure_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erasure_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erasure_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extent;
 mod fold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -1596,7 +1598,7 @@ impl Collector {
             if let Some(through) = searched { facts.write(issuer, position, &crate::progress::EraseProgress::Searched { through }).await?; }
             outcome.unsearched = searched_step::search_owed(closed_units.len(), entry.rows_owed, position, prior.searched.max(searched),
                 prior.nothing_left_to_search);
-            if outcome.unsearched && matches!(state, PassState::Loaded(_)) {
+            if erasure_w31_step::waits_for_search(outcome.unsearched, matches!(state, PassState::Loaded(_))) {
                 *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
             }
             if !outcome.lost.is_empty() {
@@ -1931,7 +1933,7 @@ impl Collector {
         let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
         let evidence = records.evidence(issuer, position).await?;
         let Some(mask) = receipt.evidence.family_mask_digest else { return Ok(false) };
-        if !evidence.covered.contains_key(&issuer) || !evidence.audits.passed_under(&mask) {
+        if erasure_w31_step::lacks_evidence(!evidence.covered.contains_key(&issuer), !evidence.audits.passed_under(&mask)) {
             return Ok(false);
         }
         let entry = erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?;

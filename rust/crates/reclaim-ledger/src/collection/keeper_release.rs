@@ -5,16 +5,16 @@
 //! Settlement writes the final state before removing the index. A delayed handover can restore a name but never a debt.
 //! Disposal and ended-node cleanup sweep the journal after closing keeper registration permanently.
 
-use std::{convert::Infallible, time::Duration};
+use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{
     CellId, DbId, DbRef, DomainId, KeeperId, Member, PoolId, PoolName, Refusal, SegmentId, StoreIncarnation, Zone,
 };
-use rtdb_blob::{CreateOutcome, ListContinuation, ReplaceOutcome, Tag, key::ObjectKey};
+use rtdb_blob::{BlobMeta, CreateOutcome, ListContinuation, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_effects::plan::drive;
 use rtdb_log::{
-    DatabaseLog, KeeperJournaled, database_scope::{DepartureCursor, MemberReleased, RecordedStoreDestruction, SegmentKeepers},
+    DatabaseLog, KeeperJournaled, database_scope::{DepartingKeeper, DepartureCursor, MemberReleased, RecordedStoreDestruction, SegmentKeepers},
 };
 use rtdb_unit_store::collection_kind::{CollectionKind, KeeperWork};
 use rtdb_value::error::{Anomaly, Result};
@@ -26,7 +26,10 @@ pub use super::release::{MemberBytes, MemberEvidence, drops_complete, journal_se
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keeper_release_w31_step;
 mod parked_prefix;
+use keeper_release_w31_step::PageEnd;
 use owed_step::{Heard, Held};
 use parked_prefix::ParkedPrefix;
 
@@ -113,26 +116,9 @@ impl InstallationPass {
         let mut blocked = false;
         let mut receipts = Vec::new();
         for entry in entries {
-            if local.is_some_and(|cutoff| !entry.local_candidate(cutoff)) { continue; }
+            if !keeper_release_w31_step::attempts(local.map(|cutoff| entry.local_candidate(cutoff))) { continue; }
             let segment = entry.roster().segment;
-            let prefix = match &*self {
-                Self::Independent { .. } => None,
-                Self::Covered(prefix) => Some(prefix),
-            };
-            let receipt = match ledger.journal_keeper_release(entry.roster().clone()).await {
-                Ok(Some(receipt)) => match log.retire_departing_orphan(&entry, &receipt, prefix).await {
-                    Ok(Some(_)) => Ok(Some(receipt)),
-                    Ok(None) => {
-                        if entry.needs_walk() && let InstallationPass::Independent { needs_prefix } = self {
-                            *needs_prefix = true;
-                        }
-                        Ok(None)
-                    }
-                    Err(error) => Err(error),
-                },
-                other => other,
-            };
-            match receipt {
+            match self.retire_entry(log, ledger, &entry).await {
                 Ok(Some(receipt)) => receipts.push(receipt),
                 Ok(None) => blocked = true,
                 Err(error) => {
@@ -146,6 +132,22 @@ impl InstallationPass {
         // cannot strand an already confirmed cancellation or tombstone.
         log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)?;
         Ok((next, blocked))
+    }
+
+    /// The receipt of one installation once its key is retired, or none where it still blocks the pool.
+    async fn retire_entry(
+        &mut self, log: &DatabaseLog, ledger: &CollectionRecords<'_>, entry: &DepartingKeeper,
+    ) -> Result<Option<KeeperJournaled<SegmentKeepers>>> {
+        let prefix = match &*self {
+            Self::Independent { .. } => None,
+            Self::Covered(prefix) => Some(prefix),
+        };
+        let Some(receipt) = ledger.journal_keeper_release(entry.roster().clone()).await? else { return Ok(None) };
+        if log.retire_departing_orphan(entry, &receipt, prefix).await?.is_some() { return Ok(Some(receipt)); }
+        if let Self::Independent { needs_prefix } = self {
+            *needs_prefix = keeper_release_w31_step::needs_prefix(*needs_prefix, entry.needs_walk());
+        }
+        Ok(None)
     }
 }
 
@@ -194,58 +196,87 @@ impl PoolDeparture {
     }
 
     async fn advance_pass(&mut self, ledger: &CollectionRecords<'_>, local: Option<u64>) -> Result<DepartureProgress> {
-        let log = &self.log;
-        let database = log.database();
         // Every failed read invalidates its cursor. Never resume past a pending name
         // that did not decode, or past a page whose handover was ambiguous.
-        let mut phase = std::mem::replace(&mut self.phase, DeparturePhase::first());
-        if let DeparturePhase::Prefix { checkpoint, mut proof } = phase {
-            // A wake or a new park makes this proof obsolete. Give the worker
-            // its slot back. Logkeeper checks the checkpoint at admission too.
-            if ledger.parked_barrier(log).await?.as_deref() != Some(checkpoint.as_ref()) {
-                return Ok(DepartureProgress::Waiting);
+        match std::mem::replace(&mut self.phase, DeparturePhase::first()) {
+            DeparturePhase::Prefix { checkpoint, proof } => self.prefix_pass(ledger, local, checkpoint, proof).await,
+            DeparturePhase::Installations { after, pass, blocked } =>
+                self.installation_pass(ledger, local, after, pass, blocked).await,
+            DeparturePhase::Pending(walk) => self.pending_pass(ledger, walk).await,
+        }
+    }
+
+    async fn prefix_pass(
+        &mut self, ledger: &CollectionRecords<'_>, local: Option<u64>,
+        checkpoint: Box<logkeeper_contract::Checkpoint>, mut proof: ParkedPrefix,
+    ) -> Result<DepartureProgress> {
+        // A wake or a new park makes this proof obsolete. Give the worker
+        // its slot back. Logkeeper checks the checkpoint at admission too.
+        if ledger.parked_barrier(&self.log).await?.as_deref() != Some(checkpoint.as_ref()) {
+            return Ok(DepartureProgress::Waiting);
+        }
+        match proof.advance(ledger, self.log.database()).await? {
+            DepartureProgress::More => {
+                self.phase = DeparturePhase::Prefix { checkpoint, proof };
+                Ok(DepartureProgress::More)
             }
-            match proof.advance(ledger, database).await? {
-                DepartureProgress::More => {
-                    self.phase = DeparturePhase::Prefix { checkpoint, proof };
-                    return Ok(DepartureProgress::More);
-                }
-                DepartureProgress::Waiting => return Ok(DepartureProgress::Waiting),
-                DepartureProgress::Complete => {
-                    let prefix = rtdb_log_release::retired_parked_prefix(*checkpoint);
-                    phase = DeparturePhase::Installations { after: None, pass: InstallationPass::Covered(prefix), blocked: false };
-                }
+            DepartureProgress::Waiting => Ok(DepartureProgress::Waiting),
+            DepartureProgress::Complete => {
+                let covered = InstallationPass::Covered(rtdb_log_release::retired_parked_prefix(*checkpoint));
+                self.installation_pass(ledger, local, None, covered, false).await
             }
         }
-        if let DeparturePhase::Installations { after, mut pass, mut blocked } = phase {
-            let (next, stalled) = pass.page(log, ledger, after, local).await?;
-            blocked |= stalled;
-            if next.is_some() {
+    }
+
+    async fn installation_pass(
+        &mut self, ledger: &CollectionRecords<'_>, local: Option<u64>,
+        after: Option<DepartureCursor>, mut pass: InstallationPass, blocked: bool,
+    ) -> Result<DepartureProgress> {
+        let (next, stalled) = pass.page(&self.log, ledger, after, local).await?;
+        let blocked = keeper_release_w31_step::stays_blocked(blocked, stalled);
+        let needs_prefix = matches!(pass, InstallationPass::Independent { needs_prefix: true });
+        match keeper_release_w31_step::page_end(next.is_some(), blocked, needs_prefix, local.is_some()) {
+            PageEnd::NextPage => {
                 self.phase = DeparturePhase::Installations { after: next, pass, blocked };
-                return Ok(DepartureProgress::More);
+                Ok(DepartureProgress::More)
             }
-            if blocked {
-                if matches!(pass, InstallationPass::Independent { needs_prefix: true })
-                    && let Some(checkpoint) = ledger.parked_barrier(log).await?
-                {
-                    let tip = checkpoint.genesis();
-                    let proof = ParkedPrefix::new(tip.id().0, tip.base.0, checkpoint.through.0);
-                    self.phase = DeparturePhase::Prefix { checkpoint, proof };
-                    return Ok(DepartureProgress::More);
-                }
-                return Ok(DepartureProgress::Waiting);
-            }
-            if local.is_some() { return Ok(DepartureProgress::Complete); }
-            if !log.fence_departure().await.map_err(rtdb_log::log_error)? {
-                return Ok(DepartureProgress::Waiting);
-            }
-            phase = DeparturePhase::Pending(rtdb_blob::ListingWalk::begin());
+            PageEnd::SeekPrefix => self.seek_prefix(ledger).await,
+            PageEnd::Wait => Ok(DepartureProgress::Waiting),
+            PageEnd::LocalDone => Ok(DepartureProgress::Complete),
+            PageEnd::Fence => self.fence_pass(ledger).await,
         }
-        let DeparturePhase::Pending(mut walk) = phase else { return Err(malformed_release()) };
-        let progress = ledger.pending_pool_page(database, log.db.pool.name.as_str(), &mut walk).await?;
+    }
+
+    async fn seek_prefix(&mut self, ledger: &CollectionRecords<'_>) -> Result<DepartureProgress> {
+        let Some(checkpoint) = ledger.parked_barrier(&self.log).await? else { return Ok(DepartureProgress::Waiting) };
+        let tip = checkpoint.genesis();
+        let proof = ParkedPrefix::new(tip.id().0, tip.base.0, checkpoint.through.0);
+        self.phase = DeparturePhase::Prefix { checkpoint, proof };
+        Ok(DepartureProgress::More)
+    }
+
+    async fn fence_pass(&mut self, ledger: &CollectionRecords<'_>) -> Result<DepartureProgress> {
+        if !self.log.fence_departure().await.map_err(rtdb_log::log_error)? { return Ok(DepartureProgress::Waiting); }
+        self.pending_pass(ledger, rtdb_blob::ListingWalk::begin()).await
+    }
+
+    async fn pending_pass(&mut self, ledger: &CollectionRecords<'_>, mut walk: rtdb_blob::ListingWalk) -> Result<DepartureProgress> {
+        let progress = ledger.pending_pool_page(self.log.database(), self.log.db.pool.name.as_str(), &mut walk).await?;
         if progress == DepartureProgress::More { self.phase = DeparturePhase::Pending(walk); }
         Ok(progress)
     }
+}
+
+/// What one try at a journal entry came to.
+enum Entered {
+    /// The entry stands, and some member of it still owes.
+    Owed,
+    /// The entry stands, and every member of it has settled.
+    Settled,
+    /// The database takes no further entry.
+    Sealed,
+    /// Another writer was first.
+    Occupied,
 }
 
 /// The two lists have independent owners and independent cleanup positions.
@@ -403,6 +434,30 @@ fn evidence_of(kept: &SegmentKeepers, released: &[MemberReleased]) -> Vec<Member
     }).collect()
 }
 
+/// The journal entries of a page by the database that each of them names.
+fn keeper_journals_of(entries: Vec<BlobMeta>) -> BTreeMap<Uuid, Vec<BlobMeta>> {
+    let mut grouped = BTreeMap::new();
+    for entry in entries {
+        let named = CollectionKind::read(&entry.key).and_then(|(_, db, _)| CollectionKey::parse(&entry.key, db).ok());
+        let Some(CollectionKey::KeeperJournal { database, .. }) = named else {
+            tracing::error!(target: "rtdb::incident", key = %entry.key, "Invalid keeper journal key left in place");
+            continue;
+        };
+        grouped.entry(database).or_insert_with(Vec::new).push(entry);
+    }
+    grouped
+}
+
+/// The database and the release index that a key of either list names.
+fn indexed_key(index: KeeperIndex, key: &ObjectKey) -> Option<(Uuid, ObjectKey)> {
+    match index {
+        KeeperIndex::Pool => work_index(key).map(|(_, database, key)| (database, key)),
+        KeeperIndex::Database => CollectionKind::read(key).and_then(|(_, database, _)| {
+            release_of(key, database).ok().map(|_| (database, key.clone()))
+        }),
+    }
+}
+
 impl CollectionRecords<'_> {
     /// A sealed register cannot supply authority for another key deletion.
     pub(super) async fn require_keeper_journal(&self, kept: SegmentKeepers) -> Result<KeeperJournaled<SegmentKeepers>> {
@@ -425,24 +480,34 @@ impl CollectionRecords<'_> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            let current = self.store.get_tagged(&journal).await?
-                .map(|(bytes, _)| KeeperRelease::decode(&key, database, &bytes)).transpose()?;
-            match owed_step::held_of(current.as_ref().map(|row| row.kept.names_the_same(&owed.kept))) {
-                Held::Same => {
-                    if current.is_some_and(|row| row.settled()) {
-                        return self.indexed_release(database, &key).await?.receipt(&owed.kept);
-                    }
-                    break;
-                }
-                Held::Other => return Err(malformed_release()),
-                Held::Nothing => {}
+            match self.enter_journal(database, &journal, &key, &owed).await? {
+                Entered::Owed => break,
+                Entered::Settled => return self.indexed_release(database, &key).await?.receipt(&owed.kept),
+                Entered::Sealed => return Ok(None),
+                Entered::Occupied => {}
             }
-            if self.register_keeper_journal(database).await? == Registration::Sealed { return Ok(None); }
-            if matches!(self.store.create(&journal, owed.encode()?).await?, CreateOutcome::Created(_)) { break; }
         }
         // The name alone routes work. A concurrent settlement or disposal may have removed it
         // since our read. The same check repairs an interrupted index write on the next pass.
         self.index_keeper_release(database, &key).await?.receipt(&owed.kept)
+    }
+
+    async fn enter_journal(
+        &self, database: Uuid, journal: &ObjectKey, key: &ObjectKey, owed: &KeeperRelease,
+    ) -> Result<Entered> {
+        let current = self.store.get_tagged(journal).await?
+            .map(|(bytes, _)| KeeperRelease::decode(key, database, &bytes)).transpose()?;
+        match owed_step::held_of(current.as_ref().map(|row| row.kept.names_the_same(&owed.kept))) {
+            Held::Same if current.as_ref().is_some_and(KeeperRelease::settled) => return Ok(Entered::Settled),
+            Held::Same => return Ok(Entered::Owed),
+            Held::Other => return Err(malformed_release()),
+            Held::Nothing => {}
+        }
+        if self.register_keeper_journal(database).await? == Registration::Sealed { return Ok(Entered::Sealed); }
+        Ok(match self.store.create(journal, owed.encode()?).await? {
+            CreateOutcome::Created(_) => Entered::Owed,
+            CreateOutcome::Occupied => Entered::Occupied,
+        })
     }
 
     /// An absent register is not permission to act. A delayed create can lose to a permanent seal.
@@ -611,31 +676,22 @@ impl CollectionRecords<'_> {
         let mut walk = rtdb_blob::ListingWalk::resume(after.cloned()).map_err(|_| bad_key(&directory, "empty keeper journal continuation"))?;
         let page = self.store.list_page(&directory, after, KEEPER_JOURNALS_PER_PASS).await?;
         walk.advance(page.next.clone(), Some(&directory))?;
-        let mut grouped = std::collections::BTreeMap::new();
-        for entry in page.entries {
-            let named = CollectionKind::read(&entry.key).and_then(|(_, db, _)| CollectionKey::parse(&entry.key, db).ok());
-            let Some(CollectionKey::KeeperJournal { database, .. }) = named else {
-                tracing::error!(target: "rtdb::incident", key = %entry.key, "Invalid keeper journal key left in place");
-                continue;
-            };
-            grouped.entry(database).or_insert_with(Vec::new).push(entry);
-        }
-        for (database, entries) in grouped {
+        for (database, entries) in keeper_journals_of(page.entries) {
             match self.releases_sealed(database).await {
-                Ok(false) => continue,
-                Err(error) => {
-                    tracing::warn!(%database, code = %error.code, "Could not read the keeper journal seal");
-                    continue;
-                }
-                Ok(true) => {}
-            }
-            for entry in entries {
-                if let Err(error) = self.store.delete_tagged(&entry.key, &entry.tag).await {
-                    tracing::warn!(%database, key = %entry.key, %error, "Could not remove a late keeper journal entry");
-                }
+                Ok(false) => {}
+                Err(error) => tracing::warn!(%database, code = %error.code, "Could not read the keeper journal seal"),
+                Ok(true) => self.remove_late_journals(database, &entries).await,
             }
         }
         Ok(page.next)
+    }
+
+    async fn remove_late_journals(&self, database: Uuid, entries: &[BlobMeta]) {
+        for entry in entries {
+            if let Err(error) = self.store.delete_tagged(&entry.key, &entry.tag).await {
+                tracing::warn!(%database, key = %entry.key, %error, "Could not remove a late keeper journal entry");
+            }
+        }
     }
 
     /// One provider page from this pool only. A continuation is opaque and can name
@@ -683,13 +739,7 @@ impl CollectionRecords<'_> {
         let page = self.store.list_page(&directory, after, KEEPER_JOURNALS_PER_PASS).await?;
         walk.advance(page.next.clone(), Some(&directory))?;
         for entry in page.entries {
-            let item = match index {
-                KeeperIndex::Pool => work_index(&entry.key).map(|(_, database, key)| (database, key)),
-                KeeperIndex::Database => CollectionKind::read(&entry.key).and_then(|(_, database, _)| {
-                    release_of(&entry.key, database).ok().map(|_| (database, entry.key.clone()))
-                }),
-            };
-            let Some((database, key)) = item else {
+            let Some((database, key)) = indexed_key(index, &entry.key) else {
                 tracing::error!(target: "rtdb::incident", key = %entry.key, "Invalid keeper index left in place");
                 continue;
             };

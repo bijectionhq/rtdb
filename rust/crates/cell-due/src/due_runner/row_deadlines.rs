@@ -25,6 +25,8 @@ use crate::selected_move::SelectedMove;
 mod row_deadlines_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_deadlines_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_deadlines_w31_step;
 
 /// `pool` is the caller's, for a database that has no route yet.
 pub async fn arm(registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
@@ -40,8 +42,24 @@ pub(super) async fn arm_timer(
 
 fn row_due(pool: &Pool, db: Db, timer: &EventTimer, armed_by: &str) -> Result<DatabaseDue> {
     let payload = serde_json::to_string(timer).map_err(|error| invalid(error.to_string()))?;
-    Ok(DatabaseDue::named(DueMarker::of_row_deadline(pool.clone(), db, timer), armed_by, payload))
+    Ok(DatabaseDue::named(marker_of(pool, db, timer), armed_by, payload))
 }
+
+/// The item under which `pool` keeps the timer of a row deadline.
+fn marker_of(pool: &Pool, db: Db, timer: &EventTimer) -> DueMarker { DueMarker::of_row_deadline(pool.clone(), db, timer) }
+
+/// Arms `dues`, if there are any. A call without one names no database to route.
+async fn arm_owed(registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, dues: &[DatabaseDue]) -> Result<()> {
+    if !row_deadlines_w31_step::owes_arming(dues.len()) { return Ok(()); }
+    registers.arm_database_dues(cell, db, Some(pool), dues).await.map(drop)
+}
+
+/// The timer that a listed deadline carries, if its payload can be read.
+fn listed_timer(listed: &ListedDeadline) -> Option<EventTimer> {
+    listed.payload.as_deref().and_then(|payload| serde_json::from_str::<EventTimer>(payload).ok())
+}
+
+fn is_of_reaction(timer: &EventTimer) -> bool { timer.role == rtdb_history::row_deadline::REACTION_PURPOSE }
 
 /// What the pool stores of `deadlines`, which an index of `db` names. A database without a deadline has no index and no names.
 pub(super) async fn event_timers(
@@ -81,15 +99,15 @@ pub(super) async fn reconcile_timers(
     let mut desired = std::collections::BTreeSet::new();
     let mut dues = Vec::with_capacity(armed.len());
     for row in armed {
-        let marker = DueMarker::of_row_deadline(pool.clone(), db, row);
+        let marker = marker_of(pool, db, row);
         desired.insert((marker.id, marker.at));
         dues.push(row_due(pool, db, row, armed_by)?);
     }
-    if !dues.is_empty() { registers.arm_database_dues(cell, db, Some(pool), &dues).await?; }
+    arm_owed(registers, cell, pool, db, &dues).await?;
     let timers = registers.timers();
     for listed in stored {
-        let timer = listed.payload.as_deref().and_then(|payload| serde_json::from_str::<EventTimer>(payload).ok());
-        let reaction = timer.as_ref().is_some_and(|timer| timer.role == rtdb_history::row_deadline::REACTION_PURPOSE);
+        let timer = listed_timer(listed);
+        let reaction = timer.as_ref().is_some_and(is_of_reaction);
         if timer_goes(timer.is_some(), reaction, desired.contains(&(listed.marker.id.clone(), listed.deadline))) {
             // One armed or claimed since is another writer's, or its fire ends it.
             timers.clear_listed(listed).await?;
@@ -136,6 +154,16 @@ pub async fn arm_newborn(
     let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
     let cell = Cell::new(log.db.cell.as_str());
     if deadlines { arm_slots(registers, &index, &cell, pool, db, owed.roots, armed_by).await?; }
+    arm_newborn_dues(registers, pool, log, &index, (conversions, first_expiry, index_stages), owed, armed_by).await
+}
+
+/// Arms what a newborn database owes beside its row deadlines: conversions, its first expiry and the ends of index stages.
+async fn arm_newborn_dues(
+    registers: &DueStore, pool: &Pool, log: &DatabaseLog, index: &RowDeadlineIndex<'_>,
+    (conversions, first_expiry, index_stages): (bool, bool, bool), owed: &OwedAtBirth, armed_by: &str,
+) -> Result<()> {
+    let db = Db(log.database());
+    let cell = Cell::new(log.db.cell.as_str());
     let mut dues = Vec::new();
     if conversions {
         for (enrollment, generation) in index.reaction_conversions_due(owed.roots).await? {
@@ -150,7 +178,7 @@ pub async fn arm_newborn(
             dues.push(DatabaseDue::named(DueMarker::index_expiry(pool.clone(), db, expiry), armed_by, payload));
         }
     }
-    if !dues.is_empty() { registers.arm_database_dues(&cell, db, Some(pool), &dues).await?; }
+    if row_deadlines_w31_step::owes_arming(dues.len()) { registers.arm_database_dues(&cell, db, Some(pool), &dues).await?; }
     Ok(())
 }
 
@@ -330,7 +358,7 @@ impl NamedCopies {
         let names = index.names().await?;
         let armed: Vec<_> = armed.iter().map(|deadline| names.timer(deadline)).collect();
         let timers = armed.iter().map(|timer| {
-            let marker = DueMarker::of_row_deadline(pool.clone(), db, timer);
+            let marker = marker_of(pool, db, timer);
             (marker.id, marker.at)
         }).collect();
         let fired = armed.iter().map(|timer| timer.id)

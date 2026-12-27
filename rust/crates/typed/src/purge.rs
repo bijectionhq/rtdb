@@ -5,6 +5,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod purge_step;
 use purge_step as step;
+#[path = "purge_w31_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod purge_w31_step;
+use purge_w31_step as report_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -352,39 +356,59 @@ impl PurgeEvidence {
     /// are malformed. Only an explicit pending line can keep an otherwise valid report open.
     pub fn report_at(&self, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> Option<PurgeReport> {
         let issuer = DatabaseId(erased.basis.database_id());
-        if !step::receipt_stands(
-            self.well_formed() && self.databases.first() == Some(&issuer),
-            step::times_in_order(requested.map(|at| at.0), erased.system_time.0, observed.0),
-            self.surfaces.iter().all(|line| match line.settled {
-                Some(at) => step::happened_by(Some(at.0), observed.0),
-                None => line.state == SurfaceState::Pending,
-            }),
-            self.lost_regions.iter().all(|lost| step::happened_by(Some(lost.recorded_at.0), observed.0)),
-        ) || self.retired.is_some_and(|retired| !step::is_retired(erased.basis.position(), retired.floor))
-            || !self.log_holds.is_sorted_by(|a, b| a.database < b.database)
-            || self.log_holds.iter().any(|hold| !self.databases.contains(&hold.database)
-                || !step::happened_by(hold.since.map(|at| at.0), observed.0))
+        if !self.receipt_stands(issuer, erased, requested, observed)
+            || self.retired.is_some_and(|retired| !step::is_retired(erased.basis.position(), retired.floor))
+            || !self.holds_stand(observed)
+            || !self.settlement_stands(issuer, erased)
         {
             return None;
         }
-        let log_pending = self.surfaces.iter().any(|line| {
-            line.surface == StoreSurface::Log && line.state == SurfaceState::Pending
-        });
-        if let Some(settlement) = &self.durable_settlement {
-            if !self.databases.iter().skip(1).is_sorted() || settlement.members.contains_key(&DatabaseId([0; 16]))
-                || !settlement.settles(issuer, erased.basis.position())
-                || (!log_pending && (!self.log_holds.is_empty() || !self.has_destroyed_log_line(erased)))
-            {
-                return None;
-            }
-        } else if !self.lost_regions.is_empty() || !self.log_holds.is_empty() {
-            return None;
-        }
-        Some(match self.line_stamp() {
+        Some(self.standing())
+    }
+
+    /// What a report that stands says.
+    fn standing(&self) -> PurgeReport {
+        match self.line_stamp() {
             None => PurgeReport::Pending,
             Some(at) if self.durable_settlement.is_some() => PurgeReport::Durable(at),
             Some(at) => PurgeReport::Volatile(at),
-        })
+        }
+    }
+
+    /// Whether the report has its shape, is of the erase of `issuer`, and states no time after `observed`.
+    fn receipt_stands(&self, issuer: DatabaseId, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> bool {
+        step::receipt_stands(
+            self.well_formed() && self.databases.first() == Some(&issuer),
+            step::times_in_order(requested.map(|at| at.0), erased.system_time.0, observed.0),
+            self.surfaces.iter().all(|line| report_step::line_dated(
+                line.state == SurfaceState::Pending, line.settled.map(|at| at.0), observed.0,
+            )),
+            self.lost_regions.iter().all(|lost| step::happened_by(Some(lost.recorded_at.0), observed.0)),
+        )
+    }
+
+    /// Whether each hold is told once, in database order, of a database of the report.
+    fn holds_stand(&self, observed: Timestamp) -> bool {
+        self.log_holds.is_sorted_by(|a, b| a.database < b.database)
+            && self.log_holds.iter().all(|hold| report_step::hold_stands(
+                self.databases.contains(&hold.database), hold.since.map(|at| at.0), observed.0,
+            ))
+    }
+
+    /// Whether the databases of a durable report are those of its settlement, at the erase of `issuer`.
+    fn settlement_stands(&self, issuer: DatabaseId, erased: Cut) -> bool {
+        let Some(settlement) = &self.durable_settlement else {
+            return report_step::local_settled(self.lost_regions.len(), self.log_holds.len());
+        };
+        self.databases.iter().skip(1).is_sorted() && !settlement.members.contains_key(&DatabaseId([0; 16]))
+            && settlement.settles(issuer, erased.basis.position())
+            && self.log_stands(erased)
+    }
+
+    /// Whether the Log line is still owed, or its frames are destroyed and nothing holds them.
+    fn log_stands(&self, erased: Cut) -> bool {
+        self.surfaces.iter().any(|line| line.surface == StoreSurface::Log && line.state == SurfaceState::Pending)
+            || (self.log_holds.is_empty() && self.has_destroyed_log_line(erased))
     }
 
     /// The terminal Log line must describe this exact cut and the complete issuer-first census.
@@ -402,12 +426,14 @@ impl PurgeEvidence {
     pub fn well_formed(&self) -> bool {
         let named: BTreeMap<_, _> = self.surfaces.iter().map(|line| (line.surface, line)).collect();
         let databases: BTreeSet<_> = self.databases.iter().copied().collect();
-        if !step::inventory(
+        step::inventory(
             self.databases.len(), databases.len(), self.surfaces.len(), named.len(),
             StoreSurface::BASE.iter().all(|surface| named.contains_key(surface)),
-        ) || !self.lines_well_formed() || !self.kept_totals.iter().all(valid_total) {
-            return false;
-        }
+        ) && self.lines_well_formed() && self.kept_totals.iter().all(valid_total)
+            && self.settlement_well_formed(&named, &databases)
+    }
+
+    fn settlement_well_formed(&self, named: &BTreeMap<StoreSurface, &SurfaceLine>, databases: &BTreeSet<DatabaseId>) -> bool {
         let Some(settlement) = &self.durable_settlement else {
             return step::volatile_shape(
                 self.family_mask_digest.is_some(), self.retired.is_some(), self.key_home.is_some(),
@@ -419,7 +445,7 @@ impl PurgeEvidence {
         else {
             return false;
         };
-        self.durable_shape(settlement, &databases, database, objects, backups)
+        self.durable_shape(settlement, databases, database, objects, backups)
     }
 
     fn lines_well_formed(&self) -> bool {
@@ -451,7 +477,7 @@ impl PurgeEvidence {
     }
 
     fn line_stamp(&self) -> Option<Timestamp> {
-        record_at(self.surfaces.iter().map(|line| line.settled.filter(|_| line.state != SurfaceState::Pending))
+        record_at(self.surfaces.iter().map(|line| counted(line.state, line.settled))
             .chain(self.lost_regions.iter().map(|lost| Some(lost.recorded_at))))
     }
 }
@@ -557,6 +583,11 @@ fn names(set: &BTreeSet<String>) -> impl Iterator<Item = Vec<u8>> + '_ {
     set.iter().map(|name| name.as_bytes().to_vec())
 }
 
+/// The time that a line in `state` counts with.
+fn counted(state: SurfaceState, at: Option<Timestamp>) -> Option<Timestamp> {
+    report_step::counted_time(state == SurfaceState::Pending, at.map(|at| at.0)).map(Timestamp)
+}
+
 fn puncture_state(complete: bool) -> SurfaceState {
     if complete { SurfaceState::Punctured } else { SurfaceState::Pending }
 }
@@ -578,7 +609,7 @@ impl PurgeFacts<'_> {
         &self, audit: [u8; 32], surface: StoreSurface, state: SurfaceState,
         deleted: u64, punctured: u64, at: Option<Timestamp>,
     ) -> SurfaceLine {
-        let settled = at.filter(|_| state != SurfaceState::Pending);
+        let settled = counted(state, at);
         let counts = [
             format!("{surface:?}").into_bytes(), deleted.to_be_bytes().to_vec(), punctured.to_be_bytes().to_vec(),
             settled.map_or_else(Vec::new, |at| at.0.to_be_bytes().to_vec()), audit.to_vec(),
@@ -617,22 +648,32 @@ impl PurgeFacts<'_> {
     }
 
     fn storage_lines(&self, audit: [u8; 32], local: Option<Timestamp>) -> (SurfaceLine, SurfaceLine, SurfaceLine, [u8; 32]) {
-        let line = |surface, state, deleted, punctured, at| self.surface(audit, surface, state, deleted, punctured, at);
-        let Some(durable) = &self.durable else {
-            let removed = self.settled.map(|memory| {
-                local.map_or(memory, |at| Timestamp(step::local_file_time(memory.0, at.0)))
-            });
-            let posture = match local {
-                Some(at) => self.digest("keys", [b"local-files".to_vec(), at.0.to_be_bytes().to_vec()].into_iter()),
-                None => self.digest("keys", std::iter::once(b"volatile".to_vec())),
-            };
-            return (
-                line(StoreSurface::Log, SurfaceState::Deleted, 0, 0, removed),
-                line(StoreSurface::Objects, SurfaceState::Deleted, 0, 0, removed),
-                line(StoreSurface::Backups, SurfaceState::Deleted, self.backups, 0, removed),
-                posture,
-            );
+        match &self.durable {
+            Some(durable) => self.durable_lines(durable, audit),
+            None => self.local_lines(audit, local),
+        }
+    }
+
+    /// The lines of a purge without a durable log. Its files are gone once the memory settled and the image was replaced.
+    fn local_lines(&self, audit: [u8; 32], local: Option<Timestamp>) -> (SurfaceLine, SurfaceLine, SurfaceLine, [u8; 32]) {
+        let line = |surface, deleted, at| self.surface(audit, surface, SurfaceState::Deleted, deleted, 0, at);
+        let removed = self.settled.map(|memory| {
+            local.map_or(memory, |at| Timestamp(step::local_file_time(memory.0, at.0)))
+        });
+        let posture = match local {
+            Some(at) => self.digest("keys", [b"local-files".to_vec(), at.0.to_be_bytes().to_vec()].into_iter()),
+            None => self.digest("keys", std::iter::once(b"volatile".to_vec())),
         };
+        (
+            line(StoreSurface::Log, 0, removed),
+            line(StoreSurface::Objects, 0, removed),
+            line(StoreSurface::Backups, self.backups, removed),
+            posture,
+        )
+    }
+
+    fn durable_lines(&self, durable: &DurablePurge<'_>, audit: [u8; 32]) -> (SurfaceLine, SurfaceLine, SurfaceLine, [u8; 32]) {
+        let line = |surface, state, deleted, punctured, at| self.surface(audit, surface, state, deleted, punctured, at);
         let complete = self.reviews_complete(durable);
         let frames_destroyed = durable.logs.values().filter(|log| log.frames_destroyed_at.is_some()).count() as u64;
         let frames_at = record_at(durable.logs.values().map(|log| log.frames_destroyed_at));
@@ -677,7 +718,9 @@ impl PurgeFacts<'_> {
         let (log, objects, backups, key_posture) = self.storage_lines(audit, local);
         // Local pages and derived sections can survive in the old image
         // until that same replacement. Head masking remains a logical fact.
-        let physical = if self.durable.is_none() { objects.settled } else { self.settled };
+        let physical = report_step::physical_time(
+            self.durable.is_some(), objects.settled.map(|at| at.0), self.settled.map(|at| at.0),
+        ).map(Timestamp);
         let mut surfaces = vec![
             self.surface(audit, StoreSurface::Pages, SurfaceState::Deleted, self.pages, 0, physical),
             log, objects.clone(), backups,

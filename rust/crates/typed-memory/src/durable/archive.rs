@@ -15,6 +15,9 @@ pub use rtdb_history::archive::{
 
 use super::{Stamp, decisions};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod archive_step;
+
 pub type SealedRow = Row<Vec<u8>, Vec<u8>>;
 type State = BTreeMap<RowKey, SealedRow>;
 type Segment = Vec<(ArchivePoint, Commit<SealedRow>)>;
@@ -39,7 +42,7 @@ fn codec() -> impl Options {
 }
 
 fn write<O: Objects + ?Sized>(store: &O, bytes: &[u8]) -> Result<Digest, O::Error> {
-    if bytes.len() > MAX_BYTES {
+    if !archive_step::fits(bytes.len(), MAX_BYTES) {
         return Err(Refusal::TooLarge.into());
     }
     let id = Sha256::digest(bytes).into();
@@ -49,7 +52,7 @@ fn write<O: Objects + ?Sized>(store: &O, bytes: &[u8]) -> Result<Digest, O::Erro
 
 fn read<O: Objects + ?Sized>(store: &O, id: Digest) -> Result<Vec<u8>, O::Error> {
     let bytes = store.get(id)?;
-    if bytes.len() > MAX_BYTES {
+    if !archive_step::fits(bytes.len(), MAX_BYTES) {
         return Err(Refusal::TooLarge.into());
     }
     if Digest::from(Sha256::digest(&bytes)) != id {
@@ -72,21 +75,36 @@ fn load_base<O: Objects + ?Sized>(store: &O, selection: &Selection<'_>) -> Resul
     let bytes = read(store, entry.object_digest)?;
     let body = bytes.strip_prefix(BASE_TAG).ok_or(Refusal::Corrupt)?;
     let (previous, time, seq, rows): Base = codec().deserialize(body).map_err(|_| Refusal::Corrupt)?;
-    if previous != selection.previous
-        || time != entry.point.timestamp_us
-        || seq != entry.point.commit_seq
-        || (previous.is_none() && entry.point.cut_digest != entry.object_digest)
-    {
+    if !archive_step::is_named_base(
+        previous == selection.previous,
+        time == entry.point.timestamp_us,
+        seq == entry.point.commit_seq,
+        previous.is_none(),
+        entry.point.cut_digest == entry.object_digest,
+    ) {
         return Err(Refusal::Corrupt.into());
     }
+    ordered(rows).map_err(Into::into)
+}
+
+/// The rows of a base by their keys, which must rise.
+fn ordered(rows: Vec<SealedRow>) -> Result<State, Refusal> {
     let mut state = State::new();
     for row in rows {
-        if state.last_key_value().is_some_and(|(key, _)| *key >= row.key) {
-            return Err(Refusal::Corrupt.into());
+        if !archive_step::may_follow(state.last_key_value().map(|(key, _)| *key < row.key)) {
+            return Err(Refusal::Corrupt);
         }
         state.insert(row.key, row);
     }
     Ok(state)
+}
+
+/// The key that an edit names, and the row that it leaves there.
+fn parted(edit: Mutation<SealedRow>) -> (RowKey, Option<SealedRow>) {
+    match edit {
+        Mutation::Put(row) => (row.key, Some(row)),
+        Mutation::Delete(key) => (key, None),
+    }
 }
 
 /// Ship a complete base. A denied row arrives as a deletion and still
@@ -99,10 +117,7 @@ pub fn create<O: Objects + ?Sized>(
 ) -> Result<ArchiveIndex, O::Error> {
     let mut rows = BTreeMap::new();
     for edit in snapshot {
-        let (key, value) = match edit {
-            Mutation::Put(row) => (row.key, Some(row)),
-            Mutation::Delete(key) => (key, None),
-        };
+        let (key, value) = parted(edit);
         if rows.insert(key, value).is_some() {
             return Err(Refusal::InvalidHistory.into());
         }
@@ -122,7 +137,7 @@ fn advance(prior: ArchivePoint, commit: &Commit<SealedRow>, body: &[u8]) -> Resu
         body,
     )
     .map_err(|_| Refusal::InvalidHistory)?;
-    if next.position != commit.commit_seq || commit.timestamp_us < prior.timestamp_us {
+    if !archive_step::succeeds(next.position, commit.commit_seq, prior.timestamp_us, commit.timestamp_us) {
         return Err(Refusal::InvalidHistory);
     }
     Ok(ArchivePoint {
@@ -149,9 +164,7 @@ pub fn append<O: Objects + ?Sized>(
         codec()
             .serialize_into(&mut body, &commit)
             .map_err(|_| Refusal::TooLarge)?;
-        remaining = remaining
-            .checked_sub(body.len())
-            .and_then(|n| n.checked_sub(logkeeper_durable::segment::PREFIX))
+        remaining = archive_step::room_after(remaining, body.len(), logkeeper_durable::segment::PREFIX)
             .ok_or(Refusal::TooLarge)?;
         point = advance(point, &commit, &body)?;
         bodies.push(body);
@@ -178,7 +191,11 @@ fn load_segment<O: Objects + ?Sized>(store: &O, prior: IndexEntry, entry: IndexE
         Ok(())
     })
     .map_err(|_| Refusal::Corrupt)?;
-    if segment.first().map(|(p, _)| p.timestamp_us) != Some(entry.first_timestamp_us) || point != entry.point {
+    if !archive_step::is_named_segment(
+        segment.first().map(|(p, _)| p.timestamp_us),
+        entry.first_timestamp_us,
+        point == entry.point,
+    ) {
         return Err(Refusal::Corrupt.into());
     }
     Ok(segment)
@@ -209,7 +226,7 @@ pub fn resolve<'a, O: Objects + ?Sized>(
     } else {
         (prior.point, prior.object_digest)
     };
-    if pin.is_some_and(|expected| expected != point) {
+    if !archive_step::keeps_pin(pin.map(|expected| expected == point)) {
         return Err(Refusal::Corrupt.into());
     }
     Ok(Plan {
@@ -223,11 +240,11 @@ pub fn resolve<'a, O: Objects + ?Sized>(
 fn apply(state: &mut State, segment: Segment) {
     for (_, commit) in segment {
         for edit in commit.changes {
-            match edit {
-                Mutation::Put(row) => {
-                    state.insert(row.key, row);
+            match parted(edit) {
+                (key, Some(row)) => {
+                    state.insert(key, row);
                 }
-                Mutation::Delete(key) => {
+                (key, None) => {
                     state.remove(&key);
                 }
             }
@@ -271,13 +288,13 @@ pub struct Recovered {
 
 impl Recovered {
     pub fn live_rows(self, mut erased: impl FnMut(SubjectId) -> bool) -> impl Iterator<Item = SealedRow> {
-        self.state.into_values().filter(move |row| !erased(row.subject_id))
+        self.state.into_values().filter(move |row| archive_step::is_live(erased(row.subject_id)))
     }
 
     /// Complete erasure filtering before any storage I/O. The caller can
     /// release its custody lock once it has this sealed candidate.
     pub fn redact(mut self, mut erased: impl FnMut(SubjectId) -> bool) -> Redacted {
-        self.state.retain(|_, row| !erased(row.subject_id));
+        self.state.retain(|_, row| archive_step::is_live(erased(row.subject_id)));
         Redacted(self)
     }
 }
@@ -290,7 +307,7 @@ impl Redacted {
     pub fn checkpoint<O: Objects + ?Sized>(self, store: &O, index: &mut ArchiveIndex) -> Result<IndexEntry, O::Error> {
         let prior = index.checkpoint_tip()?;
         let Self(recovered) = self;
-        if recovered.point != prior.point || recovered.last_object != prior.object_digest {
+        if !archive_step::is_tip(recovered.point == prior.point, recovered.last_object == prior.object_digest) {
             return Err(Refusal::InvalidHistory.into());
         }
         let bytes = base_bytes(

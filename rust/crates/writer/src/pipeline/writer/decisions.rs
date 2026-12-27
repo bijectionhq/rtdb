@@ -14,6 +14,8 @@ mod decisions_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decisions_w30_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decisions_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{
@@ -927,10 +929,10 @@ impl Writes<'_> {
         // acquired for the closed group or an append bound can cover a wave.
         let Some(append_witness) = requests.first().map(|first| first.append_witness) else { return 0; };
         let eligible = |input: &DecisionInput<'_>| {
-            input.append_witness == append_witness
-                && input.prefetched.as_ref().is_some_and(|prepared| {
-                    prepared.witness.is_none() && prepared.resolved.as_ref().is_some_and(|r| r.is_parallel_adapter_eligible())
-                })
+            input.prefetched.as_ref().is_some_and(|prepared| decisions_w31_step::fits_wave(
+                input.append_witness == append_witness, prepared.witness.is_some(),
+                prepared.resolved.as_ref().is_some_and(|resolved| resolved.is_parallel_adapter_eligible()),
+            ))
         };
         if !requests.iter().take(4).all(eligible) { return 0; }
         if self.database.require_locally_clear().is_err() { return 0; }
@@ -1107,7 +1109,7 @@ impl Writes<'_> {
         let mut installed = 0usize;
         for ((cand, (grant, _)), outcome) in candidates.into_iter().zip(grants).zip(results) {
             let payload = match outcome {
-                Ok(Some(payload)) if payload.retained_batch_bytes() <= cand.admission.staging_room() => payload,
+                Ok(Some(payload)) if decisions_w31_step::fits_room(payload.retained_batch_bytes(), cand.admission.staging_room()) => payload,
                 _ => break,
             };
             let Some(writer) = self.database.seat.phase.writer_mut() else { break; };
@@ -1460,13 +1462,7 @@ impl WriterCore {
         let mut resolved = loop {
             match Box::pin(self.resolve_serial_transaction(request, order, premises)).await {
                 Ok(resolved) => break resolved,
-                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),
-                Err(error) => {
-                    Box::pin(self.writes().recover_after_failure()).await;
-                    if error.code == rtdb_budget::errors::ERASE_RESERVE_LENT && self.waits_for_reserve(started).await { continue; }
-                    if let Some(refused) = self.erase_over_memory(&error) { return Err(refused); }
-                    return Err(error);
-                }
+                Err(error) => self.recover_or_answer(error, started).await?,
             }
         };
         if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
@@ -1478,6 +1474,19 @@ impl WriterCore {
             self.require_live_seat().map_err(interrupted)?;
         }
         Ok(resolved)
+    }
+
+    /// Recovers the writer from a failed decision. `Ok` asks for another attempt, and an error is the answer.
+    async fn recover_or_answer(&mut self, error: Anomaly, started: bijection_effects::Tick) -> Result<()> {
+        if error.code == rtdb_tx::errors::BINDING_REPLAN { return Err(error); }
+        Box::pin(self.writes().recover_after_failure()).await;
+        let retries = match decisions_w31_step::after_failure(error.code == rtdb_budget::errors::ERASE_RESERVE_LENT) {
+            decisions_w31_step::Failed::Waits => self.waits_for_reserve(started).await,
+            decisions_w31_step::Failed::Answers => false,
+        };
+        if retries { return Ok(()); }
+        if let Some(refused) = self.erase_over_memory(&error) { return Err(refused); }
+        Err(error)
     }
 
     /// Waits a moment for the erase that holds the node's memory beyond the budget. False ends the wait that began at `started`.

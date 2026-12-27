@@ -15,7 +15,10 @@ pub(crate) mod router;
 pub(super) mod sql_indexes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decide_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decide_w31_step;
 use decide_w29_step::{self as guard_step, Expected};
+use decide_w31_step as judge_step;
 
 pub(crate) enum Decision<'v> {
     Answer(Receipt),
@@ -128,9 +131,10 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope, visibility });
     let (outcome, decided) = match result {
         Ok(decision) => decision,
-        Err(error) if db_writer::needs_reads(&error)
-            || error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS
-            || error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)) => return Err(error),
+        Err(error) if judge_step::is_undecided(
+            db_writer::needs_reads(&error), error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)),
+            error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS
+        ) => return Err(error),
         Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, Decided::default()),
         Err(error) => return Err(error),
     };
@@ -170,6 +174,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     Ok(Decision::Append { tx, typed: None, author, time, vacant })
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct OpsDecisionInput<'a> {
     pub(super) request: &'a GuardedWrite,
     pub(super) cut: Cut,
@@ -180,9 +185,8 @@ pub(super) struct OpsDecisionInput<'a> {
     pub(super) visibility: &'a DecisionVisibility,
 }
 
-/// The requirements, guards and arms of an ordinary request, at `cut`.
-pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>) -> Result<(Outcome, Decided)> {
-    let OpsDecisionInput { request, cut, sample, time, features, scope, visibility } = input;
+/// Refuses a request that uses a feature its caller did not state.
+fn require_features(request: &GuardedWrite, features: &[&str]) -> Result<()> {
     if let Some(feature) = request.require.iter().filter(|feature| !features.contains(&feature.as_str())).min() {
         return Err(feature_required(feature));
     }
@@ -195,6 +199,11 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     if guard_step::lacks_feature(declares_index, features.contains(&ranked_index)) {
         return Err(feature_required(ranked_index));
     }
+    Ok(())
+}
+
+/// Refuses a request whose window is empty, is over at `time` or is not open at `sample`.
+fn require_window(request: &GuardedWrite, time: Timestamp, sample: Timestamp) -> Result<()> {
     let Window { not_before, before, .. } = request.window;
     if crate::time_window::is_empty(not_before, before) {
         return Err(Anomaly::from_code(crate::errors::INVALID_WINDOW, "The transaction window is empty"));
@@ -205,20 +214,46 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     if let Some(retry_after) = crate::time_window::check_not_before(not_before, sample) {
         return Err(crate::time_window::window_pending(retry_after));
     }
+    Ok(())
+}
 
+/// The requirements, guards and arms of an ordinary request, at `cut`.
+pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>) -> Result<(Outcome, Decided)> {
+    let OpsDecisionInput { request, sample, time, features, .. } = input;
+    require_features(request, features)?;
+    require_window(request, time, sample)?;
     // Both arms are cleared, whichever the guards select.
     let (then_arm, otherwise_arm) = (ClearedArm::of(&request.then)?, ClearedArm::of(&request.otherwise)?);
-    let written = WrittenRows::of(request, view.meta(), visibility);
-    let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, time, claims, visibility, &written);
+    let (written, mut failed) = judge_before(view, claims, input)?;
+    if judge_step::takes_then(failed.len())
+        && let Some(decided) = decide_then(view, claims, input, &then_arm, &written, &mut failed)?
+    {
+        return Ok((Outcome::Then, decided));
+    }
+    Ok((Outcome::Otherwise { failed }, decide_otherwise(view, input, &otherwise_arm)?))
+}
+
+/// Refuses a request with a requirement that does not hold before its writes.
+fn check_requirements(request: &GuardedWrite, evaluate: impl Fn(&Guard) -> Result<bool>) -> Result<()> {
     for (i, requirement) in request.requires.iter().enumerate() {
         if requirement.after() {
             return Err(Anomaly::from_code(crate::errors::INVALID_REQUIREMENT, "A count requirement must use the Before phase"));
         }
-        if !evaluate(requirement, view)? {
+        if !evaluate(requirement)? {
             return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, format!("Requirement {i} failed")));
         }
     }
+    Ok(())
+}
 
+/// The rows that the request writes, and which of its guards fail before it writes them.
+fn judge_before(
+    view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>,
+) -> Result<(WrittenRows, Vec<usize>)> {
+    let OpsDecisionInput { request, time, visibility, .. } = input;
+    let written = WrittenRows::of(request, view.meta(), visibility);
+    let evaluate = |guard: &Guard| guard.evaluate(view, time, claims, visibility, &written);
+    check_requirements(request, evaluate)?;
     let mut failed = Vec::new();
     for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| !guard.after()) {
         let holds = if let Guard::Unchanged(token) = guard && session_resolution(request) {
@@ -232,25 +267,35 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
                 Ok(holds) => holds,
             }
         } else {
-            evaluate(guard, view)?
+            evaluate(guard)?
         };
         if !holds { failed.push(i); }
     }
-    if failed.is_empty() {
-        let mut then = Candidate::new(view, cut, scope)?;
-        then.execute(&then_arm, visibility)?;
-        for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| guard.after()) {
-            if !evaluate(guard, &then)? { failed.push(i); }
-        }
-        if failed.is_empty() {
-            if !request.then.is_empty() { then.check_constraints(visibility)?; }
-            return Ok((Outcome::Then, then.into_decided()));
-        }
+    Ok((written, failed))
+}
+
+/// The first arm, unless a guard over its writes fails. Each such guard is added to `failed`.
+fn decide_then(
+    view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>, arm: &ClearedArm<'_>, written: &WrittenRows,
+    failed: &mut Vec<usize>,
+) -> Result<Option<Decided>> {
+    let OpsDecisionInput { request, cut, time, scope, visibility, .. } = input;
+    let mut then = Candidate::new(view, cut, scope)?;
+    then.execute(arm, visibility)?;
+    for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| guard.after()) {
+        if !guard.evaluate(&then, time, claims, visibility, written)? { failed.push(i); }
     }
+    if !judge_step::takes_then(failed.len()) { return Ok(None); }
+    if !request.then.is_empty() { then.check_constraints(visibility)?; }
+    Ok(Some(then.into_decided()))
+}
+
+fn decide_otherwise(view: &View<'_>, input: OpsDecisionInput<'_>, arm: &ClearedArm<'_>) -> Result<Decided> {
+    let OpsDecisionInput { request, cut, scope, visibility, .. } = input;
     let mut otherwise = Candidate::new(view, cut, scope)?;
-    otherwise.execute(&otherwise_arm, visibility)?;
+    otherwise.execute(arm, visibility)?;
     if !request.otherwise.is_empty() { otherwise.check_constraints(visibility)?; }
-    Ok((Outcome::Otherwise { failed }, otherwise.into_decided()))
+    Ok(otherwise.into_decided())
 }
 
 impl Guard {

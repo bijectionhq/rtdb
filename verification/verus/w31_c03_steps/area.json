@@ -1,0 +1,277 @@
+{
+  "summary": "Pure decisions for archive epochs and restore targets, deleted rows of key seeks, counts, and terminal drops, seals and fork reservations.",
+  "caller_sources": [
+    "rust/crates/history/src/archive.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::archive_step::reaches": "rust/crates/history/src/archive_step.rs",
+    "proof::archive_step::lies_past": "rust/crates/history/src/archive_step.rs",
+    "proof::archive_step::follows": "rust/crates/history/src/archive_step.rs",
+    "proof::archive_step::is_rooted": "rust/crates/history/src/archive_step.rs",
+    "proof::archive_step::continues": "rust/crates/history/src/archive_step.rs",
+    "proof::archive_step::is_admitted": "rust/crates/history/src/archive_step.rs",
+    "proof::archive_step::is_pinned": "rust/crates/history/src/archive_step.rs",
+    "proof::archive_step::last_of": "rust/crates/history/src/archive_step.rs",
+    "proof::reader_w31_step::leaves_unnamed": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
+    "proof::reader_w31_step::candidate_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
+    "proof::terminal_w31_step::drop_found": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+    "proof::terminal_w31_step::refuses_evidence": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+    "proof::terminal_w31_step::asks_the_head": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+    "proof::terminal_w31_step::reserved": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+    "proof::laws::what_a_target_includes_is_a_prefix": "verification/verus/w31_c03_steps/laws.rs",
+    "proof::laws::entries_stay_in_order": "verification/verus/w31_c03_steps/laws.rs",
+    "proof::laws::no_entry_follows_itself": "verification/verus/w31_c03_steps/laws.rs",
+    "proof::laws::a_kept_pin_lies_at_or_after_the_base": "verification/verus/w31_c03_steps/laws.rs",
+    "proof::laws::each_candidate_adds_its_room": "verification/verus/w31_c03_steps/laws.rs",
+    "proof::laws::an_open_head_is_no_end": "verification/verus/w31_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w31_c03_archive_reaches": {
+      "defect": "Leaves out the point at the target itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "    point <= target\n}",
+          "replace": "    point < target\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_archive_lies_past": {
+      "defect": "Refuses a restore to the tip itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "    target > end\n",
+          "replace": "    target >= end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "function": "lies_past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_archive_follows": {
+      "defect": "Admits an entry that begins before the one it follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "seq > prior.0 && first >= prior.1 && first <= last",
+          "replace": "seq > prior.0 && first <= last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_archive_is_rooted": {
+      "defect": "Admits a base without a predecessor whose cut is of another object.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "    one_instant && (linked || own_cut)\n}\n\n/// Whether an epoch continues",
+          "replace": "    one_instant\n}\n\n/// Whether an epoch continues"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "function": "is_rooted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_archive_continues": {
+      "defect": "Admits an epoch that names another object than the tip before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "    extended && names_tip && repeats_point\n",
+          "replace": "    extended && repeats_point\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_archive_is_admitted": {
+      "defect": "Admits an epoch that does not continue the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "        Some(continued) => rooted && continued,\n",
+          "replace": "        Some(_) => rooted,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "function": "is_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_archive_is_pinned": {
+      "defect": "Retires no epoch while a pin stands at its base.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "    pinned < base\n",
+          "replace": "    pinned <= base\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "function": "is_pinned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_archive_last_of": {
+      "defect": "Takes the first item for the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "find": "Some(count - 1)",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive_step.rs",
+          "function": "last_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_reader_leaves_unnamed": {
+      "defect": "Leaves a deleted row unnamed in a spent window, so the next one starts too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
+          "find": "    deleted && !spent\n",
+          "replace": "    deleted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
+          "function": "leaves_unnamed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_reader_candidate_bytes": {
+      "defect": "Leaves the first room out of the charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
+          "find": "{ 4096 + bytes }",
+          "replace": "{ bytes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
+          "function": "candidate_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_terminal_drop_found": {
+      "defect": "Takes another end for an open database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+          "find": "        DropFound::Over\n",
+          "replace": "        DropFound::Open { observed }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+          "function": "drop_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_terminal_refuses_evidence": {
+      "defect": "Takes refuted evidence for a head that nobody could read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+          "find": "    insufficient || refuted\n",
+          "replace": "    insufficient\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+          "function": "refuses_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_terminal_asks_the_head": {
+      "defect": "Answers an unknown outcome without a look at the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+          "find": "    gone || moved || unknown || other_standing\n",
+          "replace": "    gone || moved || other_standing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+          "function": "asks_the_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c03_terminal_reserved": {
+      "defect": "Judges a fork that another pool reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+          "find": "        Some(false) => Reserved::Elsewhere,\n",
+          "replace": "        Some(false) => Reserved::Here,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+          "function": "reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

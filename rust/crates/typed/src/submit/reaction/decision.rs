@@ -18,6 +18,8 @@ use crate::{changes::{LossReason, Lost, LostHistory, LostTo, lanes::{LaneCount, 
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision_w31_step;
 
 /// The bounded enrollment view at the owner predecessor, with its matching index.
 #[derive(Clone, Default)]
@@ -85,110 +87,167 @@ impl ReactionRegistry {
     }
 
     fn select_edits(&self, principal: Digest, ops: &[Mutation], decision: &mut ReactionDecision) -> Result<()> {
-        let mut registry_edits = BTreeSet::new();
-        let mut advances = BTreeSet::new();
-        let mut lane_places = BTreeSet::new();
+        let mut selected = SelectedEdits::default();
         for edit in ops.iter().filter_map(|op| match op {
             Mutation::Reaction(edit) => Some(edit),
             _ => None,
         }) {
             edit.check()?;
-            let id = edit.id();
-            if matches!(edit, ReactionMutation::Enroll(_) | ReactionMutation::Withdraw { .. } | ReactionMutation::Repartition { .. })
-                && !(may_edit(Does::Registers, registry_edits.contains(&id), advances.contains(&id)) && registry_edits.insert(id))
-            {
-                return Err(invalid("The submission edits the same reaction enrollment twice"));
-            }
             match edit {
-                ReactionMutation::Enroll(interest) => {
-                    decision.enrollments.push(EnrollmentEdit::Enroll { principal, interest: interest.clone() });
-                }
-                ReactionMutation::Withdraw { id, owed } => {
-                    decision.enrollments.push(EnrollmentEdit::Withdraw { principal, id: *id, owed: *owed });
-                }
-                ReactionMutation::Repartition { id, expected_generation, lane_count } => {
-                    decision.enrollments.push(EnrollmentEdit::Repartition {
-                        principal, id: *id, expected_generation: *expected_generation, lane_count: *lane_count,
-                    });
+                ReactionMutation::Enroll(_) | ReactionMutation::Withdraw { .. } | ReactionMutation::Repartition { .. } => {
+                    selected.register(principal, edit, decision)?;
                 }
                 ReactionMutation::Advance { interest, place, event, through, lost: _ } => {
-                    if !may_edit(Does::Advances, registry_edits.contains(interest), advances.contains(interest)) {
-                        return Err(invalid("A cursor cannot advance in an edit of its enrollment"));
-                    }
-                    advances.insert(*interest);
-                    let entry = self.entries.get(interest).ok_or_else(|| stale("The reaction enrollment is absent"))?;
-                    entry.require_principal(principal)?;
-                    // The check admits an empty place only for the loss of a whole enrollment, whatever that selects.
-                    let whole = place.is_empty();
-                    if !whole && entry.interest.keyed().is_some() {
-                        return Err(invalid("A keyed reaction requires a guarded lane advance"));
-                    }
-                    let selected = entry.interest.members.as_ref().is_none_or(|filter| filter.admits(place));
-                    if !lies_within(through.0, entry.enrolled_at.0, whole, selected) {
-                        return Err(invalid("The cursor is outside its reaction enrollment"));
-                    }
-                    let table = entry.interest.table.table_ref();
-                    let address = if whole { ReactionAddress::of_enrollment(table, *interest) } else { ReactionAddress::new(table, place, *interest) }
-                        .ok_or_else(|| invalid("The cursor names an invalid custody address"))?;
-                    decision.consume(address, *event, *through)?;
+                    self.select_advance(principal, Advance { interest, place, event, through }, &mut selected, decision)?;
                 }
-                ReactionMutation::Lane(edit) => {
-                    let lanes = Does::Lanes { again: !lane_places.insert((id, edit.place.as_slice())) };
-                    if !may_edit(lanes, registry_edits.contains(&id), advances.contains(&id)) {
-                        return Err(invalid("A commit edits a reaction place's lane partition once, under an existing enrollment"));
-                    }
-                    advances.insert(id);
-                    let enrollment = self.entries.get(&id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
-                    enrollment.require_principal(principal)?;
-                    if enrollment.interest.keyed().is_none()
-                        || enrollment.interest.members.as_ref().is_some_and(|members| !members.admits(&edit.place))
-                    {
-                        return Err(invalid("The lane edit is outside its keyed enrollment"));
-                    }
-                    let (guard, _) = edit.commit.firing();
-                    if enrollment.layout().is_none_or(|layout| layout.generation != guard.layout_generation) {
-                        return Err(stale_layout());
-                    }
-                    let address = ReactionAddress::new(enrollment.interest.table.table_ref(), &edit.place, id)
-                        .ok_or_else(|| invalid("The lane edit names an invalid custody address"))?;
-                    decision.lane_edits.push((address, principal, edit.clone()));
-                }
+                ReactionMutation::Lane(lane) => self.select_lane(principal, lane, &mut selected, decision)?,
             }
         }
         Ok(())
     }
 
-    fn after(&self, edits: &[EnrollmentEdit], at: Version) -> Result<Self> {
-        let mut entries = self.entries.clone();
-        let mut owner_stock = BTreeMap::<Digest, u32>::new();
-        for entry in entries.values() {
-            *owner_stock.entry(entry.principal).or_default() += 1;
+    fn select_advance(
+        &self, principal: Digest, edit: Advance<'_>, selected: &mut SelectedEdits<'_>, decision: &mut ReactionDecision,
+    ) -> Result<()> {
+        let Advance { interest, place, event, through } = edit;
+        if !may_edit(Does::Advances, selected.registered.contains(interest), selected.advanced.contains(interest)) {
+            return Err(invalid("A cursor cannot advance in an edit of its enrollment"));
         }
+        selected.advanced.insert(*interest);
+        let entry = self.entries.get(interest).ok_or_else(|| stale("The reaction enrollment is absent"))?;
+        entry.require_principal(principal)?;
+        // The check admits an empty place only for the loss of a whole enrollment, whatever that selects.
+        let whole = place.is_empty();
+        if decision_w31_step::needs_lane(whole, entry.interest.keyed().is_some()) {
+            return Err(invalid("A keyed reaction requires a guarded lane advance"));
+        }
+        let admits = entry.interest.members.as_ref().map(|filter| filter.admits(place));
+        if !lies_within(through.0, entry.enrolled_at.0, whole, decision_step::selects(admits)) {
+            return Err(invalid("The cursor is outside its reaction enrollment"));
+        }
+        let table = entry.interest.table.table_ref();
+        let address = if whole { ReactionAddress::of_enrollment(table, *interest) } else { ReactionAddress::new(table, place, *interest) }
+            .ok_or_else(|| invalid("The cursor names an invalid custody address"))?;
+        decision.consume(address, *event, *through)?;
+        Ok(())
+    }
+
+    fn select_lane<'a>(
+        &self, principal: Digest, edit: &'a ReactionLaneMutation, selected: &mut SelectedEdits<'a>, decision: &mut ReactionDecision,
+    ) -> Result<()> {
+        let id = edit.reaction;
+        let lanes = Does::Lanes { again: !selected.places.insert((id, edit.place.as_slice())) };
+        if !may_edit(lanes, selected.registered.contains(&id), selected.advanced.contains(&id)) {
+            return Err(invalid("A commit edits a reaction place's lane partition once, under an existing enrollment"));
+        }
+        selected.advanced.insert(id);
+        let enrollment = self.entries.get(&id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
+        enrollment.require_principal(principal)?;
+        let admits = enrollment.interest.members.as_ref().map(|members| members.admits(&edit.place));
+        if !decision_w31_step::is_inside_keyed(enrollment.interest.keyed().is_some(), admits) {
+            return Err(invalid("The lane edit is outside its keyed enrollment"));
+        }
+        let (guard, _) = edit.commit.firing();
+        if !decision_w31_step::layout_stands(enrollment.layout().map(|layout| layout.generation.0), guard.layout_generation.0) {
+            return Err(stale_layout());
+        }
+        let address = ReactionAddress::new(enrollment.interest.table.table_ref(), &edit.place, id)
+            .ok_or_else(|| invalid("The lane edit names an invalid custody address"))?;
+        decision.lane_edits.push((address, principal, edit.clone()));
+        Ok(())
+    }
+}
+
+/// The fields of a cursor's advance that its enrollment judges.
+struct Advance<'a> {
+    interest: &'a Uuid,
+    place: &'a [u8],
+    event: &'a Uuid,
+    through: &'a Version,
+}
+
+/// What the reaction edits of one submission touched so far.
+#[derive(Default)]
+struct SelectedEdits<'a> {
+    registered: BTreeSet<Uuid>,
+    advanced: BTreeSet<Uuid>,
+    /// The places whose lanes were edited.
+    places: BTreeSet<(Uuid, &'a [u8])>,
+}
+
+impl SelectedEdits<'_> {
+    /// Notes an edit of an enrollment itself, which a submission makes once.
+    fn register(&mut self, principal: Digest, edit: &ReactionMutation, decision: &mut ReactionDecision) -> Result<()> {
+        let id = edit.id();
+        if !may_edit(Does::Registers, self.registered.contains(&id), self.advanced.contains(&id)) {
+            return Err(invalid("The submission edits the same reaction enrollment twice"));
+        }
+        self.registered.insert(id);
+        decision.enrollments.extend(EnrollmentEdit::of(principal, edit));
+        Ok(())
+    }
+}
+
+/// The enrollments as the edits of one decision leave them, and how many each owner has.
+struct EditedEntries {
+    entries: BTreeMap<Uuid, AdmittedInterest>,
+    stock: BTreeMap<Digest, u32>,
+    at: Version,
+}
+
+impl EditedEntries {
+    fn of(entries: &BTreeMap<Uuid, AdmittedInterest>, at: Version) -> Self {
+        let mut stock = BTreeMap::<Digest, u32>::new();
+        for entry in entries.values() {
+            *stock.entry(entry.principal).or_default() += 1;
+        }
+        Self { entries: entries.clone(), stock, at }
+    }
+
+    fn edit(&mut self, edits: &[EnrollmentEdit]) -> Result<()> {
         for edit in edits {
             match edit {
-                EnrollmentEdit::Enroll { principal, interest } => {
-                    if let Some(entry) = entries.get(&interest.id) {
-                        entry.check_retry(*principal, interest)?;
-                        continue;
-                    }
-                    let stock = owner_stock.entry(*principal).or_default();
-                    require_stock(*stock, entries.len() as u32)?;
-                    entries.insert(interest.id, AdmittedInterest::new(*principal, interest.clone(), at));
-                    *stock += 1;
-                }
+                EnrollmentEdit::Enroll { principal, interest } => self.enroll(principal, interest)?,
                 EnrollmentEdit::Repartition { principal, id, expected_generation, lane_count } => {
-                    let entry = entries.get_mut(id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
-                    entry.repartition(*principal, *expected_generation, *lane_count, at)?;
+                    let entry = self.entries.get_mut(id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
+                    entry.repartition(*principal, *expected_generation, *lane_count, self.at)?;
                 }
-                EnrollmentEdit::Withdraw { principal, id, owed: _ } => {
-                    if let Some(entry) = entries.get(id) {
-                        entry.require_principal(*principal)?;
-                        entries.remove(id);
-                        *owner_stock.entry(*principal).or_default() -= 1;
-                    }
-                }
+                EnrollmentEdit::Withdraw { principal, id, owed: _ } => self.withdraw(principal, id)?,
             }
         }
+        Ok(())
+    }
+
+    fn enroll(&mut self, principal: &Digest, interest: &ReactionInterest) -> Result<()> {
+        let Self { entries, stock, at } = self;
+        let at = *at;
+        if let Some(entry) = entries.get(&interest.id) {
+            entry.check_retry(*principal, interest)?;
+            return Ok(());
+        }
+        let stock = stock.entry(*principal).or_default();
+        require_stock(*stock, entries.len() as u32)?;
+        entries.insert(interest.id, AdmittedInterest::new(*principal, interest.clone(), at));
+        *stock += 1;
+        Ok(())
+    }
+
+    fn withdraw(&mut self, principal: &Digest, id: &Uuid) -> Result<()> {
+        let Self { entries, stock, .. } = self;
+        if let Some(entry) = entries.get(id) {
+            entry.require_principal(*principal)?;
+            entries.remove(id);
+            *stock.entry(*principal).or_default() -= 1;
+        }
+        Ok(())
+    }
+}
+
+impl ReactionRegistry {
+    fn after(&self, edits: &[EnrollmentEdit], at: Version) -> Result<Self> {
+        let mut edited = EditedEntries::of(&self.entries, at);
+        edited.edit(edits)?;
+        let entries = edited.entries;
         Self::from_enrollments(entries.into_values())
     }
 }
@@ -207,6 +266,20 @@ pub enum EnrollmentEdit {
     /// Whoever ends the enrollment's slots judges `owed` against them first ([`OwedWork::admit`]).
     Withdraw { principal: Digest, id: Uuid, owed: OwedWork },
     Repartition { principal: Digest, id: Uuid, expected_generation: Version, lane_count: LaneCount },
+}
+
+impl EnrollmentEdit {
+    /// What an edit of a submission does with an enrollment itself. `None` for one that only moves a cursor.
+    fn of(principal: Digest, edit: &ReactionMutation) -> Option<Self> {
+        match edit {
+            ReactionMutation::Enroll(interest) => Some(Self::Enroll { principal, interest: interest.clone() }),
+            ReactionMutation::Withdraw { id, owed } => Some(Self::Withdraw { principal, id: *id, owed: *owed }),
+            ReactionMutation::Repartition { id, expected_generation, lane_count } => Some(Self::Repartition {
+                principal, id: *id, expected_generation: *expected_generation, lane_count: *lane_count,
+            }),
+            ReactionMutation::Advance { .. } | ReactionMutation::Lane(_) => None,
+        }
+    }
 }
 
 pub struct ReactionSlotEdit {
@@ -302,6 +375,9 @@ struct TableInterests {
     ranged: bool,
 }
 
+/// The changed rows by table and place: the interests of the table, and the hashes that their ranges need.
+type Groups<'i, 'a> = BTreeMap<(&'a TableRef, &'a [u8]), (&'i TableInterests, Vec<u32>)>;
+
 impl InterestIndex {
     pub fn new(enrollments: impl IntoIterator<Item = ReactionInterest>) -> Result<Self> {
         Self::from_admitted(enrollments.into_iter().map(|interest| (interest, None)))
@@ -317,7 +393,7 @@ impl InterestIndex {
             if interest.keyed().is_some() { continue; }
             let table = tables.entry(interest.table.table_ref()).or_default();
             if let Some(enrolled_at) = enrolled_at { table.enrolled.note(interest.id.into(), enrolled_at); }
-            table.ranged |= interest.range.is_some();
+            table.ranged = decision_w31_step::has_range(table.ranged, interest.range.is_some());
             table.ordered.push(interest);
         }
         for table in tables.values_mut() {
@@ -333,14 +409,25 @@ impl InterestIndex {
         hash: impl Fn(&TableRef, &[u8]) -> u32,
     ) -> Result<()> {
         if self.is_empty() { return Ok(()); }
-        let at = decision.version();
-        let mut groups = BTreeMap::<_, (&TableInterests, Vec<u32>)>::new();
+        Self::sweep(self.grouped(rows, hash)?, decision)
+    }
+
+    fn grouped<'a>(
+        &self, rows: impl IntoIterator<Item = (&'a TableRef, &'a [u8])>, hash: impl Fn(&TableRef, &[u8]) -> u32,
+    ) -> Result<Groups<'_, 'a>> {
+        let mut groups = Groups::new();
         for (table, key) in rows {
             let Some(interests) = self.0.get(table) else { continue; };
             let (place, _) = split_key(key).ok_or_else(invalid_key)?;
             let (_, hashes) = groups.entry((table, place)).or_insert_with(|| (interests, Vec::new()));
             if interests.ranged { hashes.push(hash(table, key)); }
         }
+        Ok(groups)
+    }
+
+    /// Observes each group once for each interest that meets it.
+    fn sweep(groups: Groups<'_, '_>, decision: &mut ReactionDecision) -> Result<()> {
+        let at = decision.version();
         for ((table, place), (interests, mut hashes)) in groups {
             hashes.sort_unstable();
             let mut next = 0;

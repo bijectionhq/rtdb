@@ -2958,16 +2958,17 @@ impl SubmitJudge {
         retained: Option<RetainedReceipt<R>>, work: Option<&SubmitWork>, fingerprint: impl FnOnce() -> Result<Digest, Refusal>,
     ) -> Result<Option<R>, Refusal> {
         if let Some(work) = work { work.receipt_checked(); }
+        Self::classify_receipt(retained, fingerprint)
+    }
+
+    fn classify_receipt<R>(
+        retained: Option<RetainedReceipt<R>>, fingerprint: impl FnOnce() -> Result<Digest, Refusal>,
+    ) -> Result<Option<R>, Refusal> {
         let receipt_state = match retained {
             None => judge_step::ReceiptState::Absent,
-            Some(RetainedReceipt::Redacted { position }) => {
-                judge_step::ReceiptState::Redacted { position: position.0 }
-            }
+            Some(RetainedReceipt::Redacted { position }) => { judge_step::ReceiptState::Redacted { position: position.0 } }
             Some(RetainedReceipt::Expired) => judge_step::ReceiptState::Expired,
-            Some(RetainedReceipt::Comparable {
-                fingerprint: original,
-                recorded,
-            }) => judge_step::ReceiptState::Comparable {
+            Some(RetainedReceipt::Comparable { fingerprint: original, recorded, }) => judge_step::ReceiptState::Comparable {
                 retained: Some(original),
                 requested: fingerprint()?,
                 recorded,

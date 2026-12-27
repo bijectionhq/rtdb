@@ -1440,6 +1440,13 @@ struct Settling<'a, 'r> {
     left: bool,
 }
 
+/// What a certified disposal read of a leaf before it asked the owner of the leaf's birth catalog.
+struct DisposedLeaf {
+    incoming: Option<(Uuid, RegisteredRoot)>,
+    records: Vec<(ObjectKey, Retirement)>,
+    terminal: Option<FinalRetirement>,
+}
+
 /// What was read once after every probe of a [`Reclamation::settle_retired_objects`].
 struct AfterProbes {
     claims: Listing<BTreeMap<ObjectKey, Vec<Claim>>>,
@@ -2536,32 +2543,11 @@ impl Reclamation<'_> {
         for Retiring { settlement, objects, seals, walked, whole, remains } in &mut records {
             let walked = &*walked;
             let mut originals = retirement_seals::Originals::of(&walked.seen().links, &walked.seen().unfollowed);
-            let mut left = !*whole;
-            let mut probed = Vec::with_capacity(objects.len());
-            for key in std::mem::take(objects) {
-                // Closing this name would record a removal that says nothing is left behind it.
-                if originals.leads_to_unfollowed(&key) {
-                    left = true;
-                    continue;
-                }
-                if claims.get(&key).is_some_and(|claims| {
-                    settlement.is_some() || remains.keeps(claims) || claims.iter().any(leased_swap_claim)
-                }) {
-                    originals.replacement_waits(&key);
-                    left = true;
-                    continue;
-                }
-                let probe = RetirementProbe::begin(store, &key).await?;
-                probed.push((key, probe));
-            }
+            let (probed, left) = Self::probe_retired(store, objects, whole, settlement, remains, &mut originals, claims).await?;
             settling.push(Settling { settlement: settlement.take(), originals, seals, probed, left });
         }
-        let mut after = None;
-        if settling.iter().any(|record| !record.probed.is_empty()) {
-            let current = CollectionRecords::new(store).claims_listing(db).await?;
-            family.refresh(db).await?;
-            after = Some(AfterProbes { claims: current, withdrawn: self.withdrawn_roots(family, db).await? });
-        }
+        let probed = settling.iter().any(|record| !record.probed.is_empty());
+        let mut after = self.read_after_probes(family, db, probed).await?;
         let mut collected = Collected::default();
         for record in settling {
             let (deleted, left) = self.settle_probed(family, db, record, after.as_mut(), claims).await?;
@@ -2569,6 +2555,44 @@ impl Reclamation<'_> {
             collected.pending += usize::from(left);
         }
         Ok(collected)
+    }
+
+    /// Probes each of `objects` that nothing keeps yet, and answers the probes and whether something stays.
+    async fn probe_retired(
+        store: &UnitStore, objects: &mut Vec<ObjectKey>, whole: &bool, settlement: &Option<RetirementSettlement<'_>>,
+        remains: &LossRemains, originals: &mut retirement_seals::Originals<'_>, claims: &BTreeMap<ObjectKey, Vec<Claim>>,
+    ) -> Result<(Vec<(ObjectKey, RetirementProbe)>, bool)> {
+        let mut left = !*whole;
+        let mut probed = Vec::with_capacity(objects.len());
+        for key in std::mem::take(objects) {
+            // Closing this name would record a removal that says nothing is left behind it.
+            if originals.leads_to_unfollowed(&key) {
+                left = true;
+                continue;
+            }
+            if claims.get(&key).is_some_and(|claims| {
+                settlement.is_some() || remains.keeps(claims) || claims.iter().any(leased_swap_claim)
+            }) {
+                originals.replacement_waits(&key);
+                left = true;
+                continue;
+            }
+            let probe = RetirementProbe::begin(store, &key).await?;
+            probed.push((key, probe));
+        }
+        Ok((probed, left))
+    }
+
+    /// Reads the claims and the family once, for every name that was `probed` before it. Without a probe nothing asks for them.
+    async fn read_after_probes(&self, family: &mut Reachability<'_>, db: Uuid, probed: bool) -> Result<Option<AfterProbes>> {
+        let store = self.storage.store().as_ref();
+        let mut after = None;
+        if probed {
+            let current = CollectionRecords::new(store).claims_listing(db).await?;
+            family.refresh(db).await?;
+            after = Some(AfterProbes { claims: current, withdrawn: self.withdrawn_roots(family, db).await? });
+        }
+        Ok(after)
     }
 
     /// Decides over each probed object of one record by what was read after the probes, deletes those that go, and answers
@@ -3608,7 +3632,7 @@ impl Reclamation<'_> {
         let Some((owner, _)) = incoming else { return Ok(false) };
         let certified_disposal = collection.is_disposed(db_id).await?
             && coverage::disposing(store, self.storage.domain_name(), db_id).await? == Coverage::Known;
-        let mut check = rtdb_reclaim::BirthReleaseCheck {
+        let check = rtdb_reclaim::BirthReleaseCheck {
             certified_disposal,
             has_lineage_holds: self.has_lineage_holds(db_id).await?,
             has_pending_registry: self.disposal_pending(db_id).await?.is_some(),
@@ -3621,29 +3645,46 @@ impl Reclamation<'_> {
         let records = collection.retirements(db_id).await?;
         let terminal = collection.final_retirement(db_id).await?;
         if !collection_step::owes_retirement(records.len(), terminal.is_some()) { return Ok(false); }
-        let retry = self.settle_records(family, db_id, records.clone()).await?;
+        let leaf = DisposedLeaf { incoming, records, terminal };
+        self.retry_leaf_retirements(family, db_id, &leaf, collected).await?;
+        if pass_step::is_settled(collected.pending) {
+            return Ok(true);
+        }
+        self.owner_answers_for_leaf(family, db_id, owner, check, leaf).await
+    }
+
+    /// Settles what `leaf` still retires once more. `collected` then holds what stays pending after this attempt.
+    async fn retry_leaf_retirements(
+        &self, family: &mut Reachability<'_>, db_id: Uuid, leaf: &DisposedLeaf, collected: &mut Collected,
+    ) -> Result<()> {
+        let retry = self.settle_records(family, db_id, leaf.records.clone()).await?;
         collected.deleted += retry.deleted;
         collected.pending = retry.pending;
-        if let Some(final_record) = &terminal {
+        if let Some(final_record) = &leaf.terminal {
             let final_retry = self.settle_final_retirement(family, db_id, final_record).await?;
             collected.deleted += final_retry.deleted;
             collected.pending += final_retry.pending;
         }
-        if pass_step::is_settled(collected.pending) {
-            return Ok(true);
-        }
-        // A changed inventory needs another pass. A missing pending row
-        // cannot shrink the obligations of this attempt.
-        let mut kept = Vec::new();
-        let mut recorded_keys: Vec<ObjectKey> = records.iter().flat_map(|(_, record)| record.retired_keys()).collect();
-        if let Some(final_record) = &terminal {
+        Ok(())
+    }
+
+    /// Everything that the records of `leaf` name, with its sealed successors.
+    async fn leaf_objects(&self, db_id: Uuid, leaf: &DisposedLeaf) -> Result<Walked<super::erasure::Replaced, Anomaly>> {
+        let store = self.storage.store().as_ref();
+        let mut recorded_keys: Vec<ObjectKey> = leaf.records.iter().flat_map(|(_, record)| record.retired_keys()).collect();
+        if let Some(final_record) = &leaf.terminal {
             recorded_keys.extend(final_record.retired_keys());
         }
-        let claims = collection.claims(db_id).await?;
-        let seals = records.iter().flat_map(|(_, record)| record.recorded_seals()).collect();
-        let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded_keys, &claims, &seals).await?;
-        if !names_all(db_id, &walked) { return Ok(false); }
-        for key in walked.seen().objects.iter().cloned() {
+        let claims = CollectionRecords::new(store).claims(db_id).await?;
+        let seals = leaf.records.iter().flat_map(|(_, record)| record.recorded_seals()).collect();
+        super::erasure::retirement_successors(store, self.storage.units(), recorded_keys, &claims, &seals).await
+    }
+
+    /// Puts each of `objects` that is still stored in `kept`. Answers `false` where one of them can still arrive, or went
+    /// without a release.
+    async fn sort_leaf_objects(&self, objects: &[ObjectKey], kept: &mut Vec<ObjectKey>) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        for key in objects.iter().cloned() {
             // The claim of a sealed upload answers for its late bytes. A late root would open while its name is open.
             if !rtdb_unit_store::unit_name::is_unit(&key) && RetirementProbe::begin(store, &key).await?.has_pending_send() {
                 return Ok(false);
@@ -3656,8 +3697,30 @@ impl Reclamation<'_> {
                 Err(error) => return Err(error.into()),
             }
         }
+        Ok(true)
+    }
+
+    /// Whether the owner of the birth catalog answers for everything that `leaf` keeps, and nothing changed meanwhile.
+    async fn owner_answers_for_leaf(
+        &self, family: &mut Reachability<'_>, db_id: Uuid, owner: Uuid, mut check: rtdb_reclaim::BirthReleaseCheck,
+        leaf: DisposedLeaf,
+    ) -> Result<bool> {
+        // A changed inventory needs another pass. A missing pending row
+        // cannot shrink the obligations of this attempt.
+        let mut kept = Vec::new();
+        let walked = self.leaf_objects(db_id, &leaf).await?;
+        if !names_all(db_id, &walked) { return Ok(false); }
+        if !self.sort_leaf_objects(&walked.seen().objects, &mut kept).await? { return Ok(false); }
         check.kept_answered_by_owner = family.answered_by_owner(owner, &kept).await?;
         if !check.ready() { return Ok(false); }
+        self.leaf_stands(db_id, leaf).await
+    }
+
+    /// Whether `db_id` still is the disposed leaf that `leaf` was read as.
+    async fn leaf_stands(&self, db_id: Uuid, leaf: DisposedLeaf) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let collection = CollectionRecords::new(store);
+        let DisposedLeaf { incoming, records, terminal } = leaf;
         // A reader may arrive while the owner is asked. Reopen the
         // actual edge and vetoes before letting a pending leaf proceed.
         Ok(collection.retirements(db_id).await? == records

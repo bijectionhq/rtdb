@@ -1,0 +1,307 @@
+{
+  "summary": "Pure decisions for writer registers, departing keeper pools and ranked seed pages.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/family/register.rs",
+    "rust/crates/reclaim-ledger/src/collection/keeper_release.rs",
+    "rust/crates/typed/src/maintained/ranked_state.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::register_w31_step::is_current": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+    "proof::register_w31_step::in_planned_turn": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+    "proof::register_w31_step::may_bind": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+    "proof::register_w31_step::opens": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+    "proof::register_w31_step::takes_orders": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+    "proof::register_w31_step::is_next_writer": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+    "proof::keeper_release_w31_step::attempts": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+    "proof::keeper_release_w31_step::needs_prefix": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+    "proof::keeper_release_w31_step::stays_blocked": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+    "proof::keeper_release_w31_step::page_end": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+    "proof::ranked_state_w31_step::vector_evidence": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+    "proof::ranked_state_w31_step::text_evidence": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+    "proof::ranked_state_w31_step::seed_row_fits": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+    "proof::ranked_state_w31_step::partner_row_fits": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+    "proof::ranked_state_w31_step::comparison_scratch": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+    "proof::ranked_state_w31_step::reaches_past_left": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs"
+  },
+  "controls": {
+    "w31_c02_register_is_current": {
+      "defect": "A register speaks for a member whose lease ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "find": "    leased && same_version\n}\n\n/// Whether an expiry",
+          "replace": "    same_version\n}\n\n/// Whether an expiry"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "function": "is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_register_in_planned_turn": {
+      "defect": "An expiry publishes in a turn that did not plan it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "find": "    same_turn && live\n",
+          "replace": "    live\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "function": "in_planned_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_register_may_bind": {
+      "defect": "An open register is bound a second time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "find": "    same_database && !opened\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "function": "may_bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_register_opens": {
+      "defect": "A register displaces the one that is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "find": "Some(same) => same && !versioned && leased",
+          "replace": "Some(same) => same && leased"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_register_takes_orders": {
+      "defect": "A sealed database takes an order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "find": "    current && !terminal\n",
+          "replace": "    current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "function": "takes_orders",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_register_is_next_writer": {
+      "defect": "A resumed register skips an epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "find": "held < next && next - held == 1",
+          "replace": "held < next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/register/register_w31_step.rs",
+          "function": "is_next_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_keeper_release_attempts": {
+      "defect": "A public pass leaves an installation out.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+          "function": "attempts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_keeper_release_needs_prefix": {
+      "defect": "A later attempt hides that an earlier one needs a proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+          "find": "    before || walks\n",
+          "replace": "    walks\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+          "function": "needs_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_keeper_release_stays_blocked": {
+      "defect": "A clear page hides what blocked an earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+          "find": "if before { true } else { page }",
+          "replace": "if before { page } else { page }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+          "function": "stays_blocked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_keeper_release_page_end": {
+      "defect": "A local pass fences the pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+          "find": "if local { PageEnd::LocalDone } else { PageEnd::Fence }\n}\n",
+          "replace": "PageEnd::Fence\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/keeper_release/keeper_release_w31_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_ranked_state_vector_evidence": {
+      "defect": "An approximate page seeds an exact leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "find": "Some(false) => PageEvidence::Routed,",
+          "replace": "Some(false) => PageEvidence::Fits,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "function": "vector_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_ranked_state_text_evidence": {
+      "defect": "A page without evidence of its corpus seeds a text leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "find": "return PageEvidence::Unproved;",
+          "replace": "return PageEvidence::Fits;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "function": "text_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_ranked_state_seed_row_fits": {
+      "defect": "A row out of order enters the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "find": "Some(behind) => same_score && behind,",
+          "replace": "Some(_) => same_score,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "function": "seed_row_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_ranked_state_partner_row_fits": {
+      "defect": "A partner row is stored twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "find": "Some(behind) => behind && !repeated,",
+          "replace": "Some(behind) => behind,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "function": "partner_row_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_ranked_state_comparison_scratch": {
+      "defect": "A wide cell is read without a grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "find": "if cell > key { cell } else { key }",
+          "replace": "key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "function": "comparison_scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c02_ranked_state_reaches_past_left": {
+      "defect": "A change past the kept left rows goes unnoticed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "find": "    !covered && touches_left\n",
+          "replace": "    covered && touches_left\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w31_step.rs",
+          "function": "reaches_past_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

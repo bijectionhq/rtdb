@@ -28,6 +28,8 @@ pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod change_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod database_scope_w31_step;
 mod dead_keys;
 mod destruction_family;
 pub use destruction_family::keeper_destruction_family;
@@ -42,6 +44,7 @@ mod history_step;
 mod key_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod older_keys;
+use database_scope_w31_step::{FenceRequest, Reroute};
 pub use key_step::GoneKey;
 pub use head_acts::HeadActs;
 use head_acts::Route;
@@ -623,7 +626,7 @@ pub struct RegionalSegmentDrop {
 impl RegionalSegmentDrop {
     /// Segment keys share a domain across moves. The roster retains its original pool.
     pub(crate) fn covers(&self, db: &DbRef, segment: SegmentId) -> bool {
-        self.db.same_database(db) && self.segment == segment
+        database_scope_w31_step::acknowledges(self.db.same_database(db), self.segment.0, segment.0)
     }
 }
 
@@ -960,13 +963,14 @@ impl PoolLog {
 
     /// Route reads within the domain without transferring the node's local keeper or append authority.
     pub fn routed_to(mut self, pool: logkeeper_contract::PoolId) -> ReadResult<Self> {
-        if self.scope.pool.domain != pool.domain {
-            return Err(Refusal::NotInScope);
-        }
-        if self.scope.pool != pool {
-            self.own_keepers = None;
-            self.append_capacity = None;
-            self.scope.pool = pool;
+        match database_scope_w31_step::rerouted(self.scope.pool.domain == pool.domain, self.scope.pool == pool) {
+            Reroute::Refused => return Err(Refusal::NotInScope),
+            Reroute::Kept => {}
+            Reroute::Moved => {
+                self.own_keepers = None;
+                self.append_capacity = None;
+                self.scope.pool = pool;
+            }
         }
         Ok(self)
     }
@@ -975,12 +979,9 @@ impl PoolLog {
     pub fn node_log_databases(&self) -> Option<[Uuid; 2]> {
         let client = self.view.native.as_ref()?;
         let logs = self.scoped_heads()?.bound_node_logs(client, client.node()).ok()?;
-        if !self.own_keepers.as_ref()?.serves(&self.scope.cell, &self.scope.pool)
-            || logs.iter().any(|db| self.scope.cell != db.cell || self.scope.pool != db.pool)
-        {
-            return None;
-        }
-        Some(logs.map(log_address::database))
+        let serves = self.own_keepers.as_ref()?.serves(&self.scope.cell, &self.scope.pool);
+        let elsewhere = logs.iter().any(|db| self.scope.cell != db.cell || self.scope.pool != db.pool);
+        database_scope_w31_step::tells_node_logs(serves, elsewhere).then(|| logs.map(log_address::database))
     }
 
     /// The log of the pool's database `db`: where a database's address is built.
@@ -1197,9 +1198,11 @@ impl DatabaseLog {
 
     /// A fence is scoped to the database. A move can leave its segment in a different pool of the same domain.
     pub async fn fence(&self, segment: &SegmentRef) -> WriteResult<FenceCertificate> {
-        if !segment.db().same_database(&self.db) { return Err(Refusal::NotInScope.into()); }
-        if !segment.consistent() { return Err(Refusal::Corrupted.into()); }
-        self.view.maintenance.fence(segment).await
+        match database_scope_w31_step::fence_request(segment.db().same_database(&self.db), segment.consistent()) {
+            FenceRequest::Elsewhere => Err(Refusal::NotInScope.into()),
+            FenceRequest::Corrupt => Err(Refusal::Corrupted.into()),
+            FenceRequest::Ask => self.view.maintenance.fence(segment).await,
+        }
     }
 
     /// Inject failures without exposing the underlying maintenance port.
@@ -2017,16 +2020,23 @@ impl DatabaseLog {
     /// and a named one that answers refutes it.
     /// Fresh evidence: the certificate is made of this round.
     pub async fn hidden_restore(&self, evidence: &LossEvidence) -> Result<HiddenRestore<'_>> {
-        use crate::scoped_head::StandingRestore;
-
         let Some(registers) = self.scoped_heads() else { return Ok(HiddenRestore::Settles) };
         let Some(standing) = registers.standing_restore(&self.db).await.map_err(crate::log_anomaly)? else {
             return Ok(HiddenRestore::Settles);
         };
-        let StandingRestore { retry, base, working, claim, .. } = standing;
-        self.check_head(&base.value).map_err(crate::log_anomaly)?;
-        self.check_head(&working.value).map_err(crate::log_anomaly)?;
-        let Some(segment) = working.value.segment() else { return Ok(HiddenRestore::Settles) };
+        self.check_head(&standing.base.value).map_err(crate::log_anomaly)?;
+        self.check_head(&standing.working.value).map_err(crate::log_anomaly)?;
+        match standing.working.value.segment() {
+            Some(segment) => self.judge_hidden_restore(standing, segment, evidence).await,
+            None => Ok(HiddenRestore::Settles),
+        }
+    }
+
+    /// Fences the open `segment` of the restore, and judges it lost only when no quorum of its keepers answers.
+    async fn judge_hidden_restore<'a>(
+        &'a self, standing: crate::scoped_head::StandingRestore<'a>, segment: SegmentRef, evidence: &LossEvidence,
+    ) -> Result<HiddenRestore<'a>> {
+        let crate::scoped_head::StandingRestore { retry, base, working, claim, .. } = standing;
         let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;
         match private.fence(&segment).await {
             Ok(_) => return Ok(HiddenRestore::Settles),

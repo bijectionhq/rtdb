@@ -110,6 +110,8 @@ mod read_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_w30_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod select_step;
@@ -1357,13 +1359,9 @@ async fn join_answer<S: SectionSource>(
         kept.push(((project.apply(row.0), row.1), score));
         pages.push(right_page);
         match read_step::join_probe_step(dense.is_some(), remaining) {
-            read_step::JoinProbeStep::StopDense => {
-                // Dense matches: the next page resumes this left fact's right read.
-                stopped = Some((at, dense));
-                break;
-            }
-            read_step::JoinProbeStep::StopExhausted => {
-                stopped = Some((at + 1, None));
+            // Dense matches: the next page resumes this left fact's right read.
+            read_step::JoinProbeStep::StopDense | read_step::JoinProbeStep::StopExhausted => {
+                stopped = Some((read_w31_step::next_left(dense.is_some(), at), dense));
                 break;
             }
             read_step::JoinProbeStep::Continue => {}
@@ -3870,7 +3868,7 @@ async fn total_answer<S: SectionSource>(
         for place in places.iter().filter(|place| basis.carries_at(place)) {
             let carry = captured.kept_erased_total(&key, place, Timestamp(window.to))?;
             kept = rtdb_index::total::add_kept(kept, carry.count)?;
-            if frame.moving_valid_time && let Some(next) = carry.next_admission {
+            if let Some(next) = read_w31_step::moving_boundary(frame.moving_valid_time, carry.next_admission) {
                 let boundary = rtdb_index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
                 recheck_at = sooner(recheck_at, boundary);
             }
@@ -3878,13 +3876,13 @@ async fn total_answer<S: SectionSource>(
     }
     let mut ranges = Vec::new();
     let mut grouped = rtdb_index::section::WideSummary::zero(sums.len());
-    if grouped_label.is_none_or(|label| access.admits(label)) {
+    if read_w31_step::reads_group(grouped_label.map(|label| access.admits(label))) {
         for place in places.into_iter().filter(|place| basis.reaches(place)) {
             let range = crate::index_projection::total_group_range(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
             if basis.carry == Carry::Groups && basis.carries_at(&place) {
                 let (carry, boundary) = captured.grouped_carries(&key, &range.0, Timestamp(window.to), sums.len())?;
                 grouped = grouped.add_expiry(&carry)?;
-                if frame.moving_valid_time && let Some(next) = boundary {
+                if let Some(next) = read_w31_step::moving_boundary(frame.moving_valid_time, boundary) {
                     let next = rtdb_index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
                     recheck_at = sooner(recheck_at, next);
                 }

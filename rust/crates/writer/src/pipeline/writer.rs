@@ -56,6 +56,8 @@ mod turns;
 mod upkeep_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_time;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod writer_w31_step;
 
 use beacon_step::{HorizonStep, asks_owner_time, horizon_step, moves_witness, reaches_horizon};
 use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
@@ -481,6 +483,14 @@ impl Work {
         append_ceiling(seat, wall).is_some_and(|ceiling| self.can_use_append_witness(durable, lower, ceiling, meta))
     }
 
+    /// [`Self::append_can_witness`] at the seat of the writer, if it has one.
+    fn seat_can_witness(
+        &self, durable: &ReadSet, seat: Option<&rtdb_log::segment_log::SeatedLog>,
+        wall: &dyn bijection_effects::WallClock, snapshot: &DecisionSnapshot,
+    ) -> bool {
+        seat.is_some_and(|seat| self.append_can_witness(durable, seat, wall, &snapshot.head().meta))
+    }
+
     async fn prepare(
         &self, snapshot: &DecisionSnapshot, seat: Option<&rtdb_log::segment_log::SeatedLog>,
         wall: &dyn bijection_effects::WallClock, features: &'static [&'static str],
@@ -490,9 +500,7 @@ impl Work {
         let authority = self.origin.transaction().authority();
         let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
         let durable = snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?;
-        let append_witness = seat.is_some_and(|seat| {
-            self.append_can_witness(&durable, seat, wall, &snapshot.head().meta)
-        });
+        let append_witness = self.seat_can_witness(&durable, seat, wall, snapshot);
         let stamp = async {
             let seat = seat.filter(|_| !self.force_stamped && !append_witness && self.can_prepare_time(&durable))?;
             let witness = seat.prepare_witness().await.ok();
@@ -529,9 +537,7 @@ impl Work {
             Some(set) if set.cut() == snapshot.acknowledged_cut() && set.contains(&key) => set,
             _ => snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?,
         };
-        let append_witness = cohort.seat.as_ref().is_some_and(|seat| {
-            self.append_can_witness(&durable, seat, wall, &snapshot.head().meta)
-        });
+        let append_witness = self.seat_can_witness(&durable, cohort.seat.as_ref(), wall, snapshot);
         let stamp = async {
             if append_witness || !self.can_prepare_time(&durable) { return None; }
             let witness = cohort.witness().await;
@@ -852,7 +858,7 @@ impl Observations {
         let wake_residency = {
             let prev = self.status.borrow();
             desk_step::wakes_residency(next.needs_reseal, prev.needs_reseal, next.occupancy != prev.occupancy)
-                || (next.compaction_backlog && !prev.compaction_backlog)
+                || writer_w31_step::backlog_began(next.compaction_backlog, prev.compaction_backlog)
         };
         self.status.send_replace(next);
         self.publish_snapshot(database);
@@ -3137,7 +3143,7 @@ async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, 
         CutReady::Image(image, attempt) => (CutWork::Retention(image), attempt),
         CutReady::Checkpoint(prepared, attempt) => {
             let Some(retry) = flush.commit_cut(epoch, *prepared).await? else { return Ok(CutStep::Retire) };
-            (retry, attempt + 1)
+            (retry, writer_w31_step::next_attempt(attempt))
         }
         CutReady::Segments(evidence, successor) => {
             flush.drop_prepared_segments(epoch, *evidence).await?;

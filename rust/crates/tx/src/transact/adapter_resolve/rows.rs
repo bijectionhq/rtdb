@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rows_w31_step;
 
 use rtdb_fold_core::erasure::{ErasedIids, LedgerTarget, RowBoundaries};
 use rtdb_index::derive::row_changes::{Left, told};
@@ -282,6 +284,16 @@ pub(super) fn staged_place_changes(
     place_changes(view, defined, predicate, since, commit)
 }
 
+/// The time of the exact cut at `since`. A cut that needs more reads asks for them, and one that is gone is untold.
+fn told_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
+    let head = view.cut.basis;
+    match view.exact(Basis::new(head.database_id(), since.0)) {
+        Ok(cut) => Ok(Ok(cut.system_time)),
+        Err(error) if db_writer::needs_reads(&error) => Err(error),
+        Err(_) => Ok(Err(ChangeError::untold(since, Version(head.position())))),
+    }
+}
+
 /// The time of `since`, for a guard over `table`, also where a restore undid it. The guard then answers a conflict, since a
 /// restore is a change of every table ([`whole_change`]), so its version is not refused here as undone.
 pub(super) fn change_basis_time(view: &View<'_>, table: &TableRef, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
@@ -294,12 +306,11 @@ pub(super) fn change_basis_time(view: &View<'_>, table: &TableRef, since: Versio
     if let Some(floor) = basis_held::retired_floor(since.0, raised, retired, head.basis.position()) {
         return Ok(Err(ChangeError::Retired { floor: Version(floor) }));
     }
-    let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
-        Ok(cut) => cut.system_time,
-        Err(error) if db_writer::needs_reads(&error) => return Err(error),
-        Err(_) => return Ok(Err(ChangeError::untold(since, Version(head.basis.position())))),
+    let after = match told_time(view, since)? {
+        Ok(after) => after,
+        Err(untold) => return Ok(Err(untold)),
     };
-    let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
+    let window = rows_w31_step::window_micros(view.meta().readable_window().as_micros());
     if judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {
         return Ok(Err(ChangeError::Retired { floor: Version(head.basis.position()) }));
     }
@@ -495,9 +506,10 @@ fn place_changes_after(
         for event in events.iter().rev() {
             let (kind, masks) = match &event.operation {
                 StoredOperation::Put(row) => {
-                    if generation > 0 {
-                        let Some(written) = cells::written_position(row) else { return Ok(Err(untold)); };
-                        if written < generation { superseded = true; continue; }
+                    match rows_w31_step::standing_in(generation, cells::written_position(row)) {
+                        rows_w31_step::Standing::Current => {}
+                        rows_w31_step::Standing::Superseded => { superseded = true; continue; }
+                        rows_w31_step::Standing::Untold => return Ok(Err(untold)),
                     }
                     (Kind::Put { expires: cells::expiry(row)? }, masks(event))
                 }
@@ -505,7 +517,7 @@ fn place_changes_after(
                 StoredOperation::Erase => (Kind::Erase, Some(Masks::read(Left::Whole))),
             };
             let Some(masks) = masks else { return Ok(Err(untold)); };
-            if masks.later.is_some_and(|hidden| hidden.at > latest.0) { return Ok(Err(ChangeError::Unavailable)); }
+            if rows_w31_step::erased_after(masks.later.map(|hidden| hidden.at), latest.0) { return Ok(Err(ChangeError::Unavailable)); }
             // This read takes no mask, but a file written after the erase holds the version as its redaction. `changed_slices` then
             // no longer sees that it was a put.
             if matches!(event.operation, StoredOperation::Redacted)
@@ -524,7 +536,7 @@ fn place_changes_after(
         }
         // An erase after the basis can be all that the index names the row for: the version that it took shows at neither end, or a
         // merge left it out. Where the guard selects that version, the erase already counts.
-        let erased_since = erases.iter().any(|erase| erase.at.is_some_and(|at| since.0 < at));
+        let erased_since = erases.iter().any(|erase| rows_w31_step::erased_after(erase.at, since.0));
         // The rows of a table without valid time hold at every instant, so each edit there meets the whole slice.
         if !row_images(&mut changes, defined, id, since, after, &stored, superseded || erased_since)? { return Ok(Err(untold)); }
     }

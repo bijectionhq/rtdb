@@ -10,6 +10,9 @@
 use super::*;
 use rtdb_value::format_tag;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod birth_step;
+
 const GATE: &[u8] = format_tag::named(b"rtdb/birth-gate/v1\0");
 const SLOT: &[u8] = format_tag::named(b"rtdb/birth-slot/v1\0");
 
@@ -37,6 +40,20 @@ enum Permission {
     Observe { generation: u64, tag: Tag },
 }
 
+/// What a helper found out about one slot.
+enum Turn {
+    /// The slot holds these bytes already.
+    Held(Bytes, Tag),
+    /// This helper may create the marker of the generation.
+    Create(u64),
+}
+
+/// Refuse a marker of a later generation than the gate that was read after it.
+fn check_marker(raw: &[u8], gate: u64) -> Result<(), RegisterError> {
+    let marked = u64::from_be_bytes(raw.try_into().map_err(|_| malformed())?);
+    if birth_step::marker_stands(marked, gate) { Ok(()) } else { Err(malformed()) }
+}
+
 impl ScopedHeadRegisters {
     fn initial_slots(&self, key: &str, initial: &Bytes) -> Result<Vec<(String, Bytes)>, RegisterError> {
         let (head, ..) = decode(initial).ok_or_else(malformed)?;
@@ -59,8 +76,12 @@ impl ScopedHeadRegisters {
             Err(RegisterError::Ambiguous) => {}
             Err(error) => return Err(error),
         }
-        // Once the gate may have won, a failed helper or a later head
-        // cannot establish a definite loss. Only the exact head wins.
+        self.settled_birth(key, initial).await
+    }
+
+    /// Once the gate may have won, a failed helper or a later head
+    /// cannot establish a definite loss. Only the exact head wins.
+    async fn settled_birth(&self, key: &str, initial: Bytes) -> Result<Tag, RegisterError> {
         match self.load_head(key).await {
             Ok(Some((observed, tag))) if observed == initial => Ok(tag),
             _ => Err(RegisterError::Ambiguous),
@@ -68,13 +89,18 @@ impl ScopedHeadRegisters {
     }
 
     pub(super) async fn load_head(&self, key: &str) -> Result<Option<(Bytes, Tag)>, RegisterError> {
-        let Some((mut bytes, mut tag)) = self.store.get(key).await? else { return Ok(None); };
+        let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None); };
+        self.past_gate(key, bytes, tag).await.map(Some)
+    }
+
+    /// Finish the birth of every gate that stands at the key, until a head does.
+    async fn past_gate(&self, key: &str, mut bytes: Bytes, mut tag: Tag) -> Result<(Bytes, Tag), RegisterError> {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let Some((generation, initial)) = open_gate(&bytes)? else { return Ok(Some((bytes, tag))); };
+            let Some((generation, initial)) = open_gate(&bytes)? else { return Ok((bytes, tag)); };
             let slots = self.initial_slots(key, &initial)?;
             let permission = Permission::Observe { generation, tag };
             match self.finish_birth(key, &initial, slots, permission).await {
-                Ok(tag) => return Ok(Some((initial, tag))),
+                Ok(tag) => return Ok((initial, tag)),
                 Err(RegisterError::Lost) => {
                     (bytes, tag) = self.store.get(key).await?.ok_or_else(|| RegisterError::unprovisioned(key))?;
                 }
@@ -97,30 +123,40 @@ impl ScopedHeadRegisters {
         }
     }
 
+    /// Complete existing markers without changing the gate. A
+    /// stream of readers cannot keep invalidating publication.
+    async fn slot_turn(
+        &self, key: &str, name: &str, initial: &Bytes, mut permission: Permission,
+    ) -> Result<(Permission, Turn), RegisterError> {
+        let (generation, tag) = match &permission {
+            Permission::Create(generation) => {
+                let turn = Turn::Create(*generation);
+                return Ok((permission, turn));
+            }
+            Permission::Observe { generation, tag } => (generation, tag),
+        };
+        match self.store.get(name).await {
+            Ok(Some((bytes, held))) => return Ok((permission, Turn::Held(bytes, held))),
+            Ok(None) | Err(RegisterError::Denied { .. }) => {}
+            Err(error) => return Err(error),
+        }
+        // Never infer ownership of a generation from readback.
+        let next = generation.checked_add(1).ok_or_else(revision_exhausted)?;
+        self.store.put_if(key, gate(next, initial), Condition::Matches(tag.clone())).await?;
+        permission = Permission::Create(next);
+        Ok((permission, Turn::Create(next)))
+    }
+
     async fn finish_birth(
         &self, key: &str, initial: &Bytes, slots: Vec<(String, Bytes)>, mut permission: Permission,
     ) -> Result<Tag, RegisterError> {
         let mut observed = Vec::with_capacity(slots.len());
         for (name, empty) in slots {
-            // Complete existing markers without changing the gate. A
-            // stream of readers cannot keep invalidating publication.
-            let generation = match &permission {
-                Permission::Create(generation) => *generation,
-                Permission::Observe { generation, tag } => {
-                    match self.store.get(&name).await {
-                        Ok(Some((bytes, tag))) => {
-                            observed.push((name, empty, bytes, tag));
-                            continue;
-                        }
-                        Ok(None) | Err(RegisterError::Denied { .. }) => {}
-                        Err(error) => return Err(error),
-                    }
-                    // Never infer ownership of a generation from readback.
-                    let next = generation.checked_add(1).ok_or_else(revision_exhausted)?;
-                    self.store.put_if(key, gate(next, initial), Condition::Matches(tag.clone())).await?;
-                    permission = Permission::Create(next);
-                    next
-                }
+            let turn;
+            (permission, turn) = self.slot_turn(key, &name, initial, permission).await?;
+            let generation = match turn {
+                Turn::Held(bytes, tag) => { observed.push((name, empty, bytes, tag)); continue; }
+                Turn::Create(generation) => generation,
             };
             let (bytes, tag) = self.stage_slot(&name, generation).await?;
             observed.push((name, empty, bytes, tag));
@@ -131,9 +167,7 @@ impl ScopedHeadRegisters {
         for (name, empty, bytes, tag) in observed {
             if bytes == empty { continue; }
             let raw = format_tag::body(SLOT, &bytes).ok_or_else(malformed)?;
-            if u64::from_be_bytes(raw.try_into().map_err(|_| malformed())?) > generation {
-                return Err(malformed());
-            }
+            check_marker(raw, generation)?;
             put_if_exact(self.store.as_ref(), &name, empty, Condition::Matches(tag)).await?;
         }
         put_if_exact(self.store.as_ref(), key, initial.clone(), Condition::Matches(gate_tag)).await

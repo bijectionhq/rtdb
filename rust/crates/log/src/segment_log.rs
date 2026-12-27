@@ -330,6 +330,15 @@ impl SeatedLog {
     /// The segment this writer alone appends to.
     pub fn segment(&self) -> SegmentRef { self.writer.segment() }
 
+    /// What a round on the seat's own segment says of the head. Records above the commit leave it open.
+    fn answered_head(&self, own: &crate::seat::Stand, query: &logkeeper_contract::Query) -> FreshHead {
+        if !query.committed() { return FreshHead::Uncommitted; }
+        FreshHead::Held {
+            end: crate::ends::FreshEnd::answered(self.database_id(), own.segment.id.0, self.epoch, query.target.0),
+            last_masking: Lsn(append_step::masking_end(query.last_masking.0, query.target.0)),
+        }
+    }
+
     /// The latest time that a keeper can stamp an append sent now, whose clock may be `max_behind_us` late: the time that such
     /// an append takes. `None` where this host's clock may propose none, since it is too far from the keepers' time: the write
     /// asks them for its time first. So a wrong clock here moves no commit time past the limit that holds for a round.
@@ -983,37 +992,32 @@ impl SegmentLog {
         let mut left = FRESH_ROUNDS;
         loop {
             left -= 1;
-            let before = seat.stand();
-            let answered = match seat.log.head_reads().fresh(&seat.log.db).await {
-                Ok(Fresh::Hot { segment, query, .. }) => Some((segment.id, query)),
-                Ok(Fresh::Settled(_)) | Err(Refusal::Fenced) => None,
-                Err(Refusal::Unreachable) => return self.unanswered_head(seat).await,
-                Err(error) => return Err(log_error(error)),
-            };
-            let named = answered.as_ref().map(|(segment, _)| *segment);
-            // A roll of this seat installs its fresh segment before it publishes it: a round that found another segment
-            // than the published one waits for the roll in flight before it reads the seat as fenced.
-            let own = match named {
-                Some(segment) if segment != seat.writer.stand().segment.id => seat.settled_stand().await?,
-                _ => seat.writer.stand(),
-            };
-            let held = named.is_some_and(|segment| own.owns_segment(segment));
-            match (round_step::judged(named.map(|segment| segment.0), own.segment.id.0, held, left), answered) {
-                (round_step::Round::Own, Some((_, query))) => {
-                    if !query.committed() {
-                        return Ok(FreshHead::Uncommitted);
-                    }
-                    return Ok(FreshHead::Held {
-                        end: crate::ends::FreshEnd::answered(seat.database_id(), own.segment.id.0, seat.epoch, query.target.0),
-                        last_masking: Lsn(append_step::masking_end(query.last_masking.0, query.target.0)),
-                    });
-                }
-                (round_step::Round::Again, _) => {}
-                (round_step::Round::Own | round_step::Round::Open, _) => return Err(SegmentLogError::Unavailable),
-                (round_step::Round::Foreign, _) => {
-                    before.mark_fenced();
-                    return Ok(FreshHead::Fenced);
-                }
+            if let Some(head) = self.fresh_round(seat, &seat.stand(), left).await? { return Ok(head); }
+        }
+    }
+
+    /// One round of [`Self::fresh_head`], which `left` more may follow. `before` is the stand before the round, and `None`
+    /// asks for another round.
+    async fn fresh_round(&self, seat: &SeatedLog, before: &crate::seat::Stand, left: u8) -> SegmentLogResult<Option<FreshHead>> {
+        let answered = match seat.log.head_reads().fresh(&seat.log.db).await {
+            Err(Refusal::Unreachable) => return self.unanswered_head(seat).await.map(Some),
+            answer => hot_answer(answer)?,
+        };
+        let named = answered.as_ref().map(|(segment, _)| *segment);
+        // A roll of this seat installs its fresh segment before it publishes it: a round that found another segment
+        // than the published one waits for the roll in flight before it reads the seat as fenced.
+        let own = match named {
+            Some(segment) if segment != seat.writer.stand().segment.id => seat.settled_stand().await?,
+            _ => seat.writer.stand(),
+        };
+        let held = named.is_some_and(|segment| own.owns_segment(segment));
+        match (round_step::judged(named.map(|segment| segment.0), own.segment.id.0, held, left), answered) {
+            (round_step::Round::Own, Some((_, query))) => Ok(Some(seat.answered_head(&own, &query))),
+            (round_step::Round::Again, _) => Ok(None),
+            (round_step::Round::Own | round_step::Round::Open, _) => Err(SegmentLogError::Unavailable),
+            (round_step::Round::Foreign, _) => {
+                before.mark_fenced();
+                Ok(Some(FreshHead::Fenced))
             }
         }
     }
@@ -2479,6 +2483,17 @@ pub fn append_group_ranges(records: &[(Lsn, KeeperRecord)]) -> SegmentLogResult<
         records, payload_size,
         SegmentLogError::Malformed, SegmentLogError::TooLarge { max: APPEND_BYTES },
     )
+}
+
+/// The open segment that a head round named, with its answer. `None` where the head has no open segment.
+fn hot_answer(
+    answer: logkeeper_contract::ReadResult<Fresh>,
+) -> SegmentLogResult<Option<(SegmentId, logkeeper_contract::Query)>> {
+    match answer {
+        Ok(Fresh::Hot { segment, query, .. }) => Ok(Some((segment.id, query))),
+        Ok(Fresh::Settled(_)) | Err(Refusal::Fenced) => Ok(None),
+        Err(error) => Err(log_error(error)),
+    }
 }
 
 /// A seated read's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.

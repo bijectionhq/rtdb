@@ -34,6 +34,15 @@ fn not_carried(error: Anomaly) -> CarryTold<LifecycleOutcome, Anomaly> {
     }
 }
 
+/// What the source says of the fence of `db` for the pool `to`.
+fn fenced(answer: &LifecycleOutcome, db: Db, to: &Pool) -> CarryTold<LifecycleOutcome, Anomaly> {
+    match answer {
+        LifecycleOutcome::Moved { database, to_pool, end_position }
+            if operations_w29_step::confirms_move(*database == db, to_pool == to) => CarryTold::Fenced(*end_position),
+        _ => CarryTold::Odd,
+    }
+}
+
 /// What the route follows after a move that ended with `outcome`.
 fn settled(outcome: &LifecycleOutcome) -> Settled {
     match outcome {
@@ -357,9 +366,7 @@ impl LifecycleDesk {
         let (authority, to_pool) = (authority.clone(), to.clone());
         match act {
             CarryAct::Fence => match self.dispatcher.dispatch(source, LifecycleAct::MovePool { db, to_pool, authority }, budget).await {
-                Ok(LifecycleOutcome::Moved { database, to_pool, end_position })
-                    if operations_w29_step::confirms_move(database == db, to_pool == *to) => CarryTold::Fenced(end_position),
-                Ok(_) => CarryTold::Odd,
+                Ok(answer) => fenced(&answer, db, to),
                 Err(error) => not_carried(error),
             },
             CarryAct::Adopt => {
@@ -372,16 +379,24 @@ impl LifecycleDesk {
                     Err(error) => not_carried(error.with_prior_use_unknown()),
                 }
             }
-            // The refusal of an admitted move once its source excludes it for good. Only this answer lets a desk release the route.
-            CarryAct::Refuse => match self.dispatcher.dispatch(source, LifecycleAct::RefuseMove { db, to_pool, authority }, budget).await {
+            CarryAct::Refuse => self.refuse_carried(source, db, to_pool, authority, budget).await,
+        }
+    }
+
+    /// The refusal of an admitted move once its source excludes it for good. Only this answer lets a desk release the route.
+    async fn refuse_carried(
+        &self, source: &Pool, db: Db, to_pool: Pool, authority: MoveAuthority, budget: &DispatchBudget,
+    ) -> CarryTold<LifecycleOutcome, Anomaly> {
+        let told: CarryTold<LifecycleOutcome, Anomaly> =
+            match self.dispatcher.dispatch(source, LifecycleAct::RefuseMove { db, to_pool, authority }, budget).await {
                 Ok(refused @ LifecycleOutcome::Refused { .. }) => CarryTold::Refused(refused),
                 Ok(_) => CarryTold::Odd,
                 Err(error) => {
                     tracing::debug!(%db, code = %error.code, "The source did not refuse the Move");
                     CarryTold::Failed(error)
                 }
-            },
-        }
+            };
+        told
     }
 
     /// Lets the route follow what the caller recorded of the move `order`, in the order of [`move_order::settle`]. A recorded

@@ -13,6 +13,9 @@ mod reader_w29_step;
 #[path = "reader_w30_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_w30_step;
+#[path = "reader_w31_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reader_w31_step;
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
 /// The last batch row at or below `target` that a file can show, or none where it starts above that. A fork or a restore
@@ -292,8 +295,8 @@ impl<'a> Reader<'a> {
         put_columns: Option<&[String]>,
         zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
         stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
-        mut aside: Option<&mut AsideCells>,
-        mut visit: impl FnMut(Option<&CatalogTrie>, std::result::Result<StoredEvent, RebuildReason>) -> Result<()> + Send,
+        aside: Option<&mut AsideCells>,
+        visit: impl FnMut(Option<&CatalogTrie>, std::result::Result<StoredEvent, RebuildReason>) -> Result<()> + Send,
     ) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
         let extra: Vec<_> = unit_mask_columns(erased, table).iter().copied()
@@ -312,6 +315,25 @@ impl<'a> Reader<'a> {
             self.storage.record_materialized_event(|| feed_event_bytes(&event).ok());
             event
         };
+        self.visit_masked(table, selected, source_columns, extra, zone_map_filter, stats, aside, materialized, visit).await
+    }
+
+    /// Visits each selected row with what it is judged to show. A row is read with `source_columns`, and keeps none of the
+    /// columns `extra`, which only the judgment needs.
+    #[allow(clippy::too_many_arguments)]
+    async fn visit_masked(
+        &self,
+        table: &TableRef,
+        selected: EventSelection<'_>,
+        source_columns: Option<&[String]>,
+        extra: Vec<&'static str>,
+        zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
+        stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+        mut aside: Option<&mut AsideCells>,
+        materialized: impl Fn(StoredEvent) -> StoredEvent + Send + Sync,
+        mut visit: impl FnMut(Option<&CatalogTrie>, std::result::Result<StoredEvent, RebuildReason>) -> Result<()> + Send,
+    ) -> Result<()> {
+        let erased = self.snapshot.lineage_erasures();
         self.visit_source_rows(table, selected, source_columns, None, None, zone_map_filter, stats, |batch, row, trie| {
             let read = match trie {
                 None => batch.read_event_with_put_columns(row, source_columns),
@@ -1078,7 +1100,7 @@ impl<'a> Reader<'a> {
                                 let hidden = self.hidden_on_page(source, &events)?;
                                 walk.read_page(events.len(), &mut (&mut gone, &mut hold), |(gone, hold), row, given| {
                                     let deleted = hidden.contains(&row);
-                                    if deleted && !spent { return Ok(None); }
+                                    if reader_w31_step::leaves_unnamed(deleted, spent) { return Ok(None); }
                                     let nominee = self.nominee_of_row(
                                         table, source, &events, row, seek, raw.as_ref(), allowance.as_deref(), given,
                                     )?;
@@ -1797,6 +1819,11 @@ impl<'a> Reader<'a> {
             ).await?;
             return rtdb_index::occupancy::count_new(&sections.read(), &range, *generation, *since);
         }
+        self.count_rows(table, range, counted).await
+    }
+
+    /// The rows of a range that names no place census: the holders of an ordered prefix, or the largest group.
+    async fn count_rows(&self, table: &TableRef, range: &CountRange, counted: &mut Counted) -> Result<u64> {
         if let CountRange::OrderedPrefix { identity, generation, prefix, at, sliced: valid_time } = range {
             use crate::index::{NoIndexes, Repair, repaired_sections_at};
             use rtdb_index::section::{ScanDirection, ValidSlice};
@@ -1828,6 +1855,11 @@ impl<'a> Reader<'a> {
             }
             return Ok(count);
         }
+        self.count_groups(table, range, counted).await
+    }
+
+    /// The entities with a version that `range` matches, and the memory that they hold.
+    async fn count_candidates(&self, table: &TableRef, range: &CountRange) -> Result<(BTreeSet<Iid>, Arc<MemoryReservation>)> {
         let mut scratch = self.memory.reserve(4096)?;
         let mut candidates = BTreeSet::<Iid>::new();
         self.visit(table, (Iid::MIN, Iid::MAX), &mut |event| {
@@ -1835,10 +1867,16 @@ impl<'a> Reader<'a> {
                 && range.matches(cells)
                 && candidates.insert(event.iid)
             {
-                grow(&mut scratch, 4096usize.saturating_add(candidates.len().saturating_mul(64)))?;
+                grow(&mut scratch, reader_w31_step::candidate_bytes(candidates.len()))?;
             }
             Ok(())
         }).await?;
+        Ok((candidates, scratch))
+    }
+
+    /// The size of the largest group of the rows that `range` matches. Without a group all of them are one.
+    async fn count_groups(&self, table: &TableRef, range: &CountRange, counted: &mut Counted) -> Result<u64> {
+        let (candidates, _scratch) = self.count_candidates(table, range).await?;
         let valid_at = range.valid_at().unwrap_or(self.cut.system_time);
         let (mut total, mut largest) = (0u64, 0u64);
         let mut groups = BTreeMap::<Vec<u8>, u64>::new();
@@ -1894,17 +1932,35 @@ impl<'a> Reader<'a> {
             TimeLookup::Live { position, time } => return Ok(Some((batch_iid(position), time))),
             TimeLookup::Predecessor { iid_hi } => iid_hi,
         };
+        self.live_batch(target, charge).await
+    }
+
+    /// The last batch row at or below `target` in the live segments, or in the files where one of them holds a later one.
+    async fn live_batch(&self, target: Iid, charge: &mut ChargeEvent<'_>) -> Result<Option<(Iid, Timestamp)>> {
         let table = batches_table();
         let mut last = LastBelow::new(number(target));
         for segment in self.snapshot.iter_segments(&table) {
             for row in segment.ordered_events()? { last.meet(number(row.header.iid), || row.source.event())?; }
         }
-        if let Some(entry) = self.snapshot.table_entry(&table) {
-            // A file without a bound starts above the position, so it shows no row at or below it.
-            let mut files: Vec<_> = self.files(&table, None)?.into_iter().filter_map(|file| {
-                batch_upper_bound(target, file.first, file.key.through(), file.fork_cap).map(|upper| (number(upper), (upper, file)))
-            }).collect();
-            files.sort_by_key(|(upper, _)| std::cmp::Reverse(*upper));
+        self.filed_batch(&table, target, last, charge).await
+    }
+
+    /// The files that can show a batch at or below `target`, the one with the latest such batch first.
+    fn batch_files(&self, table: &TableRef, target: Iid) -> Result<Vec<(u128, (Iid, &CatalogTrie))>> {
+        // A file without a bound starts above the position, so it shows no row at or below it.
+        let mut files: Vec<_> = self.files(table, None)?.into_iter().filter_map(|file| {
+            batch_upper_bound(target, file.first, file.key.through(), file.fork_cap).map(|upper| (number(upper), (upper, file)))
+        }).collect();
+        files.sort_by_key(|(upper, _)| std::cmp::Reverse(*upper));
+        Ok(files)
+    }
+
+    /// The later of `last` and the last batch row at or below `target` in the files.
+    async fn filed_batch(
+        &self, table: &TableRef, target: Iid, mut last: LastBelow<StoredEvent>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<Option<(Iid, Timestamp)>> {
+        if let Some(entry) = self.snapshot.table_entry(table) {
+            let files = self.batch_files(table, target)?;
             let mut files = Parts::of(files);
             while let Some((upper, trie)) = last.next(&mut files) {
                 if let Some(event) = crate::persisted::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, upper).await? {

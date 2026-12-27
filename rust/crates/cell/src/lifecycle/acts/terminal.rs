@@ -29,6 +29,8 @@ use super::verbs::{over, quarantined_during};
 mod terminal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_w31_step;
 
 /// The incident that a clearance ends, and the standing that marks it.
 struct Clearance {
@@ -266,6 +268,7 @@ impl LifecycleActs {
         act: drop_run::Act<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>, Anomaly>,
     ) -> Result<drop_run::Told<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>, LifecycleOutcome, Anomaly>> {
         use drop_run::{Act, Found, Told};
+        use terminal_w31_step::DropFound;
         let DropOrder { name, record, scope, lost } = order;
         Ok(match act {
             Act::Settle => {
@@ -281,8 +284,10 @@ impl LifecycleActs {
                 match base {
                     Ok(Some((version, lsn, standing))) => Told::Proved((version, lsn, standing, damaged)),
                     Ok(None) => return Err(unfinished),
-                    Err(refused) if [rtdb_cell_records::errors::LOSS_EVIDENCE, rtdb_cell_records::errors::LOSS_REFUTED]
-                        .contains(&refused.code) => return Err(refused),
+                    Err(refused) if terminal_w31_step::refuses_evidence(
+                        refused.code == rtdb_cell_records::errors::LOSS_EVIDENCE,
+                        refused.code == rtdb_cell_records::errors::LOSS_REFUTED,
+                    ) => return Err(refused),
                     Err(unproven) => {
                         let mut refused = unfinished.with_context("unproven", unproven.code.name.into());
                         // It names the statement that ends the database where nobody can repair what was not read.
@@ -299,11 +304,14 @@ impl LifecycleActs {
             }
             Act::Derive { base: (version, lsn, current, damaged), .. } => {
                 let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                let found = match &current {
-                    Standing::Ended(TerminalDecision::Dropped { .. }) => Found::Dropped,
-                    // An ended database is in no quarantine. The check refuses it.
-                    ended if ended.is_ended() => Found::Over,
-                    open => Found::Open { observed: *scope == DropScope::observed(version, open) },
+                let found = match terminal_w31_step::drop_found(
+                    matches!(&current, Standing::Ended(TerminalDecision::Dropped { .. })),
+                    current.is_ended(),
+                    *scope == DropScope::observed(version, &current),
+                ) {
+                    DropFound::Dropped => Found::Dropped,
+                    DropFound::Over => Found::Over,
+                    DropFound::Open { observed } => Found::Open { observed },
                 };
                 Told::Derived { found, due: Box::new(DropDue { version, lsn, current, damaged, dropped }) }
             }
@@ -405,7 +413,7 @@ impl LifecycleActs {
     ///
     /// A database that no writer has opened yet is seated once, as for a suspension. Its birth record moves the head past the
     /// inherited cut, so an order at that cut is refused with the head that stands, and a new order at that head can end it.
-    pub async fn seal_terminal(&self, db: Db, mut evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
+    pub async fn seal_terminal(&self, db: Db, evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
         self.settle_hidden_restore(db).await?;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let evidence_digest = evidence.digest();
@@ -432,14 +440,20 @@ impl LifecycleActs {
             decision = asked_decision(&evidence, evidence_digest, parked_at);
             require_terminal_standing(&parked_standing, &decision, &self.pool, &self.cell)?;
         }
+        self.record_terminal_evidence(db, predecessor, evidence, evidence_digest, &decision).await
+    }
+
+    /// Writes the evidence of the terminal seal over `predecessor` once, and then seals its `decision`.
+    async fn record_terminal_evidence(
+        &self, db: Db, predecessor: u64, mut evidence: TerminalSealEvidenceRecord, evidence_digest: [u8; 32],
+        decision: &TerminalDecision,
+    ) -> Result<LifecycleOutcome> {
         evidence.sealed_batch = self.heads.terminal_cut_seal(db, &evidence).await?;
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
             let upper = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
             let duration = Duration::from_secs(evidence.retain_for);
             let overflow = || Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range");
-            if duration.as_micros() > i64::MAX as u128 {
-                return Err(overflow());
-            }
+            if duration.as_micros() > i64::MAX as u128 { return Err(overflow()); }
             let until = rtdb_value::lapse::arm(Timestamp(upper), duration).ok_or_else(overflow)?;
             evidence.retain_until_micros = Some(until.0);
         }
@@ -452,6 +466,13 @@ impl LifecycleActs {
                 None => return self.settle_terminal_seal(db, evidence_digest).await,
             }
         }
+        self.seal_terminal_end(db, predecessor, evidence_digest, decision).await
+    }
+
+    /// Seals the End with `decision` over `predecessor`. Where the answer leaves the seal in doubt, the head says what stands.
+    async fn seal_terminal_end(
+        &self, db: Db, predecessor: u64, evidence_digest: [u8; 32], decision: &TerminalDecision,
+    ) -> Result<LifecycleOutcome> {
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         let plan = SealPlan::bracketed(
@@ -461,9 +482,14 @@ impl LifecycleActs {
             predecessor + 1,
         );
         match self.execute_seal_plan(db, plan, Vec::new()).await {
-            Ok(SealOutcome::Sealed { version, .. }) => terminal_outcome(db, version, &decision).map(|(_, outcome)| outcome),
+            Ok(SealOutcome::Sealed { version, .. }) => terminal_outcome(db, version, decision).map(|(_, outcome)| outcome),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("terminal seal")),
-            Err(error) if error.is_gone() || [rtdb_log::errors::HEAD_MOVED, rtdb_log::errors::LOG_UNKNOWN, STANDING_STATE].contains(&error.code) => {
+            Err(error) if terminal_w31_step::asks_the_head(
+                error.is_gone(),
+                error.code == rtdb_log::errors::HEAD_MOVED,
+                error.code == rtdb_log::errors::LOG_UNKNOWN,
+                error.code == STANDING_STATE,
+            ) => {
                 self.settle_terminal_seal(db, evidence_digest).await
             }
             Err(error) => Err(error),
@@ -1173,6 +1199,7 @@ impl LifecycleActs {
 
     /// Who has the id of `db`, by its birth record, the name of that record and the disposition of a reserved fork.
     async fn unbound_owner(&self, db: Db) -> Result<unbound_run::Owner<NamedRecord, (ForkDiscard, ForkDiscardTarget)>> {
+        use terminal_w31_step::Reserved;
         use unbound_run::Owner;
         // The record first: an import that reserves the route after the second read finds it, and gives way.
         let named = self.records.named(&self.cell, db).await?.map(|observed| observed.value);
@@ -1183,9 +1210,12 @@ impl LifecycleActs {
         {
             return Ok(Owner::Named(named));
         }
-        let Some(reservation) = &named.fork_reservation_pool else { return Ok(Owner::Nobody(Some(named))) };
-        if reservation != &self.pool { return Ok(Owner::Elsewhere); }
-        let state = self.records.fork_disposition(reservation, db).await?.map(|state| state.value);
+        match terminal_w31_step::reserved(named.fork_reservation_pool.as_ref().map(|pool| *pool == self.pool)) {
+            Reserved::Nowhere => return Ok(Owner::Nobody(Some(named))),
+            Reserved::Elsewhere => return Ok(Owner::Elsewhere),
+            Reserved::Here => {}
+        }
+        let state = self.records.fork_disposition(&self.pool, db).await?.map(|state| state.value);
         Ok(Self::owner_from_fork_disposition(state, named))
     }
 

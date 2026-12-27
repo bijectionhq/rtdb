@@ -1,0 +1,201 @@
+{
+  "summary": "Pure decisions for relational reads, purge reports, overlay repairs and covered counts.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/relations.rs",
+    "rust/crates/typed/src/purge.rs",
+    "rust/crates/erasure/src/passes/erasure/swap.rs",
+    "rust/crates/database/src/feeds/adapter_read.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::relations_step::page_limit": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::rows_left": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::scan_budget": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::row_bound": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::continuation": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::is_current": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::view_stands": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::window_full": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::drives": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::keys_carried": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::pairing": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::purge_w31_step::line_dated": "rust/crates/typed/src/purge_w31_step.rs",
+    "proof::purge_w31_step::counted_time": "rust/crates/typed/src/purge_w31_step.rs",
+    "proof::purge_w31_step::physical_time": "rust/crates/typed/src/purge_w31_step.rs",
+    "proof::purge_w31_step::hold_stands": "rust/crates/typed/src/purge_w31_step.rs",
+    "proof::purge_w31_step::local_settled": "rust/crates/typed/src/purge_w31_step.rs",
+    "proof::swap_w31_step::links_metadata": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+    "proof::swap_w31_step::records_landing": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+    "proof::adapter_read_w31_step::has_ancestry": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+    "proof::adapter_read_w31_step::counted_on": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+    "proof::laws::a_page_within_its_limit_shortens_the_read": "verification/verus/w31_c05_steps/laws.rs",
+    "proof::laws::a_read_goes_on_only_where_it_advanced": "verification/verus/w31_c05_steps/laws.rs",
+    "proof::laws::a_prefix_cuts_one_input": "verification/verus/w31_c05_steps/laws.rs",
+    "proof::laws::a_join_reads_another_input": "verification/verus/w31_c05_steps/laws.rs",
+    "proof::laws::a_tuple_needs_both_of_its_sides": "verification/verus/w31_c05_steps/laws.rs",
+    "proof::laws::a_line_without_a_time_is_owed": "verification/verus/w31_c05_steps/laws.rs",
+    "proof::laws::no_counted_time_follows_the_report": "verification/verus/w31_c05_steps/laws.rs",
+    "proof::laws::a_line_that_stands_stands_later": "verification/verus/w31_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w31_c05_purge_line_dated": {
+      "defect": "Lets a settled line stand without a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "find": "        None => pending,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "function": "line_dated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c05_purge_counted_time": {
+      "defect": "Counts the time of an owed line.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "find": "fn counted_time(pending: bool, settled: Option<i64>) -> Option<i64> {\n    if pending { None } else { settled }",
+          "replace": "fn counted_time(pending: bool, settled: Option<i64>) -> Option<i64> {\n    settled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "function": "counted_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c05_purge_physical_time": {
+      "defect": "Dates the files of a durable log by the published image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "find": "    if durable { settled } else { published }\n}",
+          "replace": "    published\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "function": "physical_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c05_purge_hold_stands": {
+      "defect": "Takes a hold on a database that the report does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "find": "Some(at) => listed && at <= observed,",
+          "replace": "Some(at) => at <= observed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "function": "hold_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c05_purge_local_settled": {
+      "defect": "Lets a report without a durable log keep a hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "find": "regions == 0 && holds == 0",
+          "replace": "regions == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/purge_w31_step.rs",
+          "function": "local_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c05_swap_links_metadata": {
+      "defect": "Takes a link of no erase for one of an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+          "find": "page == 0 && erase > 0",
+          "replace": "page == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+          "function": "links_metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c05_swap_records_landing": {
+      "defect": "Forgets a landing of one puncture.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+          "find": "    punctured > 0\n}",
+          "replace": "    punctured > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
+          "function": "records_landing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c05_count_has_ancestry": {
+      "defect": "Overlooks the caps of the forks.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+          "find": "!no_ancestors || !no_caps",
+          "replace": "!no_ancestors"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+          "function": "has_ancestry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c05_count_counted_on": {
+      "defect": "Drops what does not fit under the greatest value.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+          "find": "{ held + more } else { u64::MAX }",
+          "replace": "{ held + more } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+          "function": "counted_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

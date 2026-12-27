@@ -19,7 +19,10 @@ use crate::{KeeperJournaled, database_scope::SegmentKeepers};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod keepers_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod installed_keepers_w31_step;
 mod pages;
+use installed_keepers_w31_step::{self as attempt_step, Link};
 use keepers_step::{Change, Form};
 
 const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v8\0");
@@ -80,17 +83,36 @@ impl Installation {
         &self, db: &DbRef, id: Uuid, turn: &[u8], base: u64, version: u64,
     ) -> Result<Protection, RegisterError> {
         let Origin::Private { expected, turn: held, previous, .. } = &self.origin else { return Err(malformed()) };
-        if held.as_slice() != turn || *expected != version || version < base
-            || previous.is_none() != (version == base)
-            || !self.segment.clone().keepers(db, id).is_some_and(|roster| roster.db == *db)
-        {
-            return Err(malformed());
+        let own_roster = self.segment.clone().keepers(db, id).is_some_and(|roster| roster.db == *db);
+        let link = attempt_step::link(held.as_slice() == turn, own_roster, previous.is_some(), *expected, version, base);
+        match (link, previous) {
+            (Link::Before(expected), Some(id)) => Ok(Protection::Next { id: *id, expected }),
+            (Link::Last, None) => Ok(Protection::Complete),
+            (Link::Refused | Link::Before(_) | Link::Last, _) => Err(malformed()),
         }
-        Ok(match previous {
-            Some(id) => Protection::Next { id: *id, expected: version.checked_sub(1).ok_or_else(malformed)? },
-            None => Protection::Complete,
-        })
     }
+
+    /// The next link that the chain below this Park tip has to protect, or none once the whole chain is protected.
+    fn frontier(
+        &self, db: &DbRef, tip: Uuid, turn: &[u8], base: u64, version: u64,
+    ) -> Result<Option<Protection>, RegisterError> {
+        let first = self.private_link(db, tip, turn, base, version)?;
+        let Origin::Private { protection, .. } = &self.origin else { return Err(malformed()) };
+        match *protection {
+            Protection::Complete => Ok(None),
+            Protection::Pending => Ok(Some(first)),
+            Protection::Next { expected, .. } if !attempt_step::resumes(expected, base, version) => Err(malformed()),
+            next => Ok(Some(next)),
+        }
+    }
+}
+
+/// The Park tip of a restore, and the head version that its installation was admitted over.
+fn restored_tip(db: &DbRef, working: &HeadRecord) -> Result<(Uuid, u64), RegisterError> {
+    let checkpoint = working.head.checkpoint().ok_or_else(malformed)?;
+    if checkpoint.db != *db { return Err(malformed()); }
+    let version = working.version.0.checked_sub(2).ok_or_else(malformed)?;
+    Ok((Uuid::from_u128(checkpoint.genesis().id().0), version))
 }
 
 enum Update {
@@ -124,10 +146,11 @@ impl DepartingKeeper {
     /// Age only schedules work. A delayed head CAS must lose its tag before
     /// admission can be excluded, even when the head version is unchanged.
     pub fn local_candidate(&self, issued_through: u64) -> bool {
-        match self.candidate {
-            Candidate::Preparation { stale } | Candidate::Attempt { stale } => stale || self.roster.issued_by_ms <= issued_through,
-            Candidate::Ordinary => false,
-        }
+        let stale = match self.candidate {
+            Candidate::Preparation { stale } | Candidate::Attempt { stale } => Some(stale),
+            Candidate::Ordinary => None,
+        };
+        attempt_step::is_due(stale, self.roster.issued_by_ms, issued_through)
     }
 }
 
@@ -396,21 +419,11 @@ impl ScopedHeadRegisters {
         &self, db: &DbRef, pending: &PendingRestore<'_>, base: HeadVersion, working: &HeadRecord,
     ) -> Result<(), RegisterError> {
         let turn = restore::issue(pending).ok_or_else(malformed)?;
-        let checkpoint = working.head.checkpoint().ok_or_else(malformed)?;
-        if checkpoint.db != *db { return Err(malformed()); }
-        let tip = Uuid::from_u128(checkpoint.genesis().id().0);
-        let version = working.version.0.checked_sub(2).ok_or_else(malformed)?;
+        let (tip, version) = restored_tip(db, working)?;
         let (mut directory, tag) = self.edit_directory(db).await?;
         let (entries, _) = directory.entries(self, db, None, 1, Some(tip)).await?;
         let (_, selected) = entries.into_iter().next().ok_or(RegisterError::Lost)?;
-        let first = selected.private_link(db, tip, &turn, base.0, version)?;
-        let Origin::Private { protection, .. } = &selected.origin else { return Err(malformed()) };
-        let mut cursor = match *protection {
-            Protection::Complete => return Ok(()),
-            Protection::Pending => first,
-            Protection::Next { expected, .. } if expected < base.0 || expected >= version => return Err(malformed()),
-            next => next,
-        };
+        let Some(mut cursor) = selected.frontier(db, tip, &turn, base.0, version)? else { return Ok(()) };
         directory.advance()?;
         for _ in 1..pages::CAPACITY {
             let Protection::Next { id, expected } = cursor else { break };
@@ -424,9 +437,17 @@ impl ScopedHeadRegisters {
                 Ok(true)
             }).await?;
         }
+        self.publish_frontier(db, tip, &selected.origin, cursor, directory, tag).await
+    }
+
+    /// Move the cursor of the Park tip in the write that protects the links before it. `held` is the tip's entry as the
+    /// batch read it. The restore stays hidden until the cursor has passed the whole chain.
+    async fn publish_frontier(
+        &self, db: &DbRef, tip: Uuid, held: &Origin, cursor: Protection, mut directory: pages::Directory, tag: Tag,
+    ) -> Result<(), RegisterError> {
         directory.change_page(self, db, tip, |page| {
             let entry = page.segments.get_mut(&tip).ok_or(RegisterError::Lost)?;
-            if entry.origin != selected.origin { return Err(RegisterError::Lost); }
+            if entry.origin != *held { return Err(RegisterError::Lost); }
             let Origin::Private { protection, .. } = &mut entry.origin else { return Err(malformed()) };
             *protection = cursor;
             Ok(true)
@@ -445,50 +466,69 @@ impl ScopedHeadRegisters {
         &self, receipt: &KeeperJournaled<SegmentKeepers>,
     ) -> ReadResult<Option<HeadVersion>> {
         let kept = receipt.roster();
-        let db = &kept.db;
-        let Some((origin, roster)) = self.installation(db, kept.segment).await? else { return Ok(None) };
+        let Some((origin, roster)) = self.installation(&kept.db, kept.segment).await? else { return Ok(None) };
         if !roster.names_the_same(kept) { return Err(Refusal::InvalidBasis); }
         if let Origin::Excluded { expected } = &origin { return Ok(Some(HeadVersion(*expected))); }
-        let observed = self.read(db, None).await?;
-        let (register, record) = observed.public_record()?;
-        if matches!(record.head, Head::End { .. }) || record.head.segment().is_some_and(|s| s.id == kept.segment) {
-            return Ok(None);
-        }
-        let object = &register.object;
-        let expected = match &origin {
-            Origin::Sending { expected, tag } => {
-                if &object.tag().0 == tag {
-                    if record.db != *db || record.version.0 != *expected { return Err(Refusal::Corrupted); }
-                    // Stamp a new revision without changing logical head state.
-                    // If the original swap wins instead, this comparison loses.
-                    self.fence_attempt(object).await?;
-                }
-                *expected
-            }
-            Origin::Private { expected, turn, protection, .. } => {
-                let base = turn.get(restore::TURN - HEADER_SIZE..).ok_or(Refusal::Corrupted)?;
-                let revision = object.bytes().get(revision::PREFIX..revision::PREFIX + HEADER_SIZE).ok_or(Refusal::Corrupted)?;
-                if !keepers_step::abandoned(base < revision, *protection != Protection::Pending) { return Ok(None); }
-                *expected
-            }
-            _ => return Ok(None),
-        };
-        let id = Uuid::from_u128(kept.segment.0);
-        self.update_installed_keepers(db, id, |page| {
-            let entry = page.segments.get_mut(&id).ok_or(RegisterError::Lost)?;
-            if entry.origin != origin { return Err(RegisterError::Lost); }
-            if !entry.segment.clone().keepers(db, id).is_some_and(|row| row.names_the_same(kept)) {
-                return Err(malformed());
-            }
-            entry.origin = Origin::Excluded { expected };
-            Ok(true)
-        }).await.map_err(read_error)?;
+        let Some(expected) = self.excludable(kept, &origin).await? else { return Ok(None) };
+        self.replace_origin(kept, &origin, Origin::Excluded { expected }, RegisterError::Lost).await?;
         Ok(Some(HeadVersion(expected)))
     }
 
+    /// The version that an attempt was admitted over, once the public head shows that it can never arrive.
+    async fn excludable(&self, kept: &SegmentKeepers, origin: &Origin) -> ReadResult<Option<u64>> {
+        let observed = self.read(&kept.db, None).await?;
+        let (register, record) = observed.public_record()?;
+        let current = record.head.segment().map(|segment| segment.id.0);
+        if attempt_step::head_protects(matches!(record.head, Head::End { .. }), current, kept.segment.0) { return Ok(None); }
+        match origin {
+            Origin::Sending { expected, tag } => {
+                self.close_attempt(&register.object, &record, &kept.db, tag, *expected).await?;
+                Ok(Some(*expected))
+            }
+            Origin::Private { expected, turn, protection, .. } => {
+                let base = turn.get(restore::TURN - HEADER_SIZE..).ok_or(Refusal::Corrupted)?;
+                let revision = register.object.bytes().get(revision::PREFIX..revision::PREFIX + HEADER_SIZE).ok_or(Refusal::Corrupted)?;
+                if !keepers_step::abandoned(base < revision, *protection != Protection::Pending) { return Ok(None); }
+                Ok(Some(*expected))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Stamp a new revision without changing logical head state.
+    /// If the original swap wins instead, this comparison loses.
+    async fn close_attempt(
+        &self, object: &HeadObject, record: &HeadRecord, db: &DbRef, tag: &str, expected: u64,
+    ) -> ReadResult<()> {
+        match attempt_step::fences(object.tag().0 == tag, record.db == *db, record.version.0, expected) {
+            Some(true) => self.fence_attempt(object).await,
+            Some(false) => Ok(()),
+            None => Err(Refusal::Corrupted),
+        }
+    }
+
+    /// Replace the origin of the very entry that was read. `moved` answers where the entry is gone or has another origin.
+    async fn replace_origin(
+        &self, kept: &SegmentKeepers, held: &Origin, next: Origin, moved: RegisterError,
+    ) -> ReadResult<()> {
+        let id = Uuid::from_u128(kept.segment.0);
+        self.update_installed_keepers(&kept.db, id, |page| {
+            let entry = page.segments.get_mut(&id).ok_or_else(|| moved.clone())?;
+            if entry.origin != *held { return Err(moved.clone()); }
+            if !entry.segment.clone().keepers(&kept.db, id).is_some_and(|row| row.names_the_same(kept)) {
+                return Err(malformed());
+            }
+            entry.origin = next.clone();
+            Ok(true)
+        }).await.map_err(read_error)
+    }
+
     pub(super) async fn excluded(&self, db: &DbRef, segment: SegmentId, version: HeadVersion) -> Result<bool, RegisterError> {
-        Ok(matches!(self.installation(db, segment).await.map_err(unreadable)?,
-            Some((Origin::Excluded { expected }, _)) if expected == version.0))
+        let held = match self.installation(db, segment).await.map_err(unreadable)? {
+            Some((Origin::Excluded { expected }, _)) => Some(expected),
+            _ => None,
+        };
+        Ok(attempt_step::names_version(held, version.0))
     }
 
     async fn installation(&self, db: &DbRef, segment: SegmentId) -> ReadResult<Option<(Origin, SegmentKeepers)>> {
@@ -501,8 +541,11 @@ impl ScopedHeadRegisters {
     }
 
     pub(super) async fn withdrawn(&self, db: &DbRef, segment: SegmentId, version: HeadVersion) -> Result<bool, RegisterError> {
-        Ok(matches!(self.installation(db, segment).await.map_err(unreadable)?,
-            Some((Origin::Withdrawn { expected }, _)) if expected == version.0))
+        let held = match self.installation(db, segment).await.map_err(unreadable)? {
+            Some((Origin::Withdrawn { expected }, _)) => Some(expected),
+            _ => None,
+        };
+        Ok(attempt_step::names_version(held, version.0))
     }
 
     pub(crate) async fn withdraw_preparation(&self, kept: &SegmentKeepers) -> ReadResult<Option<HeadVersion>> {
@@ -513,16 +556,7 @@ impl ScopedHeadRegisters {
             Origin::Withdrawn { expected } => return Ok(Some(HeadVersion(*expected))),
             Origin::Public | Origin::Private { .. } | Origin::Sending { .. } | Origin::Excluded { .. } | Origin::Closed => return Ok(None),
         };
-        let id = Uuid::from_u128(kept.segment.0);
-        self.update_installed_keepers(&kept.db, id, |page| {
-            let entry = page.segments.get_mut(&id).ok_or(RegisterError::Busy)?;
-            if entry.origin != origin { return Err(RegisterError::Busy); }
-            if !entry.segment.clone().keepers(&kept.db, id).is_some_and(|row| row.names_the_same(kept)) {
-                return Err(malformed());
-            }
-            entry.origin = Origin::Withdrawn { expected };
-            Ok(true)
-        }).await.map_err(read_error)?;
+        self.replace_origin(kept, &origin, Origin::Withdrawn { expected }, RegisterError::Busy).await?;
         Ok(Some(HeadVersion(expected)))
     }
 
@@ -535,14 +569,11 @@ impl ScopedHeadRegisters {
         let id = Uuid::from_u128(kept.segment.0);
         self.update_installed_keepers(&kept.db, id, |page| {
             let Some(entry) = page.segments.get_mut(&id) else { return Ok(false) };
-            if entry.origin == Origin::Closed { return Ok(false); }
-            if entry.origin != (Origin::Withdrawn { expected: version.0 })
-                || !entry.segment.clone().keepers(&kept.db, id).is_some_and(|row| row.names_the_same(kept))
-            {
-                return Err(malformed());
-            }
+            let withdrawn = entry.origin == (Origin::Withdrawn { expected: version.0 });
+            let same_roster = entry.segment.clone().keepers(&kept.db, id).is_some_and(|row| row.names_the_same(kept));
+            let changed = attempt_step::closes(entry.origin == Origin::Closed, withdrawn, same_roster).ok_or_else(malformed)?;
             entry.origin = Origin::Closed;
-            Ok(true)
+            Ok(changed)
         }).await.map_err(read_error)
     }
 

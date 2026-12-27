@@ -39,6 +39,8 @@ mod hold;
 mod swap_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod swap_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod swap_w31_step;
 
 pub(super) use floor::MOVED_REBUILDS;
 use upload_discard_run::{Fate, fate};
@@ -1006,8 +1008,17 @@ impl<'a> EraseSwap<'a> {
             }
             None => DeadlineVerdict::Unjudged,
         };
+        self.record_judgement(&progress, issuer, position, (verdict, witness), unjudged, outcome).await
+    }
+
+    /// Records what the deadline judgement said: a landing that no witness judged stays for a later pass, and any other answer
+    /// settles this pass's landing and every earlier one.
+    async fn record_judgement(
+        &self, progress: &EraseProgressRecords<'_>, issuer: Uuid, position: u64, (verdict, witness): (DeadlineVerdict, Option<Witness>),
+        unjudged: Vec<String>, outcome: &mut EraseOutcome,
+    ) -> Result<()> {
         if let Some(kind @ IncidentKind::PunctureUnjudged) = classify_deadline_incident(verdict) {
-            if outcome.punctured > 0 {
+            if swap_w31_step::records_landing(outcome.punctured) {
                 let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
                 progress.write(issuer, position, &EraseProgress::Landed { landing }).await?;
                 crate::incidents::record(self.storage.incidents(), kind, Some(issuer),
@@ -1091,21 +1102,30 @@ async fn repair_link(
         let Some(link) = reader.successor(&key, seal, 0).await? else { break };
         let patch = super::read_metadata_patch(reader.0.store.as_ref(), &link).await?;
         let next = patch.overlay.map(|overlay| overlay.get(&page).cloned());
-        match swap_w29_step::link(patch.file.data.is_some(), next.as_ref().map(|next| *next != prior)) {
-            Link::Reset => (prior, edge) = (None, None),
-            Link::Keep => {}
-            Link::Turn => {
-                let next = next.flatten();
-                edge = swap_w29_step::is_edge(next.as_ref() == Some(target), prior.as_ref() == existing).then_some((seal.ring(), link));
-                prior = next;
-            }
-        }
+        follow_link((&mut prior, &mut edge), patch.file.data.is_some(), next, (seal.ring(), link), existing, target);
         metadata = sealed_object(patch.file.metadata.as_ref())?;
         if metadata.as_ref().is_some_and(|(key, _, _)| key == selected) {
             return repaired_edge(reader, edge, target, issuer, domain).await;
         }
     }
     Err(super::corrupt("Overlay repair has no selected metadata publisher"))
+}
+
+/// What `hop` does to the page followed so far, and to the edge that led it from the `existing` page to `target`. `data` says that
+/// the patch replaced the data file, and `next` where its overlay leads the page, if it has an overlay.
+fn follow_link(
+    (prior, edge): (&mut Option<PatchPage>, &mut Option<(KeyringId, Successor)>), data: bool, next: Option<Option<PatchPage>>,
+    hop: (KeyringId, Successor), existing: Option<&PatchPage>, target: &PatchPage,
+) {
+    match swap_w29_step::link(data, next.as_ref().map(|next| *next != *prior)) {
+        Link::Reset => (*prior, *edge) = (None, None),
+        Link::Keep => {}
+        Link::Turn => {
+            let next = next.flatten();
+            *edge = swap_w29_step::is_edge(next.as_ref() == Some(target), prior.as_ref() == existing).then_some(hop);
+            *prior = next;
+        }
+    }
 }
 
 /// The successor that repairs `edge`, once its target is known to be a terminal page.
@@ -1120,7 +1140,7 @@ async fn repaired_edge(
 
 fn repair_successor(link: &Successor, target: &PatchPage, issuer: Uuid, domain: &str) -> Result<Successor> {
     let patches = super::patch_prefix(domain, issuer)?;
-    if link.scope != issuer.into_bytes() || link.page != 0 || link.segment == 0
+    if link.scope != issuer.into_bytes() || !swap_w31_step::links_metadata(link.page, link.segment)
         || ![link.patch.as_str(), target.patch.as_str()].into_iter().all(|key| {
             patches.name(key).is_some() && super::condemned_by(key) == Some((issuer, link.segment))
         })

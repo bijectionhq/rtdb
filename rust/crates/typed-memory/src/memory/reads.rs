@@ -4,6 +4,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reads_step;
 use reads_step as step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reads_w31_step;
 
 use super::*;
 use super::memory_step::{PublicationCheck, SubjectAccess};
@@ -37,7 +39,7 @@ impl MemoryDatabase {
         let verdict = judge(&read.evidence, self.id, position, &Selection::default(), &ReadKind::Head,
             &mut ClientState::default(), None).map_err(|why| why.anomaly())?;
         let Verdict::Embedded { cut } = verdict else { return Err(ReadCutToken::invalid()); };
-        if read.cut != cut || !self.admits_stamp(cut) { return Err(ReadCutToken::invalid()); }
+        if !reads_w31_step::admits_cut(read.cut == cut, self.admits_stamp(cut)) { return Err(ReadCutToken::invalid()); }
         let time = TokenSealer::new(self.id).open::<ReadCutToken>(position, &self.key, &read.cut_token)?;
         if time.as_slice() != cut.system_time.0.to_be_bytes() { return Err(ReadCutToken::invalid()); }
         Ok(AdmittedRead(cut))
@@ -130,7 +132,7 @@ impl MemoryDatabase {
         let position = position.unwrap_or_default();
         let start = memory_step::subject_start(SubjectScan::selects_routes(routes), position.table, position.part, limit)
             .ok_or_else(invalid)?;
-        if position.after.as_ref().is_some_and(|at| !routes.admits_place(&at.place)) {
+        if reads_w31_step::resumes_outside(position.after.as_ref().map(|at| routes.admits_place(&at.place))) {
             return Err(invalid());
         }
         self.check_fault("read")?;
@@ -258,7 +260,7 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Recorded reads require the owning durable session"));
         }
-        if unwitnessed && held.is_some() {
+        if reads_w31_step::redeems_unwitnessed(unwitnessed, held.is_some()) {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A read of count contributors presents its recorded answer"));
         }
         let at = at.unwrap_or(self.head);

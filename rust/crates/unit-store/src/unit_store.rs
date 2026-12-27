@@ -1020,7 +1020,16 @@ impl UnitStore {
                     Ok(Opened::Mismatched) | Err(_) => tiers.forget(key).await,
                 }
             }
-            if let Some(plaintext) = self.open_expecting_peer(tiers, key, expected).await { return Ok(plaintext); }
+        }
+        self.open_expecting_beyond(tiers, key, expected).await
+    }
+
+    /// The tiers past this node: the zone peer where there is one, then the provider.
+    async fn open_expecting_beyond(&self, tiers: Option<&Arc<ReadTiers>>, key: &ObjectKey, expected: &[u8; 32]) -> Result<Leased> {
+        if let Some(tiers) = tiers
+            && let Some(plaintext) = self.open_expecting_peer(tiers, key, expected).await
+        {
+            return Ok(plaintext);
         }
         self.open_expecting_provider(tiers, key, expected).await
     }
@@ -1419,11 +1428,15 @@ impl UnitStore {
             // ImmutableSpace::publish can resend after an unknown result.
             return match self.create_root(key, bytes.clone()).await? {
                 CreateOutcome::Created(_) => Ok(()),
-                CreateOutcome::Occupied if self.read_fresh(key).await? == bytes => Ok(()),
-                CreateOutcome::Occupied => Err(Error::ConflictingObject(key.to_string())),
+                CreateOutcome::Occupied => self.accept_same_root(key, &bytes).await,
             };
         }
         self.put_in_space(family, key, bytes).await
+    }
+
+    /// Accepts an occupied root only where it holds `bytes`.
+    async fn accept_same_root(&self, key: &ObjectKey, bytes: &Bytes) -> Result<()> {
+        if self.read_fresh(key).await? == *bytes { Ok(()) } else { Err(Error::ConflictingObject(key.to_string())) }
     }
 
     /// Replaces the register `key` iff its tag is still `tag`.

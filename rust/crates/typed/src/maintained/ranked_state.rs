@@ -27,7 +27,11 @@ mod ranked_state_w29_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ranked_change_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ranked_state_w31_step;
 use ranked_state_w29_step::Binding;
+use ranked_state_w31_step::PageEvidence;
 use ranked_change_step::{Cell, Domain, FusedRow, KeyRead, PartnerSeed};
 
 use crate::{
@@ -2251,6 +2255,21 @@ impl RankedInner {
     /// refilling or rebaselining is required. After an error parts of the state can be stepped and others not, so
     /// [`MaintainedRankedState::step_page`] invalidates the whole of it.
     fn step_group(&mut self, events: &[RankedChangeEvent], max_bytes: u64) -> Result<bool, RefillReason> {
+        self.refuse_voided(events)?;
+        match self {
+            Self::Spatial { leg, scorer, retained_projection, operator, .. } =>
+                step_spatial(leg, scorer, retained_projection, operator, events),
+            Self::Vector { leg, query_f32, retained_projection, operator } =>
+                step_vector(leg, query_f32, retained_projection, operator, events),
+            Self::Text { leg, query, terms, retained_projection, operator } =>
+                step_text(leg, query, terms, retained_projection, operator, events),
+            Self::Fused { legs, ceilings, operator } => step_fused(legs, ceilings, operator, events, max_bytes),
+            Self::Joined { left, partner, join_state, .. } => step_joined(left, partner, join_state, events, max_bytes),
+        }
+    }
+
+    /// Refuses a group with an event across which this state keeps nothing.
+    fn refuse_voided(&self, events: &[RankedChangeEvent]) -> Result<(), RefillReason> {
         for event in events {
             let notice = match event {
                 RankedChangeEvent::Erased { .. } => Notice::Erased,
@@ -2265,188 +2284,253 @@ impl RankedInner {
                 Some(Void::Redefined) => return Err(RefillReason::IndexVersionChanged),
             }
         }
+        Ok(())
+    }
 
-        match self {
-            Self::Spatial { leg, scorer, retained_projection, operator, .. } => {
-                let mut changes = Vec::new();
-                for event in events {
-                    let Some((seen, images)) = seen(&leg.predicate, event)? else { continue };
-                    let leaves = |prior: &Row| TopKChange::Delete { key: (prior.id.clone(), prior.place.clone()) };
-                    match told(seen) {
-                        Told::Nothing => {}
-                        Told::Left => changes.extend(images.into_iter().map(leaves)),
-                        Told::Refill | Told::Put(_, Prior::Unknown) | Told::Deleted { known: false, .. } => {
-                            return Err(RefillReason::MissingPriorImage);
-                        }
-                        Told::Deleted { at: RankedRowAt { id, place }, known: true } => {
-                            changes.push(TopKChange::Delete { key: (id.clone(), place.clone()) });
-                        }
-                        Told::Put(after, prior) => {
-                            let key = (after.row.id.clone(), after.row.place.clone());
-                            // A held row contradicts the event that says no row was there.
-                            if ranked_state_w29_step::contradicts_absence(prior == Prior::Absent, operator.contains_key(&key)) {
-                                return Err(RefillReason::MissingPriorImage);
-                            }
-                            if prior == Prior::Moved {
-                                changes.extend(images.into_iter().map(leaves));
-                            }
-                            if !leg.predicate.matches(&after.row) {
-                                changes.push(TopKChange::Delete { key });
-                                continue;
-                            }
-                            match scorer.score_row(&after.row) {
-                                Ok(Some(rank)) => {
-                                    changes.push(TopKChange::Upsert { key, score: rank, row: projected(retained_projection, after) });
-                                }
-                                Ok(None) => changes.push(TopKChange::Delete { key }),
-                                Err(_) => return Err(RefillReason::InvalidSeed),
-                            }
-                        }
-                    }
-                }
-                if changes.is_empty() {
-                    return Ok(false);
-                }
-                match operator.apply_batch(changes, ranked_entry_row_bytes) {
-                    TopKStep::Quiet => Ok(false),
-                    TopKStep::Changed { .. } => Ok(true),
-                    TopKStep::NeedsRefill(reason) => Err(reason),
-                }
-            }
-            Self::Vector { leg, query_f32, retained_projection, operator } => {
-                let batch = row_changes(
-                    &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row),
-                    |_, after, _| projected(retained_projection, after),
-                )?;
-                if batch.is_empty() {
-                    return Ok(false);
-                }
-                match operator.apply_batch(batch, ranked_entry_row_bytes) {
-                    ExactVectorStep::Quiet => Ok(false),
-                    ExactVectorStep::Changed { .. } => Ok(true),
-                    ExactVectorStep::NeedsRefill(reason) => Err(reason),
-                }
-            }
-            Self::Text { leg, query, terms, retained_projection, operator } => {
-                let batch = row_changes(
-                    &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)),
-                    |_, after, _| projected(retained_projection, after),
-                )?;
-                if batch.is_empty() {
-                    return Ok(false);
-                }
-                match operator.apply_batch(batch, ranked_entry_row_bytes) {
-                    ExactTextStep::Quiet => Ok(false),
-                    ExactTextStep::Changed { .. } => Ok(true),
-                    ExactTextStep::NeedsRefill(reason) => Err(reason),
-                }
-            }
-            Self::Fused { legs, ceilings, operator } => {
-                let mut shared = SharedEntries::default();
-                let mut leg_batches = Vec::with_capacity(legs.len());
-                let mut any_non_empty = false;
-                for leg in legs.iter() {
-                    match leg {
-                        FusedLegRuntime::Vector { leg, query_f32, retained_projection } => {
-                            let batch = row_changes(
-                                &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row),
-                                |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
-                            )?;
-                            any_non_empty = ranked_state_w29_step::any_change(any_non_empty, batch.len());
-                            leg_batches.push(FusedLegChange::Vector(batch));
-                        }
-                        FusedLegRuntime::Text { leg, query, terms, retained_projection } => {
-                            let batch = row_changes(
-                                &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)),
-                                |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
-                            )?;
-                            any_non_empty = ranked_state_w29_step::any_change(any_non_empty, batch.len());
-                            leg_batches.push(FusedLegChange::Text(batch));
-                        }
-                    }
-                }
-                if !any_non_empty {
-                    return Ok(false);
-                }
-                match operator.apply_batch(
-                    leg_batches,
-                    arc_ranked_entry_row_bytes,
-                    |table, entry| check_fused_ceilings(ceilings, table, &entry.row),
-                ) {
-                    step @ (FusedTopKStep::Quiet | FusedTopKStep::Changed { .. }) => {
-                        within_bound(operator.retained_bytes_dedup_checked(|entry| entry.held_bytes()), max_bytes)?;
-                        Ok(matches!(step, FusedTopKStep::Changed { .. }))
-                    }
-                    FusedTopKStep::NeedsRefill(reason) => Err(reason),
-                }
-            }
-            Self::Joined { left, partner, join_state, .. } => {
-                // A sparse join can read beyond the maintained left prefix. Even a
-                // quiet top-k edit there can alter the first page of eligible pairs.
-                if (!ranked_seed_step::left_covered(left.is_complete(), left.truncated())) && events.iter().any(|event| match event {
-                    RankedChangeEvent::Put { table, .. }
-                    | RankedChangeEvent::Delete { table, .. }
-                    | RankedChangeEvent::Touched { table, .. } => left.watches_table(table),
-                    RankedChangeEvent::Schema { .. } | RankedChangeEvent::Erased { .. } => false,
-                }) {
-                    return Err(RefillReason::PartnerMutation);
-                }
-                let partner_changes = partner_row_changes(partner, events)?;
-                let left_changed = left.step_group(events, max_bytes)?;
+    /// Whether `event` changes a row of a table that this state watches.
+    fn watches_row_of(&self, event: &RankedChangeEvent) -> bool {
+        match event {
+            RankedChangeEvent::Put { table, .. } | RankedChangeEvent::Delete { table, .. }
+            | RankedChangeEvent::Touched { table, .. } => self.watches_table(table),
+            RankedChangeEvent::Schema { .. } | RankedChangeEvent::Erased { .. } => false,
+        }
+    }
 
-                // Retire unused buckets before applying this commit's additions.
-                // Only keys still referenced at the new cut consume partner slots.
-                let visible = if ranked_state_w29_step::reads_visible_keys(left_changed, join_state.is_partner_complete()) {
-                    if !ranked_seed_step::left_covered(left.is_complete(), left.truncated()) {
-                        return Err(RefillReason::PartnerMutation);
-                    }
-                    let keys = left.left_visible_join_keys(partner)?;
-                    let active = keys.iter().flatten().cloned().collect::<BTreeSet<_>>();
-                    if !active.is_subset(join_state.left_keys()) {
-                        return Err(RefillReason::PartnerKeyUncached);
-                    }
-                    join_state.prune_unused_left_keys(&active);
-                    Some(keys)
-                } else {
-                    None
-                };
+    fn shows_all_left(&self) -> bool {
+        ranked_seed_step::left_covered(self.is_complete(), self.truncated())
+    }
+}
 
-                let partner_repaired = if !partner_changes.is_empty() {
-                    match join_state.step_partner_changes(partner_changes) {
-                        PartnerRepairStep::Quiet => false,
-                        PartnerRepairStep::Repaired => true,
-                        PartnerRepairStep::Rebaseline(reason) => return Err(reason),
-                    }
-                } else {
-                    false
-                };
+type SpatialChange = TopKChange<Rank, RankedRowKey, RankedEntry<Row>>;
+type JoinState = MaintainedRankedJoinState<Arc<RankedEntry<Row>>>;
 
-                let recomputed = match joined_step(join_state.is_partner_complete(), left_changed, partner_repaired) {
-                    JoinedStep::Refill => return Err(RefillReason::PartnerMutation),
-                    JoinedStep::Quiet => return Ok(false),
-                    JoinedStep::Guard => {
-                        let left_complete = ranked_seed_step::left_covered(left.is_complete(), left.truncated());
-                        let left_keys = left.collect_resident_join_keys(partner)?;
-                        join_state.update_guard_left_keys(left_complete, left_keys);
-                        false
-                    }
-                    JoinedStep::Recompute => {
-                        let keys = match visible {
-                            Some(keys) => keys,
-                            None => left.left_visible_join_keys(partner)?,
-                        };
-                        ranked_state_w29_step::output_changed(join_state.recompute_output(&keys)?, left_changed)
-                    }
-                };
-                let total = left.checked_retained_bytes().and_then(|left| {
-                    let joined = join_state.retained_bytes_dedup_checked(|entry| entry.held_bytes())?;
-                    left.checked_add(joined).ok_or(RefillReason::MemoryBound)
-                });
-                within_bound(total, max_bytes)?;
-                Ok(recomputed)
+fn step_spatial(
+    leg: &SpatialLegSpec, scorer: &SpatialRowScorer, projection: &Projection,
+    operator: &mut MaintainedTopK<Rank, RankedRowKey, RankedEntry<Row>>, events: &[RankedChangeEvent],
+) -> Result<bool, RefillReason> {
+    let changes = spatial_changes(leg, scorer, projection, operator, events)?;
+    if changes.is_empty() {
+        return Ok(false);
+    }
+    match operator.apply_batch(changes, ranked_entry_row_bytes) {
+        TopKStep::Quiet => Ok(false),
+        TopKStep::Changed { .. } => Ok(true),
+        TopKStep::NeedsRefill(reason) => Err(reason),
+    }
+}
+
+fn spatial_changes(
+    leg: &SpatialLegSpec, scorer: &SpatialRowScorer, projection: &Projection,
+    operator: &MaintainedTopK<Rank, RankedRowKey, RankedEntry<Row>>, events: &[RankedChangeEvent],
+) -> Result<Vec<SpatialChange>, RefillReason> {
+    let mut changes = Vec::new();
+    for event in events {
+        let Some((seen, images)) = seen(&leg.predicate, event)? else { continue };
+        match told(seen) {
+            Told::Nothing => {}
+            Told::Left => changes.extend(spatial_departures(&images)),
+            Told::Refill | Told::Put(_, Prior::Unknown) | Told::Deleted { known: false, .. } => {
+                return Err(RefillReason::MissingPriorImage);
+            }
+            Told::Deleted { at: RankedRowAt { id, place }, known: true } => {
+                changes.push(TopKChange::Delete { key: (id.clone(), place.clone()) });
+            }
+            Told::Put(after, prior) => {
+                let held = operator.contains_key(&(after.row.id.clone(), after.row.place.clone()));
+                changes.extend(spatial_put(leg, scorer, projection, after, prior, held, &images)?);
             }
         }
     }
+    Ok(changes)
+}
+
+/// The deletions of the rows that left, each of them by its own image.
+fn spatial_departures(images: &[&Row]) -> Vec<SpatialChange> {
+    images.iter().map(|prior| TopKChange::Delete { key: (prior.id.clone(), prior.place.clone()) }).collect()
+}
+
+/// What a covered put does, after the departure of a row that it moved. `held` says that the window has a row at its address.
+fn spatial_put(
+    leg: &SpatialLegSpec, scorer: &SpatialRowScorer, projection: &Projection,
+    after: &RankedEntry<Row>, prior: Prior, held: bool, images: &[&Row],
+) -> Result<Vec<SpatialChange>, RefillReason> {
+    // A held row contradicts the event that says no row was there.
+    if ranked_state_w29_step::contradicts_absence(prior == Prior::Absent, held) {
+        return Err(RefillReason::MissingPriorImage);
+    }
+    let mut changes = if prior == Prior::Moved { spatial_departures(images) } else { Vec::new() };
+    let rank = if leg.predicate.matches(&after.row) {
+        scorer.score_row(&after.row).map_err(|_| RefillReason::InvalidSeed)?
+    } else {
+        None
+    };
+    let key = (after.row.id.clone(), after.row.place.clone());
+    changes.push(match rank {
+        Some(rank) => TopKChange::Upsert { key, score: rank, row: projected(projection, after) },
+        None => TopKChange::Delete { key },
+    });
+    Ok(changes)
+}
+
+fn step_vector(
+    leg: &VectorLegSpec, query_f32: &[f32], projection: &Projection,
+    operator: &mut MaintainedExactVectorTopK<RankedEntry<Row>>, events: &[RankedChangeEvent],
+) -> Result<bool, RefillReason> {
+    let batch = row_changes(
+        &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row), |_, after, _| projected(projection, after),
+    )?;
+    if batch.is_empty() {
+        return Ok(false);
+    }
+    match operator.apply_batch(batch, ranked_entry_row_bytes) {
+        ExactVectorStep::Quiet => Ok(false),
+        ExactVectorStep::Changed { .. } => Ok(true),
+        ExactVectorStep::NeedsRefill(reason) => Err(reason),
+    }
+}
+
+fn step_text(
+    leg: &TextLegSpec, query: &TextQuery, terms: &[TextTermSpec], projection: &Projection,
+    operator: &mut MaintainedExactTextTopK<RankedEntry<Row>>, events: &[RankedChangeEvent],
+) -> Result<bool, RefillReason> {
+    let batch = row_changes(
+        &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)), |_, after, _| projected(projection, after),
+    )?;
+    if batch.is_empty() {
+        return Ok(false);
+    }
+    match operator.apply_batch(batch, ranked_entry_row_bytes) {
+        ExactTextStep::Quiet => Ok(false),
+        ExactTextStep::Changed { .. } => Ok(true),
+        ExactTextStep::NeedsRefill(reason) => Err(reason),
+    }
+}
+
+/// The changes of one fused leg, and how many there are.
+fn fused_leg_change(
+    leg: &FusedLegRuntime, events: &[RankedChangeEvent], shared: &mut SharedEntries,
+) -> Result<(FusedLegChange<Arc<RankedEntry<Row>>>, usize), RefillReason> {
+    match leg {
+        FusedLegRuntime::Vector { leg, query_f32, retained_projection } => {
+            let batch = row_changes(
+                &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row),
+                |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
+            )?;
+            let changes = batch.len();
+            Ok((FusedLegChange::Vector(batch), changes))
+        }
+        FusedLegRuntime::Text { leg, query, terms, retained_projection } => {
+            let batch = row_changes(
+                &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)),
+                |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
+            )?;
+            let changes = batch.len();
+            Ok((FusedLegChange::Text(batch), changes))
+        }
+    }
+}
+
+fn step_fused(
+    legs: &[FusedLegRuntime], ceilings: &[FusedCeiling],
+    operator: &mut MaintainedExactFusedTopK<Arc<RankedEntry<Row>>>, events: &[RankedChangeEvent], max_bytes: u64,
+) -> Result<bool, RefillReason> {
+    let mut shared = SharedEntries::default();
+    let mut leg_batches = Vec::with_capacity(legs.len());
+    let mut any_non_empty = false;
+    for leg in legs {
+        let (change, changes) = fused_leg_change(leg, events, &mut shared)?;
+        any_non_empty = ranked_state_w29_step::any_change(any_non_empty, changes);
+        leg_batches.push(change);
+    }
+    if !any_non_empty {
+        return Ok(false);
+    }
+    let changed = match operator.apply_batch(
+        leg_batches, arc_ranked_entry_row_bytes, |table, entry| check_fused_ceilings(ceilings, table, &entry.row),
+    ) {
+        FusedTopKStep::Quiet => false,
+        FusedTopKStep::Changed { .. } => true,
+        FusedTopKStep::NeedsRefill(reason) => return Err(reason),
+    };
+    within_bound(operator.retained_bytes_dedup_checked(|entry| entry.held_bytes()), max_bytes)?;
+    Ok(changed)
+}
+
+fn step_joined(
+    left: &mut RankedInner, partner: &JoinedPartnerSpec, join_state: &mut JoinState,
+    events: &[RankedChangeEvent], max_bytes: u64,
+) -> Result<bool, RefillReason> {
+    // A sparse join can read beyond the maintained left prefix. Even a
+    // quiet top-k edit there can alter the first page of eligible pairs.
+    let touches_left = events.iter().any(|event| left.watches_row_of(event));
+    if ranked_state_w31_step::reaches_past_left(left.shows_all_left(), touches_left) {
+        return Err(RefillReason::PartnerMutation);
+    }
+    let partner_changes = partner_row_changes(partner, events)?;
+    let left_changed = left.step_group(events, max_bytes)?;
+    let visible = retire_unused_keys(left, partner, join_state, left_changed)?;
+    let partner_repaired = repair_partner(join_state, partner_changes)?;
+    let recomputed = match joined_step(join_state.is_partner_complete(), left_changed, partner_repaired) {
+        JoinedStep::Refill => return Err(RefillReason::PartnerMutation),
+        JoinedStep::Quiet => return Ok(false),
+        JoinedStep::Guard => {
+            join_state.update_guard_left_keys(left.shows_all_left(), left.collect_resident_join_keys(partner)?);
+            false
+        }
+        JoinedStep::Recompute => recompute_pairs(left, partner, join_state, visible, left_changed)?,
+    };
+    within_bound(joined_retained(left, join_state), max_bytes)?;
+    Ok(recomputed)
+}
+
+/// Retires unused buckets before the additions of a commit, so only keys that are still referenced at the new cut consume
+/// partner slots. The answer holds the keys that the left side shows, where the commit can have changed them.
+fn retire_unused_keys(
+    left: &RankedInner, partner: &JoinedPartnerSpec, join_state: &mut JoinState, left_changed: bool,
+) -> Result<Option<Vec<Option<WrittenValue>>>, RefillReason> {
+    if !ranked_state_w29_step::reads_visible_keys(left_changed, join_state.is_partner_complete()) {
+        return Ok(None);
+    }
+    if !left.shows_all_left() {
+        return Err(RefillReason::PartnerMutation);
+    }
+    let keys = left.left_visible_join_keys(partner)?;
+    let active = keys.iter().flatten().cloned().collect::<BTreeSet<_>>();
+    if !active.is_subset(join_state.left_keys()) {
+        return Err(RefillReason::PartnerKeyUncached);
+    }
+    join_state.prune_unused_left_keys(&active);
+    Ok(Some(keys))
+}
+
+fn repair_partner(
+    join_state: &mut JoinState, changes: Vec<JoinedPartnerRowChange<Arc<RankedEntry<Row>>>>,
+) -> Result<bool, RefillReason> {
+    if changes.is_empty() {
+        return Ok(false);
+    }
+    match join_state.step_partner_changes(changes) {
+        PartnerRepairStep::Quiet => Ok(false),
+        PartnerRepairStep::Repaired => Ok(true),
+        PartnerRepairStep::Rebaseline(reason) => Err(reason),
+    }
+}
+
+fn recompute_pairs(
+    left: &RankedInner, partner: &JoinedPartnerSpec, join_state: &mut JoinState,
+    visible: Option<Vec<Option<WrittenValue>>>, left_changed: bool,
+) -> Result<bool, RefillReason> {
+    let keys = match visible {
+        Some(keys) => keys,
+        None => left.left_visible_join_keys(partner)?,
+    };
+    Ok(ranked_state_w29_step::output_changed(join_state.recompute_output(&keys)?, left_changed))
+}
+
+fn joined_retained(left: &RankedInner, join_state: &JoinState) -> Result<u64, RefillReason> {
+    let left = left.checked_retained_bytes()?;
+    let joined = join_state.retained_bytes_dedup_checked(|entry| entry.held_bytes())?;
+    left.checked_add(joined).ok_or(RefillReason::MemoryBound)
 }
 
 fn within_bound(retained: Result<u64, RefillReason>, max_bytes: u64) -> Result<(), RefillReason> {
@@ -2810,218 +2894,481 @@ fn ingest_describe_inner(
     Ok(())
 }
 
+/// The projection of the ranked leg before the partner side that reads the same table.
+fn ranked_fetch_of<'a>(legs: &'a [SeedLegState], table: &TableName) -> Option<&'a Projection> {
+    legs.iter().find_map(|leg| match leg {
+        SeedLegState::Spatial { leg, fetch_projection, .. } if &leg.predicate.table == table => Some(fetch_projection),
+        SeedLegState::Text { leg, fetch_projection, .. } if &leg.predicate.table == table => Some(fetch_projection),
+        SeedLegState::Vector { leg, fetch_projection, .. } if &leg.predicate.table == table => Some(fetch_projection),
+        _ => None,
+    })
+}
+
+/// What the seed of a partner side has read so far, with the bytes that the whole session retains.
+struct PartnerSlots<'a> {
+    after: &'a mut Option<Keyset>,
+    cached_keys: &'a mut BTreeSet<WrittenValue>,
+    prev_keyset: &'a mut Option<Keyset>,
+    partners_by_key: &'a mut BTreeMap<WrittenValue, BTreeMap<PartnerPlace, PartnerStored<Arc<RankedEntry<Row>>>>>,
+    by_row: &'a mut BTreeMap<RankedRowKey, (WrittenValue, PartnerPlace)>,
+    partner_retained_bytes: &'a mut u64,
+    partner_complete: &'a mut bool,
+    done: &'a mut bool,
+    retained: u64,
+}
+
+impl PartnerSlots<'_> {
+    /// Ends the partner side without its rows, so the join only guards it. The answer is what the session retains then.
+    fn degrade(self) -> u64 {
+        let restored = self.retained.saturating_sub(*self.partner_retained_bytes);
+        *self.partner_retained_bytes = 0;
+        *self.after = None;
+        self.cached_keys.clear();
+        *self.prev_keyset = None;
+        self.partners_by_key.clear();
+        self.by_row.clear();
+        *self.partner_complete = false;
+        *self.done = true;
+        restored
+    }
+
+    /// Takes `added` bytes of the session for one more row, or refuses where they do not fit within `max_bytes`.
+    fn charge(&mut self, added: u64, max_bytes: u64) -> bool {
+        let next = admit_bytes(self.retained, added, max_bytes).ok().zip(self.partner_retained_bytes.checked_add(added));
+        let Some((retained, partner)) = next else { return false };
+        self.retained = retained;
+        *self.partner_retained_bytes = partner;
+        true
+    }
+
+    /// Ends a page that was read whole.
+    fn close(self, resume: Option<Keyset>, max_total: usize) -> u64 {
+        match ranked_state_step::partner_resume_action(resume.is_some(), self.by_row.len(), max_total) {
+            ranked_state_step::PartnerResume::Degrade => return self.degrade(),
+            ranked_state_step::PartnerResume::Continue => *self.after = resume,
+            ranked_state_step::PartnerResume::Complete => {
+                *self.partner_complete = true;
+                *self.done = true;
+            }
+        }
+        self.retained
+    }
+}
+
+/// The scratch space of one page of partner rows, which its caller grants row by row.
+#[derive(Default)]
+struct PartnerScratch {
+    index: u64,
+    previous: u64,
+}
+
+/// Where a partner row belongs: its join key, its own key and its position.
+type PartnerRowPlace = (WrittenValue, RankedRowKey, Keyset);
+
+/// Judges the rows of one page of partner rows. `shared` holds the rows that a ranked leg read of the same table.
+struct PartnerReader<'a> {
+    partner: &'a JoinedPartnerSpec,
+    fetch: &'a Projection,
+    ranked_fetch: Option<&'a Projection>,
+    shared: Option<&'a BTreeMap<RankedRowKey, SharedSeedRow>>,
+    max_bytes: u64,
+}
+
+impl PartnerReader<'_> {
+    /// Asks for the scratch space to judge `row`. The old comparison key survives until replacement. Prior-page keys
+    /// are already held. The row payload moves from the caller's page.
+    fn reserve(
+        &self, scratch: &mut PartnerScratch, demand: &PartnerDemand, row: &Row, grant: &mut impl FnMut(u64) -> bool,
+    ) -> Result<(), RefillReason> {
+        scratch.index = sum_bytes(&[scratch.index, demand.index])?;
+        let widest = self.partner.predicate.filter.as_ref()
+            .and_then(|_| row.columns.values().map(|value| value.held_bytes() as u64).max());
+        let compared = ranked_state_w31_step::comparison_scratch(demand.previous, widest);
+        if !grant(sum_bytes(&[scratch.index, scratch.previous, compared])?) {
+            return Err(RefillReason::MemoryBound);
+        }
+        scratch.previous = demand.previous;
+        Ok(())
+    }
+
+    /// The place of a row that the partner side selects, once it agrees with every other read of it.
+    fn place(&self, slots: &PartnerSlots<'_>, row: &Row, origin: AdapterOrigin) -> Result<PartnerRowPlace, RefillReason> {
+        let partner = self.partner;
+        if !ranked_state_w29_step::partner_row_is_selected(partner.predicate.admits_place(&row.place), partner.predicate.matches(row)) {
+            return Err(RefillReason::InvalidSeed);
+        }
+        let join_key = partner.right_key(row)?.ok_or(RefillReason::InvalidSeed)?;
+        if !slots.cached_keys.contains(&join_key) {
+            return Err(RefillReason::InvalidSeed);
+        }
+        let row_key = (row.id.clone(), row.place.clone());
+        if let Some(prior) = self.shared.and_then(|rows| rows.get(&row_key))
+            && !prior.agrees(self.ranked_fetch.ok_or(RefillReason::InvalidSeed)?, self.fetch, row, origin)
+        {
+            return Err(RefillReason::FusedRankShift);
+        }
+        let keyset = Keyset::of_page(&partner.right_order, row, true, false);
+        let follows = slots.prev_keyset.as_ref().map(|prev| Keyset::compare(&partner.right_order, prev, &keyset).is_lt());
+        if !ranked_state_w31_step::partner_row_fits(follows, slots.by_row.contains_key(&row_key)) {
+            return Err(RefillReason::InvalidSeed);
+        }
+        Ok((join_key, row_key, keyset))
+    }
+
+    /// Stores one row, or answers false where the partner side does not fit.
+    fn take(
+        &self, slots: &mut PartnerSlots<'_>, scratch: &mut PartnerScratch, (row, origin): AdapterRow,
+        grant: &mut impl FnMut(u64) -> bool,
+    ) -> Result<bool, RefillReason> {
+        let partner = self.partner;
+        check_clear_row(&row)?;
+        let demand = partner_seed_entry_bytes(partner, &row)?;
+        self.reserve(scratch, &demand, &row, grant)?;
+        let (join_key, row_key, keyset) = self.place(slots, &row, origin)?;
+        let fanout = slots.partners_by_key.get(&join_key).map_or(0, BTreeMap::len);
+        if matches!(
+            ranked_state_step::partner_row_capacity(
+                slots.by_row.len(), partner.max_total_partner_rows, fanout, partner.max_partner_fanout_per_key,
+            ),
+            ranked_state_step::PartnerCapacity::Degrade
+        ) {
+            return Ok(false);
+        }
+        // A reused bucket drops its temporary lookup key on insertion.
+        let unshared = |total| ranked_state_w29_step::without_reused_bucket(total, demand.bucket, fanout).ok_or(RefillReason::MemoryBound);
+        let added = unshared(sum_bytes(&[demand.index, demand.payload])?)?;
+        scratch.index = unshared(scratch.index)?;
+        if !slots.charge(added, self.max_bytes) {
+            return Ok(false);
+        }
+        let place = partner_place(keyset.clone())?;
+        slots.partners_by_key.entry(join_key.clone()).or_default().insert(place.clone(), self.stored(row, origin));
+        slots.by_row.insert(row_key, (join_key, place));
+        *slots.prev_keyset = Some(keyset);
+        Ok(true)
+    }
+
+    /// Stores the rows of a page, or answers false at the first one that does not fit.
+    fn take_all(
+        &self, slots: &mut PartnerSlots<'_>, rows: Vec<AdapterRow>, mut grant: impl FnMut(u64) -> bool,
+    ) -> Result<bool, RefillReason> {
+        let mut scratch = PartnerScratch::default();
+        for row in rows {
+            if !self.take(slots, &mut scratch, row, &mut grant)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn stored(&self, row: Row, origin: AdapterOrigin) -> PartnerStored<Arc<RankedEntry<Row>>> {
+        if shows_right(self.partner.mode) {
+            PartnerStored::Row(Arc::new(RankedEntry { row: self.partner.kept(row), origin }))
+        } else {
+            PartnerStored::Marker
+        }
+    }
+}
+
 fn ingest_partner_rows_inner(
     session: &mut RankedSeedSession,
     leg_index: usize,
     rows: Vec<AdapterRow>,
     resume: Option<Keyset>,
-    mut grant: impl FnMut(u64) -> bool,
+    grant: impl FnMut(u64) -> bool,
 ) -> Result<u64, RefillReason> {
-    let mut retained = session.retained_bytes;
-    let max_bytes = session.max_bytes;
     let (preceding, tail) = session.legs.split_at_mut_checked(leg_index).ok_or(RefillReason::InvalidSeed)?;
-    if preceding.iter().any(|leg| !leg.is_done()) {
-        return Err(RefillReason::InvalidSeed);
-    }
-    let leg = tail.first_mut().ok_or(RefillReason::InvalidSeed)?;
-    let SeedLegState::PartnerRows {
-        partner,
-        fetch_projection,
-        after,
-        pages_fetched,
-        cached_keys,
-        prev_keyset,
-        partners_by_key,
-        by_row,
-        partner_retained_bytes,
-        partner_complete,
-        done,
-        ..
-    } = leg
-    else {
+    let Some(SeedLegState::PartnerRows {
+        partner, fetch_projection, after, pages_fetched, cached_keys, prev_keyset, partners_by_key, by_row,
+        partner_retained_bytes, partner_complete, done, ..
+    }) = tail.first_mut() else {
         return Err(RefillReason::InvalidSeed);
     };
-    if *done {
+    if *done || preceding.iter().any(|leg| !leg.is_done()) {
         return Err(RefillReason::InvalidSeed);
     }
-
     let table = &partner.predicate.table;
-    let shared = session.shared_rows.get(table);
-    let ranked_fetch = preceding.iter().find_map(|leg| match leg {
-        SeedLegState::Spatial { leg, fetch_projection, .. } if &leg.predicate.table == table => Some(fetch_projection),
-        SeedLegState::Text { leg, fetch_projection, .. } if &leg.predicate.table == table => Some(fetch_projection),
-        SeedLegState::Vector { leg, fetch_projection, .. } if &leg.predicate.table == table => Some(fetch_projection),
-        _ => None,
-    });
-
-    let degrade = |after: &mut Option<Keyset>,
-                   cached_keys: &mut BTreeSet<WrittenValue>,
-                   prev_keyset: &mut Option<Keyset>,
-                   partners_by_key: &mut BTreeMap<
-                       WrittenValue,
-                       BTreeMap<PartnerPlace, PartnerStored<Arc<RankedEntry<Row>>>>,
-                   >,
-                   by_row: &mut BTreeMap<RankedRowKey, (WrittenValue, PartnerPlace)>,
-                   partner_retained_bytes: &mut u64,
-                   partner_complete: &mut bool,
-                   done: &mut bool,
-                   session_retained: u64| -> u64 {
-        let restored = session_retained.saturating_sub(*partner_retained_bytes);
-        *partner_retained_bytes = 0;
-        *after = None;
-        cached_keys.clear();
-        *prev_keyset = None;
-        partners_by_key.clear();
-        by_row.clear();
-        *partner_complete = false;
-        *done = true;
-        restored
+    let (shared, ranked_fetch) = (session.shared_rows.get(table), ranked_fetch_of(preceding, table));
+    let reader = PartnerReader { partner, fetch: fetch_projection, ranked_fetch, shared, max_bytes: session.max_bytes };
+    let mut slots = PartnerSlots {
+        after, cached_keys, prev_keyset, partners_by_key, by_row, partner_retained_bytes, partner_complete, done,
+        retained: session.retained_bytes,
     };
-
     if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
-        return Ok(degrade(
-            after,
-            cached_keys,
-            prev_keyset,
-            partners_by_key,
-            by_row,
-            partner_retained_bytes,
-            partner_complete,
-            done,
-            retained,
-        ));
+        return Ok(slots.degrade());
     }
     *pages_fetched += 1;
+    if !reader.take_all(&mut slots, rows, grant)? {
+        return Ok(slots.degrade());
+    }
+    Ok(slots.close(resume, reader.partner.max_total_partner_rows))
+}
 
-    let mut index_bytes = 0;
-    let mut previous = 0;
-    for (row, origin) in rows {
+/// The places of one leg that its seed fills. The leg keeps an `S` of each row, and a `C` of the first row past its window.
+struct SeedSlots<'a, S, C> {
+    seen: &'a mut BTreeSet<RankedRowKey>,
+    items: &'a mut Vec<(RankedRowKey, S, Arc<RankedEntry<Row>>)>,
+    unseen_cutoff: &'a mut Option<(C, RankedRowKey)>,
+    exhausted: &'a mut bool,
+    done: &'a mut bool,
+}
+
+impl<S, C> SeedSlots<'_, S, C> {
+    /// Whether the window of `target` rows has a place for the row at `key`. Where it is full, that row ends it.
+    fn admits(&mut self, key: &RankedRowKey, score: C, target: usize) -> Result<bool, RefillReason> {
+        if !self.seen.insert(key.clone()) {
+            return Err(RefillReason::InvalidSeed);
+        }
+        match ranked_state_step::seed_item_action(self.items.len(), target) {
+            ranked_state_step::SeedItemAction::Admit => Ok(true),
+            ranked_state_step::SeedItemAction::SetCutoffAndDone => {
+                *self.unseen_cutoff = Some((score, key.clone()));
+                *self.exhausted = false;
+                *self.done = true;
+                Ok(false)
+            }
+        }
+    }
+
+    fn close(self, after: &mut Option<RankedCursor>, resume: Option<RankedCursor>) {
+        match ranked_state_step::seed_continuation(*self.done, resume.is_some()) {
+            ranked_state_step::SeedContinuation::AlreadyDone => {}
+            ranked_state_step::SeedContinuation::FetchNext => *after = resume,
+            ranked_state_step::SeedContinuation::Exhausted => {
+                *self.exhausted = true;
+                *self.done = true;
+            }
+        }
+    }
+}
+
+/// Where one leg stores the payload of its rows: its own copy, or the one that all readers of its table share.
+struct SeedStore<'a> {
+    rows: &'a mut SharedSeedRows,
+    table: &'a TableName,
+    projection: &'a Projection,
+    shared: bool,
+    max_bytes: u64,
+}
+
+impl SeedStore<'_> {
+    fn own(&self, entry: RankedEntry<Row>) -> RankedEntry<Row> {
+        RankedEntry { row: self.projection.apply(entry.row), origin: entry.origin }
+    }
+
+    /// The stored entry, and what it adds to the `retained` bytes of the session.
+    fn hold<S>(
+        &mut self, key: &RankedRowKey, score: &S, entry: RankedEntry<Row>, retained: u64,
+    ) -> Result<(Arc<RankedEntry<Row>>, u64), RefillReason> {
+        if !self.shared {
+            let entry = self.own(entry);
+            let size = checked_entry_bytes(&ranked_entry_row_bytes, key, score, &entry)?;
+            return Ok((Arc::new(entry), size));
+        }
+        let remaining = self.max_bytes.saturating_sub(retained);
+        let (arc, payload) = intern_seed_row(self.rows, self.table, key, entry, self.projection, remaining)?;
+        let slot = checked_entry_bytes(&arc_overhead_only_bytes, key, score, &arc)?;
+        Ok((arc, sum_bytes(&[slot, payload])?))
+    }
+
+    /// As [`Self::hold`], with the terms of the candidate that a text leg keeps beside the entry.
+    fn hold_text(
+        &mut self, key: &RankedRowKey, score: &F64, candidate: &super::text_top_k::TextCandidate,
+        entry: RankedEntry<Row>, retained: u64,
+    ) -> Result<(Arc<RankedEntry<Row>>, u64), RefillReason> {
+        if !self.shared {
+            let entry = self.own(entry);
+            let size = text_seed_entry_bytes(key, score, candidate, &entry).ok_or(RefillReason::MemoryBound)?;
+            return Ok((Arc::new(entry), size));
+        }
+        let (arc, held) = self.hold(key, score, entry, retained)?;
+        let extra = stored_text_entry_extra_size::<Arc<RankedEntry<Row>>>() as u64;
+        let terms = text_candidate_overhead_bytes(candidate).ok_or(RefillReason::MemoryBound)?;
+        Ok((arc, sum_bytes(&[held, extra, terms])?))
+    }
+}
+
+/// Counts a page of a leg and binds it to the index version of the pages before it.
+fn begin_page(
+    pages_fetched: &mut usize, version: &mut Option<RankedIndexVersion>, meta: &crate::query::RankedPageMeta,
+) -> Result<(), RefillReason> {
+    if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
+        return Err(RefillReason::LookaheadExhausted);
+    }
+    *pages_fetched += 1;
+    check_or_bind_version(version, &meta.index_version)
+}
+
+fn check_evidence(evidence: PageEvidence) -> Result<(), RefillReason> {
+    match evidence {
+        PageEvidence::Fits => Ok(()),
+        PageEvidence::Foreign => Err(RefillReason::InvalidSeed),
+        PageEvidence::Routed => Err(RefillReason::RouterCalibrated),
+        PageEvidence::Unproved => Err(RefillReason::IndexVersionChanged),
+    }
+}
+
+/// Binds the evidence of a vector page, or compares it with the bound one.
+fn bind_vector_evidence(served: &mut Option<VectorServed>, page: VectorServed) -> Result<(), RefillReason> {
+    match ranked_state_w29_step::served_binding(served.as_ref().map(|prev| *prev == page)) {
+        Binding::Changed => return Err(RefillReason::IndexVersionChanged),
+        Binding::Keep => {}
+        Binding::Bind => *served = Some(page),
+    }
+    Ok(())
+}
+
+/// Binds the corpus of a text page, or compares it with the bound one.
+fn bind_text_evidence(
+    mode: &mut Option<TextCorpusMode>, statistics: &mut Option<TextStatistics>, page: &crate::query::TextServed,
+) -> Result<(), RefillReason> {
+    let same = mode.as_ref().zip(statistics.as_ref())
+        .map(|(prev_mode, prev_stats)| *prev_mode == page.mode && *prev_stats == page.statistics);
+    match ranked_state_w29_step::served_binding(same) {
+        Binding::Changed => return Err(RefillReason::IndexVersionChanged),
+        Binding::Keep => {}
+        Binding::Bind => {
+            *mode = Some(page.mode);
+            *statistics = Some(page.statistics.clone());
+        }
+    }
+    Ok(())
+}
+
+fn spatial_seed_rank(leg: &SpatialLegSpec, scorer: &SpatialRowScorer, row: &Row) -> Result<Rank, RefillReason> {
+    check_clear_row(row)?;
+    if !leg.predicate.matches(row) {
+        return Err(RefillReason::InvalidSeed);
+    }
+    scorer.score_row(row).map_err(|_| RefillReason::InvalidSeed)?.ok_or(RefillReason::InvalidSeed)
+}
+
+fn text_seed_candidate(
+    leg: &TextLegSpec, query: &TextQuery, terms: &[TextTermSpec], row: &Row,
+) -> Result<super::text_top_k::TextCandidate, RefillReason> {
+    check_clear_row(row)?;
+    let analysis = eval_text_row(leg, query, terms, row);
+    if !analysis.matched {
+        return Err(RefillReason::InvalidSeed);
+    }
+    Ok(analysis.into_candidate(terms))
+}
+
+fn ingest_spatial_page(
+    leg: &mut SeedLegState, meta: &crate::query::RankedPageMeta, rows: Vec<(AdapterRow, F64)>, resume: Option<RankedCursor>,
+    shared_rows: &mut SharedSeedRows, mut retained: u64, max_bytes: u64,
+) -> Result<u64, RefillReason> {
+    let SeedLegState::Spatial {
+        leg, scorer, retained_projection: projection, shared, limit, lookahead, after, pages_fetched, version, seen, items,
+        unseen_cutoff, exhausted, done, ..
+    } = leg else { return Err(RefillReason::InvalidSeed) };
+    if ranked_state_w29_step::page_is_foreign(meta.index_version.router_generation.is_some(), meta.text_served.is_some()) {
+        return Err(RefillReason::InvalidSeed);
+    }
+    begin_page(pages_fetched, version, meta)?;
+    let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
+    let mut store = SeedStore { rows: shared_rows, table: &leg.predicate.table, projection, shared: *shared, max_bytes };
+    let mut slots = SeedSlots { seen, items, unseen_cutoff, exhausted, done };
+    let mut prev = slots.items.last().map(|(key, rank, _)| RankedKey::new(TopKOrder::Ascending, *rank, key.clone()));
+    for ((row, origin), page_score) in rows {
+        let rank = spatial_seed_rank(leg, scorer, &row)?;
+        let key = (row.id.clone(), row.place.clone());
+        let next = RankedKey::new(TopKOrder::Ascending, rank, key.clone());
+        if !ranked_state_w31_step::seed_row_fits(rank.score == page_score, prev.as_ref().map(|prev| next > *prev)) {
+            return Err(RefillReason::InvalidSeed);
+        }
+        if !slots.admits(&key, rank, target)? { break; }
+        let (entry, size) = store.hold(&key, &rank, RankedEntry { row, origin }, retained)?;
+        retained = admit_bytes(retained, size, max_bytes)?;
+        slots.items.push((key, rank, entry));
+        prev = Some(next);
+    }
+    slots.close(after, resume);
+    Ok(retained)
+}
+
+/// The evidence of a page for an exact vector leg.
+fn exact_vector_page(meta: &crate::query::RankedPageMeta, served: Option<VectorServed>) -> Result<VectorServed, RefillReason> {
+    let exact = served.as_ref().map(|page| ranked_state_step::vector_served_exact(
+        meta.index_version.router_generation.is_some(), page.exact, page.mode.requires_exact(),
+    ));
+    check_evidence(ranked_state_w31_step::vector_evidence(exact, meta.text_served.is_some()))?;
+    served.ok_or(RefillReason::InvalidSeed)
+}
+
+fn ingest_vector_page(
+    leg: &mut SeedLegState, meta: &crate::query::RankedPageMeta, rows: Vec<(AdapterRow, F64)>, resume: Option<RankedCursor>,
+    vector_served: Option<VectorServed>, shared_rows: &mut SharedSeedRows, mut retained: u64, max_bytes: u64,
+) -> Result<u64, RefillReason> {
+    let SeedLegState::Vector {
+        leg, query_f32, retained_projection: projection, shared, limit, lookahead, after, pages_fetched, version, served, seen,
+        items, unseen_cutoff, exhausted, done, ..
+    } = leg else { return Err(RefillReason::InvalidSeed) };
+    let page = exact_vector_page(meta, vector_served)?;
+    begin_page(pages_fetched, version, meta)?;
+    bind_vector_evidence(served, page)?;
+    let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
+    let mut store = SeedStore { rows: shared_rows, table: &leg.predicate.table, projection, shared: *shared, max_bytes };
+    let mut slots = SeedSlots { seen, items, unseen_cutoff, exhausted, done };
+    let mut prev = slots.items.last().map(|(key, score, _)| RankedKey::new(TopKOrder::Ascending, *score, key.clone()));
+    for ((row, origin), page_score) in rows {
         check_clear_row(&row)?;
-        let demand = partner_seed_entry_bytes(partner, &row)?;
-        index_bytes = sum_bytes(&[index_bytes, demand.index])?;
-        // The old comparison key survives until replacement. Prior-page keys
-        // are already held. The row payload moves from the caller's page.
-        let predicate = if partner.predicate.filter.is_some() {
-            row.columns.values().map(|value| value.held_bytes() as u64).max().unwrap_or(0)
-        } else {
-            0
-        };
-        if !grant(sum_bytes(&[index_bytes, previous, demand.previous.max(predicate)])?) {
-            return Err(RefillReason::MemoryBound);
-        }
-        previous = demand.previous;
-        if !ranked_state_w29_step::partner_row_is_selected(partner.predicate.admits_place(&row.place), partner.predicate.matches(&row)) {
+        let same_score = eval_vector_row(leg, query_f32, &row)? == VectorRowState::Candidate(page_score);
+        let key = (row.id.clone(), row.place.clone());
+        let next = RankedKey::new(TopKOrder::Ascending, page_score, key.clone());
+        if !ranked_state_w31_step::seed_row_fits(same_score, prev.as_ref().map(|prev| next > *prev)) {
             return Err(RefillReason::InvalidSeed);
         }
-        let join_key = partner.right_key(&row)?.ok_or(RefillReason::InvalidSeed)?;
-        if !cached_keys.contains(&join_key) {
-            return Err(RefillReason::InvalidSeed);
-        }
-        let row_key = (row.id.clone(), row.place.clone());
-        if let Some(prior) = shared.and_then(|rows| rows.get(&row_key))
-            && !prior.agrees(ranked_fetch.ok_or(RefillReason::InvalidSeed)?, fetch_projection, &row, origin)
-        {
-            return Err(RefillReason::FusedRankShift);
-        }
-        let keyset = Keyset::of_page(&partner.right_order, &row, true, false);
-        if prev_keyset
-            .as_ref()
-            .is_some_and(|prev| Keyset::compare(&partner.right_order, prev, &keyset).is_ge())
-        {
-            return Err(RefillReason::InvalidSeed);
-        }
-        if by_row.contains_key(&row_key) {
-            return Err(RefillReason::InvalidSeed);
-        }
-        let current_fanout = partners_by_key.get(&join_key).map_or(0, BTreeMap::len);
-        if matches!(
-            ranked_state_step::partner_row_capacity(
-                by_row.len(), partner.max_total_partner_rows, current_fanout, partner.max_partner_fanout_per_key,
-            ),
-            ranked_state_step::PartnerCapacity::Degrade
-        ) {
-            return Ok(degrade(
-                after,
-                cached_keys,
-                prev_keyset,
-                partners_by_key,
-                by_row,
-                partner_retained_bytes,
-                partner_complete,
-                done,
-                retained,
-            ));
-        }
-        // A reused bucket drops its temporary lookup key on insertion.
-        let added = ranked_state_w29_step::without_reused_bucket(
-            sum_bytes(&[demand.index, demand.payload])?, demand.bucket, current_fanout,
-        ).ok_or(RefillReason::MemoryBound)?;
-        index_bytes = ranked_state_w29_step::without_reused_bucket(index_bytes, demand.bucket, current_fanout)
-            .ok_or(RefillReason::MemoryBound)?;
-        let Ok(next_retained) = admit_bytes(retained, added, max_bytes) else {
-            return Ok(degrade(
-                after,
-                cached_keys,
-                prev_keyset,
-                partners_by_key,
-                by_row,
-                partner_retained_bytes,
-                partner_complete,
-                done,
-                retained,
-            ));
-        };
-        let Some(next_partner) = partner_retained_bytes.checked_add(added) else {
-            return Ok(degrade(
-                after,
-                cached_keys,
-                prev_keyset,
-                partners_by_key,
-                by_row,
-                partner_retained_bytes,
-                partner_complete,
-                done,
-                retained,
-            ));
-        };
-        let stored = if shows_right(partner.mode) {
-            PartnerStored::Row(Arc::new(RankedEntry { row: partner.kept(row), origin }))
-        } else {
-            PartnerStored::Marker
-        };
-        let place = partner_place(keyset.clone())?;
-        partners_by_key
-            .entry(join_key.clone())
-            .or_default()
-            .insert(place.clone(), stored);
-        by_row.insert(row_key, (join_key, place));
-        *prev_keyset = Some(keyset);
-        *partner_retained_bytes = next_partner;
-        retained = next_retained;
+        if !slots.admits(&key, page_score, target)? { break; }
+        let (entry, size) = store.hold(&key, &page_score, RankedEntry { row, origin }, retained)?;
+        retained = admit_bytes(retained, size, max_bytes)?;
+        slots.items.push((key, page_score, entry));
+        prev = Some(next);
     }
+    slots.close(after, resume);
+    Ok(retained)
+}
 
-    match ranked_state_step::partner_resume_action(resume.is_some(), by_row.len(), partner.max_total_partner_rows) {
-        ranked_state_step::PartnerResume::Degrade => {
-            return Ok(degrade(
-                after,
-                cached_keys,
-                prev_keyset,
-                partners_by_key,
-                by_row,
-                partner_retained_bytes,
-                partner_complete,
-                done,
-                retained,
-            ));
+/// The evidence of a page for an exact text leg.
+fn exact_text_page(meta: &crate::query::RankedPageMeta) -> Result<&crate::query::TextServed, RefillReason> {
+    check_evidence(ranked_state_w31_step::text_evidence(
+        meta.text_served.is_some(), meta.index_version.router_generation.is_some(),
+    ))?;
+    meta.text_served.as_ref().ok_or(RefillReason::IndexVersionChanged)
+}
+
+fn ingest_text_page(
+    leg: &mut SeedLegState, meta: &crate::query::RankedPageMeta, rows: Vec<(AdapterRow, F64)>, resume: Option<RankedCursor>,
+    shared_rows: &mut SharedSeedRows, mut retained: u64, max_bytes: u64,
+) -> Result<u64, RefillReason> {
+    let SeedLegState::Text {
+        leg, query, terms, retained_projection: projection, shared, limit, lookahead, after, pages_fetched, version, mode,
+        statistics, seen, items, unseen_cutoff, exhausted, done, ..
+    } = leg else { return Err(RefillReason::InvalidSeed) };
+    let page = exact_text_page(meta)?;
+    begin_page(pages_fetched, version, meta)?;
+    bind_text_evidence(mode, statistics, page)?;
+    let corpus = statistics.as_ref().ok_or(RefillReason::InvalidSeed)?;
+    let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
+    let mut store = SeedStore { rows: shared_rows, table: &leg.predicate.table, projection, shared: *shared, max_bytes };
+    let mut slots = SeedSlots { seen, items, unseen_cutoff, exhausted, done };
+    let ranked = |score, key: &RankedRowKey| RankedKey::new(TopKOrder::Descending, score, key.clone());
+    let mut prev = slots.items.last().map(|(key, held, _)| ranked(score_text_candidate(corpus, terms, held), key));
+    for ((row, origin), page_score) in rows {
+        let candidate = text_seed_candidate(leg, query, terms, &row)?;
+        let same_score = score_text_candidate(corpus, terms, &candidate) == page_score;
+        let key = (row.id.clone(), row.place.clone());
+        let next = ranked(page_score, &key);
+        if !ranked_state_w31_step::seed_row_fits(same_score, prev.as_ref().map(|prev| next > *prev)) {
+            return Err(RefillReason::InvalidSeed);
         }
-        ranked_state_step::PartnerResume::Continue => {
-            *after = resume;
-        }
-        ranked_state_step::PartnerResume::Complete => {
-            *partner_complete = true;
-            *done = true;
-        }
+        if !slots.admits(&key, page_score, target)? { break; }
+        let (entry, size) = store.hold_text(&key, &page_score, &candidate, RankedEntry { row, origin }, retained)?;
+        retained = admit_bytes(retained, size, max_bytes)?;
+        slots.items.push((key, candidate, entry));
+        prev = Some(next);
     }
+    slots.close(after, resume);
     Ok(retained)
 }
 
@@ -3032,292 +3379,14 @@ fn ingest_ranked_page_inner(
     resume: Option<RankedCursor>,
     vector_served: Option<VectorServed>,
     shared_rows: &mut SharedSeedRows,
-    mut retained: u64,
+    retained: u64,
     max_bytes: u64,
 ) -> Result<u64, RefillReason> {
     match leg {
-        SeedLegState::Spatial {
-            leg,
-            scorer,
-            retained_projection,
-            shared,
-            limit,
-            lookahead,
-            after,
-            pages_fetched,
-            version,
-            seen,
-            items,
-            unseen_cutoff,
-            exhausted,
-            done,
-            ..
-        } => {
-            if ranked_state_w29_step::page_is_foreign(meta.index_version.router_generation.is_some(), meta.text_served.is_some()) {
-                return Err(RefillReason::InvalidSeed);
-            }
-            if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
-                return Err(RefillReason::LookaheadExhausted);
-            }
-            *pages_fetched += 1;
-            check_or_bind_version(version, &meta.index_version)?;
-            let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
-            let mut prev_rk = items
-                .last()
-                .map(|(k, s, _)| RankedKey::new(TopKOrder::Ascending, *s, k.clone()));
-            for ((row, origin), page_score) in rows {
-                check_clear_row(&row)?;
-                if !leg.predicate.matches(&row) {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                let rank = scorer
-                    .score_row(&row)
-                    .map_err(|_| RefillReason::InvalidSeed)?
-                    .ok_or(RefillReason::InvalidSeed)?;
-                if rank.score != page_score {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                let key = (row.id.clone(), row.place.clone());
-                let rk = RankedKey::new(TopKOrder::Ascending, rank, key.clone());
-                if prev_rk.as_ref().is_some_and(|prev| rk <= *prev) {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                if !seen.insert(key.clone()) {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                if matches!(ranked_state_step::seed_item_action(items.len(), target), ranked_state_step::SeedItemAction::SetCutoffAndDone) {
-                    *unseen_cutoff = Some((rank, key));
-                    *exhausted = false;
-                    *done = true;
-                    break;
-                }
-                let (entry, size) = if *shared {
-                    let (arc, payload) = intern_seed_row(
-                        shared_rows, &leg.predicate.table, &key, RankedEntry { row, origin },
-                        retained_projection, max_bytes.saturating_sub(retained),
-                    )?;
-                    let slot = checked_entry_bytes(&arc_overhead_only_bytes, &key, &rank, &arc)?;
-                    (arc, sum_bytes(&[slot, payload])?)
-                } else {
-                    let entry = RankedEntry { row: retained_projection.apply(row), origin };
-                    let size = checked_entry_bytes(&ranked_entry_row_bytes, &key, &rank, &entry)?;
-                    (Arc::new(entry), size)
-                };
-                retained = admit_bytes(retained, size, max_bytes)?;
-                items.push((key, rank, entry));
-                prev_rk = Some(rk);
-            }
-            match ranked_state_step::seed_continuation(*done, resume.is_some()) {
-                ranked_state_step::SeedContinuation::AlreadyDone => {}
-                ranked_state_step::SeedContinuation::FetchNext => *after = resume,
-                ranked_state_step::SeedContinuation::Exhausted => {
-                    *exhausted = true;
-                    *done = true;
-                }
-            }
-            Ok(retained)
-        }
-        SeedLegState::Vector {
-            leg,
-            query_f32,
-            retained_projection,
-            shared,
-            limit,
-            lookahead,
-            after,
-            pages_fetched,
-            version,
-            served,
-            seen,
-            items,
-            unseen_cutoff,
-            exhausted,
-            done,
-            ..
-        } => {
-            let Some(vec_served) = vector_served else {
-                return Err(RefillReason::InvalidSeed);
-            };
-            if !ranked_state_step::vector_served_exact(
-                meta.index_version.router_generation.is_some(),
-                vec_served.exact,
-                vec_served.mode.requires_exact(),
-            ) {
-                return Err(RefillReason::RouterCalibrated);
-            }
-            if meta.text_served.is_some() {
-                return Err(RefillReason::InvalidSeed);
-            }
-            if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
-                return Err(RefillReason::LookaheadExhausted);
-            }
-            *pages_fetched += 1;
-            check_or_bind_version(version, &meta.index_version)?;
-            match ranked_state_w29_step::served_binding(served.as_ref().map(|prev| *prev == vec_served)) {
-                Binding::Changed => return Err(RefillReason::IndexVersionChanged),
-                Binding::Keep => {}
-                Binding::Bind => *served = Some(vec_served),
-            }
-            let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
-            let mut prev_rk = items
-                .last()
-                .map(|(k, s, _)| RankedKey::new(TopKOrder::Ascending, *s, k.clone()));
-            for ((row, origin), page_score) in rows {
-                check_clear_row(&row)?;
-                let row_matches = leg.predicate.matches(&row);
-                let stored = match row.columns.get(&leg.column) {
-                    Some(Value::Vector(v)) => Some(v.as_slice()),
-                    _ => None,
-                };
-                match exact_vector_state_from_stored(stored, query_f32, leg.within, row_matches)? {
-                    VectorRowState::Candidate(distance) if distance == page_score => {}
-                    _ => return Err(RefillReason::InvalidSeed),
-                }
-                let key = (row.id.clone(), row.place.clone());
-                let rk = RankedKey::new(TopKOrder::Ascending, page_score, key.clone());
-                if prev_rk.as_ref().is_some_and(|prev| rk <= *prev) {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                if !seen.insert(key.clone()) {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                if items.len() == target {
-                    *unseen_cutoff = Some((page_score, key));
-                    *exhausted = false;
-                    *done = true;
-                    break;
-                }
-                let (arc, size) = if *shared {
-                    let (arc, payload) = intern_seed_row(
-                        shared_rows, &leg.predicate.table, &key, RankedEntry { row, origin },
-                        retained_projection, max_bytes.saturating_sub(retained),
-                    )?;
-                    let slot = checked_entry_bytes(&arc_overhead_only_bytes, &key, &page_score, &arc)?;
-                    (arc, sum_bytes(&[slot, payload])?)
-                } else {
-                    let entry = RankedEntry { row: retained_projection.apply(row), origin };
-                    let size = checked_entry_bytes(&ranked_entry_row_bytes, &key, &page_score, &entry)?;
-                    (Arc::new(entry), size)
-                };
-                retained = admit_bytes(retained, size, max_bytes)?;
-                items.push((key, page_score, arc));
-                prev_rk = Some(rk);
-            }
-            match ranked_state_step::seed_continuation(*done, resume.is_some()) {
-                ranked_state_step::SeedContinuation::AlreadyDone => {}
-                ranked_state_step::SeedContinuation::FetchNext => *after = resume,
-                ranked_state_step::SeedContinuation::Exhausted => {
-                    *exhausted = true;
-                    *done = true;
-                }
-            }
-            Ok(retained)
-        }
-        SeedLegState::Text {
-            leg,
-            query,
-            terms,
-            retained_projection,
-            shared,
-            limit,
-            lookahead,
-            after,
-            pages_fetched,
-            version,
-            mode,
-            statistics,
-            seen,
-            items,
-            unseen_cutoff,
-            exhausted,
-            done,
-            ..
-        } => {
-            let Some(text_served) = &meta.text_served else {
-                return Err(RefillReason::IndexVersionChanged);
-            };
-            if meta.index_version.router_generation.is_some() {
-                return Err(RefillReason::InvalidSeed);
-            }
-            if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
-                return Err(RefillReason::LookaheadExhausted);
-            }
-            *pages_fetched += 1;
-            check_or_bind_version(version, &meta.index_version)?;
-            let same = mode.as_ref().zip(statistics.as_ref())
-                .map(|(prev_mode, prev_stats)| *prev_mode == text_served.mode && *prev_stats == text_served.statistics);
-            match ranked_state_w29_step::served_binding(same) {
-                Binding::Changed => return Err(RefillReason::IndexVersionChanged),
-                Binding::Keep => {}
-                Binding::Bind => {
-                    *mode = Some(text_served.mode);
-                    *statistics = Some(text_served.statistics.clone());
-                }
-            }
-            let stats_ref = statistics.as_ref().ok_or(RefillReason::InvalidSeed)?;
-            let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
-            let mut prev_rk = items.last().map(|(k, cand, _)| {
-                let s = score_text_candidate(stats_ref, terms, cand);
-                RankedKey::new(TopKOrder::Descending, s, k.clone())
-            });
-            for ((row, origin), page_score) in rows {
-                check_clear_row(&row)?;
-                let analysis =
-                    analyze_text_row(query, terms, &leg.column, &row, |r| leg.predicate.matches(r));
-                if !analysis.matched {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                let candidate = analysis.into_candidate(terms);
-                let expected_score = score_text_candidate(stats_ref, terms, &candidate);
-                if expected_score != page_score {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                let key = (row.id.clone(), row.place.clone());
-                let rk = RankedKey::new(TopKOrder::Descending, page_score, key.clone());
-                if prev_rk.as_ref().is_some_and(|prev| rk <= *prev) {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                if !seen.insert(key.clone()) {
-                    return Err(RefillReason::InvalidSeed);
-                }
-                if items.len() == target {
-                    *unseen_cutoff = Some((page_score, key));
-                    *exhausted = false;
-                    *done = true;
-                    break;
-                }
-                let (arc, size) = if *shared {
-                    let (arc, payload) = intern_seed_row(
-                        shared_rows, &leg.predicate.table, &key, RankedEntry { row, origin },
-                        retained_projection, max_bytes.saturating_sub(retained),
-                    )?;
-                    let slot = checked_entry_bytes(&arc_overhead_only_bytes, &key, &page_score, &arc)?;
-                    let extra = stored_text_entry_extra_size::<Arc<RankedEntry<Row>>>() as u64;
-                    let terms = text_candidate_overhead_bytes(&candidate).ok_or(RefillReason::MemoryBound)?;
-                    (arc, sum_bytes(&[slot, payload, extra, terms])?)
-                } else {
-                    let entry = RankedEntry { row: retained_projection.apply(row), origin };
-                    let size = text_seed_entry_bytes(&key, &page_score, &candidate, &entry)
-                        .ok_or(RefillReason::MemoryBound)?;
-                    (Arc::new(entry), size)
-                };
-                retained = admit_bytes(retained, size, max_bytes)?;
-                items.push((key, candidate, arc));
-                prev_rk = Some(rk);
-            }
-            match ranked_state_step::seed_continuation(*done, resume.is_some()) {
-                ranked_state_step::SeedContinuation::AlreadyDone => {}
-                ranked_state_step::SeedContinuation::FetchNext => *after = resume,
-                ranked_state_step::SeedContinuation::Exhausted => {
-                    *exhausted = true;
-                    *done = true;
-                }
-            }
-            Ok(retained)
-        }
-        SeedLegState::PartnerDescribe { .. } | SeedLegState::PartnerRows { .. } => {
-            Err(RefillReason::InvalidSeed)
-        }
+        SeedLegState::Spatial { .. } => ingest_spatial_page(leg, meta, rows, resume, shared_rows, retained, max_bytes),
+        SeedLegState::Vector { .. } => ingest_vector_page(leg, meta, rows, resume, vector_served, shared_rows, retained, max_bytes),
+        SeedLegState::Text { .. } => ingest_text_page(leg, meta, rows, resume, shared_rows, retained, max_bytes),
+        SeedLegState::PartnerDescribe { .. } | SeedLegState::PartnerRows { .. } => Err(RefillReason::InvalidSeed),
     }
 }
 
@@ -3367,185 +3436,167 @@ fn page_limit_for(limit: usize, lookahead: usize, max_page: usize) -> Result<u32
     u32::try_from(ranked_seed_step::page_rows(read, max_page)).map_err(|_| RefillReason::MemoryBound)
 }
 
-fn build_seed_legs(
-    spec: &RankedStateSpec,
-    requirements: &BTreeMap<TableName, RankedSourceRequirements>,
-    out: &mut Vec<SeedLegState>,
+type SourceRequirements = BTreeMap<TableName, RankedSourceRequirements>;
+
+/// Whether the partner side reads the table of `predicate` too.
+fn shares_partner(requirements: &SourceRequirements, predicate: &Predicate) -> bool {
+    requirements.get(&predicate.table).is_some_and(|source| source.partner.is_some())
+}
+
+fn ranked_columns<'a>(requirements: &'a SourceRequirements, predicate: &Predicate) -> Result<&'a RankedColumns, RefillReason> {
+    requirements.get(&predicate.table).and_then(|source| source.ranked.as_ref()).ok_or(RefillReason::InvalidSeed)
+}
+
+/// How far a leg reads, in pages of how many rows, and whether other readers share its rows.
+#[derive(Clone, Copy)]
+struct SeedWindow {
+    limit: usize,
+    lookahead: usize,
+    page_limit: u32,
+    shared: bool,
+}
+
+fn spatial_seed(leg: &SpatialLegSpec, scorer: SpatialRowScorer, columns: &RankedColumns, window: SeedWindow) -> SeedLegState {
+    SeedLegState::Spatial {
+        leg: leg.clone(),
+        scorer,
+        shared: window.shared,
+        fetch_projection: columns.fetch.clone(),
+        retained_projection: columns.retained.clone(),
+        limit: window.limit,
+        lookahead: window.lookahead,
+        page_limit: window.page_limit,
+        after: None,
+        pages_fetched: 0,
+        version: None,
+        seen: BTreeSet::new(),
+        items: Vec::new(),
+        unseen_cutoff: None,
+        exhausted: false,
+        done: false,
+    }
+}
+
+fn vector_seed(leg: &VectorLegSpec, columns: &RankedColumns, window: SeedWindow) -> SeedLegState {
+    SeedLegState::Vector {
+        query_f32: leg.query_vector.iter().map(|c| c.0).collect(),
+        leg: leg.clone(),
+        fetch_projection: columns.fetch.clone(),
+        retained_projection: columns.retained.clone(),
+        shared: window.shared,
+        limit: window.limit,
+        lookahead: window.lookahead,
+        page_limit: window.page_limit,
+        after: None,
+        pages_fetched: 0,
+        version: None,
+        served: None,
+        seen: BTreeSet::new(),
+        items: Vec::new(),
+        unseen_cutoff: None,
+        exhausted: false,
+        done: false,
+    }
+}
+
+fn text_seed(
+    leg: &TextLegSpec, (query, terms): (TextQuery, Vec<TextTermSpec>), columns: &RankedColumns, window: SeedWindow,
+) -> SeedLegState {
+    SeedLegState::Text {
+        leg: leg.clone(),
+        query,
+        terms,
+        fetch_projection: columns.fetch.clone(),
+        retained_projection: columns.retained.clone(),
+        shared: window.shared,
+        limit: window.limit,
+        lookahead: window.lookahead,
+        page_limit: window.page_limit,
+        after: None,
+        pages_fetched: 0,
+        version: None,
+        mode: None,
+        statistics: None,
+        seen: BTreeSet::new(),
+        items: Vec::new(),
+        unseen_cutoff: None,
+        exhausted: false,
+        done: false,
+    }
+}
+
+fn fused_seeds(
+    legs: &[FusedLegSpec], lookahead: usize, requirements: &SourceRequirements, out: &mut Vec<SeedLegState>,
 ) -> Result<(), RefillReason> {
-    let shares_partner = |predicate: &Predicate| {
-        requirements.get(&predicate.table).is_some_and(|source| source.partner.is_some())
-    };
-    let ranked = |predicate: &Predicate| {
-        requirements.get(&predicate.table)
-            .and_then(|source| source.ranked.as_ref())
-            .ok_or(RefillReason::InvalidSeed)
+    let page_limit = page_limit_for(RANKED_PAGE_LIMIT, lookahead, RANKED_PAGE_LIMIT)?;
+    for leg in legs {
+        let columns = ranked_columns(requirements, leg.predicate())?;
+        let same_table = legs.iter().filter(|other| other.predicate().table == leg.predicate().table).count();
+        let shared = ranked_state_w29_step::row_is_shared(shares_partner(requirements, leg.predicate()), same_table);
+        let window = SeedWindow { limit: RANKED_PAGE_LIMIT, lookahead, page_limit, shared };
+        out.push(match &leg.kind {
+            FusedLegSpecKind::Vector(vector) => vector_seed(vector, columns, window),
+            FusedLegSpecKind::Text(text) => text_seed(text, text.analysis()?, columns, window),
+        });
+    }
+    Ok(())
+}
+
+fn partner_seeds(
+    partner: &JoinedPartnerSpec, requirements: &SourceRequirements, out: &mut Vec<SeedLegState>,
+) -> Result<(), RefillReason> {
+    out.push(SeedLegState::PartnerDescribe { partner: partner.clone(), version: None, done: false });
+    if !partner.supports_partner_repair() {
+        return Ok(());
+    }
+    let columns = requirements.get(&partner.predicate.table)
+        .and_then(|source| source.partner.as_ref())
+        .ok_or(RefillReason::InvalidSeed)?;
+    out.push(SeedLegState::PartnerRows {
+        partner: partner.clone(),
+        fetch_projection: columns.fetch.clone(),
+        after: None,
+        pages_fetched: 0,
+        cached_keys: BTreeSet::new(),
+        prev_keyset: None,
+        partners_by_key: BTreeMap::new(),
+        by_row: BTreeMap::new(),
+        partner_retained_bytes: 0,
+        partner_complete: false,
+        done: false,
+    });
+    Ok(())
+}
+
+fn build_seed_legs(
+    spec: &RankedStateSpec, requirements: &SourceRequirements, out: &mut Vec<SeedLegState>,
+) -> Result<(), RefillReason> {
+    let window = |predicate: &Predicate, limit: usize, lookahead: usize, most: usize| {
+        let page_limit = page_limit_for(limit, lookahead, most)?;
+        Ok::<_, RefillReason>(SeedWindow { limit, lookahead, page_limit, shared: shares_partner(requirements, predicate) })
     };
     match spec {
         RankedStateSpec::Spatial { leg, limit, lookahead, .. } => {
             let scorer = leg.scorer()?;
-            let columns = ranked(&leg.predicate)?;
-            let fetch_projection = columns.fetch.clone();
-            let retained_projection = columns.retained.clone();
-            let page_limit = page_limit_for(*limit, *lookahead, MAX_ANSWER_ROWS as usize)?;
-            out.push(SeedLegState::Spatial {
-                leg: leg.clone(),
-                scorer,
-                shared: shares_partner(&leg.predicate),
-                fetch_projection,
-                retained_projection,
-                limit: *limit,
-                lookahead: *lookahead,
-                page_limit,
-                after: None,
-                pages_fetched: 0,
-                version: None,
-                seen: BTreeSet::new(),
-                items: Vec::new(),
-                unseen_cutoff: None,
-                exhausted: false,
-                done: false,
-            });
-            Ok(())
+            let columns = ranked_columns(requirements, &leg.predicate)?;
+            out.push(spatial_seed(leg, scorer, columns, window(&leg.predicate, *limit, *lookahead, MAX_ANSWER_ROWS as usize)?));
         }
         RankedStateSpec::Vector { leg, limit, lookahead, .. } => {
-            let columns = ranked(&leg.predicate)?;
-            let fetch_projection = columns.fetch.clone();
-            let retained_projection = columns.retained.clone();
-            let page_limit = page_limit_for(*limit, *lookahead, RANKED_PAGE_LIMIT)?;
-            out.push(SeedLegState::Vector {
-                query_f32: leg.query_vector.iter().map(|c| c.0).collect(),
-                leg: leg.clone(),
-                fetch_projection,
-                retained_projection,
-                shared: shares_partner(&leg.predicate),
-                limit: *limit,
-                lookahead: *lookahead,
-                page_limit,
-                after: None,
-                pages_fetched: 0,
-                version: None,
-                served: None,
-                seen: BTreeSet::new(),
-                items: Vec::new(),
-                unseen_cutoff: None,
-                exhausted: false,
-                done: false,
-            });
-            Ok(())
+            let columns = ranked_columns(requirements, &leg.predicate)?;
+            out.push(vector_seed(leg, columns, window(&leg.predicate, *limit, *lookahead, RANKED_PAGE_LIMIT)?));
         }
         RankedStateSpec::Text { leg, limit, lookahead, .. } => {
-            let (query, terms) = leg.analysis()?;
-            let columns = ranked(&leg.predicate)?;
-            let fetch_projection = columns.fetch.clone();
-            let retained_projection = columns.retained.clone();
-            let page_limit = page_limit_for(*limit, *lookahead, RANKED_PAGE_LIMIT)?;
-            out.push(SeedLegState::Text {
-                leg: leg.clone(),
-                query,
-                terms,
-                fetch_projection,
-                retained_projection,
-                shared: shares_partner(&leg.predicate),
-                limit: *limit,
-                lookahead: *lookahead,
-                page_limit,
-                after: None,
-                pages_fetched: 0,
-                version: None,
-                mode: None,
-                statistics: None,
-                seen: BTreeSet::new(),
-                items: Vec::new(),
-                unseen_cutoff: None,
-                exhausted: false,
-                done: false,
-            });
-            Ok(())
+            let analysis = leg.analysis()?;
+            let columns = ranked_columns(requirements, &leg.predicate)?;
+            out.push(text_seed(leg, analysis, columns, window(&leg.predicate, *limit, *lookahead, RANKED_PAGE_LIMIT)?));
         }
-        RankedStateSpec::Fused { legs, lookahead, .. } => {
-            let page_limit = page_limit_for(RANKED_PAGE_LIMIT, *lookahead, RANKED_PAGE_LIMIT)?;
-            for leg in legs {
-                let columns = ranked(leg.predicate())?;
-                let same_table = legs.iter().filter(|other| other.predicate().table == leg.predicate().table).count();
-                let shared = ranked_state_w29_step::row_is_shared(shares_partner(leg.predicate()), same_table);
-                let fetch_projection = columns.fetch.clone();
-                let retained_projection = columns.retained.clone();
-                match &leg.kind {
-                    FusedLegSpecKind::Vector(v) => out.push(SeedLegState::Vector {
-                        query_f32: v.query_vector.iter().map(|c| c.0).collect(),
-                        leg: v.clone(),
-                        fetch_projection,
-                        retained_projection,
-                        shared,
-                        limit: RANKED_PAGE_LIMIT,
-                        lookahead: *lookahead,
-                        page_limit,
-                        after: None,
-                        pages_fetched: 0,
-                        version: None,
-                        served: None,
-                        seen: BTreeSet::new(),
-                        items: Vec::new(),
-                        unseen_cutoff: None,
-                        exhausted: false,
-                        done: false,
-                    }),
-                    FusedLegSpecKind::Text(t) => {
-                        let (query, terms) = t.analysis()?;
-                        out.push(SeedLegState::Text {
-                            leg: t.clone(),
-                            query,
-                            terms,
-                            fetch_projection,
-                            retained_projection,
-                            shared,
-                            limit: RANKED_PAGE_LIMIT,
-                            lookahead: *lookahead,
-                            page_limit,
-                            after: None,
-                            pages_fetched: 0,
-                            version: None,
-                            mode: None,
-                            statistics: None,
-                            seen: BTreeSet::new(),
-                            items: Vec::new(),
-                            unseen_cutoff: None,
-                            exhausted: false,
-                            done: false,
-                        });
-                    }
-                }
-            }
-            Ok(())
-        }
+        RankedStateSpec::Fused { legs, lookahead, .. } => fused_seeds(legs, *lookahead, requirements, out)?,
         RankedStateSpec::Joined { left, partner } => {
             build_seed_legs(left, requirements, out)?;
-            out.push(SeedLegState::PartnerDescribe {
-                partner: partner.clone(),
-                version: None,
-                done: false,
-            });
-            if partner.supports_partner_repair() {
-                let columns = requirements.get(&partner.predicate.table)
-                    .and_then(|source| source.partner.as_ref())
-                    .ok_or(RefillReason::InvalidSeed)?;
-                out.push(SeedLegState::PartnerRows {
-                    partner: partner.clone(),
-                    fetch_projection: columns.fetch.clone(),
-                    after: None,
-                    pages_fetched: 0,
-                    cached_keys: BTreeSet::new(),
-                    prev_keyset: None,
-                    partners_by_key: BTreeMap::new(),
-                    by_row: BTreeMap::new(),
-                    partner_retained_bytes: 0,
-                    partner_complete: false,
-                    done: false,
-                });
-            }
-            Ok(())
+            partner_seeds(partner, requirements, out)?;
         }
     }
+    Ok(())
 }
 
 /// The join keys of the rows that one leg of the left side read, or none where they are not all of its rows.
@@ -3662,292 +3713,172 @@ fn seed_left_join_eligibility(
     }
 }
 
+fn spatial_inner(seed: Option<SeedLegState>, max_bytes: u64) -> Result<RankedInner, RefillReason> {
+    let Some(SeedLegState::Spatial {
+        leg, scorer, retained_projection, limit, lookahead, version: Some(index_version), items, unseen_cutoff, exhausted, ..
+    }) = seed else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    let items = items.into_iter().map(|(key, rank, entry)| (key, rank, Arc::unwrap_or_clone(entry)));
+    let operator = MaintainedTopK::seed(
+        TopKOrder::Ascending, limit, lookahead, max_bytes, items, exhausted, unseen_cutoff, ranked_entry_row_bytes,
+    )?;
+    Ok(RankedInner::Spatial { leg, scorer, retained_projection, index_version, operator })
+}
+
+fn vector_inner(seed: Option<SeedLegState>, max_bytes: u64) -> Result<RankedInner, RefillReason> {
+    let Some(SeedLegState::Vector {
+        leg, query_f32, retained_projection, limit, lookahead, version: Some(index_version), served: Some(served), items,
+        unseen_cutoff, exhausted, ..
+    }) = seed else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    let items = items.into_iter().map(|(key, score, entry)| (key, score, Arc::unwrap_or_clone(entry)));
+    let counter = ExactVectorCounter::new(served.examined, served.beyond, leg.within);
+    let operator = MaintainedExactVectorTopK::seed(
+        index_version, query_f32.clone(), leg.within, leg.tracks_counters, counter, limit, lookahead, max_bytes, items,
+        exhausted, unseen_cutoff, ranked_entry_row_bytes,
+    )?;
+    Ok(RankedInner::Vector { leg, query_f32, retained_projection, operator })
+}
+
+fn text_inner(seed: Option<SeedLegState>, max_bytes: u64) -> Result<RankedInner, RefillReason> {
+    let Some(SeedLegState::Text {
+        leg, query, terms, retained_projection, limit, lookahead, version: Some(index_version), mode: Some(mode),
+        statistics: Some(statistics), items, unseen_cutoff, exhausted, ..
+    }) = seed else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    let items = items.into_iter().map(|(key, candidate, entry)| (key, candidate, Arc::unwrap_or_clone(entry)));
+    let operator = MaintainedExactTextTopK::seed(
+        index_version, mode, terms.clone(), statistics, limit, lookahead, max_bytes, items, exhausted, unseen_cutoff,
+        ranked_entry_row_bytes,
+    )?;
+    Ok(RankedInner::Text { leg, query, terms, retained_projection, operator })
+}
+
+/// One leg of a fused ranking: how it reads a change, and what it holds.
+type FusedPart = (FusedLegRuntime, FusedLeg<Arc<RankedEntry<Row>>>);
+
+fn fused_vector_part(seed: SeedLegState, weight: F64, max_bytes: u64) -> Result<FusedPart, RefillReason> {
+    let SeedLegState::Vector {
+        leg, query_f32, retained_projection, limit, lookahead, version: Some(index_version), served: Some(served), items,
+        unseen_cutoff, exhausted, ..
+    } = seed else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    let counter = ExactVectorCounter::new(served.examined, served.beyond, leg.within);
+    let operator = MaintainedExactVectorTopK::seed(
+        index_version, query_f32.clone(), leg.within, leg.tracks_counters, counter, limit, lookahead, max_bytes, items,
+        exhausted, unseen_cutoff, arc_ranked_entry_row_bytes,
+    )?;
+    let (table, has_vector_ceiling) = (leg.predicate.table.clone(), leg.within.is_some());
+    let held = FusedLeg { table, weight, has_vector_ceiling, kind: FusedLegKind::Vector(operator) };
+    Ok((FusedLegRuntime::Vector { leg, query_f32, retained_projection }, held))
+}
+
+fn fused_text_part(seed: SeedLegState, weight: F64, max_bytes: u64) -> Result<FusedPart, RefillReason> {
+    let SeedLegState::Text {
+        leg, query, terms, retained_projection, limit, lookahead, version: Some(index_version), mode: Some(mode),
+        statistics: Some(statistics), items, unseen_cutoff, exhausted, ..
+    } = seed else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    let operator = MaintainedExactTextTopK::seed(
+        index_version, mode, terms.clone(), statistics, limit, lookahead, max_bytes, items, exhausted, unseen_cutoff,
+        arc_ranked_entry_row_bytes,
+    )?;
+    let table = leg.predicate.table.clone();
+    let held = FusedLeg { table, weight, has_vector_ceiling: false, kind: FusedLegKind::Text(operator) };
+    Ok((FusedLegRuntime::Text { leg, query, terms, retained_projection }, held))
+}
+
+fn ceiling_of(leg: &FusedLegRuntime) -> Option<FusedCeiling> {
+    let FusedLegRuntime::Vector { leg, query_f32, .. } = leg else { return None };
+    leg.within.map(|within| FusedCeiling {
+        table: leg.predicate.table.clone(), column: leg.column.clone(), query: query_f32.clone(), within,
+    })
+}
+
+fn fused_inner(
+    leg_specs: &[FusedLegSpec], limit: usize, require_all: bool, max_bytes: u64, seeds: &mut std::vec::IntoIter<SeedLegState>,
+) -> Result<RankedInner, RefillReason> {
+    let mut legs = Vec::with_capacity(leg_specs.len());
+    let mut held = Vec::with_capacity(leg_specs.len());
+    for spec in leg_specs {
+        let seed = seeds.next().ok_or(RefillReason::InvalidSeed)?;
+        let (leg, part) = match seed {
+            SeedLegState::Vector { .. } => fused_vector_part(seed, spec.weight, max_bytes)?,
+            SeedLegState::Text { .. } => fused_text_part(seed, spec.weight, max_bytes)?,
+            _ => return Err(RefillReason::InvalidSeed),
+        };
+        legs.push(leg);
+        held.push(part);
+    }
+    let ceilings: Vec<FusedCeiling> = legs.iter().filter_map(ceiling_of).collect();
+    let operator = MaintainedExactFusedTopK::new(limit, require_all, held, |table, entry| {
+        check_fused_ceilings(&ceilings, table, &entry.row)
+    })?;
+    Ok(RankedInner::Fused { legs, ceilings, operator })
+}
+
+/// A join that keeps no partner row, so every change of the partner side ends it.
+fn guard_join(partner: &JoinedPartnerSpec, right_version: RankedIndexVersion, left: &RankedInner) -> Result<JoinState, RefillReason> {
+    let left_keys = left.collect_resident_join_keys(partner)?;
+    Ok(MaintainedRankedJoinState::new_guard_only(
+        partner.predicate.table.clone(), right_version, partner.mode, partner.pair_limit,
+        partner.max_partner_fanout_per_key, partner.max_total_partner_rows, left.shows_all_left(), left_keys,
+    ))
+}
+
+/// A join that keeps the partner rows that its seed read, or guards them where the seed or the left side is not whole.
+fn seeded_join(
+    partner: &JoinedPartnerSpec, right_version: RankedIndexVersion, left: &RankedInner, seed: Option<SeedLegState>,
+) -> Result<JoinState, RefillReason> {
+    let Some(SeedLegState::PartnerRows { cached_keys, partners_by_key, by_row, partner_complete, .. }) = seed else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    if !ranked_seed_step::partner_covered(partner_complete, left.is_complete(), left.truncated()) {
+        return guard_join(partner, right_version, left);
+    }
+    let left_visible = left.left_visible_join_keys(partner)?;
+    // The seed probe and finalized operator must cover every visible key.
+    if left_visible.iter().flatten().any(|key| !cached_keys.contains(key)) {
+        return Err(RefillReason::InvalidSeed);
+    }
+    MaintainedRankedJoinState::new_repaired(
+        partner.predicate.table.clone(), right_version, partner.mode, partner.pair_limit,
+        partner.max_partner_fanout_per_key, partner.max_total_partner_rows, &left_visible, cached_keys, partners_by_key, by_row,
+    )
+}
+
+fn joined_inner(
+    left: &RankedStateSpec, max_bytes: u64, legs: &mut std::vec::IntoIter<SeedLegState>,
+) -> Result<RankedInner, RefillReason> {
+    let left_inner = build_inner_from_seed(left, max_bytes, legs)?;
+    let Some(SeedLegState::PartnerDescribe { partner, version: Some(right_version), .. }) = legs.next() else {
+        return Err(RefillReason::InvalidSeed);
+    };
+    let join_state = if partner.supports_partner_repair() {
+        seeded_join(&partner, right_version, &left_inner, legs.next())?
+    } else {
+        guard_join(&partner, right_version, &left_inner)?
+    };
+    // Bind once under the setup reservation, before any snapshot sizing walk.
+    let guard_projection = projection_with_keys(left.ranked_projection(), &partner);
+    Ok(RankedInner::Joined { left: Box::new(left_inner), partner, guard_projection, join_state })
+}
+
 fn build_inner_from_seed(
-    spec: &RankedStateSpec,
-    max_bytes: u64,
-    legs: &mut std::vec::IntoIter<SeedLegState>,
+    spec: &RankedStateSpec, max_bytes: u64, legs: &mut std::vec::IntoIter<SeedLegState>,
 ) -> Result<RankedInner, RefillReason> {
     match spec {
-        RankedStateSpec::Spatial { .. } => {
-            let Some(SeedLegState::Spatial {
-                leg,
-                scorer,
-                retained_projection,
-                limit,
-                lookahead,
-                version: Some(index_version),
-                items,
-                unseen_cutoff,
-                exhausted,
-                ..
-            }) = legs.next()
-            else {
-                return Err(RefillReason::InvalidSeed);
-            };
-            let items = items.into_iter().map(|(key, rank, entry)| (key, rank, Arc::unwrap_or_clone(entry)));
-            let operator = MaintainedTopK::seed(
-                TopKOrder::Ascending,
-                limit,
-                lookahead,
-                max_bytes,
-                items,
-                exhausted,
-                unseen_cutoff,
-                ranked_entry_row_bytes,
-            )?;
-            Ok(RankedInner::Spatial { leg, scorer, retained_projection, index_version, operator })
-        }
-        RankedStateSpec::Vector { .. } => {
-            let Some(SeedLegState::Vector {
-                leg,
-                query_f32,
-                retained_projection,
-                limit,
-                lookahead,
-                version: Some(index_version),
-                served: Some(vec_served),
-                items,
-                unseen_cutoff,
-                exhausted,
-                ..
-            }) = legs.next()
-            else {
-                return Err(RefillReason::InvalidSeed);
-            };
-            let unwrapped: Vec<(RankedRowKey, F64, RankedEntry<Row>)> = items
-                .into_iter()
-                .map(|(k, s, arc)| (k, s, Arc::unwrap_or_clone(arc)))
-                .collect();
-            let counter = ExactVectorCounter::new(vec_served.examined, vec_served.beyond, leg.within);
-            let operator = MaintainedExactVectorTopK::seed(
-                index_version,
-                query_f32.clone(),
-                leg.within,
-                leg.tracks_counters,
-                counter,
-                limit,
-                lookahead,
-                max_bytes,
-                unwrapped,
-                exhausted,
-                unseen_cutoff,
-                ranked_entry_row_bytes,
-            )?;
-            Ok(RankedInner::Vector { leg, query_f32, retained_projection, operator })
-        }
-        RankedStateSpec::Text { .. } => {
-            let Some(SeedLegState::Text {
-                leg,
-                query,
-                terms,
-                retained_projection,
-                limit,
-                lookahead,
-                version: Some(index_version),
-                mode: Some(mode),
-                statistics: Some(statistics),
-                items,
-                unseen_cutoff,
-                exhausted,
-                ..
-            }) = legs.next()
-            else {
-                return Err(RefillReason::InvalidSeed);
-            };
-            let unwrapped: Vec<(RankedRowKey, super::text_top_k::TextCandidate, RankedEntry<Row>)> =
-                items
-                    .into_iter()
-                    .map(|(k, cand, arc)| (k, cand, Arc::unwrap_or_clone(arc)))
-                    .collect();
-            let operator = MaintainedExactTextTopK::seed(
-                index_version,
-                mode,
-                terms.clone(),
-                statistics,
-                limit,
-                lookahead,
-                max_bytes,
-                unwrapped,
-                exhausted,
-                unseen_cutoff,
-                ranked_entry_row_bytes,
-            )?;
-            Ok(RankedInner::Text { leg, query, terms, retained_projection, operator })
-        }
-        RankedStateSpec::Fused { legs: leg_specs, limit, require_all, .. } => {
-            let mut runtime_legs = Vec::with_capacity(leg_specs.len());
-            let mut fused_legs = Vec::with_capacity(leg_specs.len());
-            let mut ceilings = Vec::new();
-            for leg_spec in leg_specs {
-                match legs.next() {
-                    Some(SeedLegState::Vector {
-                        leg,
-                        query_f32,
-                        retained_projection,
-                        limit: leg_limit,
-                        lookahead,
-                        version: Some(index_version),
-                        served: Some(vec_served),
-                        items,
-                        unseen_cutoff,
-                        exhausted,
-                        ..
-                    }) => {
-                        let has_vector_ceiling = leg.within.is_some();
-                        if let Some(within) = leg.within {
-                            ceilings.push(FusedCeiling {
-                                table: leg.predicate.table.clone(),
-                                column: leg.column.clone(),
-                                query: query_f32.clone(),
-                                within,
-                            });
-                        }
-                        let counter =
-                            ExactVectorCounter::new(vec_served.examined, vec_served.beyond, leg.within);
-                        let vec_op = MaintainedExactVectorTopK::seed(
-                            index_version,
-                            query_f32.clone(),
-                            leg.within,
-                            leg.tracks_counters,
-                            counter,
-                            leg_limit,
-                            lookahead,
-                            max_bytes,
-                            items,
-                            exhausted,
-                            unseen_cutoff,
-                            arc_ranked_entry_row_bytes,
-                        )?;
-                        fused_legs.push(FusedLeg {
-                            table: leg.predicate.table.clone(),
-                            weight: leg_spec.weight,
-                            has_vector_ceiling,
-                            kind: FusedLegKind::Vector(vec_op),
-                        });
-                        runtime_legs.push(FusedLegRuntime::Vector {
-                            leg,
-                            query_f32,
-                            retained_projection,
-                        });
-                    }
-                    Some(SeedLegState::Text {
-                        leg,
-                        query,
-                        terms,
-                        retained_projection,
-                        limit: leg_limit,
-                        lookahead,
-                        version: Some(index_version),
-                        mode: Some(mode),
-                        statistics: Some(statistics),
-                        items,
-                        unseen_cutoff,
-                        exhausted,
-                        ..
-                    }) => {
-                        let text_op = MaintainedExactTextTopK::seed(
-                            index_version,
-                            mode,
-                            terms.clone(),
-                            statistics,
-                            leg_limit,
-                            lookahead,
-                            max_bytes,
-                            items,
-                            exhausted,
-                            unseen_cutoff,
-                            arc_ranked_entry_row_bytes,
-                        )?;
-                        fused_legs.push(FusedLeg {
-                            table: leg.predicate.table.clone(),
-                            weight: leg_spec.weight,
-                            has_vector_ceiling: false,
-                            kind: FusedLegKind::Text(text_op),
-                        });
-                        runtime_legs.push(FusedLegRuntime::Text {
-                            leg,
-                            query,
-                            terms,
-                            retained_projection,
-                        });
-                    }
-                    _ => return Err(RefillReason::InvalidSeed),
-                }
-            }
-            let operator =
-                MaintainedExactFusedTopK::new(*limit, *require_all, fused_legs, |table, entry| {
-                    check_fused_ceilings(&ceilings, table, &entry.row)
-                })?;
-            Ok(RankedInner::Fused { legs: runtime_legs, ceilings, operator })
-        }
-        RankedStateSpec::Joined { left, .. } => {
-            let left_inner = build_inner_from_seed(left, max_bytes, legs)?;
-            let Some(SeedLegState::PartnerDescribe { partner, version: Some(right_version), .. }) =
-                legs.next()
-            else {
-                return Err(RefillReason::InvalidSeed);
-            };
-            let join_state = if partner.supports_partner_repair() {
-                let Some(SeedLegState::PartnerRows {
-                    cached_keys,
-                    partners_by_key,
-                    by_row,
-                    partner_complete,
-                    ..
-                }) = legs.next()
-                else {
-                    return Err(RefillReason::InvalidSeed);
-                };
-                if ranked_seed_step::partner_covered(partner_complete, left_inner.is_complete(), left_inner.truncated()) {
-                    let left_visible = left_inner.left_visible_join_keys(&partner)?;
-                    // The seed probe and finalized operator must cover every visible key.
-                    if left_visible.iter().flatten().any(|key| !cached_keys.contains(key)) {
-                        return Err(RefillReason::InvalidSeed);
-                    }
-                    MaintainedRankedJoinState::new_repaired(
-                        partner.predicate.table.clone(),
-                        right_version,
-                        partner.mode,
-                        partner.pair_limit,
-                        partner.max_partner_fanout_per_key,
-                        partner.max_total_partner_rows,
-                        &left_visible,
-                        cached_keys,
-                        partners_by_key,
-                        by_row,
-                    )?
-                } else {
-                    let left_complete = ranked_seed_step::left_covered(left_inner.is_complete(), left_inner.truncated());
-                    let left_keys = left_inner.collect_resident_join_keys(&partner)?;
-                    MaintainedRankedJoinState::new_guard_only(
-                        partner.predicate.table.clone(),
-                        right_version,
-                        partner.mode,
-                        partner.pair_limit,
-                        partner.max_partner_fanout_per_key,
-                        partner.max_total_partner_rows,
-                        left_complete,
-                        left_keys,
-                    )
-                }
-            } else {
-                let left_complete = ranked_seed_step::left_covered(left_inner.is_complete(), left_inner.truncated());
-                let left_keys = left_inner.collect_resident_join_keys(&partner)?;
-                MaintainedRankedJoinState::new_guard_only(
-                    partner.predicate.table.clone(),
-                    right_version,
-                    partner.mode,
-                    partner.pair_limit,
-                    partner.max_partner_fanout_per_key,
-                    partner.max_total_partner_rows,
-                    left_complete,
-                    left_keys,
-                )
-            };
-            // Bind once under the setup reservation, before any snapshot sizing walk.
-            let guard_projection = projection_with_keys(left.ranked_projection(), &partner);
-            Ok(RankedInner::Joined { left: Box::new(left_inner), partner, guard_projection, join_state })
-        }
+        RankedStateSpec::Spatial { .. } => spatial_inner(legs.next(), max_bytes),
+        RankedStateSpec::Vector { .. } => vector_inner(legs.next(), max_bytes),
+        RankedStateSpec::Text { .. } => text_inner(legs.next(), max_bytes),
+        RankedStateSpec::Fused { legs: leg_specs, limit, require_all, .. } =>
+            fused_inner(leg_specs, *limit, *require_all, max_bytes, legs),
+        RankedStateSpec::Joined { left, .. } => joined_inner(left, max_bytes, legs),
     }
 }
 

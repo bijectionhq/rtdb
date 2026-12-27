@@ -1,0 +1,128 @@
+{
+  "summary": "Pure decisions for armed row deadlines, replayed records and root ceilings.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
+    "rust/crates/trust/src/capability.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::row_deadlines_w31_step::owes_arming": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w31_step.rs",
+    "proof::replay_w31_step::fence_only_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+    "proof::replay_w31_step::is_stray": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+    "proof::replay_w31_step::stores_binding": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+    "proof::replay_w31_step::ends_attachment": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+    "proof::capability_w31_step::contains_ceiling": "rust/crates/trust/src/capability/capability_w31_step.rs",
+    "proof::laws::an_accounted_effect_stays_accounted": "verification/verus/w31_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w31_c10_row_deadlines_owes_arming": {
+      "defect": "Leaves a single due unarmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w31_step.rs",
+          "find": "    dues > 0\n",
+          "replace": "    dues > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w31_step.rs",
+          "function": "owes_arming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c10_replay_fence_only_fits": {
+      "defect": "Lets a submission that only moves fences write a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "find": "    !fence_only || writes == 0\n",
+          "replace": "    !fence_only || writes <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "function": "fence_only_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c10_replay_is_stray": {
+      "defect": "Passes an effect that nothing accounts for.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "find": "    !writes_row && !tally && !checked\n",
+          "replace": "    !writes_row && !tally && checked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "function": "is_stray",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c10_replay_stores_binding": {
+      "defect": "Takes a binding that is stored for another subject.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "find": "    same_row && same_unit && same_subject && same_issue && same_units\n",
+          "replace": "    same_row && same_unit && same_issue && same_units\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "function": "stores_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c10_replay_ends_attachment": {
+      "defect": "Ends an attachment that no binding adopted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "find": "    bare && whole && adopted\n",
+          "replace": "    bare && whole\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
+          "function": "ends_attachment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c10_capability_contains_ceiling": {
+      "defect": "Lets a root pass on rights that its ceiling does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/capability_w31_step.rs",
+          "find": "    pools && coverage && rights\n",
+          "replace": "    pools && coverage\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/capability_w31_step.rs",
+          "function": "contains_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

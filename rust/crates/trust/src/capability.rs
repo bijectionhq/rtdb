@@ -27,6 +27,8 @@ use crate::{
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod narrowing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod capability_w31_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod chain_step;
@@ -417,8 +419,10 @@ impl RootCeiling {
     }
 
     pub fn contains(&self, narrower: &Self) -> bool {
-        self.pool_ceiling.contains(&narrower.pool_ceiling)
-            && self.coverage.contains(&narrower.coverage) && narrower.rights.is_subset_of(self.rights)
+        capability_w31_step::contains_ceiling(
+            self.pool_ceiling.contains(&narrower.pool_ceiling), self.coverage.contains(&narrower.coverage),
+            narrower.rights.is_subset_of(self.rights),
+        )
     }
 
     pub fn strictly_wider_than(&self, prior: &Self) -> bool {

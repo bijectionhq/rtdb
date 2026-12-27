@@ -24,6 +24,8 @@ use crate::settings::SessionSettings;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod floor_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod portable_w31_step;
 mod stored;
 use stored::SealedHeader;
 
@@ -84,7 +86,7 @@ impl SessionStateKeyring {
     }
 
     fn key_for(&self, id: u32) -> Option<&KeyMaterial<SessionStateKeySource>> {
-        if id == self.active.id {
+        if portable_w31_step::is_active(id, self.active.id) {
             Some(&self.active.material)
         } else {
             self.previous.get(&id)
@@ -278,8 +280,9 @@ impl<T: Serialize + DeserializeOwned> Sealed<T> {
         keyring: &SessionStateKeyring,
         binding: &PortableBinding,
     ) -> Result<T> {
-        let (header, body) = self.bytes.split_at_checked(HEADER_BYTES)
+        let body_start = portable_w31_step::body_start(self.bytes.len(), HEADER_BYTES)
             .ok_or_else(|| invalid_state("Truncated sealed portable record"))?;
+        let (header, body) = self.bytes.split_at(body_start);
         let SealedHeader { key_id } = read_image(header)
             .map_err(|_| invalid_state("Unsupported sealed portable record version"))?;
         let key = keyring

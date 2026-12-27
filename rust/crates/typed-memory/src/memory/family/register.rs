@@ -7,6 +7,9 @@ use rtdb_value::error::Anomaly;
 
 use super::{ManagedFamilies, MemoryDatabase, WriterImage, invalid, transition::{FamilyCut, MemberWriter}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod register_w31_step;
+
 pub struct WriterRegister<W, S, R> {
     value: Standing<W, S, R>,
     version: Weak<()>,
@@ -38,8 +41,9 @@ pub struct WritePermit {
 fn current(db: &MemoryDatabase, version: &Weak<()>) -> Result<(), Anomaly> {
     db.require_live()?;
     let member = db.publication.member.lock().expect("membership identity");
-    if member.as_ref().is_some_and(|m| m.lease.upgrade().is_some()
-        && m.version.as_ref().is_some_and(|link| version.ptr_eq(&Arc::downgrade(link)))) {
+    if member.as_ref().is_some_and(|m| register_w31_step::is_current(
+        m.lease.upgrade().is_some(), m.version.as_ref().is_some_and(|link| version.ptr_eq(&Arc::downgrade(link))),
+    )) {
         Ok(())
     } else {
         Err(invalid("The writer register is not current for this member"))
@@ -103,7 +107,7 @@ impl Mutation {
             Self::Registered(permit) => permit.require(db),
             Self::Expiry(grant) => {
                 let member = db.publication.member.lock().expect("membership identity");
-                if member.as_ref().is_some_and(|m| m.control.ptr_eq(grant) && grant.upgrade().is_some()) {
+                if member.as_ref().is_some_and(|m| register_w31_step::in_planned_turn(m.control.ptr_eq(grant), grant.upgrade().is_some())) {
                     Ok(())
                 } else {
                     Err(invalid("Expiry must publish in the control turn that planned the page"))
@@ -131,17 +135,17 @@ impl<W: MemberWriter, S: Receipt, R: Receipt> WriterRegister<W, S, R> {
     /// register cannot be displaced, even by a byte-identical image.
     pub fn bind(&mut self, db: &MemoryDatabase) -> Result<(), Anomaly> {
         db.require_live()?;
-        if self.writer().database() != db.id || self.version.upgrade().is_some() {
+        if !register_w31_step::may_bind(self.writer().database() == db.id, self.version.upgrade().is_some()) {
             return Err(invalid("Invalid writer register identity"));
         }
         let stamp = self.stamp().map_err(|_| invalid("Invalid register receipt"))?;
         let mut member = db.publication.member.lock().expect("membership identity");
         let m = member.as_mut().ok_or_else(|| invalid("Missing family membership"))?;
-        let matches = match m.image {
-            WriterImage::Registered(saved) => stamp == saved,
-            WriterImage::Standalone => false,
+        let same_stamp = match m.image {
+            WriterImage::Registered(saved) => Some(stamp == saved),
+            WriterImage::Standalone => None,
         };
-        if !matches || m.version.is_some() || m.lease.upgrade().is_none() {
+        if !register_w31_step::opens(same_stamp, m.version.is_some(), m.lease.upgrade().is_some()) {
             return Err(invalid("Register does not open this family member"));
         }
         let version = Arc::new(());
@@ -164,11 +168,10 @@ impl<W: MemberWriter, S: Receipt, R: Receipt> WriterRegister<W, S, R> {
     }
 
     fn ordered_head(&self, families: &ManagedFamilies, db: &MemoryDatabase, writer: W) -> Result<FamilyCut, Refused> {
-        families.require_published(db.id)
+        let current = families.require_published(db.id)
             .and_then(|()| families.check_member(db))
-            .and_then(|()| self.require(db, writer))
-            .map_err(|_| Refused::Replaced)?;
-        if db.is_terminal() { return Err(Refused::Replaced); }
+            .and_then(|()| self.require(db, writer));
+        if !register_w31_step::takes_orders(current.is_ok(), db.is_terminal()) { return Err(Refused::Replaced); }
         Ok(db.family_cut())
     }
 
@@ -194,7 +197,7 @@ impl<W: MemberWriter, S: Receipt, R: Receipt> WriterRegister<W, S, R> {
         let head = self.ordered_head(families, db, request.writer)?;
         let mut next = self.value.clone();
         let reply = next.resume(request, &head, key, issue)?;
-        if next.writer().database() != db.id || self.writer().epoch().checked_add(1) != Some(next.writer().epoch()) {
+        if !register_w31_step::is_next_writer(next.writer().database() == db.id, self.writer().epoch(), next.writer().epoch()) {
             return Err(Refused::Replaced);
         }
         let stamp = next.stamp().map_err(|_| Refused::Replaced)?;

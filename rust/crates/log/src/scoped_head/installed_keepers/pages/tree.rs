@@ -6,9 +6,12 @@
 
 use super::*;
 
-pub(in super::super) const CAPACITY: usize = 32;
-const MIN: usize = CAPACITY / 2;
-const MAX_DEPTH: u8 = 16;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tree_w31_step;
+use tree_w31_step::{Batch, Link, PageAge, PoolChange, RootForm, Stated};
+
+pub(in super::super) const CAPACITY: usize = tree_w31_step::CAPACITY;
+const _: () = assert!(tree_w31_step::MIN == CAPACITY / 2 && tree_w31_step::MAX_STAGED == 4 * CAPACITY * (tree_w31_step::MAX_DEPTH as usize + 1));
 pub(super) const PAGE: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers-page/v4\0");
 
 pub(super) fn page_key(db: &DbRef, slot: u64) -> String {
@@ -91,19 +94,56 @@ struct Path {
     leaf: Node,
 }
 
+/// What an edge says of the node behind it, apart from its slot.
+struct Reach {
+    first: Key,
+    last: Key,
+    depth: u8,
+    pages: u64,
+    count: usize,
+}
+
+/// A node after a sibling helped it, and the address that is left over when the two are divided again.
+struct Filled {
+    address: Address,
+    node: Node,
+    index: usize,
+    spare: Option<Address>,
+}
+
+enum Reading {
+    Done(Option<DepartureCursor>),
+    From(Uuid),
+}
+
+impl Origin {
+    fn stated(&self, id: Uuid) -> Stated {
+        match self {
+            Self::Preparing { expected, .. } | Self::Withdrawn { expected } => Stated::Reserved { expected: *expected },
+            Self::Closed => Stated::Closed,
+            Self::Sending { expected, .. } | Self::Excluded { expected } => Stated::Versioned { expected: *expected },
+            Self::Public => Stated::Public,
+            Self::Private { expected, turn, previous, protection } => Stated::Private {
+                expected: *expected, linked: previous.is_some(), whole_turn: turn.len() == restore::TURN,
+                next: protection.link(id),
+            },
+        }
+    }
+}
+
+impl Protection {
+    fn link(&self, id: Uuid) -> Option<Link> {
+        match self {
+            Self::Next { id: next, expected } => Some(Link { itself: *next == id, expected: *expected }),
+            Self::Pending | Self::Complete => None,
+        }
+    }
+}
+
 impl Installation {
     fn pool_name(&self, db: &DbRef, id: Uuid) -> Result<String, RegisterError> {
-        match &self.origin {
-            Origin::Preparing { expected, .. } | Origin::Withdrawn { expected } => {
-                if *expected == 0 || !matches!(self.segment, InstalledSegment::Roster(_)) { return Err(malformed()); }
-            }
-            Origin::Closed if !matches!(self.segment, InstalledSegment::Roster(_)) => return Err(malformed()),
-            Origin::Sending { expected: 0, .. } | Origin::Excluded { expected: 0 } => return Err(malformed()),
-            Origin::Private { expected, previous, protection: Protection::Next { id: next, expected: version }, .. }
-                if previous.is_none() || *next == id || *version == 0 || version >= expected => return Err(malformed()),
-            Origin::Private { expected, turn, .. } if *expected == 0 || turn.len() != restore::TURN => return Err(malformed()),
-            _ => {}
-        }
+        let roster = matches!(self.segment, InstalledSegment::Roster(_));
+        if !tree_w31_step::origin_admitted(self.origin.stated(id), roster) { return Err(malformed()); }
         match &self.segment {
             InstalledSegment::Roster(roster) => {
                 if PoolName::new(roster.pool.clone()).is_none() { return Err(malformed()); }
@@ -125,6 +165,13 @@ impl Node {
         Ok(())
     }
 
+    fn children(&self) -> &[Edge] {
+        match self {
+            Self::Branch(children) => children,
+            _ => &[],
+        }
+    }
+
     fn len(&self) -> usize {
         match self {
             Self::Segments(page) => page.segments.len(),
@@ -135,7 +182,7 @@ impl Node {
     }
 
     fn split(&mut self) -> Result<Self, RegisterError> {
-        let middle = self.len() / 2;
+        let middle = tree_w31_step::middle(self.len());
         Ok(match self {
             Self::Segments(page) => {
                 let key = *page.segments.keys().nth(middle).ok_or_else(malformed)?;
@@ -161,71 +208,103 @@ impl Node {
         if self.len() != total { return Err(malformed()); }
         Ok(())
     }
+
+    /// Moves the count of a pool by one. A pool without an installation has no entry.
+    fn recount(&mut self, name: String, added: bool) -> Result<bool, RegisterError> {
+        let Self::Pools(pools) = self else { return Err(malformed()); };
+        match tree_w31_step::pool_count(pools.get(&name).copied(), added).ok_or_else(malformed)? {
+            0 => pools.remove(&name),
+            count => pools.insert(name, count),
+        };
+        Ok(true)
+    }
+}
+
+impl Key {
+    fn empty_leaf(&self) -> Node {
+        match self {
+            Self::Segment(_) => Node::Segments(InstalledKeepers::default()),
+            Self::Pool(_) => Node::Pools(BTreeMap::new()),
+        }
+    }
+}
+
+/// The pool whose count an edit changes, and whether it gains the installation.
+fn pool_delta(before: Option<String>, after: Option<String>) -> Result<Option<(String, bool)>, RegisterError> {
+    Ok(match tree_w31_step::pool_change(before.is_some(), after.is_some(), before == after) {
+        PoolChange::Unchanged => None,
+        PoolChange::Added => after.map(|name| (name, true)),
+        PoolChange::Removed => before.map(|name| (name, false)),
+        PoolChange::Moved => return Err(malformed()),
+    })
+}
+
+fn reach_of_segments(page: &InstalledKeepers) -> Result<Reach, RegisterError> {
+    let first = *page.segments.keys().next().ok_or_else(malformed)?;
+    let last = *page.segments.keys().next_back().ok_or_else(malformed)?;
+    Ok(Reach { first: Key::Segment(first), last: Key::Segment(last), depth: 0, pages: 1, count: page.segments.len() })
+}
+
+fn reach_of_pools(pools: &BTreeMap<String, usize>) -> Result<Reach, RegisterError> {
+    let first = pools.keys().next().ok_or_else(malformed)?;
+    let last = pools.keys().next_back().ok_or_else(malformed)?;
+    let mut count = 0usize;
+    for (name, value) in pools {
+        if *value == 0 || PoolName::new(name.clone()).is_none() { return Err(malformed()); }
+        count = count.checked_add(*value).ok_or_else(malformed)?;
+    }
+    Ok(Reach { first: Key::Pool(first.clone()), last: Key::Pool(last.clone()), depth: 0, pages: 1, count })
+}
+
+/// Where a pass goes on, and how many entries it still tells.
+fn resumption(after: Option<DepartureCursor>, count: usize) -> (Uuid, usize) {
+    match after {
+        Some(cursor) => (Uuid::from_u128(cursor.after.as_u128().saturating_add(1)), cursor.remaining),
+        None => (Uuid::nil(), count),
+    }
+}
+
+/// Moves the entries of a page from `from` on into `batch`.
+fn take_entries(
+    mut page: InstalledKeepers, from: Uuid, last: Uuid, limit: usize, remaining: usize, batch: &mut Vec<(Uuid, Installation)>,
+) -> Result<Reading, RegisterError> {
+    let mut lower = from;
+    for (id, entry) in page.segments.split_off(&from) {
+        batch.push((id, entry));
+        match tree_w31_step::batch_after(batch.len(), remaining, limit, id == last) {
+            Batch::Complete => return Ok(Reading::Done(None)),
+            Batch::Full { remaining } => return Ok(Reading::Done(Some(DepartureCursor { after: id, remaining }))),
+            Batch::Open => lower = Uuid::from_u128(id.as_u128().checked_add(1).ok_or_else(malformed)?),
+        }
+    }
+    if lower == from { return Err(malformed()); }
+    Ok(Reading::From(lower))
 }
 
 impl Directory {
     fn check_slot(&self, slot: Slot) -> Result<(), RegisterError> {
-        if slot.number >= self.next || slot.revision == 0 || slot.revision > self.revision {
-            return Err(malformed());
-        }
+        if !tree_w31_step::slot_written(slot.number, self.next, slot.revision, self.revision) { return Err(malformed()); }
         Ok(())
     }
 
     fn check_edge(&self, edge: &Edge) -> Result<(), RegisterError> {
         self.check_slot(edge.slot)?;
-        let valid = match (&edge.first, &edge.last) {
-            (Key::Segment(first), Key::Segment(last)) if first <= last => {
-                (edge.count as u128) <= (last.as_u128() - first.as_u128()).saturating_add(1)
-            }
+        let ordered = match (&edge.first, &edge.last) {
+            (Key::Segment(first), Key::Segment(last)) => tree_w31_step::spans(first.as_u128(), last.as_u128(), edge.count),
             (Key::Pool(first), Key::Pool(last)) => first <= last
                 && PoolName::new(first.clone()).is_some() && PoolName::new(last.clone()).is_some(),
             _ => false,
         };
-        if !valid || edge.count == 0 || edge.depth > MAX_DEPTH || edge.pages == 0
-            || edge.pages > self.next || (edge.depth == 0) != (edge.pages == 1)
-        {
-            return Err(malformed());
-        }
+        if !ordered || !tree_w31_step::edge_sized(edge.count, edge.depth, edge.pages, self.next) { return Err(malformed()); }
         Ok(())
     }
 
     fn describe(&self, slot: Slot, node: &Node) -> Result<Edge, RegisterError> {
-        if node.len() == 0 || node.len() > CAPACITY { return Err(malformed()); }
-        let mut pages = 1u64;
-        let (first, last, depth, count) = match node {
-            Node::Segments(page) => {
-                let first = *page.segments.keys().next().ok_or_else(malformed)?;
-                let last = *page.segments.keys().next_back().ok_or_else(malformed)?;
-                (Key::Segment(first), Key::Segment(last), 0, page.segments.len())
-            }
-            Node::Pools(pools) => {
-                let first = pools.keys().next().ok_or_else(malformed)?;
-                let last = pools.keys().next_back().ok_or_else(malformed)?;
-                let mut count = 0usize;
-                for (name, value) in pools {
-                    if *value == 0 || PoolName::new(name.clone()).is_none() { return Err(malformed()); }
-                    count = count.checked_add(*value).ok_or_else(malformed)?;
-                }
-                (Key::Pool(first.clone()), Key::Pool(last.clone()), 0, count)
-            }
-            Node::Branch(children) => {
-                if children.len() < 2 { return Err(malformed()); }
-                let first = children.first().ok_or_else(malformed)?;
-                let last = children.last().ok_or_else(malformed)?;
-                let mut count = 0usize;
-                let mut seen = std::collections::BTreeSet::from([slot.number]);
-                for (index, child) in children.iter().enumerate() {
-                    self.check_edge(child)?;
-                    if child.depth != first.depth || !seen.insert(child.slot.number)
-                        || (index > 0 && children[index - 1].last >= child.first)
-                    {
-                        return Err(malformed());
-                    }
-                    pages = pages.checked_add(child.pages).ok_or_else(malformed)?;
-                    count = count.checked_add(child.count).ok_or_else(malformed)?;
-                }
-                (first.first.clone(), last.last.clone(), first.depth + 1, count)
-            }
+        if !tree_w31_step::describable(node.len()) { return Err(malformed()); }
+        let Reach { first, last, depth, pages, count } = match node {
+            Node::Segments(page) => reach_of_segments(page)?,
+            Node::Pools(pools) => reach_of_pools(pools)?,
+            Node::Branch(children) => self.reach_of_branch(slot, children)?,
             Node::Free(_) => return Err(malformed()),
         };
         let edge = Edge { slot, first, last, depth, pages, count };
@@ -233,55 +312,84 @@ impl Directory {
         Ok(edge)
     }
 
+    fn reach_of_branch(&self, slot: Slot, children: &[Edge]) -> Result<Reach, RegisterError> {
+        let [first, .., last] = children else { return Err(malformed()); };
+        let (mut pages, mut count) = (1u64, 0usize);
+        let mut seen = std::collections::BTreeSet::from([slot.number]);
+        let mut prior: Option<&Key> = None;
+        for child in children {
+            self.check_edge(child)?;
+            let above = prior.is_none_or(|key| *key < child.first);
+            if !tree_w31_step::child_follows(child.depth, first.depth, seen.insert(child.slot.number), above) { return Err(malformed()); }
+            pages = pages.checked_add(child.pages).ok_or_else(malformed)?;
+            count = count.checked_add(child.count).ok_or_else(malformed)?;
+            prior = Some(&child.last);
+        }
+        Ok(Reach { first: first.first.clone(), last: last.last.clone(), depth: first.depth + 1, pages, count })
+    }
+
+    /// Whether `node` is what `edge` says of it.
+    fn describes(&self, edge: &Edge, node: &Node, root: bool) -> Result<bool, RegisterError> {
+        Ok(tree_w31_step::node_filled(node.len(), root) && self.describe(edge.slot, node)? == *edge)
+    }
+
     pub(super) fn validate(&self, db: &DbRef) -> Result<(), RegisterError> {
-        let mut accounted = self.vacancies;
-        if self.segments.as_ref().map(|edge| edge.count) != self.pools.as_ref().map(|edge| edge.count)
-            || self.pending.len() > 4 * CAPACITY * (MAX_DEPTH as usize + 1)
+        let count = |root: &Option<Edge>| root.as_ref().map(|edge| edge.count);
+        if !tree_w31_step::directory_sized(count(&self.segments), count(&self.pools), self.pending.len())
+            || !tree_w31_step::slots_balance(self.accounted()?, self.next, self.free.is_some(), self.vacancies)
         {
-            return Err(malformed());
-        }
-        for (root, segments) in [(&self.segments, true), (&self.pools, false)] {
-            if let Some(edge) = root {
-                self.check_edge(edge)?;
-                if matches!(edge.first, Key::Segment(_)) != segments { return Err(malformed()); }
-                accounted = accounted.checked_add(edge.pages).ok_or_else(malformed)?;
-            }
-        }
-        if accounted != self.next || self.free.is_some() != (self.vacancies != 0) {
             return Err(malformed());
         }
         // Every staged page must be reachable through the staged paths or
         // through the prefix just pushed onto the free list.
         let mut referenced = std::collections::BTreeSet::new();
+        self.validate_paths(db, &mut referenced)?;
+        self.validate_free(&mut referenced)?;
+        if self.pending.keys().any(|slot| !referenced.contains(slot)) { return Err(malformed()); }
+        Ok(())
+    }
+
+    /// The vacancies and the pages of both trees.
+    fn accounted(&self) -> Result<u64, RegisterError> {
+        let mut accounted = self.vacancies;
+        for (root, segments) in [(&self.segments, true), (&self.pools, false)] {
+            let Some(edge) = root else { continue };
+            self.check_edge(edge)?;
+            if matches!(edge.first, Key::Segment(_)) != segments { return Err(malformed()); }
+            accounted = accounted.checked_add(edge.pages).ok_or_else(malformed)?;
+        }
+        Ok(accounted)
+    }
+
+    fn validate_paths(&self, db: &DbRef, referenced: &mut std::collections::BTreeSet<u64>) -> Result<(), RegisterError> {
         let mut edges: Vec<_> = self.segments.iter().chain(&self.pools).map(|edge| (edge, true)).collect();
         while let Some((edge, root)) = edges.pop() {
             if !referenced.insert(edge.slot.number) { return Err(malformed()); }
-            if let Some(edit) = self.pending.get(&edge.slot.number) {
-                let node = &edit.page.node;
-                if edge.slot.revision != self.revision || edit.page.revision != self.revision
-                    || (!root && node.len() < MIN) || self.describe(edge.slot, node)? != *edge
-                {
-                    return Err(malformed());
-                }
-                node.validate_segments(db)?;
-                if let Node::Branch(children) = node {
-                    edges.extend(children.iter().map(|child| (child, false)));
-                }
+            let Some(edit) = self.pending.get(&edge.slot.number) else { continue };
+            let node = &edit.page.node;
+            if !tree_w31_step::staged_here(edge.slot.revision, edit.page.revision, self.revision)
+                || !self.describes(edge, node, root)?
+            {
+                return Err(malformed());
             }
+            node.validate_segments(db)?;
+            edges.extend(node.children().iter().map(|child| (child, false)));
         }
-        let mut free = self.free;
-        let mut vacancies = self.vacancies;
+        Ok(())
+    }
+
+    fn validate_free(&self, referenced: &mut std::collections::BTreeSet<u64>) -> Result<(), RegisterError> {
+        let (mut free, mut vacancies) = (self.free, self.vacancies);
         while let Some(slot) = free {
             self.check_slot(slot)?;
             if !referenced.insert(slot.number) { return Err(malformed()); }
             let Some(edit) = self.pending.get(&slot.number) else { break };
-            if slot.revision != self.revision || edit.page.revision != self.revision { return Err(malformed()); }
+            if !tree_w31_step::staged_here(slot.revision, edit.page.revision, self.revision) { return Err(malformed()); }
             let Node::Free(next) = &edit.page.node else { return Err(malformed()); };
             vacancies = vacancies.checked_sub(1).ok_or_else(malformed)?;
             free = *next;
         }
-        if free.is_some() != (vacancies != 0) { return Err(malformed()); }
-        if self.pending.keys().any(|slot| !referenced.contains(slot)) { return Err(malformed()); }
+        if !tree_w31_step::free_matches(free.is_some(), vacancies) { return Err(malformed()); }
         Ok(())
     }
 
@@ -303,18 +411,18 @@ impl Directory {
             let (bytes, tag) = registers.store.get(&key).await?.ok_or_else(|| RegisterError::unprovisioned(&key))?;
             (read_tagged_json::<Page>(PAGE, &bytes)?, Some(tag.0))
         };
-        if page.revision > slot.revision { return Err(RegisterError::Busy); }
-        if page.revision != slot.revision { return Err(malformed()); }
-        Ok((Address { number: slot.number, prior }, page.node))
+        match tree_w31_step::page_age(page.revision, slot.revision) {
+            PageAge::Newer => Err(RegisterError::Busy),
+            PageAge::Current => Ok((Address { number: slot.number, prior }, page.node)),
+            PageAge::Older => Err(malformed()),
+        }
     }
 
     async fn read_node(
         &self, registers: &ScopedHeadRegisters, db: &DbRef, edge: &Edge, root: bool,
     ) -> Result<(Address, Node), RegisterError> {
         let (address, node) = self.load(registers, db, edge.slot).await?;
-        if (!root && node.len() < MIN) || self.describe(edge.slot, &node)? != *edge {
-            return Err(malformed());
-        }
+        if !self.describes(edge, &node, root)? { return Err(malformed()); }
         node.validate_segments(db)?;
         Ok((address, node))
     }
@@ -322,8 +430,7 @@ impl Directory {
     async fn allocate(&mut self, registers: &ScopedHeadRegisters, db: &DbRef) -> Result<Address, RegisterError> {
         if let Some(slot) = self.free {
             let (address, Node::Free(next)) = self.load(registers, db, slot).await? else { return Err(malformed()); };
-            self.vacancies = self.vacancies.checked_sub(1).ok_or_else(malformed)?;
-            if next.is_some() != (self.vacancies != 0) { return Err(malformed()); }
+            self.vacancies = tree_w31_step::reuse(self.vacancies, next.is_some()).ok_or_else(malformed)?;
             self.free = next;
             return Ok(address);
         }
@@ -374,55 +481,72 @@ impl Directory {
         &mut self, registers: &ScopedHeadRegisters, db: &DbRef,
         mut address: Address, mut node: Node, mut parents: Vec<Parent>,
     ) -> Result<Option<Edge>, RegisterError> {
-        while let Some(Parent { address: parent, mut children, mut index }) = parents.pop() {
-            children.remove(index);
-            let mut reuse = None;
-            if node.len() < MIN {
-                let left = index != 0;
-                if left { index -= 1; }
-                let sibling = children.remove(index);
-                let (mut other, mut adjacent) = self.read_node(registers, db, &sibling, false).await?;
-                if left {
-                    std::mem::swap(&mut address, &mut other);
-                    std::mem::swap(&mut node, &mut adjacent);
-                }
-                node.append(adjacent)?;
-                if node.len() <= CAPACITY {
-                    self.release(other)?;
-                } else {
-                    reuse = Some(other);
-                }
-            }
-            if node.len() > CAPACITY {
-                let right = node.split()?;
-                let right_address = match reuse {
-                    Some(address) => address,
-                    None => self.allocate(registers, db).await?,
-                };
-                children.insert(index, self.store(right_address, right)?);
-            }
-            children.insert(index, self.store(address, node)?);
-            address = parent;
-            node = Node::Branch(children);
+        while let Some(parent) = parents.pop() {
+            (address, node) = self.settle_child(registers, db, address, node, parent).await?;
         }
-        if node.len() == 0 {
-            self.release(address)?;
-            return Ok(None);
-        }
-        if let Node::Branch(children) = &node {
-            if children.len() == 1 {
-                self.release(address)?;
-                return Ok(Some(children[0].clone()));
-            }
-        }
-        if node.len() > CAPACITY {
+        self.settle_root(registers, db, address, node).await
+    }
+
+    /// Stores a changed node, with the half that it splits off, and returns its parent with the new edges.
+    async fn settle_child(
+        &mut self, registers: &ScopedHeadRegisters, db: &DbRef, address: Address, node: Node, parent: Parent,
+    ) -> Result<(Address, Node), RegisterError> {
+        let Parent { address: above, mut children, index } = parent;
+        children.remove(index);
+        let Filled { address, mut node, index, spare } = self.fill(registers, db, address, node, &mut children, index).await?;
+        if tree_w31_step::overflows(node.len()) {
             let right = node.split()?;
-            let sibling = self.allocate(registers, db).await?;
-            let children = vec![self.store(address, node)?, self.store(sibling, right)?];
-            address = self.allocate(registers, db).await?;
-            node = Node::Branch(children);
+            let right_address = match spare {
+                Some(address) => address,
+                None => self.allocate(registers, db).await?,
+            };
+            children.insert(index, self.store(right_address, right)?);
         }
-        self.store(address, node).map(Some)
+        children.insert(index, self.store(address, node)?);
+        Ok((above, Node::Branch(children)))
+    }
+
+    /// Joins a node that is less than half full with its left sibling, or with the right one if it is the first child.
+    async fn fill(
+        &mut self, registers: &ScopedHeadRegisters, db: &DbRef,
+        mut address: Address, mut node: Node, children: &mut Vec<Edge>, index: usize,
+    ) -> Result<Filled, RegisterError> {
+        if tree_w31_step::node_filled(node.len(), false) { return Ok(Filled { address, node, index, spare: None }); }
+        let left = index != 0;
+        let index = index.saturating_sub(1);
+        let sibling = children.remove(index);
+        let (mut other, mut adjacent) = self.read_node(registers, db, &sibling, false).await?;
+        if left {
+            std::mem::swap(&mut address, &mut other);
+            std::mem::swap(&mut node, &mut adjacent);
+        }
+        node.append(adjacent)?;
+        if tree_w31_step::overflows(node.len()) { return Ok(Filled { address, node, index, spare: Some(other) }); }
+        self.release(other)?;
+        Ok(Filled { address, node, index, spare: None })
+    }
+
+    async fn settle_root(
+        &mut self, registers: &ScopedHeadRegisters, db: &DbRef, address: Address, mut node: Node,
+    ) -> Result<Option<Edge>, RegisterError> {
+        match tree_w31_step::root_form(node.len(), matches!(node, Node::Branch(_))) {
+            RootForm::Empty => {
+                self.release(address)?;
+                Ok(None)
+            }
+            RootForm::OnlyChild => {
+                self.release(address)?;
+                Ok(node.children().first().cloned())
+            }
+            RootForm::Splits => {
+                let right = node.split()?;
+                let sibling = self.allocate(registers, db).await?;
+                let children = vec![self.store(address, node)?, self.store(sibling, right)?];
+                let root = self.allocate(registers, db).await?;
+                self.store(root, Node::Branch(children)).map(Some)
+            }
+            RootForm::Stands => self.store(address, node).map(Some),
+        }
     }
 
     async fn change(
@@ -431,13 +555,7 @@ impl Directory {
     ) -> Result<(), RegisterError> {
         let path = self.find(registers, db, &key).await?;
         let (parents, address, mut node) = match path {
-            None => {
-                let empty = match key {
-                    Key::Segment(_) => Node::Segments(InstalledKeepers::default()),
-                    Key::Pool(_) => Node::Pools(BTreeMap::new()),
-                };
-                (Vec::new(), None, empty)
-            }
+            None => (Vec::new(), None, key.empty_leaf()),
             Some(path) => (path.parents, Some(path.address), path.leaf),
         };
         if !update(&mut node)? { return Ok(()); }
@@ -463,27 +581,11 @@ impl Directory {
             let Node::Segments(page) = node else { return Err(malformed()); };
             let prior = pool(page)?;
             if !change(page)? { return Ok(false); }
-            delta = match (prior, pool(page)?) {
-                (Some(name), None) => Some((name, false)),
-                (None, Some(name)) => Some((name, true)),
-                (Some(old), Some(new)) if old == new => None,
-                _ => return Err(malformed()),
-            };
+            delta = pool_delta(prior, pool(page)?)?;
             Ok(true)
         }).await?;
         let Some((name, added)) = delta else { return Ok(()); };
-        self.change(registers, db, Key::Pool(name.clone()), |node| {
-            let Node::Pools(pools) = node else { return Err(malformed()); };
-            if added {
-                let count = pools.entry(name).or_default();
-                *count = count.checked_add(1).ok_or_else(malformed)?;
-            } else {
-                let count = pools.get_mut(&name).ok_or_else(malformed)?;
-                *count = count.checked_sub(1).ok_or_else(malformed)?;
-                if *count == 0 { pools.remove(&name); }
-            }
-            Ok(true)
-        }).await
+        self.change(registers, db, Key::Pool(name.clone()), |node| node.recount(name, added)).await
     }
 
     pub(in super::super) async fn forget(
@@ -510,32 +612,35 @@ impl Directory {
     ) -> Result<(Vec<(Uuid, Installation)>, Option<DepartureCursor>), RegisterError> {
         let Some(root) = &self.segments else { return Ok((Vec::new(), None)); };
         let Key::Segment(last) = &root.last else { return Err(malformed()); };
-        let remaining = after.map_or(root.count, |cursor| cursor.remaining);
-        let mut batch = Vec::new();
         if limit == 0 { return Err(malformed()); }
-        let mut lower = only.unwrap_or_else(|| after.map_or(Uuid::nil(), |cursor| {
-            Uuid::from_u128(cursor.after.as_u128().saturating_add(1))
-        }));
+        if let Some(id) = only { return Ok((self.entry(registers, db, id, *last).await?, None)); }
+        let (mut lower, remaining) = resumption(after, root.count);
+        let mut batch = Vec::new();
         while lower <= *last {
-            let path = self.find(registers, db, &Key::Segment(lower)).await?.ok_or_else(malformed)?;
-            let Node::Segments(mut page) = path.leaf else { return Err(malformed()); };
-            if let Some(id) = only {
-                return Ok((page.segments.remove_entry(&id).into_iter().collect(), None));
+            let page = self.segments_at(registers, db, lower).await?;
+            match take_entries(page, lower, *last, limit, remaining, &mut batch)? {
+                Reading::Done(next) => return Ok((batch, next)),
+                Reading::From(next) => lower = next,
             }
-            let previous = lower;
-            for (id, entry) in page.segments {
-                if id < lower { continue; }
-                batch.push((id, entry));
-                if batch.len() == remaining || id == *last { return Ok((batch, None)); }
-                if batch.len() == limit {
-                    let next = DepartureCursor { after: id, remaining: remaining - batch.len() };
-                    return Ok((batch, Some(next)));
-                }
-                lower = Uuid::from_u128(id.as_u128().checked_add(1).ok_or_else(malformed)?);
-            }
-            if previous == lower { return Err(malformed()); }
         }
         Ok((batch, None))
+    }
+
+    async fn entry(
+        &self, registers: &ScopedHeadRegisters, db: &DbRef, id: Uuid, last: Uuid,
+    ) -> Result<Vec<(Uuid, Installation)>, RegisterError> {
+        if id > last { return Ok(Vec::new()); }
+        let mut page = self.segments_at(registers, db, id).await?;
+        Ok(page.segments.remove_entry(&id).into_iter().collect())
+    }
+
+    /// The leaf that holds `id`, or where it would stand.
+    async fn segments_at(
+        &self, registers: &ScopedHeadRegisters, db: &DbRef, id: Uuid,
+    ) -> Result<InstalledKeepers, RegisterError> {
+        let path = self.find(registers, db, &Key::Segment(id)).await?.ok_or_else(malformed)?;
+        let Node::Segments(page) = path.leaf else { return Err(malformed()); };
+        Ok(page)
     }
 }
 

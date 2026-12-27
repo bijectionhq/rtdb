@@ -14,6 +14,8 @@ use record_step::Placing;
 mod change_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replay_w31_step;
 
 fn owner_of(table: &TableName) -> rtdb_typed::client_write::gate::Owner {
     rtdb_typed::client_write::owner(&table.schema, &table.name)
@@ -228,7 +230,7 @@ pub(in crate::transact) fn check_record(
                     if folded.states != states {
                         return Err(invalid_record());
                     }
-                    if adapter.sole().is_some_and(adapter::Submit::fence_only) && !writes.is_empty() {
+                    if !replay_w31_step::fence_only_fits(adapter.sole().is_some_and(adapter::Submit::fence_only), writes.len()) {
                         return Err(invalid_record());
                     }
                 }
@@ -518,9 +520,9 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             // Every row effect was matched above, and an expiry fold is matched below. A record carries no other effect.
-            if tx.effects.iter().any(|effect| effect.written_table().is_none() && !effect.is_tally()
-                && !matches!(effect, Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }
-                    | Effect::HeldCopies { .. }))
+            if tx.effects.iter().any(|effect| replay_w31_step::is_stray(effect.written_table().is_some(), effect.is_tally(),
+                matches!(effect, Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }
+                    | Effect::HeldCopies { .. })))
             {
                 return Err(invalid_record());
             }
@@ -1122,13 +1124,14 @@ fn check_binding_writes(
         let key = row.key();
         let named = issued.get(&(key.clone(), unit)).ok_or_else(invalid_record)?;
         let cells = stored.get(&(&live_storage, key.as_slice())).ok_or_else(invalid_record)?;
-        if *row != named.live_row(unit, position)
-            || !matches!(cells.get(binding::UNIT), Some(Value::Binary(value)) if *value == unit.bytes())
-            || !matches!(cells.get(binding::SUBJECT), Some(Value::Binary(value)) if value.as_slice() == named.subject.as_slice())
-            || !matches!(cells.get(binding::ISSUED), Some(Value::I64(value)) if *value == position)
-            || erased_units::row_units(cells.get(typed::UNITS)) != vec![unit.bytes()]
-            || created.insert(key, unit).is_some()
-        {
+        let stands = replay_w31_step::stores_binding(
+            *row == named.live_row(unit, position),
+            matches!(cells.get(binding::UNIT), Some(Value::Binary(value)) if *value == unit.bytes()),
+            matches!(cells.get(binding::SUBJECT), Some(Value::Binary(value)) if value.as_slice() == named.subject.as_slice()),
+            matches!(cells.get(binding::ISSUED), Some(Value::I64(value)) if *value == position),
+            erased_units::row_units(cells.get(typed::UNITS)) == vec![unit.bytes()],
+        );
+        if !stands || created.insert(key, unit).is_some() {
             return Err(invalid_record());
         }
     }
@@ -1152,10 +1155,9 @@ fn check_binding_writes(
                 }
             }
             adapter::Write::Delete { table, key, valid, units } if *table == attachments => {
-                if !units.is_empty() || *valid != adapter::DeleteValidTime::All || !removed.insert(key)
-                    || !adopts.get(key).into_iter().flatten()
-                        .any(|binding| created.get(&binding.key()) == Some(&binding.intent.unit()))
-                {
+                let adopted = adopts.get(key).into_iter().flatten()
+                    .any(|binding| created.get(&binding.key()) == Some(&binding.intent.unit()));
+                if !replay_w31_step::ends_attachment(units.is_empty(), *valid == adapter::DeleteValidTime::All, adopted) || !removed.insert(key) {
                     return Err(invalid_record());
                 }
             }

@@ -1,0 +1,344 @@
+{
+  "summary": "Pure decisions for archived bases and segments, reaction edits, serial failures and waves, and what an erase pass leaves owed.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/archive.rs",
+    "rust/crates/typed/src/submit/reaction/decision.rs",
+    "rust/crates/writer/src/pipeline/writer/decisions.rs",
+    "rust/crates/erasure/src/passes/erasure.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::archive_step::fits": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::archive_step::is_named_base": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::archive_step::may_follow": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::archive_step::succeeds": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::archive_step::room_after": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::archive_step::is_named_segment": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::archive_step::keeps_pin": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::archive_step::is_tip": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::archive_step::is_live": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+    "proof::decision_w31_step::is_inside_keyed": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+    "proof::decision_w31_step::layout_stands": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+    "proof::decision_w31_step::needs_lane": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+    "proof::decision_w31_step::has_range": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+    "proof::decisions_w31_step::after_failure": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
+    "proof::decisions_w31_step::fits_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
+    "proof::decisions_w31_step::fits_room": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
+    "proof::erasure_w31_step::waits_for_search": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs",
+    "proof::erasure_w31_step::lacks_evidence": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs"
+  },
+  "controls": {
+    "w31_c04_archive_fits": {
+      "defect": "Refuses an object of the greatest size.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "find": "    length <= most\n",
+          "replace": "    length < most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_archive_is_named_base": {
+      "defect": "Asks a later base, and not the first one, for its own cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "find": "(!first || own_cut)",
+          "replace": "(first || own_cut)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "function": "is_named_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_archive_may_follow": {
+      "defect": "Refuses the first row of a base.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "find": "        Some(rises) => rises,\n        None => true,\n",
+          "replace": "        Some(rises) => rises,\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_archive_succeeds": {
+      "defect": "Refuses two commits of one time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "find": "pub(super) fn succeeds(next: u64, sequence: u64, prior: u64, time: u64) -> bool {\n    next == sequence && prior <= time",
+          "replace": "pub(super) fn succeeds(next: u64, sequence: u64, prior: u64, time: u64) -> bool {\n    next == sequence && prior < time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "function": "succeeds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_archive_room_after": {
+      "defect": "Counts no prefix for a body.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "find": "        Some(room - body - prefix)\n",
+          "replace": "        Some(room - body)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "function": "room_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_archive_is_named_segment": {
+      "defect": "Takes a segment that ends at another point.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "find": "first == named && ends",
+          "replace": "first == named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "function": "is_named_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_archive_keeps_pin": {
+      "defect": "Takes a point that is not the pinned one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "find": "        Some(same) => same,\n        None => true,\n",
+          "replace": "        Some(_) => true,\n        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "function": "keeps_pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_archive_is_tip": {
+      "defect": "Takes the point of the tip for the tip, whatever object told it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "find": "    point && object\n",
+          "replace": "    point\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "function": "is_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_archive_is_live": {
+      "defect": "Lets only erased rows leave the replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "find": "    !erased\n",
+          "replace": "    erased\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/archive/archive_step.rs",
+          "function": "is_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_reaction_is_inside_keyed": {
+      "defect": "Lets a lane edit through where the enrollment has no lanes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+          "find": "        Some(admitted) => keyed && admitted,\n",
+          "replace": "        Some(admitted) => admitted,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+          "function": "is_inside_keyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_reaction_layout_stands": {
+      "defect": "Takes an edit that was made under an older layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+          "find": "generation == expected",
+          "replace": "generation >= expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+          "function": "layout_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_reaction_needs_lane": {
+      "defect": "Asks for a lane to tell the loss of a whole enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+          "find": "    !whole && keyed\n",
+          "replace": "    keyed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+          "function": "needs_lane",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_reaction_has_range": {
+      "defect": "Forgets a range when an interest without one follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+          "find": "    before || ranged\n",
+          "replace": "    ranged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/decision/decision_w31_step.rs",
+          "function": "has_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_decisions_after_failure": {
+      "defect": "Waits for memory that nobody borrowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
+          "find": "if lent { Failed::Waits } else { Failed::Answers }",
+          "replace": "if lent { Failed::Answers } else { Failed::Waits }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
+          "function": "after_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_decisions_fits_wave": {
+      "defect": "Takes a member that has a witness of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
+          "find": "same && !stamped && prepared",
+          "replace": "same && prepared"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
+          "function": "fits_wave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_decisions_fits_room": {
+      "defect": "Refuses a payload that fills the room exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
+          "find": "bytes <= room",
+          "replace": "bytes < room"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
+          "function": "fits_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_erasure_waits_for_search": {
+      "defect": "Replaces the reason that a pass has told already.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs",
+          "find": "    unsearched && loaded\n",
+          "replace": "    unsearched\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs",
+          "function": "waits_for_search",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w31_c04_erasure_lacks_evidence": {
+      "defect": "Settles a receipt without an audit under its mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs",
+          "find": "    uncovered || unaudited\n",
+          "replace": "    uncovered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_w31_step.rs",
+          "function": "lacks_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
