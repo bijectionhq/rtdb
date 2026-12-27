@@ -83045,7 +83045,9 @@
         "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::point_operand": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
-        "rtdb_plan::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs"
+        "rtdb_plan::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::rewrite_inputs_step": "rust/crates/plan/src/relation/relation_node.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs"
       },
       "controls": {
         "an_outer_unnest_loses_its_absent_row_witness": {
@@ -84793,6 +84795,18 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "=> Some((false, id, n)),",
           "replace": "=> Some((true, id, n)),"
+        },
+        "rewrite_swaps_join_edges": {
+          "function": "rtdb_plan::relation::relation_node::RelationNode::rewrite_step",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "Some(Self::Join { left, right, kind, condition })",
+          "replace": "Some(Self::Join { left: right, right: left, kind, condition })"
+        },
+        "rewrite_visits_let_definition": {
+          "function": "rtdb_plan::relation::relation_node::RelationNode::rewrite_inputs_step",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "Self::Let { body, .. } => ChildInputs::One(body),",
+          "replace": "Self::Let { binding, .. } => ChildInputs::One(&binding.relation),"
         }
       }
     },

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::node_walk::ChildInputs;
 use crate::{ColumnId, Relation, RelationNode};
 use crate::rules_step::{Mapped, changed_child, changed_pair, highest_column};
 use rtdb_value::error::Result;
@@ -13,92 +14,21 @@ pub fn with_children(relation: &Arc<Relation>, f: impl FnMut(&Arc<Relation>) -> 
 }
 
 /// The operator of the relation over the inputs that `f` gives, or `None` where each of them is the old one.
+#[allow(clippy::expect_used, reason = "The rewrite maps each edge of this same node without changing its arity.")]
 pub fn over_children(relation: &Relation, mut f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Option<RelationNode>> {
     let mut map = |child: &Arc<Relation>| -> Result<Mapped<Arc<Relation>>> {
         let mapped = f(child)?;
         Ok(Mapped { reused: Arc::ptr_eq(&mapped, child), child: mapped })
     };
-    let node = match relation.node() {
-        RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. }
-        | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => return Ok(None),
-        RelationNode::Ordinality { input, field, scope } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Ordinality { input, field: field.clone(), scope: *scope }
-        }
-        RelationNode::Project { input, expressions } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Project { input, expressions: expressions.clone() }
-        }
-        RelationNode::Extend { input, expressions } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Extend { input, expressions: expressions.clone() }
-        }
-        RelationNode::Rename { input, prefix, expressions } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Rename { input, prefix: prefix.clone(), expressions: expressions.clone() }
-        }
-        RelationNode::Let { binding, body } => {
-            let Some(body) = changed_child(map(body)?) else { return Ok(None) };
-            RelationNode::Let { binding: Arc::clone(binding), body }
-        }
-        RelationNode::Filter { input, predicate } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Filter { input, predicate: predicate.clone() }
-        }
-        RelationNode::Join { left, right, kind, condition } => {
-            let Some((left, right)) = changed_pair(map(left)?, map(right)?) else { return Ok(None) };
-            RelationNode::Join { left, right, kind: *kind, condition: condition.clone() }
-        }
-        RelationNode::Apply { input, dependent, arguments, kind, output } => {
-            let Some((input, dependent)) = changed_pair(map(input)?, map(dependent)?) else { return Ok(None) };
-            RelationNode::Apply { input, dependent, arguments: arguments.clone(), kind: *kind, output: output.clone() }
-        }
-        RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => {
-            let Some((input, dependent)) = changed_pair(map(input)?, map(dependent)?) else { return Ok(None) };
-            RelationNode::Mark { input, dependent, arguments: arguments.clone(), condition: condition.clone(), comparison: comparison.clone(), output: output.clone() }
-        }
-        RelationNode::Aggregate { input, groups, aggregates } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Aggregate { input, groups: groups.clone(), aggregates: aggregates.clone() }
-        }
-        RelationNode::Window { input, partition_by, order_by, expressions } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Window { input, partition_by: partition_by.clone(), order_by: order_by.clone(), expressions: expressions.clone() }
-        }
-        RelationNode::Sort { input, order_by } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Sort { input, order_by: order_by.clone() }
-        }
-        RelationNode::SortLimit { input, order_by, offset, fetch } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::SortLimit { input, order_by: order_by.clone(), offset: offset.clone(), fetch: fetch.clone() }
-        }
-        RelationNode::Limit { input, offset, fetch } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Limit { input, offset: offset.clone(), fetch: fetch.clone() }
-        }
-        RelationNode::Distinct { input } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Distinct { input }
-        }
-        RelationNode::Set { left, right, operator, all } => {
-            let Some((left, right)) = changed_pair(map(left)?, map(right)?) else { return Ok(None) };
-            RelationNode::Set { left, right, operator: *operator, all: *all }
-        }
-        RelationNode::Unnest { input, expr, element, ordinality, outer } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Unnest { input, expr: expr.clone(), element: element.clone(), ordinality: ordinality.clone(), outer: *outer }
-        }
-        RelationNode::PatchGaps { input, iid, valid_from, valid_to, document, from, to } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::PatchGaps { input, iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to }
-        }
-        RelationNode::Effect { input, dispatch, args, output } => {
-            let Some(input) = changed_child(map(input)?) else { return Ok(None) };
-            RelationNode::Effect { input, dispatch: dispatch.clone(), args: args.clone(), output: output.clone() }
-        }
+    let node = relation.node();
+    let changes = match node.rewrite_inputs_step() {
+        ChildInputs::Leaf => None,
+        ChildInputs::One(child) => changed_child(map(child)?).map(ChildInputs::One),
+        ChildInputs::Pair(left, right) => changed_pair(map(left)?, map(right)?)
+            .map(|(left, right)| ChildInputs::Pair(left, right)),
     };
-    Ok(Some(node))
+    Ok(changes.map(|edges| node.clone().rewrite_step(edges)
+        .expect("mapped edges retain the rewrite arity of this operator")))
 }
 
 /// Column ids no field or expression of the plan uses, for the columns the optimizer adds.
@@ -147,6 +77,26 @@ mod tests {
             assert_eq!(Arc::ptr_eq(&left, a), !change_left);
             assert_eq!(Arc::ptr_eq(&right, b), !change_right);
         }
+    }
+
+    #[test]
+    fn rewriting_a_let_visits_only_its_body_and_keeps_the_definition() {
+        let binding = Arc::new(crate::MaterializedBinding { name: "x".into(), relation: Arc::new(Relation::unit()) });
+        let body = Arc::new(Relation::unit());
+        let plan = Relation::new(crate::Schema::default(), RelationNode::Let {
+            binding: binding.clone(), body: body.clone(),
+        }).unwrap();
+        let replacement = Arc::new(Relation::unit());
+        let mut visits = 0;
+        let result = over_children(&plan, |child| {
+            assert!(Arc::ptr_eq(child, &body));
+            visits += 1;
+            Ok(replacement.clone())
+        }).unwrap();
+        assert_eq!(visits, 1);
+        let Some(RelationNode::Let { binding: kept, body: rewritten }) = result else { panic!() };
+        assert!(Arc::ptr_eq(&kept, &binding));
+        assert!(Arc::ptr_eq(&rewritten, &replacement));
     }
 
     #[test]

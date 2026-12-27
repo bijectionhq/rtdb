@@ -203,6 +203,108 @@ impl<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
         }
     }
 
+    /// A rewrite changes a lexical body without reopening its shared definition.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        projected(out) == match *self {
+            Self::Let { body, .. } => seq![*body],
+            _ => self.inputs(),
+        },
+    ))]
+    pub(crate) fn rewrite_inputs_step(&self) -> ChildInputs<&Arc<R>> {
+        match self {
+            Self::Let { body, .. } => ChildInputs::One(body),
+            _ => self.child_inputs(),
+        }
+    }
+
+    /// Install new edges without changing the operator or any of its non-edge arguments.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match (self, edges) {
+            (RelationNode::Ordinality { field, scope, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Ordinality { input, field, scope }),
+            (RelationNode::Project { expressions, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Project { input, expressions }),
+            (RelationNode::Extend { expressions, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Extend { input, expressions }),
+            (RelationNode::Rename { prefix, expressions, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Rename { input, prefix, expressions }),
+            (RelationNode::Let { binding, .. }, ChildInputs::One(body)) =>
+                Some(RelationNode::Let { binding, body }),
+            (RelationNode::Filter { predicate, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Filter { input, predicate }),
+            (RelationNode::Join { kind, condition, .. }, ChildInputs::Pair(left, right)) =>
+                Some(RelationNode::Join { left, right, kind, condition }),
+            (RelationNode::Apply { arguments, kind, output, .. }, ChildInputs::Pair(input, dependent)) =>
+                Some(RelationNode::Apply { input, dependent, arguments, kind, output }),
+            (RelationNode::Mark { arguments, condition, comparison, output, .. }, ChildInputs::Pair(input, dependent)) =>
+                Some(RelationNode::Mark { input, dependent, arguments, condition, comparison, output }),
+            (RelationNode::Aggregate { groups, aggregates, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Aggregate { input, groups, aggregates }),
+            (RelationNode::Window { partition_by, order_by, expressions, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Window { input, partition_by, order_by, expressions }),
+            (RelationNode::Sort { order_by, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Sort { input, order_by }),
+            (RelationNode::SortLimit { order_by, offset, fetch, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::SortLimit { input, order_by, offset, fetch }),
+            (RelationNode::Limit { offset, fetch, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Limit { input, offset, fetch }),
+            (RelationNode::Distinct { .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Distinct { input }),
+            (RelationNode::Set { operator, all, .. }, ChildInputs::Pair(left, right)) =>
+                Some(RelationNode::Set { left, right, operator, all }),
+            (RelationNode::Unnest { expr, element, ordinality, outer, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Unnest { input, expr, element, ordinality, outer }),
+            (RelationNode::PatchGaps { iid, valid_from, valid_to, document, from, to, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::PatchGaps { input, iid, valid_from, valid_to, document, from, to }),
+            (RelationNode::Effect { dispatch, args, output, .. }, ChildInputs::One(input)) =>
+                Some(RelationNode::Effect { input, dispatch, args, output }),
+            _ => None,
+        },
+    ))]
+    pub(crate) fn rewrite_step(self, edges: ChildInputs<Arc<R>>) -> Option<Self> {
+        match (self, edges) {
+            (Self::Ordinality { field, scope, .. }, ChildInputs::One(input)) =>
+                Some(Self::Ordinality { input, field, scope }),
+            (Self::Project { expressions, .. }, ChildInputs::One(input)) =>
+                Some(Self::Project { input, expressions }),
+            (Self::Extend { expressions, .. }, ChildInputs::One(input)) =>
+                Some(Self::Extend { input, expressions }),
+            (Self::Rename { prefix, expressions, .. }, ChildInputs::One(input)) =>
+                Some(Self::Rename { input, prefix, expressions }),
+            (Self::Let { binding, .. }, ChildInputs::One(body)) =>
+                Some(Self::Let { binding, body }),
+            (Self::Filter { predicate, .. }, ChildInputs::One(input)) =>
+                Some(Self::Filter { input, predicate }),
+            (Self::Join { kind, condition, .. }, ChildInputs::Pair(left, right)) =>
+                Some(Self::Join { left, right, kind, condition }),
+            (Self::Apply { arguments, kind, output, .. }, ChildInputs::Pair(input, dependent)) =>
+                Some(Self::Apply { input, dependent, arguments, kind, output }),
+            (Self::Mark { arguments, condition, comparison, output, .. }, ChildInputs::Pair(input, dependent)) =>
+                Some(Self::Mark { input, dependent, arguments, condition, comparison, output }),
+            (Self::Aggregate { groups, aggregates, .. }, ChildInputs::One(input)) =>
+                Some(Self::Aggregate { input, groups, aggregates }),
+            (Self::Window { partition_by, order_by, expressions, .. }, ChildInputs::One(input)) =>
+                Some(Self::Window { input, partition_by, order_by, expressions }),
+            (Self::Sort { order_by, .. }, ChildInputs::One(input)) =>
+                Some(Self::Sort { input, order_by }),
+            (Self::SortLimit { order_by, offset, fetch, .. }, ChildInputs::One(input)) =>
+                Some(Self::SortLimit { input, order_by, offset, fetch }),
+            (Self::Limit { offset, fetch, .. }, ChildInputs::One(input)) =>
+                Some(Self::Limit { input, offset, fetch }),
+            (Self::Distinct { .. }, ChildInputs::One(input)) =>
+                Some(Self::Distinct { input }),
+            (Self::Set { operator, all, .. }, ChildInputs::Pair(left, right)) =>
+                Some(Self::Set { left, right, operator, all }),
+            (Self::Unnest { expr, element, ordinality, outer, .. }, ChildInputs::One(input)) =>
+                Some(Self::Unnest { input, expr, element, ordinality, outer }),
+            (Self::PatchGaps { iid, valid_from, valid_to, document, from, to, .. }, ChildInputs::One(input)) =>
+                Some(Self::PatchGaps { input, iid, valid_from, valid_to, document, from, to }),
+            (Self::Effect { dispatch, args, output, .. }, ChildInputs::One(input)) =>
+                Some(Self::Effect { input, dispatch, args, output }),
+            _ => None,
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         crate::node_walk::on_top(old(pending)@, final(pending)@, self.inputs()),
     ))]
