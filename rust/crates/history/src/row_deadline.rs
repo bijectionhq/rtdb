@@ -740,3 +740,10 @@ mod tests {
         assert_eq!(slots.pending().count(), MAX_ROW_DEADLINES - 1);
     }
 }
+
+/// The pair of roots published by a row-deadline index at a committed head.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RowDeadlineRoots {
+    pub slots: Option<[u8; 32]>,
+    pub fired: Option<[u8; 32]>,
+}

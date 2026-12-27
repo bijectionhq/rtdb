@@ -5,9 +5,10 @@ use bytes::Bytes;
 use logkeeper::{Condition, LogConfig, RegisterError, Objects, Tag};
 use logkeeper_contract::{BoxFuture, GroupId, Head, Lsn, NodeId};
 use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+use rtdb_history::row_deadline::RowDeadlineRoots;
 use {
     rtdb_domain::placement::Scope,
-    rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, keeper::{LogTier, Placement}, log_address, memory::named as named_scope,
+    rtdb_log::{deadline::{RowDeadlineHead}, keeper::{LogTier, Placement}, log_address, memory::named as named_scope,
         succession::{SplitChild, Successor}, terminal::LogEnding},
     rtdb_history::row_deadline::{Edit, Slots},
 };

@@ -6,7 +6,8 @@ use {rtdb_value::{coord::Version, field, format_tag}, rtdb_domain::end_order::En
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor, scoped_head::EvidenceDigest, succession::Succession};
+use rtdb_history::row_deadline::RowDeadlineRoots;
+use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend}, restorable_floor::RestorableFloor, scoped_head::EvidenceDigest, succession::Succession};
 
 #[allow(clippy::indexing_slicing, reason = "The namespace comparison proves every index is in bounds.")]
 #[path = "head_annex_step.rs"]

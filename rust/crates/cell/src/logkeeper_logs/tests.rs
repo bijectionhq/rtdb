@@ -461,7 +461,7 @@ async fn a_fork_child_is_born_with_its_deadline_roots_and_its_log_starts_at_posi
 
     let (logs, _) = keeper_logs().await;
     let child = logs.of(&Pool::new("pool")).await.unwrap().database(uuid::Uuid::from_u128(8));
-    let deadlines = rtdb_log::deadline::RowDeadlineRoots { slots: Some([73; 32]), fired: None };
+    let deadlines = rtdb_history::row_deadline::RowDeadlineRoots { slots: Some([73; 32]), fired: None };
     let root = ColdRoot::Fork(ForkRoot {
         parent: uuid::Uuid::from_u128(7), at: 5, frontier: rtdb_value::coord::Version(5), root: [7; 32], cut: ForkCut::Head,
         depth: 1, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
@@ -492,7 +492,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     let to = destination.of(&Pool::new("other")).await.unwrap().database(database);
     let feed_key = FeedKey::new(b"orders-by-region".to_vec()).unwrap();
     let born = from.create_with_feed_key(
-        Bytes::from_static(b"empty"), rtdb_log::deadline::RowDeadlineRoots::default(), feed_key.clone(),
+        Bytes::from_static(b"empty"), rtdb_history::row_deadline::RowDeadlineRoots::default(), feed_key.clone(),
     ).await.unwrap();
     let id = uuid::Uuid::from_u128(8);
     let initial = from.observe_head().await.unwrap();

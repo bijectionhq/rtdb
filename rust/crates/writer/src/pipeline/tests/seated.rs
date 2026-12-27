@@ -8119,7 +8119,8 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
 /// write could still give it one, the writer rolls and serves on, and so does the writer after it.
 #[tokio::test]
 async fn a_lost_reply_to_a_deadline_reservation_stops_no_writer() {
-    use rtdb_log::deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots};
+    use rtdb_history::row_deadline::RowDeadlineRoots;
+    use rtdb_log::deadline::{RowDeadlineAppend, RowDeadlineHead};
 
     for landed in [true, false] {
         let cell = Cell::new();

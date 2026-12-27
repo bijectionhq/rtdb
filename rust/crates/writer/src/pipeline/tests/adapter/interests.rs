@@ -4,7 +4,8 @@
 use super::*;
 use rtdb_dues::RowDeadlineDue;
 use rtdb_history::row_deadline::{Edit, Slot};
-use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
+use rtdb_history::row_deadline::RowDeadlineRoots;
+use rtdb_log::deadline::{RowDeadlineHead};
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::Db;
 use rtdb_typed::{model::TableName, submit::interest::{ChangeInterest, InterestEdit}};

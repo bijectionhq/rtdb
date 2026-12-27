@@ -572,9 +572,9 @@ impl Seats {
     /// parent keeps them.
     pub(super) async fn birth_deadline_roots(
         &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead, succession: Succession,
-    ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
+    ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
         use rtdb_row_deadlines::RowDeadlineIndex;
-        use rtdb_log::deadline::RowDeadlineRoots;
+        use rtdb_history::row_deadline::RowDeadlineRoots;
 
         let storage = self.databases.opener();
         let Some(deadlines) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()); };
@@ -590,10 +590,10 @@ impl Seats {
     /// The deadline roots of a child that takes over every duty that its parent had at `position`.
     async fn continued_deadline_roots(
         &self, registered: &RegisteredForkBirth, position: Version, deadlines: &rtdb_row_deadlines::DeadlineStore,
-    ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
+    ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
         use rtdb_fold_persisted::durable_roots::ForkCut;
         use rtdb_row_deadlines::{ChildBirth, RowDeadlineIndex};
-        use rtdb_log::deadline::RowDeadlineRoots;
+        use rtdb_history::row_deadline::RowDeadlineRoots;
 
         let storage = self.databases.opener();
         let child = Db(registered.database());

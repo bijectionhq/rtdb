@@ -86,7 +86,7 @@ use crate::given_up::GivenUp;
 use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
 use uuid::Uuid;
 
-use crate::deadline::RowDeadlineRoots;
+use rtdb_history::row_deadline::RowDeadlineRoots;
 use crate::head_annex::{Control, ControlKind, HeadAnnex, control};
 use crate::log_address::{self, log_ref};
 use crate::segment_log::commitment::verify_opening;

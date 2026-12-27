@@ -16,11 +16,7 @@ mod step;
 use append_step::{Cancelling, Reserving};
 use step::{Placed, Step};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RowDeadlineRoots {
-    pub slots: Option<Digest32>,
-    pub fired: Option<Digest32>,
-}
+use rtdb_history::row_deadline::RowDeadlineRoots;
 
 /// The history a database still answers from while an erase of it is reviewed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

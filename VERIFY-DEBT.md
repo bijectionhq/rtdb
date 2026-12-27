@@ -958,6 +958,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(iam): derive keeper grants from the protocol locator (unverified)**
   Owes IAM scope, prefix parity and storage rights tests against the pinned Logkeeper protocol and the affected static and proof gates.
+
+- **refactor(history): own the committed row deadline roots beside deadline slots (unverified)**
+  Owes row deadline staging, log annex, writer restore, fold read-set and cell birth tests and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

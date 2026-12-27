@@ -210,11 +210,11 @@ impl Seats {
     /// The deadlines of a birth over no files. The successor of a loss takes those that its lost database had not flushed.
     async fn empty_birth_deadlines(
         &self, Bearing { db, plan, .. }: Bearing<'_>, root: &Bytes,
-    ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
+    ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
         use crate::lifecycle::acts::BirthPlan;
         Ok(match plan {
             BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, root).await?,
-            BirthPlan::Created { .. } | BirthPlan::Forked { .. } => rtdb_log::deadline::RowDeadlineRoots::default(),
+            BirthPlan::Created { .. } | BirthPlan::Forked { .. } => rtdb_history::row_deadline::RowDeadlineRoots::default(),
         })
     }
 
@@ -373,7 +373,7 @@ impl Seats {
 /// What the annex of a new head carries: its deadline roots, and the mark that nobody was told of the birth yet. A log
 /// without the registers of a cell writes no annex at a birth. Its heads are born published, so no timer ends them.
 pub(super) fn unpublished(
-    log: &rtdb_log::DatabaseLog, row_deadlines: rtdb_log::deadline::RowDeadlineRoots,
+    log: &rtdb_log::DatabaseLog, row_deadlines: rtdb_history::row_deadline::RowDeadlineRoots,
 ) -> Result<rtdb_log::scoped_head::BirthAnnex> {
     if log.scoped_heads().is_none() { return Ok(row_deadlines.into()); }
     let standing = rtdb_cell_records::standing::Standing::at_birth().encode()?;

@@ -12,9 +12,10 @@ use logkeeper_contract::{Head, Lsn, Refusal, SegmentId, VerifiedAppendError, Ver
 use rtdb_row_deadlines::{DeadlineStore, DeadlineTransition, DecidedInterests, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_history::row_deadline::RowDeadlineRoots;
 use {
     rtdb_log::{
-        DatabaseLog, append_capacity::AppendKind, deadline::{HeadRoots, RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots},
+        DatabaseLog, append_capacity::AppendKind, deadline::{HeadRoots, RowDeadlineAppend, RowDeadlineHead},
         segment_log::{AppendFailure, SealedGroup, SealedRows, SeatedLog, SettlementPrefix, append_group_ranges},
     },
     rtdb_history::row_deadline::{Armed, Slot, Slots, Refusal as SlotRefusal},

@@ -5,8 +5,9 @@ use rtdb_row_deadlines::{NamedSlot, RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_attachment::timer::{EventTimer, TimerId};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_history::row_deadline::RowDeadlineRoots;
 use {
-    rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, scoped_head::HeadObservation},
+    rtdb_log::{deadline::{RowDeadlineHead}, scoped_head::HeadObservation},
     rtdb_history::row_deadline::{Armed, FiredPending, Slot},
 };
 use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredSelection, after_error}, listing_step::{AfterRefusal, EntryLeft, EntrySeen, SILENT_DATABASES, entry_left, page_ends}};

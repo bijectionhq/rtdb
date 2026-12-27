@@ -209,7 +209,7 @@ impl DatabaseOpener {
             )),
             Deadlines::Read(objects) => {
                 RowDeadlineIndex::new(objects, &self.settings().memory, log.db.cell.as_str(), Db(log.database()))
-                    .inherited(rtdb_log::deadline::RowDeadlineRoots { slots, fired: None }, at, kept_from).await?
+                    .inherited(rtdb_history::row_deadline::RowDeadlineRoots { slots, fired: None }, at, kept_from).await?
             }
             Deadlines::Empty => InheritedDeadlines::none(at),
             Deadlines::Unreadable => return Err(Anomaly::from_code(

@@ -1643,7 +1643,7 @@ impl Forks<'_> {
     /// meanwhile, so no review judges a timer armed here ([`rtdb_dues::HeadRead`]).
     async fn stage_restored_row_deadlines(
         &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
-    ) -> Result<Option<(rtdb_log::deadline::RowDeadlineRoots, rtdb_log::deadline::RowDeadlineRoots)>> {
+    ) -> Result<Option<(rtdb_history::row_deadline::RowDeadlineRoots, rtdb_history::row_deadline::RowDeadlineRoots)>> {
         let Some((index, pre_roots, rewind)) = self.deadlines_to_restore(log, base, position, cap, restore_at).await? else {
             return Ok(None);
         };
@@ -1663,10 +1663,11 @@ impl Forks<'_> {
     async fn deadlines_to_restore<'s>(
         &'s self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
     ) -> Result<Option<(
-        rtdb_row_deadlines::RowDeadlineIndex<'s>, rtdb_log::deadline::RowDeadlineRoots, rtdb_row_deadlines::RestoredDeadlines,
+        rtdb_row_deadlines::RowDeadlineIndex<'s>, rtdb_history::row_deadline::RowDeadlineRoots, rtdb_row_deadlines::RestoredDeadlines,
     )>> {
         use rtdb_row_deadlines::RowDeadlineIndex;
-        use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
+        use rtdb_history::row_deadline::RowDeadlineRoots;
+        use rtdb_log::deadline::{RowDeadlineHead};
 
         let Some(objects) = self.database.options.row_deadline_store.as_ref() else { return Ok(None); };
         let RowDeadlineHead::Open(pre_roots) = log.read_row_deadline_head(base).await.map_err(log_anomaly)? else {
@@ -1699,9 +1700,9 @@ impl Forks<'_> {
     /// Seeds the automatic expiry of the restored cut over the roots `next`, and arms the first row expiry that the
     /// result owes. Answers the step from `pre_roots`.
     async fn arm_restored_expiry(
-        &self, index: rtdb_row_deadlines::RowDeadlineIndex<'_>, pre_roots: rtdb_log::deadline::RowDeadlineRoots,
-        next: rtdb_log::deadline::RowDeadlineRoots, restored_cut: rtdb_value::coord::TimedCut, restore_at: u64,
-    ) -> Result<Option<(rtdb_log::deadline::RowDeadlineRoots, rtdb_log::deadline::RowDeadlineRoots)>> {
+        &self, index: rtdb_row_deadlines::RowDeadlineIndex<'_>, pre_roots: rtdb_history::row_deadline::RowDeadlineRoots,
+        next: rtdb_history::row_deadline::RowDeadlineRoots, restored_cut: rtdb_value::coord::TimedCut, restore_at: u64,
+    ) -> Result<Option<(rtdb_history::row_deadline::RowDeadlineRoots, rtdb_history::row_deadline::RowDeadlineRoots)>> {
         let head = self.database.require_prefix()?.transactions.head();
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
         if let Some(reporter) = &self.database.options.due_reporter {
@@ -1736,7 +1737,7 @@ impl Forks<'_> {
 
     /// What a restore to `position` recorded at `marker` returns the row deadlines to. `roots` stand before the restore.
     async fn restored_deadlines(
-        &self, index: &rtdb_row_deadlines::RowDeadlineIndex<'_>, roots: rtdb_log::deadline::RowDeadlineRoots,
+        &self, index: &rtdb_row_deadlines::RowDeadlineIndex<'_>, roots: rtdb_history::row_deadline::RowDeadlineRoots,
         position: Version, cap: Timestamp, marker: Version, witnessed_upper: Timestamp,
     ) -> Result<rtdb_row_deadlines::RestoredDeadlines> {
         let cut = rtdb_value::coord::TimedCut {
@@ -1889,7 +1890,7 @@ struct ShowPort<'r, 'a> {
     /// The pack that this writer stored and the archive does not name yet.
     pack: Option<rtdb_reclaim_ledger::seal_archive::Pack>,
     /// The roots of row deadlines before the restore and after it.
-    deadlines: Option<(rtdb_log::deadline::RowDeadlineRoots, rtdb_log::deadline::RowDeadlineRoots)>,
+    deadlines: Option<(rtdb_history::row_deadline::RowDeadlineRoots, rtdb_history::row_deadline::RowDeadlineRoots)>,
     /// The private head on the restored root.
     sealed: Option<Versioned<Head>>,
     stored: Option<super::flush::StoredCut>,

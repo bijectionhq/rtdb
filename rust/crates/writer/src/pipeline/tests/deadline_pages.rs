@@ -5,7 +5,8 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicU64, Ordering}, time::Dura
 use logkeeper_effects::{Monotonic, Pause, Tick};
 use logkeeper_contract::{Lsn};
 use rtdb_history::row_deadline::{Edit, RowAddress, Slots};
-use rtdb_log::deadline::{RowDeadlineAppend, RowDeadlineRoots};
+use rtdb_history::row_deadline::RowDeadlineRoots;
+use rtdb_log::deadline::{RowDeadlineAppend};
 use rtdb_row_deadlines::{PageSweep, RowDeadlineIndex};
 use rtdb_store::register::Db;
 use rtdb_value::{coord::Version, error::{Result, Retry}, id::TableRef};

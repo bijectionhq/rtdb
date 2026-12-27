@@ -30,7 +30,8 @@ use std::{collections::BTreeSet, convert::Infallible, sync::{Mutex, MutexGuard, 
 use logkeeper_effects::{Monotonic, Tick};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::plan::{drive, lent};
-use rtdb_log::{deadline::RowDeadlineRoots, head_snapshot::{HeadRevision, HeadSnapshot, HeadSnapshots}};
+use rtdb_history::row_deadline::RowDeadlineRoots;
+use rtdb_log::{head_snapshot::{HeadRevision, HeadSnapshot, HeadSnapshots}};
 use rtdb_store::register::{self, ListContinuation, Tag};
 use rtdb_value::error::{Anomaly, Result};
 

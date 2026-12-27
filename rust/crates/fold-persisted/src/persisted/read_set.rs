@@ -13,7 +13,7 @@ use rtdb_value::time::{EventHeader, EventOp};
 use rtdb_catalog::Admission;
 use rtdb_row_deadlines::{RowDeadlineIndex, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
 use rtdb_history::row_deadline::{RowAddress, armings::{Armings, FoldedRowDeadline, SlotWrite, WrittenArmings, armed_times, live_folded_slots}};
-use {rtdb_log::deadline::RowDeadlineRoots, rtdb_history::row_deadline::Armed};
+use {rtdb_history::row_deadline::RowDeadlineRoots, rtdb_history::row_deadline::Armed};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batch_pos, batches_table, receipts_table};

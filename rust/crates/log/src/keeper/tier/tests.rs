@@ -433,7 +433,8 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
 
 #[tokio::test(start_paused = true)]
 async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
-    use crate::{CellLimits, PoolLog, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor};
+    use rtdb_history::row_deadline::RowDeadlineRoots;
+    use crate::{CellLimits, PoolLog, restorable_floor::RestorableFloor};
     use logkeeper_contract::{Birth, FeedKey, Head, Lsn};
 
     let cell = cell_named("cell");
@@ -1381,7 +1382,8 @@ fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
 #[test]
 fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     deterministic(async {
-    use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, restorable_floor::RestorableFloor};
+    use rtdb_history::row_deadline::RowDeadlineRoots;
+    use crate::{PoolLog, deadline::{RowDeadlineHead}, restorable_floor::RestorableFloor};
 
     let cell = cell_named("cell");
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cluster(cluster(&cell)).unwrap();
@@ -1448,7 +1450,8 @@ fn a_floor_raise_is_judged_at_its_frame_log_position_never_its_version() {
 #[test]
 fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publication() {
     deterministic(async {
-    use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, succession::{SplitChild, Successor}};
+    use rtdb_history::row_deadline::RowDeadlineRoots;
+    use crate::{PoolLog, deadline::{RowDeadlineHead}, succession::{SplitChild, Successor}};
     use logkeeper_contract::{Ending, Lsn};
 
     let cell = cell_named("cell");
@@ -1580,7 +1583,8 @@ async fn an_annex_raise_refused_after_an_unknown_send_stays_unknown() {
 
 #[tokio::test(start_paused = true)]
 async fn an_unwritten_deadline_append_is_cancelled_over_another_annex_write_and_a_lost_reply() {
-    use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineRoots}};
+    use rtdb_history::row_deadline::RowDeadlineRoots;
+    use crate::{PoolLog, deadline::{RowDeadlineAppend}};
     use logkeeper_contract::Lsn;
     use rtdb_value::coord::Version;
 
@@ -1625,7 +1629,8 @@ async fn an_unwritten_deadline_append_is_cancelled_over_another_annex_write_and_
 #[test]
 fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head() {
     deterministic(async {
-    use crate::{PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, succession::{SplitChild, Successor}, version_ceiling::{VERSION_CEILING_STRIDE, ended_version_ceiling, stride_over, version_ceiling}};
+    use rtdb_history::row_deadline::RowDeadlineRoots;
+    use crate::{PoolLog, deadline::{RowDeadlineHead}, succession::{SplitChild, Successor}, version_ceiling::{VERSION_CEILING_STRIDE, ended_version_ceiling, stride_over, version_ceiling}};
     use logkeeper_contract::Lsn;
     use rtdb_value::coord::Version;
 
@@ -1672,7 +1677,8 @@ fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head(
 #[test]
 fn a_hot_successor_returns_the_same_settled_deadlines_it_installs() {
     deterministic(async {
-        use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineRoots}};
+        use rtdb_history::row_deadline::RowDeadlineRoots;
+        use crate::{PoolLog, deadline::{RowDeadlineAppend}};
         use logkeeper_contract::{Lsn, Record};
 
         let cell = cell_named("cell");
@@ -1708,7 +1714,8 @@ fn a_hot_successor_returns_the_same_settled_deadlines_it_installs() {
 #[test]
 fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
     deterministic(async {
-    use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}};
+    use rtdb_history::row_deadline::RowDeadlineRoots;
+    use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead}};
     use logkeeper_contract::{Lsn, Record};
 
     let cell = cell_named("cell");
@@ -1752,7 +1759,8 @@ fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
 #[test]
 fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
     deterministic(async {
-        use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}};
+        use rtdb_history::row_deadline::RowDeadlineRoots;
+        use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead}};
         use logkeeper_contract::{Lsn, Record};
 
         let cell = cell_named("cell");

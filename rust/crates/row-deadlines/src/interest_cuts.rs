@@ -6,7 +6,7 @@ mod interest_cuts_w40_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::Result};
 

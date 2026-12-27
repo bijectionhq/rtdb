@@ -6,7 +6,7 @@
 
 use rtdb_cow_tree::cow_page::RootRef;
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, Slots, row_prefix};
-use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_typed::submit::{Key, RowDeadlineAddress, interest::{DeclaredInterest, InterestRegistry, MAX_DATABASE_INTERESTS}};
 use rtdb_value::{coord::Version, error::Result};

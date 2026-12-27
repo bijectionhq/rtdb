@@ -8,7 +8,8 @@ use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{head::{HeadState, MaskedEvidence}, history::{MaskedTextSubjects, record_masked_text_subjects}};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex, RowRemovals};
-use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
+use rtdb_history::row_deadline::RowDeadlineRoots;
+use rtdb_log::deadline::{RowDeadlineHead};
 use rtdb_store::register::Db;
 use rtdb_value::{coord::Version, error::Result, id::TableRef, schema::Framed, timestamp::Timestamp};
 

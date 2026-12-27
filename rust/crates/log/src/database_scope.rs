@@ -17,7 +17,8 @@ use rtdb_value::tighter_limit::tighter_limit;
 use uuid::Uuid;
 
 use crate::CellLimits;
-use crate::deadline::{RootsStep, RowDeadlineRoots};
+use rtdb_history::row_deadline::RowDeadlineRoots;
+use crate::deadline::{RootsStep};
 use crate::given_up::GivenUp;
 use crate::parked_root::ParkedRoot;
 use crate::proven_root::{ProvenRoot, RootedCheckpoint};

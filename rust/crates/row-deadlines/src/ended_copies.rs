@@ -28,7 +28,8 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_cow_tree::cow_page::{PageDigest, RootRef};
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, RowRange, Slots};
 use rtdb_keys::lineage::ErasedRows;
-use rtdb_log::deadline::{RowDeadlineRoots, UnreadHead};
+use rtdb_history::row_deadline::RowDeadlineRoots;
+use rtdb_log::deadline::{UnreadHead};
 use rtdb_store::{register::{self, ListContinuation, ListingWalk, Tag}, value_envelope::decode_value};
 use rtdb_value::{coord::Version, error::Result};
 

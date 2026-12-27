@@ -358,8 +358,8 @@ impl Seats {
     /// had none. The child of a fork is born on that fork's basis and takes them there.
     pub(super) async fn unflushed_loss_deadlines(
         &self, lost: Db, successor: Db, root: &Bytes,
-    ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
-        use rtdb_log::deadline::RowDeadlineRoots;
+    ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
+        use rtdb_history::row_deadline::RowDeadlineRoots;
 
         let ColdRoot::Imported(imported) = ColdRoot::decode(root)? else { return Ok(RowDeadlineRoots::default()) };
         let storage = self.databases.opener();

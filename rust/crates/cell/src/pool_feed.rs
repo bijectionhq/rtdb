@@ -1433,7 +1433,7 @@ mod tests {
     use logkeeper_contract::{EMPTY_CHAIN, Lsn};
     use rtdb_domain::placement::PoolId;
     use parking_lot::Mutex;
-    use rtdb_log::deadline::RowDeadlineRoots;
+    use rtdb_history::row_deadline::RowDeadlineRoots;
 
     use super::*;
 

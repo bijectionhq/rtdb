@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use futures::{StreamExt, TryStreamExt};
 use rtdb_cow_tree::cow_page::{PageDigest, RootRef};
-use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_store::register::Tag;
 use rtdb_value::{error::Result, object::PhysicalObjectName};
 use uuid::Uuid;
