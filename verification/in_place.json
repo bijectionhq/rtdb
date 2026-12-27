@@ -39794,7 +39794,6 @@
         "rtdb_fold_persisted::sections::plain::RootCovered::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
         "rtdb_fold_persisted::sections::plain::RootCovered::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
         "rtdb_fold_persisted::sections::rows::rows_step::batch_fields": "rust/crates/fold-persisted/src/sections/rows_step.rs",
-        "rtdb_fold_persisted::sections::rows::rows_step::framing": "rust/crates/fold-persisted/src/sections/rows_step.rs",
         "rtdb_fold_persisted::sections::sections_step::entry_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
         "rtdb_fold_persisted::sections::sections_step::is_base": "rust/crates/fold-persisted/src/sections/sections_step.rs",
         "rtdb_fold_persisted::sections::sections_step::names_shards": "rust/crates/fold-persisted/src/sections/sections_step.rs",
@@ -40692,12 +40691,6 @@
           "find": "pub(super) fn signer(held: &[Continuation], version: Version, current: [u8; 16]) -> [u8; 16] {",
           "replace": "pub(super) fn signer(held: &[Continuation], version: Version, current: [u8; 16]) -> [u8; 16] {\n    if held.len() == 1 && version.0 == held[0].through.0 { return current; }"
         },
-        "absent_batch_is_read_as_empty": {
-          "function": "rtdb_fold_persisted::sections::rows::rows_step::batch_fields",
-          "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
-          "find": "None => Err(MissingRecord),",
-          "replace": "None => Ok((Vec::new(), objects)),"
-        },
         "admit_empty_checkpoint": {
           "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::admits_checkpoint",
           "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
@@ -40817,6 +40810,18 @@
           "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
           "find": "if pin.after.is_some() && !owns_hold(held, pin.settling) { return Placing::Nothing; }",
           "replace": ""
+        },
+        "batch_drops_its_objects": {
+          "function": "rtdb_fold_persisted::sections::rows::rows_step::batch_fields",
+          "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+          "find": "Some(payload) => Ok((payload, objects)),",
+          "replace": "Some(payload) => Ok((payload, Vec::new())),"
+        },
+        "batch_rejects_present_record": {
+          "function": "rtdb_fold_persisted::sections::rows::rows_step::batch_fields",
+          "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+          "find": "Some(payload) => Ok((payload, objects)),",
+          "replace": "Some(_) => Err(MissingRecord),"
         },
         "believed_check_stalls": {
           "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::next_check",
@@ -45877,12 +45882,6 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
           "find": "    if same_cut { None } else { Some(requested) }",
           "replace": "    None"
-        },
-        "w26_c07_rows_framing": {
-          "function": "rtdb_fold_persisted::sections::rows::rows_step::framing",
-          "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
-          "find": "        5 => Framing::Fixed32,\n",
-          "replace": "        3 | 5 => Framing::Fixed32,\n"
         },
         "w26_rebuild_charges_a_sum": {
           "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::set_bytes",

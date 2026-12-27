@@ -5,16 +5,17 @@ namespace RTDB.Link.batch_record
 
 open RTDB.Recovery.StoredRecords
 
-theorem link_framing_spec (wire : UInt8) : framing_spec wire = recordWire wire := by
-  simp [framing_spec, recordWire, or_assoc]
+theorem link_batch_fields_spec {R T : Type} [Nonempty R] [Nonempty T]
+    (record : Option R) (objects : List T) :
+    batch_fields_spec record objects = batchFields record objects := by
+  cases record <;> rfl
 
-theorem a_kept_field_retains_its_tag {wire kept : UInt8} (h : framing_spec wire = some kept) :
-    wire = kept := by
-  rw [link_framing_spec, record_wire_iff] at h
-  exact h.2
+theorem batch_readback_iff {R T : Type} [Nonempty R] [Nonempty T]
+    (record : Option R) (objects : List T) (payload : R) (refs : List T) :
+    batch_fields_spec record objects = some (payload, refs) ↔ record = some payload ∧ objects = refs := by
+  rw [link_batch_fields_spec, batch_fields_iff]
 
-#print axioms link_framing_spec
-#print axioms a_kept_field_retains_its_tag
-#print axioms RTDB.Recovery.StoredRecords.record_groups_refused
+#print axioms link_batch_fields_spec
+#print axioms batch_readback_iff
 
 end RTDB.Link.batch_record

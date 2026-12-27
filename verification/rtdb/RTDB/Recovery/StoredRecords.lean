@@ -432,6 +432,14 @@ theorem record_wire_iff (wire kept : UInt8) :
 
 theorem record_groups_refused : recordWire 3 = none ∧ recordWire 4 = none := by decide
 
+/-- A transaction batch pairs its record with the complete list of object references in their original order. -/
+def batchFields {R T : Type} (record : Option R) (objects : List T) : Option (R × List T) :=
+  record.map fun payload => (payload, objects)
+
+theorem batch_fields_iff {R T : Type} (record : Option R) (objects : List T) (payload : R) (refs : List T) :
+    batchFields record objects = some (payload, refs) ↔ record = some payload ∧ objects = refs := by
+  cases record <;> simp [batchFields]
+
 /-- The typed registry addresses each definition by the qualified name. -/
 def registryKey (schema table : List UInt8) : List UInt8 := schema ++ (46 :: table)
 

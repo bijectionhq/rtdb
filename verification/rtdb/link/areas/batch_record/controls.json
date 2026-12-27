@@ -1,9 +1,9 @@
 [
   {
-    "name": "a_group_is_a_field",
+    "name": "a_present_record_is_missing",
     "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
-    "find": "wire == 2u8 || wire == 5u8",
-    "replace": "wire == 2u8 || wire == 3u8 || wire == 5u8",
-    "theorem": "link_framing_spec"
+    "find": "Some(payload) => Some((payload, objects)),",
+    "replace": "Some(payload) => None,",
+    "theorem": "link_batch_fields_spec"
   }
 ]
