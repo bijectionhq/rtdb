@@ -148,25 +148,6 @@ enum KeyKind {
     Native = 2,
 }
 
-impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics {
-    type Error = Anomaly;
-
-    fn try_from(wire: rtdb_wire::session::v1::TxnCharacteristics) -> Result<Self> {
-        use rtdb_wire::session::v1::txn_characteristics::Access;
-        match wire.access {
-            Some(Access::ReadOnly(_)) => Ok(Self::ReadOnly),
-            Some(Access::ReadWrite(rw)) => {
-                let key = rw.key.map(|key| ClientKey::until(Timestamp(key.horizon_micros), &key.key_nonce)).transpose()?;
-                Ok(Self::ReadWrite { key })
-            }
-            None => Err(Anomaly::from_code(
-                crate::errors::MISSING_ACCESS_MODE,
-                "TxnCharacteristics requires read_only or read_write",
-            )),
-        }
-    }
-}
-
 /// The resubmission window of a keyless write's minted key when its session sets no statement timeout.
 pub const MINTED_KEY_WINDOW: Duration = Duration::from_secs(60);
 

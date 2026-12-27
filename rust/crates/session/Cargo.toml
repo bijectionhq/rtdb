@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-format/verus", "rtdb-plan/verus", "rtdb-schema-vocab/verus", "rtdb-tx/verus", "rtdb-value/verus", "rtdb-wire/verus"]
+verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-format/verus", "rtdb-plan/verus", "rtdb-schema-vocab/verus", "rtdb-tx/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
@@ -21,7 +21,6 @@ rtdb-effects.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-seal.workspace = true
-rtdb-wire.workspace = true
 rtdb-tx.workspace = true
 rtdb-principal.workspace = true
 rtdb-trust.workspace = true
@@ -57,7 +56,6 @@ tracing.workspace = true
 rtdb-query = { workspace = true, features = ["test-support"] }
 rtdb-sql = { workspace = true, features = ["test-support"] }
 rtdb-database = { workspace = true, features = ["test-support"] }
-prost-types.workspace = true
 rtdb-unit-store.workspace = true
 bytes.workspace = true
 tempfile.workspace = true

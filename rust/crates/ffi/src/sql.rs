@@ -4,6 +4,8 @@
 //! The callers of these functions keep the contract that `lib.rs` states for the whole table.
 #![allow(unsafe_code)]
 
+mod settings;
+
 use std::sync::Arc;
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
@@ -91,7 +93,7 @@ pub(crate) unsafe extern "C" fn session_configure(
                 let txn_bytes = bytes(characteristics)?;
                 let _budget = session.region.memory().reserve(add(add(settings_bytes.len(), txn_bytes.len())?, 4096)?)?;
 
-                let wire_settings = if settings_bytes.is_empty() && settings.data.is_null() {
+                let wire_settings: Option<rtdb_wire::session::v1::Settings> = if settings_bytes.is_empty() && settings.data.is_null() {
                     None
                 } else {
                     Some(
@@ -104,7 +106,7 @@ pub(crate) unsafe extern "C" fn session_configure(
                 } else {
                     let wire = rtdb_wire::session::v1::TxnCharacteristics::decode(txn_bytes)
                         .map_err(|cause| invalid(format!("Malformed rtdb.session.v1.TxnCharacteristics: {cause}")))?;
-                    Some(TxnCharacteristics::try_from(wire)?)
+                    Some(settings::characteristics(wire)?)
                 };
 
                 let target_catalog = wire_settings
@@ -113,15 +115,17 @@ pub(crate) unsafe extern "C" fn session_configure(
                     .map(|db| session.region.catalog(db).map(str::to_owned))
                     .transpose()?;
 
+                let update = wire_settings.map(settings::update).transpose()?;
+
                 let session_handle = Arc::clone(&session);
                 Ok(session.region.run(move || async move {
                     let mut native = session_handle.session().await?;
                     token
                         .run_until_cancelled(async {
                             native.state().revalidate().await?;
-                            if let Some(wire) = wire_settings {
+                            if let Some(update) = update {
                                 // The session applies the whole message or refuses it and changes nothing.
-                                native.state_mut().apply_wire_settings(wire, target_catalog)?;
+                                native.state_mut().apply_settings(update, target_catalog)?;
                             }
                             if let Some(characteristics) = txn_characteristics {
                                 // The session holds the transaction's characteristics and refuses a late change itself.

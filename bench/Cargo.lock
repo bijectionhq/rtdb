@@ -5104,7 +5104,6 @@ dependencies = [
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-value",
- "rtdb-wire",
  "rtdb-xtql",
  "serde",
  "serde_json",

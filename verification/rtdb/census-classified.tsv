@@ -30183,7 +30183,7 @@ rust/crates/session/src/session/state.rs	append	shell	delegates pure session tra
 rust/crates/session/src/session/state.rs	application_name	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	apply_characteristics_txn	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	apply_staged_once	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	apply_wire_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	apply_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	asker	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	at_pinned	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	autonomous	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
@@ -30321,7 +30321,7 @@ rust/crates/session/src/session/state.rs	updated_scope_for_characteristics	shell
 rust/crates/session/src/session/state.rs	user	shell	gives back what it holds
 rust/crates/session/src/session/state.rs	watch_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	write_session_operation	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/settings.rs	applying_wire	shell	Replaces each field that the message carries by stated, stated_or, path_given and wire_duration, in the order of the fields.
+rust/crates/session/src/settings.rs	applying	shell	Replaces each field that the message carries by stated, stated_or, path_given and wire_duration, in the order of the fields.
 rust/crates/session/src/settings.rs	changed_from	shell	compares displayed values for typed and user settings and emits the values selected by notification
 rust/crates/session/src/settings.rs	charge	shell	reserves the retained bytes and keeps the reservation
 rust/crates/session/src/settings.rs	field	shell	passes typed field equality and the session and commit values to carried
@@ -30340,12 +30340,12 @@ rust/crates/session/src/settings.rs	show	shell	dispatches typed settings to thei
 rust/crates/session/src/settings.rs	timeout_unit	shell	Names the unit of each of the texts that PostgreSQL takes.
 rust/crates/session/src/settings.rs	told	shell	access_reply supplies canonical text for access mode and leaves other values as given
 rust/crates/session/src/settings.rs	user_guc	shell	gives back what it holds
-rust/crates/session/src/settings.rs	wire_gucs	shell	Collects the user settings in lower case, and refuses a typed name, a name that comes twice and what refuse_identity and refuse_unobeyed name.
+rust/crates/session/src/settings.rs	stated_gucs	shell	Collects the user settings in lower case, and refuses a typed name, a name that comes twice and what refuse_identity and refuse_unobeyed name.
 rust/crates/session/src/settings.rs	with_changes	shell	applies carried to each typed field and each name in the two maps while retaining the session database
 rust/crates/session/src/settings.rs	with_guc	shell	Refuses what refuse_identity and refuse_unobeyed name; stated_or picks the value, and none removes the name.
 rust/crates/session/src/settings.rs	with_statement_timeout	shell	Passes the original duration through timeout_enabled with its full seconds and nanoseconds under the session-state law.
 rust/crates/session/src/settings.rs	with_timezone	shell	normalize_timezone decides
-rust/crates/session/src/settings.rs	with_wire_path	shell	path_given decides; an unnamed schema is refused.
+rust/crates/session/src/settings.rs	with_stated_path	shell	path_given decides; an unnamed schema is refused.
 rust/crates/session/src/settings/known.rs	agrees	shell	compares the trimmed word with the words of its rule; says and is_unlimited judge a switch and a timeout
 rust/crates/session/src/settings/known.rs	boolean	shell	compares the value with the words of PostgreSQL; known_step::abbreviates and truth decide
 rust/crates/session/src/settings/known.rs	is_kept	shell	looks the name up in the two lists; known_step::is_kept and of_application decide
@@ -30609,7 +30609,7 @@ rust/crates/session/src/txn.rs	on_wait_cancelled	shell	passes the call on with i
 rust/crates/session/src/txn.rs	on_wait_completed	shell	passes the elapsed time and the floor to Budget::complete
 rust/crates/session/src/txn.rs	plan_pause	shell	Budget::delay and Budget::allows decide; constructs the action
 rust/crates/session/src/txn.rs	sample	shell	takes the time since the sample before; one that goes back is the longest duration
-rust/crates/session/src/txn.rs	try_from	shell	projects the access mode of the wire and refuses a missing one
+rust/crates/ffi/src/sql/settings.rs	characteristics	shell	projects the access mode of the wire and refuses a missing one
 rust/crates/session/src/txn.rs	until	shell	BoundedIdentity::new decides; constructs the refusal
 rust/crates/session/src/visibility.rs	asked_interval	shell	reads the head and the basis of both ends; asked decides about the interval
 rust/crates/session/src/visibility.rs	batch_rows	shell	reads the images before a batch; image decides what the scope sees of each write

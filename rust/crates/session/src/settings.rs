@@ -52,6 +52,41 @@ pub struct SessionSettings {
     user_gucs: BTreeMap<String, String>,
 }
 
+/// The settings that one message of a client states. A field that states nothing keeps what stands.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettingsUpdate {
+    pub timezone: Option<String>,
+    /// Empty states nothing.
+    pub search_path: Vec<String>,
+    pub default_read_only: Option<bool>,
+    /// Zero turns the timeout off.
+    pub statement_timeout: Option<Duration>,
+    pub pinned_clock: Option<Timestamp>,
+    pub application_name: Option<String>,
+    /// By the names as the client gave them.
+    pub user_gucs: BTreeMap<String, String>,
+}
+
+impl SettingsUpdate {
+    /// States the statement timeout by the signed parts in which a protocol carries it.
+    pub fn with_timeout_parts(mut self, seconds: i64, nanos: i32) -> Result<Self> {
+        self.statement_timeout = Some(match settings_step::wire_duration(seconds, nanos) {
+            WireDuration::Invalid => return Err(Anomaly::from_code(INVALID_SETTING, "Invalid statement timeout duration")),
+            WireDuration::Disabled => Duration::ZERO,
+            WireDuration::Enabled { seconds, nanos } => Duration::new(seconds, nanos),
+        });
+        Ok(self)
+    }
+
+    /// States the pinned clock by the parts since the epoch in which a protocol carries it.
+    pub fn with_clock_parts(mut self, seconds: i64, nanos: i32) -> Result<Self> {
+        let at = Timestamp::from_epoch_parts(seconds, nanos)
+            .map_err(|_| Anomaly::from_code(INVALID_SETTING, "Invalid pinned clock timestamp"))?;
+        self.pinned_clock = Some(at);
+        Ok(self)
+    }
+}
+
 impl SessionSettings {
     /// The settings a session opens with: its database, the node's time zone and statement timeout, the `public`
     /// search path, a live clock, no default access mode, no application name and no user GUCs.
@@ -192,37 +227,32 @@ impl SessionSettings {
         Self { database: self.database.clone(), application_name: self.application_name.clone(), ..initial.clone() }
     }
 
-    /// Applies a typed `rtdb.session.v1.Settings` message: every field it carries replaces the setting, the rest stay;
-    /// `database` names the catalog it resolved to. A typed setting named among the user GUCs is refused in any
+    /// Applies what a client stated: every field that it states replaces the setting, the rest stay; `database` names
+    /// the catalog that its database resolved to. A typed setting named among the user GUCs is refused in any
     /// case, and so is a name that comes in two.
-    pub fn applying_wire(&self, wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<Self> {
+    pub fn applying(&self, update: SettingsUpdate, database: Option<String>) -> Result<Self> {
+        let SettingsUpdate { timezone, search_path, default_read_only, statement_timeout, pinned_clock, application_name, user_gucs } = update;
         let mut next = self.clone();
         next.database = settings_w29_step::stated(database, next.database);
-        if let Some(timezone) = wire.timezone {
+        if let Some(timezone) = timezone {
             next = next.with_timezone(&timezone)?;
         }
-        next = next.with_wire_path(wire.search_path)?;
+        next = next.with_stated_path(search_path)?;
         let access = |read_only| settings_w29_step::wire_access(read_only, AccessMode::ReadOnly, AccessMode::ReadWrite);
-        next.default_access = settings_w29_step::stated_or(wire.default_read_only.map(access), next.default_access);
-        if let Some(timeout) = wire.statement_timeout {
-            next.statement_timeout = match settings_step::wire_duration(timeout.seconds, timeout.nanos) {
-                WireDuration::Invalid => return Err(Anomaly::from_code(INVALID_SETTING, "Invalid statement timeout duration")),
-                WireDuration::Disabled => None,
-                WireDuration::Enabled { seconds, nanos } => Some(Duration::new(seconds, nanos)),
-            };
+        next.default_access = settings_w29_step::stated_or(default_read_only.map(access), next.default_access);
+        if statement_timeout.is_some() {
+            next = next.with_statement_timeout(statement_timeout);
         }
-        if let Some(clock) = wire.pinned_clock {
-            let at = Timestamp::from_epoch_parts(clock.seconds, clock.nanos)
-                .map_err(|_| Anomaly::from_code(INVALID_SETTING, "Invalid pinned clock timestamp"))?;
+        if let Some(at) = pinned_clock {
             next.clock = SessionClock::Fixed(at.into());
         }
-        next.application_name = settings_w29_step::stated_or(wire.application_name, next.application_name);
-        next.user_gucs.extend(wire_gucs(wire.user_gucs)?);
+        next.application_name = settings_w29_step::stated_or(application_name, next.application_name);
+        next.user_gucs.extend(stated_gucs(user_gucs)?);
         Ok(next)
     }
 
-    /// Replaces the search path by one that a typed message carries. An empty one carries none.
-    fn with_wire_path(mut self, path: Vec<String>) -> Result<Self> {
+    /// Replaces the search path by one that a client stated. An empty one states none.
+    fn with_stated_path(mut self, path: Vec<String>) -> Result<Self> {
         match settings_step::path_given(path.len(), path.iter().any(String::is_empty)) {
             Path::Unchanged => {}
             Path::Unnamed => return Err(Anomaly::from_code(INVALID_SETTING, "A schema of the search_path has no name")),
@@ -273,8 +303,8 @@ impl ToldSettings {
 #[derive(Clone)]
 pub struct SessionSettingsHandle(pub(crate) Weak<HeldSettings>);
 
-/// The user GUCs that a typed message carries, by their names in lower case.
-fn wire_gucs(gucs: impl IntoIterator<Item = (String, String)>) -> Result<BTreeMap<String, String>> {
+/// The user GUCs that a client stated, by their names in lower case.
+fn stated_gucs(gucs: impl IntoIterator<Item = (String, String)>) -> Result<BTreeMap<String, String>> {
     let mut given = BTreeMap::new();
     for (name, value) in gucs {
         let name = name.to_ascii_lowercase();
@@ -405,8 +435,8 @@ mod tests {
             initial.clone().set(name, Some("none"), &initial).unwrap();
             initial.clone().set(name, Some(" DeFAult "), &initial).unwrap();
             initial.clone().set(name, None, &initial).unwrap();
-            let wire = rtdb_wire::session::v1::Settings { user_gucs: [(name.to_owned(), "reader".to_owned())].into(), ..Default::default() };
-            assert_eq!(initial.applying_wire(wire, None).unwrap_err().code, crate::errors::IDENTITY_SETTING);
+            let update = SettingsUpdate { user_gucs: [(name.to_owned(), "reader".to_owned())].into(), ..Default::default() };
+            assert_eq!(initial.applying(update, None).unwrap_err().code, crate::errors::IDENTITY_SETTING);
         }
     }
 
@@ -549,28 +579,22 @@ mod tests {
             let duration = Duration::new(seconds, nanos);
             let expected = (duration != Duration::ZERO).then_some(duration);
             let opened = SessionSettings::new("app", "UTC", Some(duration)).unwrap();
-            let wire = rtdb_wire::session::v1::Settings {
-                statement_timeout: Some(prost_types::Duration {
-                    seconds: i64::try_from(seconds).unwrap(), nanos: i32::try_from(nanos).unwrap(),
-                }),
-                ..Default::default()
-            };
+            let update = SettingsUpdate::default()
+                .with_timeout_parts(i64::try_from(seconds).unwrap(), i32::try_from(nanos).unwrap()).unwrap();
             assert_eq!(opened.statement_timeout(), expected);
             assert_eq!(initial().with_statement_timeout(Some(duration)).statement_timeout(), expected);
-            assert_eq!(initial().applying_wire(wire, None).unwrap().statement_timeout(), expected);
+            assert_eq!(initial().applying(update, None).unwrap().statement_timeout(), expected);
         }
     }
 
     #[test]
     fn wire_timeouts_refuse_carry_and_accept_the_last_nanosecond() {
-        let wire = |nanos| rtdb_wire::session::v1::Settings {
-            statement_timeout: Some(prost_types::Duration { seconds: 0, nanos }), ..Default::default()
-        };
+        let stated = |nanos| SettingsUpdate::default().with_timeout_parts(0, nanos);
         let initial = initial();
-        assert_eq!(initial.applying_wire(wire(0), None).unwrap().statement_timeout(), None);
-        assert_eq!(initial.applying_wire(wire(999_999_999), None).unwrap().statement_timeout(), Some(Duration::from_nanos(999_999_999)));
+        assert_eq!(initial.applying(stated(0).unwrap(), None).unwrap().statement_timeout(), None);
+        assert_eq!(initial.applying(stated(999_999_999).unwrap(), None).unwrap().statement_timeout(), Some(Duration::from_nanos(999_999_999)));
         for nanos in [-1, 1_000_000_000] {
-            assert_eq!(initial.applying_wire(wire(nanos), None).unwrap_err().code, INVALID_SETTING);
+            assert_eq!(stated(nanos).unwrap_err().code, INVALID_SETTING);
         }
     }
 
@@ -591,47 +615,44 @@ mod tests {
     }
 
     #[test]
-    fn a_wire_settings_message_replaces_only_the_fields_it_carries() {
+    fn a_settings_update_replaces_only_the_fields_it_states() {
         let initial = initial();
-        let wire = rtdb_wire::session::v1::Settings {
+        let update = SettingsUpdate {
             timezone: Some("Europe/Paris".into()),
-            statement_timeout: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
+            statement_timeout: Some(Duration::from_secs(2)),
             default_read_only: Some(true),
             user_gucs: [("datestyle".to_owned(), "ISO".to_owned())].into(),
             ..Default::default()
         };
-        let next = initial.applying_wire(wire, Some("other".into())).unwrap();
+        let next = initial.applying(update, Some("other".into())).unwrap();
         assert_eq!(next.database(), "other");
         assert_eq!(next.timezone(), "Europe/Paris");
         assert_eq!(next.statement_timeout(), Some(Duration::from_secs(2)));
         assert_eq!(next.default_access(), Some(AccessMode::ReadOnly));
         assert_eq!(next.user_guc("datestyle"), Some("ISO"));
         assert_eq!(next.search_path(), initial.search_path());
-        let negative = rtdb_wire::session::v1::Settings { statement_timeout: Some(prost_types::Duration { seconds: -1, nanos: 0 }), ..Default::default() };
-        assert!(initial.applying_wire(negative, None).is_err());
+        assert!(SettingsUpdate::default().with_timeout_parts(-1, 0).is_err());
     }
 
     #[test]
-    fn a_wire_settings_message_refuses_a_malformed_clock_and_a_typed_name_among_the_user_gucs() {
+    fn a_settings_update_refuses_a_malformed_clock_and_a_typed_name_among_the_user_gucs() {
         let initial = initial();
-        let clock = |seconds, nanos| rtdb_wire::session::v1::Settings {
-            pinned_clock: Some(prost_types::Timestamp { seconds, nanos }), ..Default::default()
-        };
-        assert_eq!(initial.applying_wire(clock(-1, 999_999_000), None).unwrap().clock(), SessionClock::Fixed(Timestamp(-1).into()));
+        let clock = |seconds, nanos| SettingsUpdate::default().with_clock_parts(seconds, nanos);
+        assert_eq!(initial.applying(clock(-1, 999_999_000).unwrap(), None).unwrap().clock(), SessionClock::Fixed(Timestamp(-1).into()));
         for (seconds, nanos) in [(0, -1), (0, 1_000_000_000), (i64::MAX, 0)] {
-            assert_eq!(initial.applying_wire(clock(seconds, nanos), None).unwrap_err().code, INVALID_SETTING);
+            assert_eq!(clock(seconds, nanos).unwrap_err().code, INVALID_SETTING);
         }
-        let given = |gucs: &[(&str, &str)]| rtdb_wire::session::v1::Settings {
+        let given = |gucs: &[(&str, &str)]| SettingsUpdate {
             user_gucs: gucs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect(), ..Default::default()
         };
         for name in TYPED {
             for name in [name.to_owned(), name.to_ascii_uppercase()] {
-                assert_eq!(initial.applying_wire(given(&[(name.as_str(), "5s")]), None).unwrap_err().code, INVALID_SETTING, "{name}");
+                assert_eq!(initial.applying(given(&[(name.as_str(), "5s")]), None).unwrap_err().code, INVALID_SETTING, "{name}");
             }
         }
-        assert_eq!(initial.applying_wire(given(&[("DateStyle", "ISO")]), None).unwrap().show("datestyle").as_deref(), Some("ISO"));
-        assert_eq!(initial.applying_wire(given(&[("App.One", "1"), ("app.one", "2")]), None).unwrap_err().code, INVALID_SETTING);
-        let unnamed = rtdb_wire::session::v1::Settings { search_path: vec![String::new(), "app".into()], ..Default::default() };
-        assert_eq!(initial.applying_wire(unnamed, None).unwrap_err().code, INVALID_SETTING);
+        assert_eq!(initial.applying(given(&[("DateStyle", "ISO")]), None).unwrap().show("datestyle").as_deref(), Some("ISO"));
+        assert_eq!(initial.applying(given(&[("App.One", "1"), ("app.one", "2")]), None).unwrap_err().code, INVALID_SETTING);
+        let unnamed = SettingsUpdate { search_path: vec![String::new(), "app".into()], ..Default::default() };
+        assert_eq!(initial.applying(unnamed, None).unwrap_err().code, INVALID_SETTING);
     }
 }

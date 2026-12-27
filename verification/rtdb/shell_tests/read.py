@@ -295,9 +295,9 @@ class ReadShellTests(ShellCase):
         for law, original, mutant in (
             (both, "statement_timeout: statement_timeout.filter(|limit| settings_step::timeout_enabled(limit.as_secs(), limit.subsec_nanos()))", "statement_timeout"),
             (both, "self.statement_timeout = timeout.filter(|limit| settings_step::timeout_enabled(limit.as_secs(), limit.subsec_nanos()))", "self.statement_timeout = timeout"),
-            (wire, "wire_duration(timeout.seconds, timeout.nanos)", "wire_duration(timeout.seconds, 0)"),
-            (wire, 'WireDuration::Invalid => return Err(Anomaly::from_code(INVALID_SETTING, "Invalid statement timeout duration"))', "WireDuration::Invalid => None"),
-            (wire, "Some(Duration::new(seconds, nanos))", "Some(Duration::from_secs(seconds))"),
+            (wire, "wire_duration(seconds, nanos)", "wire_duration(seconds, 0)"),
+            (wire, 'WireDuration::Invalid => return Err(Anomaly::from_code(INVALID_SETTING, "Invalid statement timeout duration"))', "WireDuration::Invalid => Duration::ZERO"),
+            (wire, "=> Duration::new(seconds, nanos),", "=> Duration::from_secs(seconds),"),
             (sql, "timeout_micros(number, unit)", "timeout_micros(number, Unit::Millis)"),
             (sql, "enabled_micros(micros)", "enabled_micros(number)"),
         ):
