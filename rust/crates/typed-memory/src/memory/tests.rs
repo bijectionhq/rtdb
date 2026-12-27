@@ -12521,4 +12521,13 @@ fn local_commit_evidence_binds_database_secret_position_clock_and_kind() {
 fn inline_reads_resume_cooperative_yields_and_refuse_external_waits() {
     assert_eq!(crate::complete_read(async { super::yield_read().await; 7 }), Some(7));
     assert_eq!(crate::complete_read(std::future::pending::<()>()), None);
+    for ready_at in [4096, 4097] {
+        let mut polls = 0;
+        let result = crate::complete_read(std::future::poll_fn(|_| {
+            polls += 1;
+            if polls == ready_at { std::task::Poll::Ready(polls) } else { std::task::Poll::Pending }
+        }));
+        assert_eq!(polls, 4096);
+        assert_eq!(result, (ready_at == 4096).then_some(4096));
+    }
 }

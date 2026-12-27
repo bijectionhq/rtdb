@@ -254,7 +254,8 @@ pub(super) fn select_samples(
     series::select(query, |(place, id)| {
         let start = (query.predicate.table.clone(), place.clone(), id.clone());
         let ((table, place, id), live) = state.instant_series.range(start..).next()?;
-        (table == &query.predicate.table).then(|| ((place.clone(), id.clone()), live.as_ref()))
+        let (place, id, live) = source_step::series_candidate(table == &query.predicate.table, (place, id, live))?;
+        Some(((place.clone(), id.clone()), live.as_ref()))
     }, time, access, label, |unit| erased.contains(unit), budget, purpose)
 }
 

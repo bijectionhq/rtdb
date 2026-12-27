@@ -11,6 +11,24 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// One successful step spends exactly one poll or one cooperative yield.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) == (remaining == 0),
+    out matches Some(left) ==> left + 1 == remaining,
+))]
+pub(crate) fn take_read_turn(remaining: u16) -> Option<u16> {
+    if remaining == 0 { None } else { Some(remaining - 1) }
+}
+
+/// The successor of a seek past the last series can belong to the next table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == same_table,
+    same_table ==> out == Some(candidate),
+))]
+pub(super) fn series_candidate<T>(same_table: bool, candidate: T) -> Option<T> {
+    if same_table { Some(candidate) } else { None }
+}
+
 /// Reset at the yield boundary, keeping the counter below 128 on every call.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out < 128,
@@ -140,6 +158,15 @@ pub fn section_mask_needed(erased_empty: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_turns_stop_at_zero_and_a_seek_stops_at_the_table_boundary() {
+        assert_eq!(take_read_turn(0), None);
+        assert_eq!(take_read_turn(1), Some(0));
+        assert_eq!(take_read_turn(u16::MAX), Some(u16::MAX - 1));
+        assert_eq!(series_candidate(true, (4, 9)), Some((4, 9)));
+        assert_eq!(series_candidate(false, (4, 9)), None);
+    }
 
     #[test]
     fn primary_window_yields_on_the_128th_call() {

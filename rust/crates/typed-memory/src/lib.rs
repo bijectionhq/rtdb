@@ -15,7 +15,9 @@ pub fn complete_read<F: std::future::Future>(operation: F) -> Option<F::Output> 
     use std::{pin::pin, task::{Context, Poll, Waker}};
     let mut operation = pin!(operation);
     let mut context = Context::from_waker(Waker::noop());
-    for _ in 0..4096 {
+    let mut remaining = 4096;
+    while let Some(left) = memory::take_read_turn(remaining) {
+        remaining = left;
         if let Poll::Ready(value) = operation.as_mut().poll(&mut context) { return Some(value); }
     }
     None

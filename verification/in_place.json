@@ -103767,6 +103767,8 @@
         "rtdb_typed_memory::memory::source_step::place_keys_at_limit": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::source_step::row_admit_precheck": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::source_step::section_mask_needed": "rust/crates/typed-memory/src/memory/source_step.rs",
+        "rtdb_typed_memory::memory::source_step::series_candidate": "rust/crates/typed-memory/src/memory/source_step.rs",
+        "rtdb_typed_memory::memory::source_step::take_read_turn": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::source_step::window_step": "rust/crates/typed-memory/src/memory/source_step.rs",
         "rtdb_typed_memory::memory::state::state_step::allows_first_visibility": "rust/crates/typed-memory/src/memory/state_step.rs",
         "rtdb_typed_memory::memory::state::state_step::before_image": "rust/crates/typed-memory/src/memory/state_step.rs",
@@ -107399,6 +107401,20 @@
           "find": "if after != commit { 0 } else { ordinal }",
           "replace": "if after != commit { ordinal } else { 0 }",
           "defect": "Replays the consumed prefix and drops events from subsequent commits."
+        },
+        "embedded_take_read_turn": {
+          "function": "rtdb_typed_memory::memory::source_step::take_read_turn",
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "if remaining == 0 { None } else { Some(remaining - 1) }",
+          "replace": "if remaining <= 1 { None } else { Some(remaining - 1) }",
+          "defect": "Refuses the final available read turn."
+        },
+        "embedded_series_candidate": {
+          "function": "rtdb_typed_memory::memory::source_step::series_candidate",
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "if same_table { Some(candidate) } else { None }",
+          "replace": "if !same_table { Some(candidate) } else { None }",
+          "defect": "Returns the first series of a neighbouring table at the end of a seek."
         }
       }
     },

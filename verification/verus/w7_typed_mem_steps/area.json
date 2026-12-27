@@ -9,6 +9,8 @@
     "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/typed-memory/src/memory/retention.rs",
     "rust/crates/typed-memory/src/memory/ended_rows.rs",
+    "rust/crates/typed-memory/src/lib.rs",
+    "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/typed-memory/src/memory/source.rs",
     "rust/crates/typed-memory/src/memory/submissions.rs",
     "rust/crates/typed-memory/src/memory/decided.rs"
@@ -107,7 +109,9 @@
     "proof::decided_step::pin_fence_verdict": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::decided_step::custody_edep_next": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::submissions_step::resolution_scope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
-    "proof::submissions_step::spent_turn": "rust/crates/typed-memory/src/memory/submissions_step.rs"
+    "proof::submissions_step::spent_turn": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+    "proof::source_step::take_read_turn": "rust/crates/typed-memory/src/memory/source_step.rs",
+    "proof::source_step::series_candidate": "rust/crates/typed-memory/src/memory/source_step.rs"
   },
   "controls": {
     "capture_despite_forked_ancestry": {

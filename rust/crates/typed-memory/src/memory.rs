@@ -102,6 +102,7 @@ mod table_versions;
 mod source;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod source_step;
+pub(crate) use source_step::take_read_turn;
 
 pub use decided::DecidedSubmit;
 pub use controls::RegisterBasis;
@@ -3350,10 +3351,10 @@ mod tests;
 
 /// Yield once to the executor polling this read, including a simulation executor.
 async fn yield_read() {
-    let mut yielded = false;
+    let mut remaining = 1;
     std::future::poll_fn(|cx| {
-        if yielded { return std::task::Poll::Ready(()); }
-        yielded = true;
+        let Some(left) = take_read_turn(remaining) else { return std::task::Poll::Ready(()); };
+        remaining = left;
         cx.waker().wake_by_ref();
         std::task::Poll::Pending
     }).await

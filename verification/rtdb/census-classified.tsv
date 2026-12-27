@@ -37752,6 +37752,7 @@ rust/crates/typed-memory/src/durable/writer.rs	unchanged_since	shell	Checks the 
 rust/crates/typed-memory/src/durable/writer.rs	volatile	shell	Orders on the shared ledger, and states a transition only where the engine recorded a decision; submission_advance checks it.
 rust/crates/typed-memory/src/durable/writer.rs	volatile_register	shell	Samples the cuts around the caller's register and forwards both to the control check.
 rust/crates/typed-memory/src/durable/writer.rs	witness	shell	Reads the submission witness or flushes the pending clock and holds the next one that the engine derives.
+rust/crates/typed-memory/src/lib.rs	complete_read	shell	Polls the pinned passive future once per turn granted by take_read_turn.
 rust/crates/typed-memory/src/memory.rs	admit	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	admit_feed_span	shell	maps the window of feed_window; finishes_cap decides who first reads the rest of the cap
 rust/crates/typed-memory/src/memory.rs	admit_fork	shell	asks family_step::fork_access of the terminal cut and its hold and words the refusal
@@ -37978,6 +37979,7 @@ rust/crates/typed-memory/src/memory.rs	witness_changes	shell	thin forwarding she
 rust/crates/typed-memory/src/memory.rs	witness_gap	shell	checks the witness and passes on the span of the gap
 rust/crates/typed-memory/src/memory.rs	witness_verdict	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	write	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	yield_read	shell	Requeues the caller once using the single turn granted by take_read_turn.
 rust/crates/typed-memory/src/memory/ancestry.rs	after	shell	derives the next value from the bytes of the position
 rust/crates/typed-memory/src/memory/ancestry.rs	bytes	shell	tag decides the first byte; copies what the step names
 rust/crates/typed-memory/src/memory/ancestry.rs	taken	shell	names what took the position
@@ -38679,6 +38681,7 @@ rust/crates/typed-memory/src/memory/source.rs	row_units	shell	thin section-sourc
 rust/crates/typed-memory/src/memory/source.rs	rows	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	rows_in_range	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	sections	shell	thin section-source shell delegating budget and primary-walk rules to source_step
+rust/crates/typed-memory/src/memory/source.rs	select_samples	shell	Seeks the next timeline, projects the series_candidate admitted for this table and passes it to the shared series selector.
 rust/crates/typed-memory/src/memory/source.rs	stage_progress	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	vector_routing	shell	thin section-source shell delegating budget and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	visibility_column	shell	thin section-source shell delegating budget and primary-walk rules to source_step
