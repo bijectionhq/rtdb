@@ -1948,7 +1948,9 @@ A cell deploys as one Terraform module, `aws/terraform/rtdb-cell`, the only one 
 It holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge, and it runs every pool as an instance of the internal module `aws/terraform/rtdb-pool`.
 `pools` names the pools in the home account and `member_accounts` those in each member account, with the account's network and its provider slot.
 `capacity_tier` sizes the control, ingress and keeper services, and a pool's class sizes the pool.
-What a pool takes from the cell is `local.pool_contract`, which no output carries.
+What a pool takes from the cell is `local.pool_contract`, which no output carries: the four typed contracts `identity`, `network`, `storage` and `process`.
+The network of a member account takes only the first two.
+A pool's limits and sizes are in none of them, because its class states them.
 A pool leaves the deployment when its entry moves to `retired_pools` with the position of its `PoolRetired` receipt.
 Two resources that Terraform may not destroy keep each pool name and each receipt, so a plan fails where an entry goes without a receipt or a retired name comes back.
 The module takes the receipt from the caller and does not check it against the pool's journal.

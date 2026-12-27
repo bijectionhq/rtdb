@@ -193,13 +193,16 @@ class Cell:
         }, computed(account, region, recovery))
         local = self.module.local
         self.contract = {
-            "account": account, "home_account": account, "cell": variables["cell"], "name": variables["name"], "region": region, "domain": "main",
-            "registers_arn": local("registers_arn"), "log_registers_arn": local("log_registers_arn"), "node_roles": local("node_pattern"), "key_buckets": local("key_buckets"),
-            "recovery_pool": local("recovery_pool"), "node_configuration_secret": None, "metrics": None,
-            "deployment": "metrics", "grants": {
-                **{role: json.dumps(local("grants")[role]) for role in ("node", "node_keys", "worker", "follower", "node_disposal")},
-                "recovery_node": json.dumps(local("recovery_node_statements")),
+            "identity": {"name": variables["name"], "cell": variables["cell"], "region": region, "home_account": account},
+            "network": {},
+            "storage": {
+                "domain": "main", "registers_arn": local("registers_arn"), "log_registers_arn": local("log_registers_arn"),
+                "key_buckets": local("key_buckets"), "recovery_pool": local("recovery_pool"), "grants": {
+                    **{role: json.dumps(local("grants")[role]) for role in ("node", "node_keys", "worker", "follower", "node_disposal")},
+                    "recovery_node": json.dumps(local("recovery_node_statements")),
+                },
             },
+            "process": {"node_configuration_secret": None, "metrics": None, "deployment": "metrics"},
         }
 
 
@@ -316,8 +319,8 @@ def world(root):
         module = Module(root / "aws/terraform/rtdb-pool", {
             "cell": cell.contract, "pool": name, "tags": {}, "cell_account_node_configuration_secret": None,
             "cell_account_secrets_kms_key_arns": [], "class": "default", "cell_account_network": None, "cell_account_cluster_arn": None,
-        }, computed(account, cell.contract["region"], RECOVERY), {"yamldecode": lambda _: {"deployment": {"cloud": {"metrics": {"namespace": "rtdb.metrics"}}}}})
-        module.memo["units"] = {role: {"role_name": f"rtdb.{cell.contract['cell']}.{name}.{role}"} for role in ("node", "worker", "follower")}
+        }, computed(account, cell.contract["identity"]["region"], RECOVERY), {"yamldecode": lambda _: {"deployment": {"cloud": {"metrics": {"namespace": "rtdb.metrics"}}}}})
+        module.memo["units"] = {role: {"role_name": f"rtdb.{cell.contract['identity']['cell']}.{name}.{role}"} for role in ("node", "worker", "follower")}
         return role_policies(module)
 
     storage = lambda name: of("resource", "aws_s3_bucket", name).get("bucket")
@@ -482,7 +485,10 @@ def right_faults(root, rights, rows):
 
 @cache
 def pool_registers(root):
-    module = Module(root / "aws/terraform/rtdb-pool", {"cell": {"registers_arn": "arn:aws:s3:::reg", "log_registers_arn": "arn:aws:s3:::log-reg", "domain": "main", "cell": "cell-a", "name": "x"}, "pool": "app"}, computed(HOME, SERVING, RECOVERY))
+    module = Module(root / "aws/terraform/rtdb-pool", {
+        "cell": {"identity": {"cell": "cell-a", "name": "x"}, "storage": {"registers_arn": "arn:aws:s3:::reg", "log_registers_arn": "arn:aws:s3:::log-reg", "domain": "main"}},
+        "pool": "app",
+    }, computed(HOME, SERVING, RECOVERY))
     module.memo["cell"] = "cell-a"
     return [statement for statements in module.local("registers_policy").values() for statement in statements]
 

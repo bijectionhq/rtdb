@@ -27,18 +27,18 @@ locals {
   }
   inline_policy_bytes = { for role, policies in local.inline_policies : role => sum(concat([0], [for policy in policies : length(policy)])) }
   registers_policy = jsondecode(templatefile("${path.module}/registers-policy.generated.json.tftpl", {
-    registers     = var.cell.registers_arn
-    log_registers = var.cell.log_registers_arn
+    registers     = var.cell.storage.registers_arn
+    log_registers = var.cell.storage.log_registers_arn
     cell          = local.cell
-    domain        = var.cell.domain
+    domain        = var.cell.storage.domain
     pool          = var.pool
   }))
   # The pool's own keys: its due signing keys, which Control creates, and its session-state key, which the first node of the
   # pool stages and every node and follower opens.
   key_home_policy = jsondecode(templatefile("${path.module}/key-home-policy.generated.json.tftpl", {
-    key_buckets = var.cell.key_buckets
+    key_buckets = var.cell.storage.key_buckets
     cell        = local.cell
-    domain      = var.cell.domain
+    domain      = var.cell.storage.domain
     pool        = var.pool
   }))
   # The task role identifies a pool shared by its replicas. Member records are keyed by certificate identity.
@@ -46,7 +46,7 @@ locals {
     Version = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole", Condition = {
       StringEquals = { "aws:SourceAccount" = local.account }
-      ArnLike      = { "aws:SourceArn" = "arn:${data.aws_partition.current.partition}:ecs:${var.cell.region}:${local.account}:*" }
+      ArnLike      = { "aws:SourceArn" = "arn:${data.aws_partition.current.partition}:ecs:${var.cell.identity.region}:${local.account}:*" }
     } }]
   })
 }
@@ -93,14 +93,14 @@ resource "aws_iam_role_policy" "storage" {
   for_each = local.units
   name     = "rtdb-${each.key}"
   role     = aws_iam_role.unit[each.key].id
-  policy   = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants[each.key]) })
+  policy   = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants[each.key]) })
 }
 
 # IAM accepts 10,240 characters of inline policy for one role, and a node's statements together are longer. Its key home
 # and its registers are therefore managed policies, each with a limit of its own.
 resource "aws_iam_policy" "node" {
   for_each = {
-    keys      = jsondecode(var.cell.grants.node_keys)
+    keys      = jsondecode(var.cell.storage.grants.node_keys)
     registers = local.registers_policy.node
   }
   name   = "${local.units.node.role_name}-${each.key}"
@@ -187,19 +187,19 @@ resource "aws_iam_role_policy" "worker_pool" {
 # The agent beside each process writes samples to the cell's workspace, and reads nothing in it. A member account's
 # roles also need the workspace's own resource policy to admit them.
 resource "aws_iam_role_policy" "metrics" {
-  for_each = var.cell.metrics == null ? {} : local.units
+  for_each = var.cell.process.metrics == null ? {} : local.units
   name     = "rtdb-metrics"
   role     = aws_iam_role.unit[each.key].id
   policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = [{ Sid = "SendMetrics", Effect = "Allow", Action = "aps:RemoteWrite", Resource = var.cell.metrics.workspace_arn }]
+    Statement = [{ Sid = "SendMetrics", Effect = "Allow", Action = "aps:RemoteWrite", Resource = var.cell.process.metrics.workspace_arn }]
   })
 }
 
 resource "aws_iam_role_policy" "node_disposal" {
   name   = "rtdb-node-disposal"
   role   = aws_iam_role.unit["node"].id
-  policy = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node_disposal) })
+  policy = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants.node_disposal) })
 }
 
 # In a partner Cell, the designated recovery node's reads of the source and its assume-role of the source's
@@ -207,10 +207,10 @@ resource "aws_iam_role_policy" "node_disposal" {
 # Cell's home account, whose node roles the source's resource policies and reader trust name. A Cell that is no
 # partner grants nothing here: every node role already reaches the serving recovery bucket (rtdb-cell grants.tf).
 resource "aws_iam_role_policy" "recovery_node" {
-  count  = local.designated && length(jsondecode(var.cell.grants.recovery_node)) > 0 ? 1 : 0
+  count  = local.designated && length(jsondecode(var.cell.storage.grants.recovery_node)) > 0 ? 1 : 0
   name   = "rtdb-recovery-node"
   role   = aws_iam_role.unit["node"].id
-  policy = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.recovery_node) })
+  policy = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants.recovery_node) })
 
   lifecycle {
     precondition {

@@ -9,26 +9,30 @@ terraform {
 }
 
 variable "cell" {
-  description = "`local.pool_contract` of `rtdb-cell`, passed unchanged."
+  description = "The `identity` and `network` contracts of `local.pool_contract` of `rtdb-cell`."
   type = object({
-    name         = string
-    region       = string
-    home_account = string
-    trusted_prefix_lists = object({ ipv6 = string })
-    member_transit = object({
-      gateways = map(object({ gateway_id = string, peer_cidrs = set(string) }))
-      peer_cidrs = set(string)
-      ports      = object({ peer = number, client = number })
+    identity = object({
+      name         = string
+      region       = string
+      home_account = string
+    })
+    network = object({
+      trusted_prefix_lists = object({ ipv6 = string })
+      member_transit = object({
+        gateways = map(object({ gateway_id = string, peer_cidrs = set(string) }))
+        peer_cidrs = set(string)
+        ports      = object({ peer = number, client = number })
+      })
     })
   })
   nullable = false
   validation {
     condition = try(
-      length(var.cell.member_transit.peer_cidrs) > 0 &&
-      var.cell.member_transit.peer_cidrs == toset(flatten([
-        for gateway in values(var.cell.member_transit.gateways) : tolist(gateway.peer_cidrs)
+      length(var.cell.network.member_transit.peer_cidrs) > 0 &&
+      var.cell.network.member_transit.peer_cidrs == toset(flatten([
+        for gateway in values(var.cell.network.member_transit.gateways) : tolist(gateway.peer_cidrs)
       ])) &&
-      alltrue([for cidr in var.cell.member_transit.peer_cidrs :
+      alltrue([for cidr in var.cell.network.member_transit.peer_cidrs :
         strcontains(cidr, ":") && cidrhost(cidr, 0) == split("/", cidr)[0] && tonumber(split("/", cidr)[1]) > 0
       ]),
       false
@@ -80,7 +84,7 @@ data "aws_ec2_transit_gateway_vpc_attachment" "member" {
 
 locals {
   account = data.aws_caller_identity.member.account_id
-  transit = var.cell.member_transit
+  transit = var.cell.network.member_transit
   ports   = local.transit.ports
   roles   = toset(["node", "worker", "follower"])
 
@@ -101,7 +105,7 @@ locals {
 
 resource "aws_security_group" "role" {
   for_each    = local.roles
-  name        = "${var.cell.name}-member-${each.key}"
+  name        = "${var.cell.identity.name}-member-${each.key}"
   description = "RTDB member ${each.key} tasks"
   vpc_id      = var.network.vpc_id
   tags        = var.tags
@@ -109,8 +113,8 @@ resource "aws_security_group" "role" {
   lifecycle {
     precondition {
       condition = try(
-        local.account != var.cell.home_account &&
-        data.aws_region.member.region == var.cell.region &&
+        local.account != var.cell.identity.home_account &&
+        data.aws_region.member.region == var.cell.identity.region &&
         data.aws_vpc.member.owner_id == local.account &&
         data.aws_ec2_transit_gateway_vpc_attachment.member.vpc_id == var.network.vpc_id &&
         data.aws_ec2_transit_gateway_vpc_attachment.member.vpc_owner_id == local.account &&
@@ -172,7 +176,7 @@ resource "aws_vpc_security_group_ingress_rule" "local_listener" {
 resource "aws_vpc_security_group_ingress_rule" "trusted" {
   for_each          = local.trusted_listeners
   security_group_id = aws_security_group.role["node"].id
-  prefix_list_id    = var.cell.trusted_prefix_lists.ipv6
+  prefix_list_id    = var.cell.network.trusted_prefix_lists.ipv6
   ip_protocol       = "tcp"
   from_port         = each.value
   to_port           = each.value
@@ -182,7 +186,7 @@ output "network" {
   description = "What each pool of the account takes as cell_account_network, once the network is ready."
   value = {
     account                       = local.account
-    region                        = var.cell.region
+    region                        = var.cell.identity.region
     gateway                       = var.network.gateway
     vpc_id                        = var.network.vpc_id
     transit_gateway_attachment_id = var.network.transit_gateway_attachment_id

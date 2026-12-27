@@ -30,17 +30,21 @@ mock_provider "aws" {
 
 variables {
   cell = {
-    name                 = "rtdb-test"
-    region               = "eu-north-1"
-    home_account         = "123456789012"
-    trusted_prefix_lists = { ipv6 = "pl-22222222" }
-    member_transit = {
-      gateways = {
-        home = { gateway_id = "tgw-11111111", peer_cidrs = ["fd00:1::/40"] }
-        next = { gateway_id = "tgw-22222222", peer_cidrs = ["fd00:2::/40"] }
+    identity = {
+      name         = "rtdb-test"
+      region       = "eu-north-1"
+      home_account = "123456789012"
+    }
+    network = {
+      trusted_prefix_lists = { ipv6 = "pl-22222222" }
+      member_transit = {
+        gateways = {
+          home = { gateway_id = "tgw-11111111", peer_cidrs = ["fd00:1::/40"] }
+          next = { gateway_id = "tgw-22222222", peer_cidrs = ["fd00:2::/40"] }
+        }
+        peer_cidrs = ["fd00:1::/40", "fd00:2::/40"]
+        ports      = { client = 6432, peer = 3001 }
       }
-      peer_cidrs = ["fd00:1::/40", "fd00:2::/40"]
-      ports      = { client = 6432, peer = 3001 }
     }
   }
   network = {

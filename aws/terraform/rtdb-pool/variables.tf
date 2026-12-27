@@ -1,38 +1,45 @@
 variable "cell" {
-  description = "The cell this pool belongs to: `local.pool_contract` of `rtdb-cell`, passed unchanged."
+  description = "The cell this pool belongs to: the contracts of `local.pool_contract` of `rtdb-cell`, passed unchanged."
   type = object({
-    name                       = string
-    cell                       = string
-    region                     = string
-    home_account               = string
-    cell_account_pools_enabled = bool
-    home_zones                 = map(string)
-    vpc_id                     = string
-    cluster_arn                = string
-    cluster_name               = string
-    subnet_ids                 = list(string)
-    security_groups            = object({ node = string, worker = string, follower = string })
-    execution_roles            = object({ node = string, worker = string, follower = string })
-    member_transit             = optional(object({ gateways = map(object({ gateway_id = string })) }))
-    registers_arn              = string
-    log_registers_arn          = string
-    node_roles                 = string
-    domain                     = string
-    key_buckets                = list(string)
-    deployment                 = string
-    recovery_pool              = optional(string)
-    trust                      = string
-    launcher                   = string
-    domain_storage             = string
-    configured_access          = string
-    node_configuration_secret  = optional(string)
-    grants                     = object({ node = string, node_keys = string, worker = string, follower = string, node_disposal = string, recovery_node = optional(string, "[]") })
-    client_hostname            = string
-    metrics = optional(object({
-      region           = string
-      remote_write_url = string
-      workspace_arn    = string
-    }))
+    identity = object({
+      name         = string
+      cell         = string
+      region       = string
+      home_account = string
+    })
+    network = object({
+      cell_account_pools_enabled = bool
+      home_zones                 = map(string)
+      vpc_id                     = string
+      subnet_ids                 = list(string)
+      security_groups            = object({ node = string, worker = string, follower = string })
+      member_transit             = optional(object({ gateways = map(object({ gateway_id = string })) }))
+      client_hostname            = string
+    })
+    storage = object({
+      domain            = string
+      registers_arn     = string
+      log_registers_arn = string
+      key_buckets       = list(string)
+      recovery_pool     = optional(string)
+      grants            = object({ node = string, node_keys = string, worker = string, follower = string, node_disposal = string, recovery_node = optional(string, "[]") })
+      domain_storage    = string
+    })
+    process = object({
+      cluster_arn               = string
+      cluster_name              = string
+      execution_roles           = object({ node = string, worker = string, follower = string })
+      launcher                  = string
+      deployment                = string
+      trust                     = string
+      configured_access         = string
+      node_configuration_secret = optional(string)
+      metrics = optional(object({
+        region           = string
+        remote_write_url = string
+        workspace_arn    = string
+      }))
+    })
   })
 }
 
@@ -61,21 +68,21 @@ variable "cell_account_network" {
   }
   validation {
     condition = var.cell_account_network == null ? true : try(
-      var.cell.cell_account_pools_enabled && contains(keys(var.cell.member_transit.gateways), var.cell_account_network.gateway) &&
+      var.cell.network.cell_account_pools_enabled && contains(keys(var.cell.network.member_transit.gateways), var.cell_account_network.gateway) &&
       can(regex("^[0-9]{12}$", var.cell_account_network.account)) &&
-      var.cell_account_network.account != var.cell.home_account &&
-      var.cell_account_network.region == var.cell.region &&
-      var.cell_account_network.vpc_id != var.cell.vpc_id &&
+      var.cell_account_network.account != var.cell.identity.home_account &&
+      var.cell_account_network.region == var.cell.identity.region &&
+      var.cell_account_network.vpc_id != var.cell.network.vpc_id &&
       can(regex("^vpc-[0-9a-f]+$", var.cell_account_network.vpc_id)) &&
       can(regex("^tgw-attach-[0-9a-f]+$", var.cell_account_network.transit_gateway_attachment_id)) &&
       length(distinct(values(var.cell_account_network.private_subnet_ids))) >= 2 &&
       length(distinct(values(var.cell_account_network.private_subnet_ids))) == length(var.cell_account_network.private_subnet_ids) &&
       alltrue([for zone, subnet in var.cell_account_network.private_subnet_ids :
-        contains(keys(var.cell.home_zones), zone) && can(regex("^subnet-[0-9a-f]+$", subnet))
+        contains(keys(var.cell.network.home_zones), zone) && can(regex("^subnet-[0-9a-f]+$", subnet))
       ]) &&
       length(distinct(values(var.cell_account_network.security_groups))) == 3 &&
       alltrue([for id in values(var.cell_account_network.security_groups) :
-        can(regex("^sg-[0-9a-f]+$", id)) && !contains(values(var.cell.security_groups), id)
+        can(regex("^sg-[0-9a-f]+$", id)) && !contains(values(var.cell.network.security_groups), id)
       ]), false
     )
     error_message = "Use a member VPC in the cell region and gateway, distinct role groups, and private subnets keyed by at least two physical home AZ IDs."
@@ -106,7 +113,7 @@ variable "pool" {
     error_message = "Name the pool with lowercase letters, digits or hyphens. The names control, ingress, and keepers are reserved."
   }
   validation {
-    condition     = length("rtdb.${var.cell.cell}.${var.pool}.follower") <= 64
+    condition     = length("rtdb.${var.cell.identity.cell}.${var.pool}.follower") <= 64
     error_message = "Shorten the pool name so that rtdb.<cell>.<pool>.follower fits an IAM role name (64 characters)."
   }
 }

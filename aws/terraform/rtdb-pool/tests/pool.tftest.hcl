@@ -48,41 +48,48 @@ variables {
   image  = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   limits = { quota_bytes = 1073741824, max_record_bytes = 1048576 }
   cell = {
-    name                       = "rtdb-test"
-    cell                       = "cell-a"
-    region                     = "eu-north-1"
-    home_account               = "123456789012"
-    cell_account_pools_enabled = true
-    member_transit             = { gateways = { home = { gateway_id = "tgw-aaaaaaa" }, next = { gateway_id = "tgw-11111111" } } }
-    home_zones                 = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
-    vpc_id                     = "vpc-11111111"
-    cluster_arn                = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
-    cluster_name               = "rtdb-test"
-    subnet_ids                 = ["subnet-11111111", "subnet-22222222"]
-    security_groups            = { node = "sg-11111111", worker = "sg-22222222", follower = "sg-33333333" }
-    execution_roles = {
-      node     = "arn:aws:iam::123456789012:role/rtdb-test-node-execution"
-      worker   = "arn:aws:iam::123456789012:role/rtdb-test-worker-execution"
-      follower = "arn:aws:iam::123456789012:role/rtdb-test-follower-execution"
+    identity = {
+      name         = "rtdb-test"
+      cell         = "cell-a"
+      region       = "eu-north-1"
+      home_account = "123456789012"
     }
-    registers_arn     = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1"
-    log_registers_arn = "arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1"
-    node_roles        = "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node"
-    domain            = "main"
-    key_buckets       = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1"]
-    deployment        = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n"
-    trust          = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
-    launcher       = "exec /usr/local/bin/rtdb run --config \"$PWD/config.yaml\""
-    domain_storage = "domainStorage:\n  collectionInterval: PT10M\n  jobInterval: PT30S\n"
-    configured_access = "!UserList\n  users: {}\n  rules: []\n  grants: {alice: {orders: [read]}}"
-    grants = {
-      node          = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
-      worker        = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
-      follower      = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
-      node_keys     = "[{\"Sid\":\"KeyObjectsRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::keys/*\"}]"
-      node_disposal = "[{\"Sid\":\"DisposalAndDestroy\",\"Effect\":\"Allow\",\"Action\":\"s3:DeleteObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
+    network = {
+      cell_account_pools_enabled = true
+      home_zones                 = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
+      vpc_id                     = "vpc-11111111"
+      subnet_ids                 = ["subnet-11111111", "subnet-22222222"]
+      security_groups            = { node = "sg-11111111", worker = "sg-22222222", follower = "sg-33333333" }
+      member_transit             = { gateways = { home = { gateway_id = "tgw-aaaaaaa" }, next = { gateway_id = "tgw-11111111" } } }
+      client_hostname            = "cell-a.example.com"
     }
-    client_hostname = "cell-a.example.com"
+    storage = {
+      domain            = "main"
+      registers_arn     = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1"
+      log_registers_arn = "arn:aws:s3:::rtdb-test-log-reg-123456789012-eu-north-1"
+      key_buckets       = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1"]
+      grants = {
+        node          = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
+        worker        = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
+        follower      = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
+        node_keys     = "[{\"Sid\":\"KeyObjectsRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::keys/*\"}]"
+        node_disposal = "[{\"Sid\":\"DisposalAndDestroy\",\"Effect\":\"Allow\",\"Action\":\"s3:DeleteObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
+      }
+      domain_storage = "domainStorage:\n  collectionInterval: PT10M\n  jobInterval: PT30S\n"
+    }
+    process = {
+      cluster_arn  = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
+      cluster_name = "rtdb-test"
+      execution_roles = {
+        node     = "arn:aws:iam::123456789012:role/rtdb-test-node-execution"
+        worker   = "arn:aws:iam::123456789012:role/rtdb-test-worker-execution"
+        follower = "arn:aws:iam::123456789012:role/rtdb-test-follower-execution"
+      }
+      launcher          = "exec /usr/local/bin/rtdb run --config \"$PWD/config.yaml\""
+      deployment        = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n"
+      trust             = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+      configured_access = "!UserList\n  users: {}\n  rules: []\n  grants: {alice: {orders: [read]}}"
+    }
   }
 }
 
@@ -150,8 +157,8 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
         for item in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].environment :
         jsondecode(item.value)["eu-north-1a"] if item.name == "RTDB_ZONES"
       ]) == "eu-north-1b" &&
-      strcontains(aws_iam_policy.node["registers"].policy, var.cell.registers_arn) &&
-      strcontains(aws_iam_policy.node["registers"].policy, var.cell.log_registers_arn) &&
+      strcontains(aws_iam_policy.node["registers"].policy, var.cell.storage.registers_arn) &&
+      strcontains(aws_iam_policy.node["registers"].policy, var.cell.storage.log_registers_arn) &&
       strcontains(aws_iam_role_policy.storage["node"].policy, "arn:aws:s3:::data/*")
     )
     error_message = "Member tasks translate zone names to home and retain home register and storage authority."
@@ -164,9 +171,9 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
         for statement in jsondecode(policy).Statement :
         statement.Effect == "Allow" && toset(statement.Action) == toset(["s3:GetObject"]) &&
         toset(statement.Resource) == toset(concat(
-          ["${var.cell.log_registers_arn}/head/main/*", "${var.cell.log_registers_arn}/hint/cell-a/*"],
+          ["${var.cell.storage.log_registers_arn}/head/main/*", "${var.cell.storage.log_registers_arn}/hint/cell-a/*"],
           sid == "FollowerKeeperHeadsAndHints" ? [] : [
-            for cursor in ["retirement-directory", "*/*-after"] : "${var.cell.log_registers_arn}/head-annex/main/${cursor}"
+            for cursor in ["retirement-directory", "*/*-after"] : "${var.cell.storage.log_registers_arn}/head-annex/main/${cursor}"
           ]
         )) && !can(statement.Condition)
         if statement.Sid == sid
@@ -196,9 +203,9 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
       aws_iam_role.unit["node"].name == "rtdb.cell-a.app.node" &&
       aws_iam_role.unit["worker"].name == "rtdb.cell-a.app.worker" &&
       aws_ecs_service.unit["node"].name == "app-node" &&
-      aws_ecs_service.unit["node"].cluster == var.cell.cluster_arn &&
-      one(aws_ecs_service.unit["node"].network_configuration).subnets == toset(var.cell.subnet_ids) &&
-      one(aws_ecs_service.unit["node"].network_configuration).security_groups == toset([var.cell.security_groups.node]) &&
+      aws_ecs_service.unit["node"].cluster == var.cell.process.cluster_arn &&
+      one(aws_ecs_service.unit["node"].network_configuration).subnets == toset(var.cell.network.subnet_ids) &&
+      one(aws_ecs_service.unit["node"].network_configuration).security_groups == toset([var.cell.network.security_groups.node]) &&
       output.pool.endpoint == "app.cell-a.example.com"
     )
     error_message = "A pool's services join the cell's cluster under the task roles the issuance function maps to the pool."
@@ -207,9 +214,9 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
     condition = (
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: 1073741824") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "domain: main") &&
-      local.environment.node.RTDB_AUTHN == "authn: ${indent(2, var.cell.configured_access)}" &&
+      local.environment.node.RTDB_AUTHN == "authn: ${indent(2, var.cell.process.configured_access)}" &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "grants: {alice: {orders: [read]}}") &&
-      aws_ecs_task_definition.unit["node"].execution_role_arn == var.cell.execution_roles.node
+      aws_ecs_task_definition.unit["node"].execution_role_arn == var.cell.process.execution_roles.node
     )
     error_message = "A node runs the cell's deployment with its pool's limits and enforces the cell's one configured access policy."
   }
@@ -218,12 +225,12 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
 run "a_pool_runs_no_recovery_coordinator_unless_designated" {
   command = apply
   variables {
-    cell = merge(var.cell, {
+    cell = merge(var.cell, { storage = merge(var.cell.storage, {
       recovery_pool = "other"
-      grants = merge(var.cell.grants, {
+      grants = merge(var.cell.storage.grants, {
         recovery_node = "[{\"Sid\":\"AssumeSourceDeclaredLossReader\",\"Effect\":\"Allow\",\"Action\":[\"sts:AssumeRole\"],\"Resource\":\"arn:aws:iam::111122223333:role/rtdb-loss/cell-b\"}]"
       })
-    })
+    }) })
   }
   assert {
     condition = (
@@ -237,7 +244,7 @@ run "a_pool_runs_no_recovery_coordinator_unless_designated" {
 run "the_designated_recovery_pool_runs_exactly_one_coordinating_node" {
   command = apply
   variables {
-    cell = merge(var.cell, { recovery_pool = "app" })
+    cell = merge(var.cell, { storage = merge(var.cell.storage, { recovery_pool = "app" }) })
     node = { min = 3, max = 9 }
   }
   assert {
@@ -259,12 +266,12 @@ run "the_designated_recovery_pool_runs_exactly_one_coordinating_node" {
 run "a_partner_cells_designated_pool_alone_carries_the_source_grants" {
   command = apply
   variables {
-    cell = merge(var.cell, {
+    cell = merge(var.cell, { storage = merge(var.cell.storage, {
       recovery_pool = "app"
-      grants = merge(var.cell.grants, {
+      grants = merge(var.cell.storage.grants, {
         recovery_node = "[{\"Sid\":\"AssumeSourceDeclaredLossReader\",\"Effect\":\"Allow\",\"Action\":[\"sts:AssumeRole\"],\"Resource\":\"arn:aws:iam::111122223333:role/rtdb-loss/cell-b\"}]"
       })
-    })
+    }) })
   }
   assert {
     condition     = jsondecode(one(aws_iam_role_policy.recovery_node).policy).Statement[0].Sid == "AssumeSourceDeclaredLossReader"
@@ -279,8 +286,8 @@ run "a_node_reads_creates_and_swaps_heads_only_in_its_domain" {
       alltrue([
         for sid in ["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"] :
         toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, sid)].Resource) == toset(concat(
-          ["${var.cell.log_registers_arn}/head/main/*"],
-          [for cursor in ["retirement-directory", "*/*-after"] : "${var.cell.log_registers_arn}/head-annex/main/${cursor}"]
+          ["${var.cell.storage.log_registers_arn}/head/main/*"],
+          [for cursor in ["retirement-directory", "*/*-after"] : "${var.cell.storage.log_registers_arn}/head-annex/main/${cursor}"]
         ))
       ]) &&
       local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Condition.StringEquals["s3:if-none-match"] == "*" &&
@@ -291,7 +298,7 @@ run "a_node_reads_creates_and_swaps_heads_only_in_its_domain" {
   assert {
     condition = alltrue([
       for statement in concat(local.registers_policy.node, local.registers_policy.follower) :
-      toset(statement.Resource) == toset(["${var.cell.registers_arn}/registers/rtdb/keepers/main/*"])
+      toset(statement.Resource) == toset(["${var.cell.storage.registers_arn}/registers/rtdb/keepers/main/*"])
       if strcontains(statement.Sid, "KeeperSidecars")
       ]) && toset([
       for statement in concat(local.registers_policy.node, local.registers_policy.follower) : statement.Sid if strcontains(statement.Sid, "KeeperSidecars")
@@ -305,7 +312,7 @@ run "a_pool_root_writes_only_its_own_pool" {
   assert {
     condition = alltrue([for statement in jsondecode(aws_iam_policy.node["registers"].policy).Statement :
       alltrue([for resource in flatten([statement.Resource]) :
-        !strcontains(resource, "/rtdb/pool/") || startswith(resource, "${var.cell.registers_arn}/registers/rtdb/pool/app/") ||
+        !strcontains(resource, "/rtdb/pool/") || startswith(resource, "${var.cell.storage.registers_arn}/registers/rtdb/pool/app/") ||
         !anytrue([for action in flatten([statement.Action]) : contains(["s3:PutObject", "s3:DeleteObject"], action)])
       ])
     ])
@@ -315,8 +322,8 @@ run "a_pool_root_writes_only_its_own_pool" {
     condition = (
       strcontains(aws_iam_role_policy.node_pool.policy, "/keys/main/due-signing/v1/cell-a/app/*") &&
       strcontains(aws_iam_role_policy.node_pool.policy, "/keys/main/session-state/v1/cell-a/app/*") &&
-      aws_iam_role_policy.storage["node"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node) }) &&
-      aws_iam_policy.node["keys"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node_keys) }) &&
+      aws_iam_role_policy.storage["node"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants.node) }) &&
+      aws_iam_policy.node["keys"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants.node_keys) }) &&
       toset([for attached in aws_iam_role_policy_attachment.node : attached.role]) == toset([aws_iam_role.unit["node"].name]) &&
       length(aws_iam_role_policy_attachment.node) == 2
     )
@@ -327,9 +334,9 @@ run "a_pool_root_writes_only_its_own_pool" {
 run "a_role_whose_inline_policies_are_too_long_is_refused" {
   command = plan
   variables {
-    cell = merge(var.cell, { grants = merge(var.cell.grants, {
+    cell = merge(var.cell, { storage = merge(var.cell.storage, { grants = merge(var.cell.storage.grants, {
       worker = jsonencode([{ Sid = "DataRead", Effect = "Allow", Action = "s3:GetObject", Resource = [for index in range(200) : "arn:aws:s3:::data/a-prefix-of-some-length/${index}/*"] }])
-    }) })
+    }) }) })
   }
   expect_failures = [output.pool]
 }
@@ -337,9 +344,9 @@ run "a_role_whose_inline_policies_are_too_long_is_refused" {
 run "a_node_whose_key_policy_is_too_long_is_refused" {
   command = plan
   variables {
-    cell = merge(var.cell, { grants = merge(var.cell.grants, {
+    cell = merge(var.cell, { storage = merge(var.cell.storage, { grants = merge(var.cell.storage.grants, {
       node_keys = jsonencode([{ Sid = "DataRead", Effect = "Allow", Action = "s3:GetObject", Resource = [for index in range(120) : "arn:aws:s3:::data/a-prefix-of-some-length/${index}/*"] }])
-    }) })
+    }) }) })
   }
   expect_failures = [aws_iam_policy.node["keys"]]
 }
@@ -373,10 +380,10 @@ run "a_pool_runs_its_read_followers_under_the_follower_role_with_read_only_grant
   assert {
     condition = (
       aws_iam_role.unit["follower"].name == "rtdb.cell-a.app.follower" &&
-      aws_ecs_task_definition.unit["follower"].execution_role_arn == var.cell.execution_roles.follower &&
+      aws_ecs_task_definition.unit["follower"].execution_role_arn == var.cell.process.execution_roles.follower &&
       strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "follower:") &&
       !strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "role:") &&
-      aws_iam_role_policy.storage["follower"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.follower) })
+      aws_iam_role_policy.storage["follower"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.storage.grants.follower) })
     )
     error_message = "A follower runs under rtdb.<cell>.<pool>.follower, which alone names its role, with the cell's follower grants; its configuration names no role."
   }
@@ -386,7 +393,7 @@ run "a_pool_runs_its_read_followers_under_the_follower_role_with_read_only_grant
         statement.Sid if anytrue([for action in statement.Action : contains(["s3:PutObject", "s3:DeleteObject"], action)])
       ]) == toset(["FollowerPoolSelfWrite", "FollowerPoolSelfDelete"]) &&
       alltrue([for statement in jsondecode(aws_iam_role_policy.registers["follower"].policy).Statement :
-        statement.Resource == ["${var.cell.registers_arn}/registers/rtdb/pool/${var.pool}/self/*"] &&
+        statement.Resource == ["${var.cell.storage.registers_arn}/registers/rtdb/pool/${var.pool}/self/*"] &&
         (statement.Sid != "FollowerPoolSelfDelete" || try(
           statement.Condition.Null["s3:if-match"] == "false" &&
           statement.Condition.StringNotEquals["s3:if-match"] == "*", false
@@ -497,11 +504,11 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
 run "a_metrics_agent_beside_each_process_can_neither_stop_nor_starve_it" {
   command = apply
   variables {
-    cell = merge(var.cell, { metrics = {
+    cell = merge(var.cell, { process = merge(var.cell.process, { metrics = {
       region           = "eu-north-1"
       remote_write_url = "https://aps-workspaces.eu-north-1.amazonaws.com/workspaces/ws-1/api/v1/remote_write"
       workspace_arn    = "arn:aws:aps:eu-north-1:123456789012:workspace/ws-1"
-    } })
+    } }) })
   }
   assert {
     condition = alltrue([for role, task in aws_ecs_task_definition.unit : (
@@ -518,7 +525,7 @@ run "a_metrics_agent_beside_each_process_can_neither_stop_nor_starve_it" {
     condition = alltrue([for role in ["node", "worker", "follower"] : (
       jsondecode(aws_ecs_task_definition.unit[role].container_definitions)[0].memory == jsondecode(file("pool-classes.json")).classes.default[role == "follower" ? "followers" : role].memory &&
       strcontains(aws_ecs_task_definition.unit[role].container_definitions, "http://[::1]:${jsondecode(file("pool-classes.json")).metrics_agent.port}/api/v1/otlp/v1/metrics") &&
-      jsondecode(aws_iam_role_policy.metrics[role].policy).Statement[0].Resource == var.cell.metrics.workspace_arn
+      jsondecode(aws_iam_role_policy.metrics[role].policy).Statement[0].Resource == var.cell.process.metrics.workspace_arn
     )])
     error_message = "Each process keeps its own memory, exports to its own agent, and may write to the cell's workspace only."
   }

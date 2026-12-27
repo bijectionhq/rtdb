@@ -1,5 +1,5 @@
 # The storage grants of every pool's node, worker and read follower task roles (OD-SP14, OD-SP10's split by privilege), rendered
-# once by the cell and attached by each pool to its own roles (pools.tf, `pool_contract.grants`). Every statement
+# once by the cell and attached by each pool to its own roles (pools.tf, `pool_contract.storage.grants`). Every statement
 # here names the cell's storage domain, never a pool, so a pool adds no statement of its own beyond what is
 # scoped to its own pool (its due signing keys, its retry receipts, its registers).
 #

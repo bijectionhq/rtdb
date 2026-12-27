@@ -16,8 +16,9 @@ Only the break-glass input `allow_domain_rebind` of the cell lets an operator bi
 |===
 | Input | Meaning
 
-| `cell` | The cell's `local.pool_contract`, passed unchanged. The type in `variables.tf` lists what a pool reads of it.
-Its `configured_access` is every node's engine `authn`, the policy Control records, so no pool input sets a node's access policy.
+| `cell` | The four contracts of the cell's `local.pool_contract`, passed unchanged: `identity`, `network`, `storage` and `process`.
+The type in `variables.tf` lists what a pool reads of each.
+The `configured_access` of `process` is every node's engine `authn`, the policy Control records, so no pool input sets a node's access policy.
 | `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control`, `ingress` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
 | `cell_account_cluster_arn` | The ECS cluster that the cell created in the member account. Null for a home pool.
 | `cell_account_network` | The `network` output of the member network module, required alongside the member ECS cluster. Null for a home pool.

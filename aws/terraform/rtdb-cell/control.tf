@@ -22,7 +22,7 @@ data "aws_kms_public_key" "assignment" {
 
 locals {
   # The cell's one access policy, in the node engine `authn` shape. Control records its digest and every pool's nodes
-  # enforce it, both rendered from this value (pools.tf, `pool_contract.configured_access`), so a rendered deployment cannot drift.
+  # enforce it, both rendered from this value (pools.tf, `pool_contract.process.configured_access`), so a rendered deployment cannot drift.
   configured_access = trimspace(coalesce(var.configured_access, "!UserList {users: {}, rules: [], grants: {}}"))
 
   # `configuredAccess` is a tagged YAML value, which yamlencode cannot emit, so it closes the control mapping as text.

@@ -262,7 +262,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   }
   assert {
     condition = (
-      local.pool_contract.cell_account_pools_enabled &&
+      local.pool_contract.network.cell_account_pools_enabled &&
       one(aws_lambda_permission.member_url).principal == "*" &&
       one(aws_lambda_permission.member_url).principal_org_id == "o-abcdefghij" &&
       one(aws_lambda_permission.member_url).function_url_auth_type == "AWS_IAM" &&
@@ -273,7 +273,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       yamldecode(local.control_settings).process.control.legalErasureBound == var.storage.legal_erasure_bound &&
       aws_ram_resource_association.member_transit["home"].resource_arn == "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-11111111" &&
       !one(aws_ram_resource_share.members).allow_external_principals &&
-      local.pool_contract.trusted_prefix_lists == var.trusted_prefix_lists &&
+      local.pool_contract.network.trusted_prefix_lists == var.trusted_prefix_lists &&
       toset(keys(aws_ram_resource_association.trusted_prefix_list)) == toset(["ipv6"])
     )
     error_message = "The dedicated member OU may attach to the cell gateway and the organization can reach the signed URL."
@@ -589,8 +589,8 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   assert {
     condition = (
       toset(keys(aws_ram_resource_association.member_transit)) == toset(["home", "next"]) &&
-      toset(local.pool_contract.member_transit.peer_cidrs) == toset(["fd00:1::/40", "fd00:2::/40"]) &&
-      local.pool_contract.member_transit.gateways.next.gateway_id == "tgw-22222222" &&
+      toset(local.pool_contract.network.member_transit.peer_cidrs) == toset(["fd00:1::/40", "fd00:2::/40"]) &&
+      local.pool_contract.network.member_transit.gateways.next.gateway_id == "tgw-22222222" &&
       toset([for route in values(aws_ec2_transit_gateway_route.peer) : "${route.transit_gateway_route_table_id}/${route.destination_cidr_block}"]) == toset([
         "tgw-rtb-11111111/fd00:2::/40",
         "tgw-rtb-22222222/fd00:1::/40",
@@ -622,7 +622,7 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
       one(aws_ecs_service.ingress.network_configuration).subnets == toset(var.serving_network.subnet_ids) &&
       one(one(aws_route53_record.ingress).alias).name == aws_lb.ingress.dns_name &&
       one(aws_route53_record.ingress).name == "*.cell-a.example.com" &&
-      local.pool_contract.subnet_ids == var.serving_network.subnet_ids &&
+      local.pool_contract.network.subnet_ids == var.serving_network.subnet_ids &&
       aws_security_group.role["follower"].vpc_id == var.serving_network.vpc_id &&
       aws_security_group.role["control"].vpc_id == var.vpc_id
     )
@@ -965,15 +965,15 @@ run "the_cell_pins_aws_api_origins_for_tasks_and_the_issuer" {
   command = apply
   assert {
     condition = (
-      strcontains(local.pool_contract.launcher, base64encode(var.aws_https_ca_pem)) &&
-      strcontains(local.pool_contract.launcher, "https://s3.eu-north-1.amazonaws.com") &&
-      strcontains(local.pool_contract.launcher, "https://${aws_s3_bucket.recovery_history.bucket}.s3.eu-west-1.amazonaws.com") &&
-      strcontains(local.pool_contract.launcher, "https://${aws_s3_bucket.log_registers.bucket}.s3.eu-north-1.amazonaws.com") &&
-      strcontains(local.pool_contract.launcher, "https://${aws_s3_bucket.primary_log_keys.bucket}.s3.eu-north-1.amazonaws.com") &&
-      strcontains(local.pool_contract.launcher, "https://${aws_s3_bucket.replica_log_keys.bucket}.s3.eu-west-1.amazonaws.com") &&
-      strcontains(local.pool_contract.launcher, "https://kms.eu-west-1.amazonaws.com") &&
-      strcontains(local.pool_contract.launcher, "https://monitoring.eu-north-1.amazonaws.com") &&
-      strcontains(local.pool_contract.launcher, "export RTDB_AWS_CREDENTIALS=ecs") &&
+      strcontains(local.pool_contract.process.launcher, base64encode(var.aws_https_ca_pem)) &&
+      strcontains(local.pool_contract.process.launcher, "https://s3.eu-north-1.amazonaws.com") &&
+      strcontains(local.pool_contract.process.launcher, "https://${aws_s3_bucket.recovery_history.bucket}.s3.eu-west-1.amazonaws.com") &&
+      strcontains(local.pool_contract.process.launcher, "https://${aws_s3_bucket.log_registers.bucket}.s3.eu-north-1.amazonaws.com") &&
+      strcontains(local.pool_contract.process.launcher, "https://${aws_s3_bucket.primary_log_keys.bucket}.s3.eu-north-1.amazonaws.com") &&
+      strcontains(local.pool_contract.process.launcher, "https://${aws_s3_bucket.replica_log_keys.bucket}.s3.eu-west-1.amazonaws.com") &&
+      strcontains(local.pool_contract.process.launcher, "https://kms.eu-west-1.amazonaws.com") &&
+      strcontains(local.pool_contract.process.launcher, "https://monitoring.eu-north-1.amazonaws.com") &&
+      strcontains(local.pool_contract.process.launcher, "export RTDB_AWS_CREDENTIALS=ecs") &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_CREDENTIALS == "supplied" &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_CA_PEM == var.aws_https_ca_pem &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_ISSUER_KEEPER_ROLE == "${var.name}-keeper" &&
@@ -996,8 +996,8 @@ run "the_cell_renders_node_metrics_beside_secret_engine_settings" {
   }
   assert {
     condition = (
-      local.pool_contract.node_configuration_secret == var.node_configuration_secret &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
+      local.pool_contract.process.node_configuration_secret == var.node_configuration_secret &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
     )
     error_message = "The cell renders the node's CloudWatch destination in the deployment document even when its engine settings come from a secret."
   }
@@ -1010,8 +1010,8 @@ run "control_and_every_pool_take_the_one_configured_access_policy" {
   }
   assert {
     condition = (
-      local.pool_contract.configured_access == trimspace(var.configured_access) &&
-      endswith(local.control_process, "    configuredAccess: ${indent(6, local.pool_contract.configured_access)}\n") &&
+      local.pool_contract.process.configured_access == trimspace(var.configured_access) &&
+      endswith(local.control_process, "    configuredAccess: ${indent(6, local.pool_contract.process.configured_access)}\n") &&
       strcontains(aws_ecs_task_definition.control.container_definitions, "grants: {alice: {orders: [read]}}")
     )
     error_message = "Control records and every pool's nodes enforce the same configured access policy, taken from one input."
@@ -1022,7 +1022,7 @@ run "a_cell_without_configured_access_states_the_empty_policy_once" {
   command = apply
   assert {
     condition = (
-      local.pool_contract.configured_access == "!UserList {users: {}, rules: [], grants: {}}" &&
+      local.pool_contract.process.configured_access == "!UserList {users: {}, rules: [], grants: {}}" &&
       endswith(local.control_process, "    configuredAccess: !UserList {users: {}, rules: [], grants: {}}\n")
     )
     error_message = "Without configured access, Control and nodes both state the empty policy."
@@ -1032,7 +1032,7 @@ run "a_cell_without_configured_access_states_the_empty_policy_once" {
 run "the_cell_composes_logkeeper_by_zone" {
   command = apply
   assert {
-    condition     = strcontains(local.pool_contract.deployment, "zones: [eun1-az1, eun1-az2, eun1-az3]")
+    condition     = strcontains(local.pool_contract.process.deployment, "zones: [eun1-az1, eun1-az2, eun1-az3]")
     error_message = "Nodes read keeper hints in the zones of the composed keeper groups."
   }
   assert {
@@ -1052,7 +1052,7 @@ run "the_cell_composes_logkeeper_by_zone" {
         aws_s3_bucket.registers.bucket, aws_s3_bucket.log_registers.bucket, aws_s3_bucket.primary_keys.bucket, aws_s3_bucket.replica_keys.bucket,
         aws_s3_bucket.primary_log_keys.bucket, aws_s3_bucket.replica_log_keys.bucket,
       ])) == 6 &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.log == {
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.log == {
         registers = { bucket = aws_s3_bucket.log_registers.bucket }
         keys = {
           primaryBucket    = aws_s3_bucket.primary_log_keys.bucket
@@ -1110,8 +1110,8 @@ run "every_pool_takes_the_keepers_metrics_workspace" {
   }
   assert {
     condition = (
-      local.pool_contract.metrics.workspace_arn == var.keepers.metrics.workspace_arn &&
-      strcontains(local.pool_contract.metrics.remote_write_url, "/workspaces/ws-11111111/api/v1/remote_write")
+      local.pool_contract.process.metrics.workspace_arn == var.keepers.metrics.workspace_arn &&
+      strcontains(local.pool_contract.process.metrics.remote_write_url, "/workspaces/ws-11111111/api/v1/remote_write")
     )
     error_message = "The pools send to the keepers' workspace."
   }
@@ -1186,8 +1186,8 @@ run "a_cold_tier_reaches_every_process_that_reads_the_storage_domain" {
   }
   assert {
     condition = (
-      yamldecode(local.pool_contract.domain_storage).domainStorage.coldTier == { enabled = true, warmWindowDays = 21 } &&
-      yamldecode(local.pool_contract.domain_storage).domainStorage.eraseLedgerBytes == 67108864
+      yamldecode(local.pool_contract.storage.domain_storage).domainStorage.coldTier == { enabled = true, warmWindowDays = 21 } &&
+      yamldecode(local.pool_contract.storage.domain_storage).domainStorage.eraseLedgerBytes == 67108864
     )
     error_message = "The cell gives the cold tier to its pools beside the other storage settings."
   }
@@ -1199,7 +1199,7 @@ run "a_cold_tier_without_a_window_keeps_two_weeks_warm" {
     storage = { domain = "rtdb-test", legal_erasure_bound = "P30D", cold_tier = {} }
   }
   assert {
-    condition     = yamldecode(local.pool_contract.domain_storage).domainStorage.coldTier.warmWindowDays == 14
+    condition     = yamldecode(local.pool_contract.storage.domain_storage).domainStorage.coldTier.warmWindowDays == 14
     error_message = "An omitted warm window is fourteen days."
   }
 }
@@ -1343,9 +1343,9 @@ run "the_recovery_history_bucket_refuses_other_principals" {
   }
   assert {
     condition = (
-      contains([for g in jsondecode(local.pool_contract.grants.node) : g.Sid], "SettleRecoveryHistory") &&
-      !contains([for g in jsondecode(local.pool_contract.grants.worker) : g.Sid], "SettleRecoveryHistory") &&
-      !contains([for g in jsondecode(local.pool_contract.grants.follower) : g.Sid], "SettleRecoveryHistory")
+      contains([for g in jsondecode(local.pool_contract.storage.grants.node) : g.Sid], "SettleRecoveryHistory") &&
+      !contains([for g in jsondecode(local.pool_contract.storage.grants.worker) : g.Sid], "SettleRecoveryHistory") &&
+      !contains([for g in jsondecode(local.pool_contract.storage.grants.follower) : g.Sid], "SettleRecoveryHistory")
     )
     error_message = "Only node grants carry access to recovery history objects."
   }
@@ -1654,7 +1654,7 @@ run "a_supplied_identity_is_the_trust_anchor" {
   assert {
     condition = (
       output.ca_bundle == "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----" &&
-      local.pool_contract.trust == output.ca_bundle &&
+      local.pool_contract.process.trust == output.ca_bundle &&
       length(aws_lambda_function.issuer) == 0
     )
     error_message = "A supplied identity's CA is every process's trust anchor, and the cell creates no issuer."
@@ -1696,7 +1696,7 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
       alltrue([for index, subnet in var.serving_network.nlb_subnet_ids : data.aws_subnet.serving["nlb/${index}"].id == subnet]) &&
       output.ingress_endpoint.host == "cell-a.example.com" &&
       aws_security_group.store_client.vpc_id == var.vpc_id &&
-      local.pool_contract.client_hostname == "cell-a.example.com"
+      local.pool_contract.network.client_hostname == "cell-a.example.com"
     )
     error_message = "Every pool's client name resolves to the edge over IPv6."
   }
@@ -1999,11 +1999,11 @@ run "every_process_can_open_the_data_bucket" {
   command = apply
   assert {
     condition = alltrue([for role in ["node", "worker", "follower"] :
-      length([for statement in jsondecode(local.pool_contract.grants[role]) : statement
+      length([for statement in jsondecode(local.pool_contract.storage.grants[role]) : statement
         if statement.Sid == "DataBucketPosture" && statement.Effect == "Allow" && !can(statement.Condition) &&
         toset(statement.Action) == toset(["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"])
       ]) == 1 &&
-      length([for statement in jsondecode(local.pool_contract.grants[role]) : statement
+      length([for statement in jsondecode(local.pool_contract.storage.grants[role]) : statement
         if statement.Sid == "DataList" && statement.Effect == "Allow" && !can(statement.Condition)
       ]) == 1
     ])
@@ -2020,7 +2020,7 @@ run "every_process_can_open_the_data_bucket" {
 run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
   command = apply
   assert {
-    condition = alltrue([for statement in jsondecode(local.pool_contract.grants.follower) :
+    condition = alltrue([for statement in jsondecode(local.pool_contract.storage.grants.follower) :
       statement.Effect == "Deny" || !anytrue([for action in flatten([statement.Action]) :
         contains(["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion", "kms:Encrypt", "kms:GenerateDataKey"], action)
       ])
@@ -2028,22 +2028,22 @@ run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
     error_message = "A read follower is allowed no write, delete or wrap in the data or key buckets."
   }
   assert {
-    condition = anytrue([for statement in jsondecode(local.pool_contract.grants.follower) :
+    condition = anytrue([for statement in jsondecode(local.pool_contract.storage.grants.follower) :
       statement.Sid == "FollowersNeverWrite" && statement.Effect == "Deny"
     ])
     error_message = "A read follower's writes and deletes are denied whatever else grants them."
   }
   assert {
     condition = (
-      [for statement in jsondecode(local.pool_contract.grants.follower) : statement.Resource if statement.Sid == "KeyObjectsRead"] ==
-      [for statement in jsondecode(local.pool_contract.grants.node_keys) : statement.Resource if statement.Sid == "KeyObjectsRead"]
+      [for statement in jsondecode(local.pool_contract.storage.grants.follower) : statement.Resource if statement.Sid == "KeyObjectsRead"] ==
+      [for statement in jsondecode(local.pool_contract.storage.grants.node_keys) : statement.Resource if statement.Sid == "KeyObjectsRead"]
     )
     error_message = "A read follower reads the key objects a node reads, segment keys included."
   }
   assert {
     condition = (
-      local.pool_contract.security_groups.follower == aws_security_group.role["follower"].id &&
-      local.pool_contract.execution_roles.follower == aws_iam_role.execution["follower"].arn &&
+      local.pool_contract.network.security_groups.follower == aws_security_group.role["follower"].id &&
+      local.pool_contract.process.execution_roles.follower == aws_iam_role.execution["follower"].arn &&
       aws_vpc_security_group_ingress_rule.follower.referenced_security_group_id == aws_security_group.role["node"].id
     )
     error_message = "A pool's followers share the cell's follower security group and execution role, and only nodes reach their peer listener."
@@ -2289,11 +2289,11 @@ run "a_cell_without_a_designated_recovery_node_ships_nothing" {
   command = apply
   assert {
     condition = (
-      length(aws_s3_bucket.recovery_serving) == 0 && local.pool_contract.recovery_pool == null &&
-      jsondecode(local.pool_contract.grants.recovery_node) == [] &&
-      !anytrue([for g in jsondecode(local.pool_contract.grants.node) : startswith(g.Sid, "ServingRecovery")]) &&
-      !strcontains(local.pool_contract.deployment, "recoveryShipping") &&
-      !strcontains(local.pool_contract.deployment, "recoveryPartner") &&
+      length(aws_s3_bucket.recovery_serving) == 0 && local.pool_contract.storage.recovery_pool == null &&
+      jsondecode(local.pool_contract.storage.grants.recovery_node) == [] &&
+      !anytrue([for g in jsondecode(local.pool_contract.storage.grants.node) : startswith(g.Sid, "ServingRecovery")]) &&
+      !strcontains(local.pool_contract.process.deployment, "recoveryShipping") &&
+      !strcontains(local.pool_contract.process.deployment, "recoveryPartner") &&
       length(aws_iam_role_policy.control_recovery_source) == 0
     )
     error_message = "With no recovery node a Cell renders no shipping, no serving recovery bucket and no recovery grants."
@@ -2310,14 +2310,14 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
   }
   assert {
     condition = (
-      local.pool_contract.recovery_pool == "recovery" &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.class == "standard" &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.servingBucket == aws_s3_bucket.recovery_serving[0].bucket &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.historyRoot == "recovery" &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.domain == "main" &&
-      !strcontains(local.pool_contract.deployment, "maxUncoveredCommits") &&
-      !strcontains(local.pool_contract.deployment, "recoveryPartner")
+      local.pool_contract.storage.recovery_pool == "recovery" &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryShipping.class == "standard" &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryShipping.servingBucket == aws_s3_bucket.recovery_serving[0].bucket &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryShipping.historyRoot == "recovery" &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.domain == "main" &&
+      !strcontains(local.pool_contract.process.deployment, "maxUncoveredCommits") &&
+      !strcontains(local.pool_contract.process.deployment, "recoveryPartner")
     )
     error_message = "Every process's document names recoveryShipping, its designated pool and its serving bucket."
   }
@@ -2383,10 +2383,10 @@ run "every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket" {
   }
   assert {
     condition = (
-      toset([for g in jsondecode(local.pool_contract.grants.node) : g.Sid if startswith(g.Sid, "ServingRecovery")]) ==
+      toset([for g in jsondecode(local.pool_contract.storage.grants.node) : g.Sid if startswith(g.Sid, "ServingRecovery")]) ==
       toset(["ServingRecoveryList", "ServingRecoveryRead", "ServingRecoveryCreateOnly"]) &&
-      !anytrue([for g in jsondecode(local.pool_contract.grants.worker) : startswith(g.Sid, "ServingRecovery")]) &&
-      jsondecode(local.pool_contract.grants.recovery_node) == []
+      !anytrue([for g in jsondecode(local.pool_contract.storage.grants.worker) : startswith(g.Sid, "ServingRecovery")]) &&
+      jsondecode(local.pool_contract.storage.grants.recovery_node) == []
     )
     error_message = "Every node role, and no worker, seals the databases it holds into the serving recovery bucket; a Cell that is no partner grants its designated node nothing more."
   }
@@ -2414,22 +2414,22 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   }
   assert {
     condition = (
-      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
-      !can(yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.pool) &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.sourceCell == "cell-b" &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.readerRoleArn == jsondecode(var.recovery_source).reader_role_arn &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
+      !can(yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryPartner.pool) &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryPartner.sourceCell == "cell-b" &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.recoveryPartner.readerRoleArn == jsondecode(var.recovery_source).reader_role_arn &&
+      yamldecode(local.pool_contract.process.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
     )
     error_message = "Every process of a partner Cell names its source Cell and designated pool."
   }
   assert {
     condition = (
-      toset([for statement in jsondecode(local.pool_contract.grants.recovery_node) : statement.Sid]) == toset([
+      toset([for statement in jsondecode(local.pool_contract.storage.grants.recovery_node) : statement.Sid]) == toset([
         "ReadSourceWitnessReplica", "OpenSourceKeyBucket", "RegisterSourceRestoreExposures", "ReadSourceRecoveryKeys", "DecryptSourceKeyEnvelopes",
         "DecryptSourceKeyHome", "DecryptSourceKeyBucket", "AssumeSourceDeclaredLossReader",
       ]) &&
       alltrue([
-        for statement in jsondecode(local.pool_contract.grants.recovery_node) :
+        for statement in jsondecode(local.pool_contract.storage.grants.recovery_node) :
         statement.Action != "*" && !contains(flatten([statement.Action]), "s3:PutObject") &&
         (!contains(flatten([statement.Action]), "dynamodb:PutItem") || statement.Sid == "RegisterSourceRestoreExposures")
       ])
@@ -2438,7 +2438,7 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
   }
   assert {
     condition = one([
-      for statement in jsondecode(local.pool_contract.grants.recovery_node) : statement
+      for statement in jsondecode(local.pool_contract.storage.grants.recovery_node) : statement
       if statement.Sid == "RegisterSourceRestoreExposures"
       ]) == {
       Sid       = "RegisterSourceRestoreExposures"
@@ -2727,7 +2727,7 @@ run "the_keepers_can_admit_a_longer_silence_than_the_nodes_take" {
     keepers = merge(var.keepers, { max_q_ms = 20000 })
   }
   assert {
-    condition     = yamldecode(local.pool_contract.deployment).deployment.cloud.keepers.quietMs == 10000
+    condition     = yamldecode(local.pool_contract.process.deployment).deployment.cloud.keepers.quietMs == 10000
     error_message = "Raising what the keepers admit leaves the nodes' silence alone."
   }
 }

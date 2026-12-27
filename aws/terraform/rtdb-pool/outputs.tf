@@ -3,7 +3,7 @@ output "pool" {
   value = {
     name       = var.pool
     account    = local.account
-    endpoint   = "${var.pool}.${var.cell.client_hostname}"
+    endpoint   = "${var.pool}.${var.cell.network.client_hostname}"
     task_roles = { for role, task_role in aws_iam_role.unit : role => task_role.arn }
     services   = { for role, service in aws_ecs_service.unit : role => service.name }
   }

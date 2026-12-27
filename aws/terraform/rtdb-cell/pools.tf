@@ -165,59 +165,71 @@ locals {
     for member in values(var.member_accounts) : [for name in keys(member.pools) : "m-${member.account}-${name}"]
   ])))
 
-  # Everything a pool or a member network takes from the cell, and nothing outside this module reads it. `key_buckets` is
-  # the two buckets of RTDB's key home, where a pool has its due signing keys and its session-state key,
-  # `recovery_pool` the pool of the designated recovery node or null, `configured_access` the one access policy that
-  # Control records and every node takes as its engine `authn`, and `grants` the storage statements of every pool's roles.
+  # Everything a pool or a member network takes from the cell, as four contracts, and nothing outside this module reads
+  # it. The limits and sizes of a pool are none of them: the pool takes those from its class.
+  #   identity  which cell it is, and in which account and region.
+  #   network   where a pool's processes run, and whom they reach.
+  #   storage   the domain and its media. `key_buckets` is the two buckets of RTDB's key home, where a pool has its due
+  #             signing keys and its session-state key, `recovery_pool` the pool of the designated recovery node or null,
+  #             `grants` the storage statements of every pool's roles, and `domain_storage` the engine's settings.
+  #   process   what each process starts with. `configured_access` is the one access policy that Control records and
+  #             every node takes as its engine `authn`.
   pool_contract = {
-    name                       = var.name
-    cell                       = var.cell
-    region                     = local.region
-    home_account               = local.account
-    cell_account_pools_enabled = var.cell_accounts != null
-    home_zones                 = zipmap(data.aws_availability_zones.current.zone_ids, data.aws_availability_zones.current.names)
-    vpc_id                     = var.vpc_id
-    cluster_arn                = aws_ecs_cluster.cell.arn
-    cluster_name               = aws_ecs_cluster.cell.name
-    subnet_ids                 = var.serving_network.subnet_ids
-    security_groups            = { for role in ["node", "worker", "follower"] : role => aws_security_group.role[role].id }
-    execution_roles            = { for role in ["node", "worker", "follower"] : role => aws_iam_role.execution[role].arn }
-    trusted_prefix_lists       = var.trusted_prefix_lists
-    member_transit = var.member_transit == null ? null : {
-      gateways = {
-        for key, gateway in local.member_gateways : key => {
-          gateway_id = gateway.gateway_id
-          peer_cidrs = gateway.peer_cidrs
+    identity = {
+      name         = var.name
+      cell         = var.cell
+      region       = local.region
+      home_account = local.account
+    }
+    network = {
+      cell_account_pools_enabled = var.cell_accounts != null
+      home_zones                 = zipmap(data.aws_availability_zones.current.zone_ids, data.aws_availability_zones.current.names)
+      vpc_id                     = var.vpc_id
+      subnet_ids                 = var.serving_network.subnet_ids
+      security_groups            = { for role in ["node", "worker", "follower"] : role => aws_security_group.role[role].id }
+      trusted_prefix_lists       = var.trusted_prefix_lists
+      member_transit = var.member_transit == null ? null : {
+        gateways = {
+          for key, gateway in local.member_gateways : key => {
+            gateway_id = gateway.gateway_id
+            peer_cidrs = gateway.peer_cidrs
+          }
         }
+        peer_cidrs = local.member_peer_cidrs
+        ports      = { peer = local.peer_port, client = local.client_port }
       }
-      peer_cidrs = local.member_peer_cidrs
-      ports      = { peer = local.peer_port, client = local.client_port }
+      client_hostname = var.ingress.dns.hostname
     }
-    registers_arn             = local.registers_arn
-    log_registers_arn         = local.log_registers_arn
-    node_roles                = local.node_pattern
-    domain                    = local.domain
-    key_buckets               = local.key_buckets
-    deployment                = local.deployment
-    recovery_pool             = local.recovery_pool
-    trust                     = local.trust
-    launcher                  = local.launcher
-    domain_storage            = local.domain_storage
-    configured_access         = local.configured_access
-    node_configuration_secret = var.node_configuration_secret
-    grants = {
-      node          = jsonencode(local.grants.node)
-      node_keys     = jsonencode(local.grants.node_keys)
-      worker        = jsonencode(local.grants.worker)
-      follower      = jsonencode(local.grants.follower)
-      node_disposal = jsonencode(local.grants.node_disposal)
-      recovery_node = jsonencode(local.recovery_node_statements)
+    storage = {
+      domain            = local.domain
+      registers_arn     = local.registers_arn
+      log_registers_arn = local.log_registers_arn
+      key_buckets       = local.key_buckets
+      recovery_pool     = local.recovery_pool
+      grants = {
+        node          = jsonencode(local.grants.node)
+        node_keys     = jsonencode(local.grants.node_keys)
+        worker        = jsonencode(local.grants.worker)
+        follower      = jsonencode(local.grants.follower)
+        node_disposal = jsonencode(local.grants.node_disposal)
+        recovery_node = jsonencode(local.recovery_node_statements)
+      }
+      domain_storage = local.domain_storage
     }
-    client_hostname = var.ingress.dns.hostname
-    metrics = var.keepers.metrics == null ? null : {
-      region           = module.keepers.metrics.region
-      remote_write_url = module.keepers.metrics.remote_write_url
-      workspace_arn    = var.keepers.metrics.workspace_arn
+    process = {
+      cluster_arn               = aws_ecs_cluster.cell.arn
+      cluster_name              = aws_ecs_cluster.cell.name
+      execution_roles           = { for role in ["node", "worker", "follower"] : role => aws_iam_role.execution[role].arn }
+      launcher                  = local.launcher
+      deployment                = local.deployment
+      trust                     = local.trust
+      configured_access         = local.configured_access
+      node_configuration_secret = var.node_configuration_secret
+      metrics = var.keepers.metrics == null ? null : {
+        region           = module.keepers.metrics.region
+        remote_write_url = module.keepers.metrics.remote_write_url
+        workspace_arn    = var.keepers.metrics.workspace_arn
+      }
     }
     # It orders the pools behind what they need (below): whoever reads the contract waits for it.
     prerequisites = terraform_data.pool_prerequisites.id

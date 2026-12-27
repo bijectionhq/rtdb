@@ -49,19 +49,19 @@ data "aws_ec2_transit_gateway_vpc_attachment" "member" {
 
 locals {
   account                   = data.aws_caller_identity.current.account_id
-  member                    = local.account != var.cell.home_account
-  member_cluster_prefix     = "arn:${data.aws_partition.current.partition}:ecs:${var.cell.region}:${local.account}:cluster/"
-  cluster_arn               = local.member ? var.cell_account_cluster_arn : var.cell.cluster_arn
-  cluster_name              = local.member ? basename(coalesce(var.cell_account_cluster_arn, "-")) : var.cell.cluster_name
+  member                    = local.account != var.cell.identity.home_account
+  member_cluster_prefix     = "arn:${data.aws_partition.current.partition}:ecs:${var.cell.identity.region}:${local.account}:cluster/"
+  cluster_arn               = local.member ? var.cell_account_cluster_arn : var.cell.process.cluster_arn
+  cluster_name              = local.member ? basename(coalesce(var.cell_account_cluster_arn, "-")) : var.cell.process.cluster_name
   member_pool               = can(regex("^m-[0-9]{12}-.+$", var.pool))
   member_subnets            = var.cell_account_network == null ? {} : var.cell_account_network.private_subnet_ids
   member_groups             = var.cell_account_network == null ? {} : tomap(var.cell_account_network.security_groups)
-  node_configuration_secret = local.member ? var.cell_account_node_configuration_secret : var.cell.node_configuration_secret
+  node_configuration_secret = local.member ? var.cell_account_node_configuration_secret : var.cell.process.node_configuration_secret
   node_secret_arn           = local.node_configuration_secret == null ? "" : join(":", slice(split(":", local.node_configuration_secret), 0, min(7, length(split(":", local.node_configuration_secret)))))
   # Availability Zone letters can name different physical zones in different accounts.
   zone_names = {
     for zone, id in zipmap(data.aws_availability_zones.current.names, data.aws_availability_zones.current.zone_ids) :
-    zone => var.cell.home_zones[id] if contains(keys(var.cell.home_zones), id)
+    zone => var.cell.network.home_zones[id] if contains(keys(var.cell.network.home_zones), id)
   }
   # RTDB's defaults (pool-classes.json, published in the release manifest as `pool_classes`). The pool's class overrides
   # their limits and node and worker sizing field by field, and what the cell states for this pool overrides both.
@@ -73,7 +73,7 @@ locals {
   limits   = { for name, value in local.defaults.limits : name => coalesce(var.limits[name], local.class.limits[name], value) }
   # The Cell's designated recovery node is the one node of its pool (rtdb-cell recovery_node.tf): the pool runs it
   # alone, and a rollout stops it before its successor starts, so two nodes never coordinate recovery passes at once.
-  designated = var.cell.recovery_pool == var.pool
+  designated = var.cell.storage.recovery_pool == var.pool
   sizing = {
     node = { for name, value in local.defaults.node : name => (
       local.designated && contains(["min", "max"], name) ? 1 : coalesce(var.node[name], local.class.node[name], value)
@@ -87,7 +87,7 @@ locals {
   # caller-bounded read a node routes (R13b) and each head read the writer certifies (R49). The CloudWatch
   # exporter names it with its `.count` suffix, one point per node per minute and no node dimension, so its Sum over a
   # minute is the pool's bounded reads that minute. Nodes always run, so the series exists while no follower does.
-  metrics_namespace = yamldecode(var.cell.deployment).deployment.cloud.metrics.namespace
+  metrics_namespace = yamldecode(var.cell.process.deployment).deployment.cloud.metrics.namespace
   pool_demand       = "rtdb.pool.bounded_reads.count"
 
   # Follower scaling (R13b): the number of followers is the number of `followers.target`-wide bands a minute's demand
@@ -102,7 +102,7 @@ locals {
     cooldown       = 300
   }
 
-  cell        = var.cell.cell
+  cell        = var.cell.identity.cell
   peer_port   = 3001
   client_port = 6432
   cache       = "/var/lib/rtdb/cache"
@@ -171,18 +171,18 @@ locals {
   environment = {
     node = {
       RTDB_ADVERTISE = "1"
-      RTDB_ENGINE    = local.node_configuration_secret == null ? "${local.node_settings}${var.cell.domain_storage}" : null
+      RTDB_ENGINE    = local.node_configuration_secret == null ? "${local.node_settings}${var.cell.storage.domain_storage}" : null
       # Every node's `authn` is the cell's one access policy, the value Control records (pool contract). The launcher
       # appends it after the engine settings, rendered or a secret's, so no engine secret replaces it.
-      RTDB_AUTHN     = "authn: ${indent(2, var.cell.configured_access)}"
+      RTDB_AUTHN     = "authn: ${indent(2, var.cell.process.configured_access)}"
     }
     worker = {
       RTDB_ADVERTISE = "1"
-      RTDB_ENGINE    = var.cell.domain_storage
+      RTDB_ENGINE    = var.cell.storage.domain_storage
     }
     follower = {
       RTDB_ADVERTISE = "1"
-      RTDB_ENGINE    = var.cell.domain_storage
+      RTDB_ENGINE    = var.cell.storage.domain_storage
     }
   }
 
@@ -194,18 +194,18 @@ locals {
     port   = local.published.metrics_agent.port
     cpu    = 64
     memory = 512
-    config = var.cell.metrics == null ? null : jsonencode({
+    config = var.cell.process.metrics == null ? null : jsonencode({
       otlp = {
         translation_strategy        = "UnderscoreEscapingWithSuffixes"
         promote_resource_attributes = ["rtdb.role", "rtdb.cell", "rtdb.pool", "rtdb.node.id"]
       }
-      remote_write = [{ url = var.cell.metrics.remote_write_url, sigv4 = { region = var.cell.metrics.region } }]
+      remote_write = [{ url = var.cell.process.metrics.remote_write_url, sigv4 = { region = var.cell.process.metrics.region } }]
     })
   }
   task_memory = { for role, unit in local.units : role => unit.size.memory + (
-    var.cell.metrics == null ? 0 : unit.size.cpu >= 16384 ? 8192 : unit.size.cpu >= 8192 ? 4096 : 1024
+    var.cell.process.metrics == null ? 0 : unit.size.cpu >= 16384 ? 8192 : unit.size.cpu >= 8192 ? 4096 : 1024
   ) }
-  metrics_modules = var.cell.metrics == null ? null : <<-YAML
+  metrics_modules = var.cell.process.metrics == null ? null : <<-YAML
     modules:
       - !Otlp
         endpoint: http://[::1]:${local.agent.port}/api/v1/otlp/v1/metrics
@@ -232,20 +232,20 @@ locals {
 
 resource "aws_cloudwatch_log_group" "unit" {
   for_each          = local.units
-  name              = "/ecs/${var.cell.name}/${var.pool}-${each.key}"
+  name              = "/ecs/${var.cell.identity.name}/${var.pool}-${each.key}"
   retention_in_days = 30
   tags              = var.tags
 }
 
 resource "aws_ecs_task_definition" "unit" {
   for_each                 = local.units
-  family                   = "${var.cell.name}-${var.pool}-${each.key}"
+  family                   = "${var.cell.identity.name}-${var.pool}-${each.key}"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = each.value.size.cpu
   memory                   = local.task_memory[each.key]
   task_role_arn            = aws_iam_role.unit[each.key].arn
-  execution_role_arn       = local.member ? aws_iam_role.member_execution[each.key].arn : var.cell.execution_roles[each.key]
+  execution_role_arn       = local.member ? aws_iam_role.member_execution[each.key].arn : var.cell.process.execution_roles[each.key]
   # Leave room for the image and scratch I/O outside the disk cache.
   ephemeral_storage {
     size_in_gib = max(21, 10 + 2 * ceil(local.cache_bytes[each.key] / local.gib))
@@ -260,12 +260,12 @@ resource "aws_ecs_task_definition" "unit" {
     essential  = true
     user       = "20000:20000"
     entryPoint = ["/bin/sh", "-ec"]
-    command    = [var.cell.launcher, "rtdb"]
+    command    = [var.cell.process.launcher, "rtdb"]
     environment = [for name, value in merge(
       {
-        AWS_REGION      = var.cell.region
-        RTDB_TRUST      = var.cell.trust
-        RTDB_DEPLOYMENT = var.cell.deployment
+        AWS_REGION      = var.cell.identity.region
+        RTDB_TRUST      = var.cell.process.trust
+        RTDB_DEPLOYMENT = var.cell.process.deployment
         RTDB_PROCESS    = local.process[each.key]
         RTDB_ZONES      = local.member ? jsonencode(local.zone_names) : null
         RTDB_MODULES    = local.metrics_modules
@@ -278,14 +278,14 @@ resource "aws_ecs_task_definition" "unit" {
     linuxParameters = { capabilities = { drop = ["ALL"] } }
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group         = aws_cloudwatch_log_group.unit[each.key].name
-      awslogs-region        = var.cell.region
+      awslogs-region        = var.cell.identity.region
       awslogs-stream-prefix = "${var.pool}-${each.key}"
     } }
     }, {
     # Beside an agent, the process keeps the memory that it has without one.
     for name, value in { cpu = each.value.size.cpu - local.agent.cpu, memory = each.value.size.memory } :
-    name => value if var.cell.metrics != null
-    })], [for metrics in var.cell.metrics == null ? [] : [var.cell.metrics] : {
+    name => value if var.cell.process.metrics != null
+    })], [for metrics in var.cell.process.metrics == null ? [] : [var.cell.process.metrics] : {
     name       = "metrics"
     image      = var.image
     essential  = false
@@ -310,7 +310,7 @@ resource "aws_ecs_task_definition" "unit" {
     linuxParameters = { capabilities = { drop = ["ALL"] } }
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group         = aws_cloudwatch_log_group.unit[each.key].name
-      awslogs-region        = var.cell.region
+      awslogs-region        = var.cell.identity.region
       awslogs-stream-prefix = "${var.pool}-${each.key}"
     } }
   }]))
@@ -320,12 +320,12 @@ resource "aws_ecs_task_definition" "unit" {
       error_message = "Use a whole positive node.disk_cache_max_size_bytes of at most 95 GiB, so that the task has room for scratch I/O and its image."
     }
     precondition {
-      condition     = data.aws_region.current.region == var.cell.region
+      condition     = data.aws_region.current.region == var.cell.identity.region
       error_message = "Place the pool in the cell's AWS region."
     }
     precondition {
       condition = local.member ? (
-        var.cell.cell_account_pools_enabled && try(var.cell_account_network.account == local.account, false) &&
+        var.cell.network.cell_account_pools_enabled && try(var.cell_account_network.account == local.account, false) &&
         startswith(var.pool, "m-${local.account}-") && local.member_pool &&
         can(regex("^${local.member_cluster_prefix}[a-zA-Z0-9_-]+$", var.cell_account_cluster_arn))
       ) : !local.member_pool && var.cell_account_network == null && var.cell_account_cluster_arn == null && var.cell_account_node_configuration_secret == null && length(var.cell_account_secrets_kms_key_arns) == 0
@@ -335,7 +335,7 @@ resource "aws_ecs_task_definition" "unit" {
       condition = var.cell_account_network == null ? true : (
         data.aws_ec2_transit_gateway_vpc_attachment.member[0].vpc_id == var.cell_account_network.vpc_id &&
         data.aws_ec2_transit_gateway_vpc_attachment.member[0].vpc_owner_id == local.account &&
-        data.aws_ec2_transit_gateway_vpc_attachment.member[0].transit_gateway_id == var.cell.member_transit.gateways[var.cell_account_network.gateway].gateway_id &&
+        data.aws_ec2_transit_gateway_vpc_attachment.member[0].transit_gateway_id == var.cell.network.member_transit.gateways[var.cell_account_network.gateway].gateway_id &&
         data.aws_ec2_transit_gateway_vpc_attachment.member[0].ipv6_support == "enable" &&
         alltrue([for zone, subnet in data.aws_subnet.member :
           subnet.vpc_id == var.cell_account_network.vpc_id && subnet.owner_id == local.account &&
@@ -350,13 +350,13 @@ resource "aws_ecs_task_definition" "unit" {
     }
     precondition {
       condition = !local.member || (
-        (var.cell.node_configuration_secret == null || var.cell_account_node_configuration_secret != null) &&
+        (var.cell.process.node_configuration_secret == null || var.cell_account_node_configuration_secret != null) &&
         (var.cell_account_node_configuration_secret == null || can(regex(
-          "^arn:[^:]+:(secretsmanager|ssm):${var.cell.region}:${local.account}:",
+          "^arn:[^:]+:(secretsmanager|ssm):${var.cell.identity.region}:${local.account}:",
           var.cell_account_node_configuration_secret,
         ))) &&
         alltrue([for arn in var.cell_account_secrets_kms_key_arns : can(regex(
-          "^arn:[^:]+:kms:${var.cell.region}:${local.account}:key/", arn,
+          "^arn:[^:]+:kms:${var.cell.identity.region}:${local.account}:key/", arn,
         ))])
       )
       error_message = "Use an account-local node engine secret in the cell's region when home uses a secret."
@@ -378,8 +378,8 @@ resource "aws_ecs_service" "unit" {
   deployment_minimum_healthy_percent = local.designated && each.key == "node" ? 0 : 100
   deployment_maximum_percent         = local.designated && each.key == "node" ? 100 : 200
   network_configuration {
-    subnets          = local.member ? values(local.member_subnets) : var.cell.subnet_ids
-    security_groups  = local.member ? compact([lookup(local.member_groups, each.key, null)]) : [var.cell.security_groups[each.key]]
+    subnets          = local.member ? values(local.member_subnets) : var.cell.network.subnet_ids
+    security_groups  = local.member ? compact([lookup(local.member_groups, each.key, null)]) : [var.cell.network.security_groups[each.key]]
     assign_public_ip = false
   }
   deployment_circuit_breaker {
@@ -424,7 +424,7 @@ resource "aws_appautoscaling_target" "unit" {
 
 resource "aws_appautoscaling_policy" "unit" {
   for_each           = { for role, target in aws_appautoscaling_target.unit : role => target if role != "follower" }
-  name               = "${var.cell.name}-${var.pool}-${each.key}-cpu"
+  name               = "${var.cell.identity.name}-${var.pool}-${each.key}-cpu"
   policy_type        = "TargetTrackingScaling"
   service_namespace  = each.value.service_namespace
   scalable_dimension = each.value.scalable_dimension
@@ -453,7 +453,7 @@ resource "aws_appautoscaling_policy" "unit" {
 # does not flap. Certified head reads still count while no follower is available, so they can scale the pool from zero.
 # Caller-bounded reads can use the nodes' own replicas.
 resource "aws_cloudwatch_metric_alarm" "follower_demand" {
-  alarm_name          = "${var.cell.name}-${var.pool}-follower-demand"
+  alarm_name          = "${var.cell.identity.name}-${var.pool}-follower-demand"
   alarm_description   = "The pool's bounded reads per minute, for ${local.follower_scaling.demand_minutes} minutes: its followers follow their band."
   namespace           = local.metrics_namespace
   metric_name         = local.pool_demand
@@ -470,7 +470,7 @@ resource "aws_cloudwatch_metric_alarm" "follower_demand" {
 }
 
 resource "aws_appautoscaling_policy" "follower_demand" {
-  name               = "${var.cell.name}-${var.pool}-follower-demand"
+  name               = "${var.cell.identity.name}-${var.pool}-follower-demand"
   policy_type        = "StepScaling"
   service_namespace  = aws_appautoscaling_target.unit["follower"].service_namespace
   scalable_dimension = aws_appautoscaling_target.unit["follower"].scalable_dimension
@@ -491,7 +491,7 @@ resource "aws_appautoscaling_policy" "follower_demand" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "follower_idle" {
-  alarm_name          = "${var.cell.name}-${var.pool}-follower-idle"
+  alarm_name          = "${var.cell.identity.name}-${var.pool}-follower-idle"
   alarm_description   = "No bounded read in the pool for ${local.follower_scaling.idle_minutes} minutes: it runs no follower."
   namespace           = local.metrics_namespace
   metric_name         = local.pool_demand
@@ -508,7 +508,7 @@ resource "aws_cloudwatch_metric_alarm" "follower_idle" {
 }
 
 resource "aws_appautoscaling_policy" "follower_idle" {
-  name               = "${var.cell.name}-${var.pool}-follower-idle"
+  name               = "${var.cell.identity.name}-${var.pool}-follower-idle"
   policy_type        = "StepScaling"
   service_namespace  = aws_appautoscaling_target.unit["follower"].service_namespace
   scalable_dimension = aws_appautoscaling_target.unit["follower"].scalable_dimension

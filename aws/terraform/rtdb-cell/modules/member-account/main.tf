@@ -13,7 +13,7 @@ terraform {
 
 # The cell has typed and checked these values, and rtdb-pool and its member-network type them again.
 variable "cell" {
-  description = "The cell's pool contract."
+  description = "The four contracts of the cell's `local.pool_contract`: `identity`, `network`, `storage` and `process`."
   type        = any
 }
 
@@ -61,13 +61,13 @@ data "aws_caller_identity" "member" {}
 module "network" {
   source = "../../../rtdb-pool/modules/member-network"
 
-  cell    = var.cell
+  cell    = { identity = var.cell.identity, network = var.cell.network }
   network = var.network
   tags    = var.tags
 }
 
 resource "aws_ecs_cluster" "member" {
-  name = var.cell.name
+  name = var.cell.identity.name
   tags = var.tags
 
   lifecycle {
