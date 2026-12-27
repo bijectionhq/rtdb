@@ -148,7 +148,7 @@ Databases of an earlier build need a reset: the root format is 26 and the page f
 
 === Logkeeper is at log format 37, and the step is a reset
 
-This build links Logkeeper `213af67df`: log format 37, wire format 0xC9 and store version 22.
+This build links Logkeeper `1da2852fb`: log format 37, wire format 0xC9 and store version 22.
 It opens no log and no keeper store of an earlier build, so reset the cell as "A Logkeeper repin" in the release README describes.
 
 * *Keeper certificates name a role.* A keeper's certificate carries `urn:logkeeper:role:keeper` and its zone, and no `keepers` group. The issuer of this release writes it, and an earlier certificate connects to nobody.
