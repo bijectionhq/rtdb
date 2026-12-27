@@ -1,4 +1,5 @@
 -- allium: 3
+-- The host accepts only checked engine mappings with resolved secrets and derives neither login authority nor node identity from ambient environment variables.
 -- A client issues a leaf directly from a root or from its signed delegation chain.
 -- Each rotation signature binds the cell, root, installing version, ceiling and next rule.
 -- Assignment requires a capability and sends no account login.

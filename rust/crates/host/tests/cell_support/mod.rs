@@ -693,7 +693,7 @@ impl Cell {
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, own: scope, own_keepers, verifier: self.keepers.identities() });
 
         let yaml = format!("compactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
-        let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
+        let configuration = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(&yaml)?, std::time::UNIX_EPOCH)?;
         let keys = rcgen::generate_simple_self_signed(vec![PGWIRE_TLS_NAME.to_owned()]).expect("a pgwire fixture identity");
         let mut roots = rustls::RootCertStore::empty();
         roots.add(keys.cert.der().clone()).expect("the pgwire fixture certificate");

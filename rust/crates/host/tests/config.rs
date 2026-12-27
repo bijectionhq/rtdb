@@ -4,7 +4,7 @@ use rtdb_auth::{AuthConfig, Method};
 use chrono::TimeDelta;
 use rtdb_host::config::{NodeConfiguration, parse_duration, parse_signed_duration};
 
-fn decode(yaml: &str) -> rtdb_value::error::Result<NodeConfiguration> { NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH) }
+fn decode(yaml: &str) -> rtdb_value::error::Result<NodeConfiguration> { NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml)?, std::time::UNIX_EPOCH) }
 
 #[test]
 fn managed_workload_oidc_tag_is_refused() {
@@ -20,20 +20,14 @@ authn: !ManagedWorkloadOidc
 }
 
 #[test]
-fn a_configuration_without_authn_disables_login_without_a_password_and_takes_rtdb_password() {
-    let yaml = "{}";
-    let config = NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
-    assert!(matches!(config.auth, AuthConfig::Disabled));
-    let config = NodeConfiguration::from_yaml_with_environment(yaml, &|name| (name == "RTDB_PASSWORD").then(|| "from-env".into()), false, std::time::UNIX_EPOCH).unwrap();
-    let AuthConfig::SingleRootUser { password } = config.auth else { panic!("RTDB_PASSWORD sets the root password") };
-    assert_eq!(password.expose(), "from-env");
+fn omitted_authentication_disables_login() {
+    assert!(matches!(decode("{}").unwrap().auth, AuthConfig::Disabled));
 }
 
 #[test]
 fn engine_refuses_probe_and_retired_healthz_even_when_null() {
     for yaml in ["healthz: {port: 8080}", "healthz: null", "probe: '[::1]:8080'", "probe: null"] {
         assert!(decode(yaml).is_err(), "{yaml}");
-        assert!(NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, true, std::time::UNIX_EPOCH).is_err(), "{yaml}");
     }
 }
 
@@ -130,12 +124,6 @@ fn the_peer_cache_is_on_with_a_tight_timeout_unless_configured() {
 fn retired_classic_checkpoint_options_are_removed() {
     let error = decode("multiCheckpoints: {deferred: true}").unwrap_err();
     assert!(error.message.as_deref().is_some_and(|message| message.contains("multiCheckpoints")));
-
-    let environment = |name: &str| {
-        assert_ne!(name, "RTDB_MULTI_DEFERRED_CHECKPOINTS");
-        None
-    };
-    NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap();
 }
 
 #[test]
@@ -167,16 +155,14 @@ fn a_configured_statement_timeout_is_every_session_s_default_and_zero_disables_i
 
 #[test]
 fn a_configured_default_timezone_does_not_reach_the_pgwire_session_zone() {
-    let environment = |name: &str| (name == "TZ").then(|| "Asia/Tokyo".to_owned());
-    let config = NodeConfiguration::from_yaml_with_environment("defaultTz: Europe/Paris", &environment, false, std::time::UNIX_EPOCH).unwrap();
+    let config = decode("defaultTz: Europe/Paris").unwrap();
     assert_eq!(config.node_timezone(), "Europe/Paris");
     assert_eq!(config.pgwire_timezone(), "Europe/Paris");
 }
 
 #[test]
 fn pgwire_timezone_defaults_to_utc_and_ignores_host_tz() {
-    let environment = |name: &str| (name == "TZ").then(|| "Asia/Tokyo".to_owned());
-    let config = NodeConfiguration::from_yaml_with_environment("", &environment, false, std::time::UNIX_EPOCH).unwrap();
+    let config = decode("").unwrap();
     assert_eq!(config.node_timezone(), "Z");
     assert_eq!(config.pgwire_timezone(), "Z");
 }
@@ -189,19 +175,20 @@ fn zero_compactor_threads_disable_the_compactor_and_a_negative_count_is_refused(
 }
 
 #[test]
-fn startup_environment_resolves_inside_nested_and_numeric_fields() {
-    let environment = |name: &str| match name { "CONNECTIONS" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), _ => None };
-    let config = NodeConfiguration::from_yaml_with_environment("pgwire:\n  maxConnections: !Env CONNECTIONS", &environment, false, std::time::UNIX_EPOCH).unwrap();
-    assert_eq!(config.pgwire.as_ref().unwrap().connections, 8081);
-    assert!(!format!("{config:?}").contains("secret"));
-    let AuthConfig::SingleRootUser { password } = config.auth else { panic!() };
-    assert_eq!(password.expose(), "secret");
+fn engine_rejects_unresolved_references_including_nested_fields() {
+    for yaml in [
+        "pgwire: {maxConnections: !Env CONNECTIONS}",
+        "nodeId: !Env RTDB_NODE_ID",
+        "authn: !SingleRootUser {password: !Env RTDB_PASSWORD}",
+        "authn: !SingleRootUser {password: !File secret}",
+    ] {
+        assert!(decode(yaml).is_err());
+    }
 }
 
 #[test]
-fn a_password_in_the_environment_contradicts_a_passwordless_root() {
-    let environment = |name: &str| (name == "RTDB_PASSWORD").then(|| "hunter2".to_owned());
-    let error = NodeConfiguration::from_yaml_with_environment("authn: !SingleRootUser {insecureLocal: true}", &environment, false, std::time::UNIX_EPOCH).unwrap_err();
+fn an_explicit_password_contradicts_a_passwordless_root() {
+    let error = decode("authn: !SingleRootUser {insecureLocal: true, password: hunter2}").unwrap_err();
     assert!(error.to_string().contains("mutually exclusive") && !error.to_string().contains("hunter2"), "{error}");
 }
 
@@ -216,8 +203,6 @@ fn settings_that_nobody_reads_are_refused_by_name_and_without_their_values() {
         ("skipDbs: [orders]", "skipDbs"),
     ] {
         let error = decode(yaml).unwrap_err().to_string();
-        assert!(error.contains(name) && !error.contains("hunter2"), "{yaml}: {error}");
-        let error = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml).unwrap(), std::time::UNIX_EPOCH).unwrap_err().to_string();
         assert!(error.contains(name) && !error.contains("hunter2"), "{yaml}: {error}");
     }
 }
@@ -407,15 +392,10 @@ fn startup_rejects_unknown_fields() {
 }
 
 #[test]
-fn ingest_configuration_serves_no_listener_and_names_no_database_media() {
-    let config = NodeConfiguration::from_yaml_with_environment("{}", &|_| None, true, std::time::UNIX_EPOCH).unwrap();
-    assert!(config.pgwire.is_none());
-    assert!(config.grpc.is_none());
+fn engine_names_no_database_media() {
     for yaml in ["databases:\n  ingest: {log: !InMemory {}, storage: !InMemory {}}", "log: !Local {path: /log}", "storage: !Local {path: /objects}"] {
-        assert!(NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, true, std::time::UNIX_EPOCH).is_err(), "{yaml}");
         assert!(decode(yaml).is_err(), "the deployment names a database's media: {yaml}");
     }
-    assert!(NodeConfiguration::from_yaml_with_environment("pgwire: {maxConnections: 4}", &|_| None, true, std::time::UNIX_EPOCH).is_err());
 }
 
 #[test]
@@ -452,31 +432,17 @@ fn compactor_config_rejects_retired_layout_options() {
 }
 
 #[test]
-fn compactor_config_reads_scheduling_without_a_layout_environment_setting() {
-    let environment = |name: &str| {
-        assert_ne!(name, "XTDB_COMPACTOR_221_OPT_IN");
-        None
-    };
-    let config = NodeConfiguration::from_yaml_with_environment(
-        "compactor: {threads: 2}", &environment, false, std::time::UNIX_EPOCH,
-    ).unwrap();
-    assert_eq!(config.compactor.threads, 2);
+fn compactor_config_reads_scheduling() {
+    assert_eq!(decode("compactor: {threads: 2}").unwrap().compactor.threads, 2);
 }
 
 #[test]
 fn compactor_config_refuses_automatic_in_yaml() {
-    let decoders: &[fn(&str) -> rtdb_value::error::Result<NodeConfiguration>] = &[
-        decode,
-        |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
-        |yaml| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
-    ];
     for value in ["true", "false", "null", "!Env RTDB_RETIRED_COMPACTOR_AUTOMATIC"] {
         let yaml = format!("compactor: {{threads: 2, automatic: {value}}}");
-        for decode in decoders {
-            let error = decode(&yaml).unwrap_err();
-            assert_eq!(error.code.name, "rtdb.host/invalid-node-config");
-            assert!(error.to_string().contains("compactor.automatic"), "{error}");
-        }
+        let error = decode(&yaml).unwrap_err();
+        assert_eq!(error.code.name, "rtdb.host/invalid-node-config");
+        assert!(error.to_string().contains("compactor.automatic"), "{error}");
     }
 }
 
@@ -504,15 +470,6 @@ fn search_is_on_by_default_and_switches_off_without_touching_other_settings() {
     assert!(off.node_options(8192).unwrap().scan_acceleration && defaults.node_options(8192).unwrap().scan_acceleration);
     assert_eq!(off.compactor.threads, defaults.compactor.threads);
     assert!(decode("search: {unknown: 1}").is_err());
-}
-
-#[test]
-fn startup_does_not_read_the_retired_checkpoint_segments_setting() {
-    let environment = |name: &str| {
-        assert_ne!(name, "RTDB_CHECKPOINT_SEGMENTS");
-        None
-    };
-    NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap();
 }
 
 #[tokio::test]

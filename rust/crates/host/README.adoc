@@ -62,7 +62,7 @@ Meter observations can cross a wall-clock boundary during live gauge I/O, as in 
 `ServerHandle` retains passive node, authentication, metric and cancellation capabilities.
 The command-line source handles YAML or EDN node startup, playground startup, password hashing, help and version output.
 `--build-info` prints JSON with compiled version, full source revision and time-zone data version/digest without opening a node.
-Client listeners require a nonempty `RTDB_PASSWORD` or explicit `authn` configuration.
+Client listeners require explicit `authn` configuration.
 The single-root account is `rtdb`.
 For passwordless development, set `authn: !SingleRootUser {insecureLocal: true}` and bind all client and relay listeners to loopback IP literals.
 The server logs a warning when the opt-in is active and only accepts a passwordless root login from a known loopback peer.
@@ -102,10 +102,8 @@ Two settings that contradict each other are refused too, such as `maxSizeBytes` 
 A node or worker whose execution region is below 64 MiB does not start, because one page schema may need that much.
 Without either, it is half the memory the process may use: physical memory, lowered to the tightest `memory.max` (cgroup v2) or `memory.limit_in_bytes` (cgroup v1) on the process's own cgroup, as `/proc/self/cgroup` names it, or on any ancestor.
 A small container therefore gets a budget below one GiB rather than one the kernel would kill before it refuses; one GiB applies only when neither memory figure is known.
-`ParsedConfiguration` owns startup settings and their allocation reservations until they transfer into the execution region.
-CLI and embedded startup reserve parser events before parsing, each expanded YAML alias value before construction, and environment values before copying.
-The data-only EDN adapter uses the same charged environment lookup and a bound on its input-derived syntax tree.
-The startup owner retains the resulting lease through server shutdown.
+The deployment resolves explicit secret references before passing the engine mapping to the host.
+The host checks every field against the hosted configuration contract and never expands environment variables.
 A PostgreSQL session whose client names no zone starts in the node's declared `defaultTz` (defaulting to `UTC`); host `TZ` and `/etc/localtime` are never read.
 The writer publishes catalog checkpoints off the commit path against the ordered database log.
 Token keys and checkpoint generations live in the `domainStorage` key service: a node with a `domainStorage` section opens its `BucketKeyService` at startup.

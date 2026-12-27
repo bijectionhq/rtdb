@@ -659,12 +659,7 @@ mod tests {
 
     #[tokio::test]
     async fn stateless_reader_server_assembly_sets_serving_role_and_flight_transport_mode() {
-        let config = NodeConfiguration::from_yaml_with_environment(
-            "authn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: stateless_reader, analyticalMemoryBytes: 33554432}",
-            &|_| None,
-            false,
-            std::time::UNIX_EPOCH,
-        ).unwrap();
+        let config = NodeConfiguration::from_engine(crate::config::yaml::parse_yaml("authn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: stateless_reader, analyticalMemoryBytes: 33554432}").unwrap(), std::time::UNIX_EPOCH).unwrap();
         let limit = 128 << 20;
         let memory = config.execution_memory(limit).unwrap();
         let effects = rtdb_effects::system::effects();
@@ -701,12 +696,7 @@ mod tests {
             AnalyticalReaderEndpoint::new(node_c, "grpc+tls://reader-3.internal:50051", "az-c", 0.15).unwrap(),
         );
 
-        let config = NodeConfiguration::from_yaml_with_environment(
-            "authn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: read_write, parallelSlices: 4, analyticalEndpoints: ['grpc+tls://static-reader.internal:50051']}",
-            &|_| None,
-            false,
-            std::time::UNIX_EPOCH,
-        ).unwrap();
+        let config = NodeConfiguration::from_engine(crate::config::yaml::parse_yaml("authn: !SingleRootUser {insecureLocal: true}\nanalytical: {mode: read_write, parallelSlices: 4, analyticalEndpoints: ['grpc+tls://static-reader.internal:50051']}").unwrap(), std::time::UNIX_EPOCH).unwrap();
         let limit = 128 << 20;
         let memory = config.execution_memory(limit).unwrap();
         let effects = rtdb_effects::system::effects();

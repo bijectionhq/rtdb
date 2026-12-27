@@ -2008,12 +2008,7 @@ mod tests {
     use rtdb_flight_sql::AnalyticalMode;
 
     fn node_spec_from_yaml(media: &MemoryMedia, cache: &std::path::Path, yaml: &str) -> ProcessSpec {
-        let configuration = NodeConfiguration::from_yaml_with_environment(
-            yaml,
-            &|_| None,
-            false,
-            std::time::UNIX_EPOCH,
-        ).unwrap();
+        let configuration = NodeConfiguration::from_engine(crate::config::yaml::parse_yaml(yaml).unwrap(), std::time::UNIX_EPOCH).unwrap();
         let allocation_limit_bytes = 256 << 20;
         let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
         ProcessSpec {

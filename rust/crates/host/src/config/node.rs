@@ -15,7 +15,7 @@ impl NodeConfiguration {
     pub(crate) fn validate_client_auth(&self) -> Result<()> {
         let (pgwire, grpc) = (self.pgwire.as_ref(), self.grpc.as_ref());
         if matches!(self.auth, AuthConfig::Disabled) && (pgwire.is_some() || grpc.is_some()) {
-            return Err(invalid("Client services require RTDB_PASSWORD or explicit authn configuration"));
+            return Err(invalid("Client services require explicit authn configuration"));
         }
         Ok(())
     }

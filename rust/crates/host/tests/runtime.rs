@@ -19,9 +19,7 @@ async fn placed_replay_slots_follow_the_runtime_execution_budget() {
 
     let mut previous = 0;
     for allocation in [128 << 20, 2 << 30] {
-        let config = NodeConfiguration::from_yaml_with_environment(
-            "authn: !UserList {users: {}, rules: [], grants: {}}", &|_| None, false, std::time::UNIX_EPOCH,
-        ).unwrap();
+        let config = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml("authn: !UserList {users: {}, rules: [], grants: {}}").unwrap(), std::time::UNIX_EPOCH).unwrap();
         let (server, driver) = open_with_allocation(config, allocation).await.unwrap();
         let node = server.node();
         let expected = placed_opens_for(node.memory().limit_bytes() as u64);
@@ -39,23 +37,21 @@ async fn placed_replay_slots_follow_the_runtime_execution_budget() {
 
 #[test]
 fn a_funded_receiver_clock_is_no_longer_configurable() {
-    let config = NodeConfiguration::from_yaml_with_environment(
-        "fundedReceiverClock: { installationFile: /etc/rtdb/site-receiver-clock.json }", &|_| None, false, std::time::UNIX_EPOCH,
-    );
+    let config = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml("fundedReceiverClock: { installationFile: /etc/rtdb/site-receiver-clock.json }").unwrap(), std::time::UNIX_EPOCH);
     assert!(config.is_err());
 }
 
 #[tokio::test]
 async fn client_services_refuse_to_start_without_authentication_configuration() {
-    let config = NodeConfiguration::from_yaml_with_environment("{}", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml("{}").unwrap(), std::time::UNIX_EPOCH).unwrap();
     let refused = open(config).await.err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::INVALID_NODE_CONFIG);
-    assert!(refused.message.as_deref().unwrap().contains("RTDB_PASSWORD"));
+    assert!(refused.message.as_deref().unwrap().contains("authn"));
 }
 
 #[tokio::test]
 async fn production_composition_opens_client_services_without_sockets() {
-    let config = NodeConfiguration::from_yaml_with_environment("authn: !SingleRootUser {insecureLocal: true}", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml("authn: !SingleRootUser {insecureLocal: true}").unwrap(), std::time::UNIX_EPOCH).unwrap();
     let (server, driver) = open(config).await.unwrap();
     assert!(server.pgwire().is_some() && server.grpc().is_some() && server.flight().is_some());
     let task = tokio::spawn(driver.run());
@@ -68,7 +64,7 @@ async fn production_composition_opens_client_services_without_sockets() {
 async fn closing_without_run_releases_resource_owners() {
     let directory = tempfile::tempdir().unwrap();
     let yaml = format!("authn: !SingleRootUser {{insecureLocal: true}}\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display());
-    let config = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(&yaml).unwrap(), std::time::UNIX_EPOCH).unwrap();
     let (server, driver) = open(config).await.unwrap();
     driver.close_without_run().await.unwrap(); assert!(server.node().cancellation().is_cancelled());
     drop(server);
@@ -80,7 +76,7 @@ async fn configured_disk_cache_is_opened_and_registered_without_remote_storage()
     use rtdb_observe::{CatalogMetric, CatalogMetrics};
     let directory = tempfile::tempdir().unwrap();
     let yaml = format!("authn: !UserList {{users: {{}}, rules: [], grants: {{}}}}\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display());
-    let config = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(&yaml).unwrap(), std::time::UNIX_EPOCH).unwrap();
     let (server, driver) = open(config).await.unwrap();
     let metrics = server.metrics().metrics().unwrap();
     assert!(metrics.rows().iter().any(|metric| matches!(metric, CatalogMetric::Gauge { name, value, .. } if name == "disk-cache.maxSizeBytes" && *value == 12345.0)));

@@ -9,10 +9,7 @@ use crate::assemble::assemble;
 use crate::spec::{ControlSections, IngressSections, NodeSections, ProcessSpec, Role};
 
 pub(super) fn minimal_configuration() -> crate::config::NodeConfiguration {
-    let mut configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
-        "compactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
-        &|_| None, false, std::time::UNIX_EPOCH,
-    ).unwrap();
+    let mut configuration = crate::config::NodeConfiguration::from_engine(crate::config::yaml::parse_yaml("compactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}").unwrap(), std::time::UNIX_EPOCH).unwrap();
     configuration.grpc = None;
     configuration
 }

@@ -203,10 +203,7 @@ mod tests {
     use super::*;
 
     fn configuration() -> NodeConfiguration {
-        NodeConfiguration::from_yaml_with_environment(
-            "compactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
-            &|_| None, false, std::time::UNIX_EPOCH,
-        ).unwrap()
+        NodeConfiguration::from_engine(crate::config::yaml::parse_yaml("compactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}").unwrap(), std::time::UNIX_EPOCH).unwrap()
     }
 
     #[test]

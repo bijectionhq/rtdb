@@ -7,7 +7,6 @@ mod stated_grant;
 mod setting_step;
 pub mod yaml;
 mod node;
-mod bounded;
 mod hosted;
 mod domain;
 
@@ -16,11 +15,10 @@ use rtdb_auth::AuthConfig;
 use rtdb_outbound::binding::ExportEndpoint;
 use rtdb_telemetry::settings::{ModuleSettings, OtlpSettings, TracingSettings};
 use setting_step::SizeFault;
-use yaml::{Yaml, YamlFields, parse_yaml, resolve_env_vars, scalar_string};
+use yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_value::error::{Anomaly, Result};
 
 pub(crate) use node::{erase_reserve_shortage, require_page_schema};
-pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 pub use domain::{DomainSettings, EraseRetirementSettings, PlaintextCacheSettings};
 
@@ -212,36 +210,17 @@ impl NodeConfiguration {
         self
     }
 
-    pub fn from_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), false, wall) }
     /// A node's or worker's engine settings, the `engine` mapping of its configuration document. They name no medium:
-    /// the deployment does, and `rtdb-deploy` resolves [`SecretRef`]s on secret fields before calling here. No ambient
+    /// the deployment does, and `rtdb-deploy` resolves secret references on secret fields before calling here. No ambient
     /// process environment variable is consulted (Pass O §3.3, N18). A null mapping takes every default.
     /// CloudWatch export comes from the deployment document.
-    pub fn from_engine(mut value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
+    pub fn from_engine(mut value: Yaml, _wall: std::time::SystemTime) -> Result<Self> {
         if value.is_null() { value = Yaml::Mapping(Default::default()); }
         reject_retired_compactor_setting(&value)?;
         hosted::check(&value)?;
-        Self::from_value(value, &|_| None, false, wall)
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn from_ingest_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true, wall) }
-    pub fn from_yaml_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool, wall: std::time::SystemTime) -> Result<Self> {
-        let mut value = if text.trim().is_empty() { Yaml::Mapping(Default::default()) } else { parse_yaml(text)? };
-        reject_retired_compactor_setting(&value)?;
-        resolve_env_vars(&mut value, environment)?;
-        Self::from_value(value, environment, ingest, wall)
-    }
-    fn from_value(
-        value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, _wall: std::time::SystemTime,
-    ) -> Result<Self> {
         let mut fields = YamlFields::new(value, "node")?;
-        let shared = decode_shared_fields(&mut fields, environment)?;
-        let configuration = if ingest {
-            decode_ingest_config(shared, environment)?
-        } else {
-            decode_serving_config(&mut fields, shared, environment)?
-        };
+        let shared = decode_shared_fields(&mut fields)?;
+        let configuration = decode_serving_config(&mut fields, shared)?;
         fields.finish()?;
         Ok(configuration)
     }
@@ -264,7 +243,7 @@ fn default_node_id() -> String {
     }
 }
 
-fn decode_shared_fields(fields: &mut YamlFields, environment: &impl Fn(&str) -> Option<String>) -> Result<SharedConfigFields> {
+fn decode_shared_fields(fields: &mut YamlFields) -> Result<SharedConfigFields> {
     let memory_cache = match fields.take("memoryCache").map(memory_cache).transpose()? {
         Some(v) => v,
         None => MemoryCacheSettings::default(),
@@ -274,7 +253,7 @@ fn decode_shared_fields(fields: &mut YamlFields, environment: &impl Fn(&str) -> 
         Some(v) => v,
         None => PeerCacheSettings::default(),
     };
-    let node_id = match fields.string("nodeId")?.or_else(|| environment("RTDB_NODE_ID")) {
+    let node_id = match fields.string("nodeId")? {
         Some(id) => id,
         None => default_node_id(),
     };
@@ -284,27 +263,6 @@ fn decode_shared_fields(fields: &mut YamlFields, environment: &impl Fn(&str) -> 
         None => DomainSettings::default(),
     };
     Ok(SharedConfigFields { memory_cache, disk_cache, peer_cache, node_id, query_spill_limit_bytes, domain_storage })
-}
-
-fn decode_ingest_config(shared: SharedConfigFields, environment: &impl Fn(&str) -> Option<String>) -> Result<NodeConfiguration> {
-    Ok(NodeConfiguration {
-        playground: false, pgwire: None, grpc: None,
-        #[cfg(feature = "servers")]
-        database_admin: None,
-        #[cfg(feature = "servers")]
-        adapter_lifecycle: None,
-        #[cfg(feature = "servers")]
-        adapter_heads: None,
-        cell_trust: None,
-        memory_cache: shared.memory_cache, disk_cache: shared.disk_cache, peer_cache: shared.peer_cache,
-        default_timezone: None, statement_timeout: None,
-        compactor: compactor(None)?, garbage: garbage(None)?, search: search(None)?,
-        auth: authentication::default_auth(environment),
-        tracing: tracing(None)?, modules: Vec::new(), cloudwatch: None,
-        read_only_databases: false, query_spill_limit_bytes: shared.query_spill_limit_bytes,
-        census_client_roots: BTreeSet::new(), node_id: shared.node_id,
-        domain_storage: shared.domain_storage, analytical: AnalyticalSettings::default(),
-    })
 }
 
 fn decode_serving_services(fields: &mut YamlFields) -> Result<(Option<PgwireSettings>, Option<GrpcSettings>, AnalyticalSettings, Option<String>, Option<Duration>)> {
@@ -342,17 +300,13 @@ fn decode_serving_modules(fields: &mut YamlFields) -> Result<(Vec<ModuleSettings
 }
 
 fn decode_serving_config(
-    fields: &mut YamlFields, shared: SharedConfigFields, environment: &impl Fn(&str) -> Option<String>,
+    fields: &mut YamlFields, shared: SharedConfigFields,
 ) -> Result<NodeConfiguration> {
     let (pgwire, grpc, analytical, default_timezone, statement_timeout) = decode_serving_services(fields)?;
     let compactor = compactor(fields.take("compactor"))?;
     let garbage = garbage(fields.take("garbageCollector"))?;
     let search = search(fields.take("search"))?;
-    let auth = fields.take("authn").map(|value| authentication::decode(value, environment)).transpose()?;
-    let auth = match auth {
-        Some(v) => v,
-        None => authentication::default_auth(environment),
-    };
+    let auth = fields.take("authn").map(authentication::decode).transpose()?.unwrap_or(AuthConfig::Disabled);
     #[cfg(feature = "servers")]
     let database_admin = authentication::database_administrators(
         fields.sequence("databaseAdminPrincipals")?, fields.sequence("databaseCreatePrincipals")?,
@@ -606,8 +560,8 @@ fn duration(fields: &mut YamlFields, key: &str, seconds: u64) -> Result<Duration
 /// `authn` under the same rule, which configures no account.
 pub fn configured_access(value: Option<Yaml>) -> Result<AuthConfig> {
     match value {
-        Some(value) => authentication::decode(value, &|_| None),
-        None => Ok(authentication::default_auth(&|_| None)),
+        Some(value) => authentication::decode(value),
+        None => Ok(AuthConfig::Disabled),
     }
 }
 
@@ -680,6 +634,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::yaml::parse_yaml;
 
     #[test]
     fn otlp_engine_modules_validate_the_signal_interval_and_trust() {

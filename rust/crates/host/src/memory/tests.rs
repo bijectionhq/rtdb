@@ -1206,10 +1206,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let cache = tempfile::tempdir().unwrap();
     let mut node = node_spec(&media, cache.path());
     let Role::Node(sections) = &mut node.role else { unreachable!() };
-    sections.configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
-        "compactor: {threads: 0}",
-        &|key| (key == "RTDB_PASSWORD").then(|| "secret".to_owned()), false, std::time::UNIX_EPOCH,
-    ).unwrap();
+    sections.configuration = crate::config::NodeConfiguration::from_engine(crate::config::yaml::parse_yaml("compactor: {threads: 0}\nauthn: !SingleRootUser {password: secret}").unwrap(), std::time::UNIX_EPOCH).unwrap();
     let (node_handle, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();
     let node_run = tokio::spawn(node_driver.run());
     let mut lifecycle = control_handle.lifecycle();

@@ -14,16 +14,10 @@ use rtdb_value::error::Result;
 use rtdb_domain::scope::ScopeGrant;
 use super::{invalid, stated_grant::{self, Access, Stated}};
 
-pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig {
-    match environment("RTDB_PASSWORD").filter(|password| !password.is_empty()) {
-        Some(password) => AuthConfig::SingleRootUser { password: Secret::new(password) },
-        None => AuthConfig::Disabled,
-    }
-}
-pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>) -> Result<AuthConfig> {
+pub(super) fn decode(value: Yaml) -> Result<AuthConfig> {
     let (tag, mut fields) = YamlFields::tagged(value, "authn")?;
     let config = match tag.as_str() {
-        "!SingleRootUser" => single_root(&mut fields, environment)?,
+        "!SingleRootUser" => single_root(&mut fields)?,
         "!UserList" => user_list(&mut fields)?,
         "!OpenIdConnect" => open_id_connect(&mut fields)?,
         _ => return Err(invalid(format!("Unknown authentication configuration tag '{tag}'"))),
@@ -32,24 +26,15 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
     Ok(config)
 }
 
-fn single_root(fields: &mut YamlFields, environment: &impl Fn(&str) -> Option<String>) -> Result<AuthConfig> {
+fn single_root(fields: &mut YamlFields) -> Result<AuthConfig> {
     let insecure_local = fields.boolean("insecureLocal")?.unwrap_or(false);
-    let password = root_password(fields, environment)?;
+    let password = fields.nullable_string("password")?;
     Ok(match (insecure_local, password) {
         (true, None) => AuthConfig::InsecureLocalRoot,
         (false, Some(password)) if !password.is_empty() => AuthConfig::SingleRootUser { password: Secret::new(password) },
         (true, Some(_)) => return Err(invalid("SingleRootUser insecureLocal and password are mutually exclusive")),
         (false, _) => return Err(invalid("SingleRootUser requires a nonempty password or insecureLocal: true")),
     })
-}
-
-/// The environment gives the password only where the configuration does not mention one: an explicit null is no password.
-fn root_password(fields: &mut YamlFields, environment: &impl Fn(&str) -> Option<String>) -> Result<Option<String>> {
-    match fields.take("password") {
-        None => Ok(environment("RTDB_PASSWORD").filter(|password| !password.is_empty())),
-        Some(Yaml::Null) => Ok(None),
-        Some(value) => scalar_string(&value, "password").map(Some),
-    }
 }
 
 fn user_list(fields: &mut YamlFields) -> Result<AuthConfig> {
@@ -434,7 +419,7 @@ grants:
         };
         let realm = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
         let revision = |extra| crate::config::configured_access(Some(policy(extra))).unwrap().policy_digest(&realm).unwrap();
-        let node = decode(policy(", erase: true"), &|_| None).unwrap();
+        let node = decode(policy(", erase: true")).unwrap();
         assert_eq!(node.policy_digest(&realm).unwrap(), revision(", erase: true"));
         assert_eq!(revision(""), revision(", erase: false"));
         assert_ne!(revision(""), revision(", erase: true"));
@@ -452,7 +437,7 @@ grants:
     fn a_grant_that_contradicts_itself_or_names_no_account_is_refused_by_its_reason() {
         let list = |rules: &str, subject: &str, grant: &str| decode(serde_yaml::from_str(&format!(
             "!UserList {{users: {{kernel: {{incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt x}}}}, rules: [{rules}], grants: {{{subject}: {{db: {grant}}}}}}}"
-        )).unwrap(), &|_| None);
+        )).unwrap());
         let plain = "{access: READ, labels: {all: true}}";
         assert!(list("{method: PASSWORD, user: kernel}", "kernel", plain).is_ok());
         for (rules, subject, grant, reason) in [

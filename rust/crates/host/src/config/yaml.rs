@@ -16,23 +16,6 @@ pub fn parse_yaml(text: &str) -> Result<Yaml> {
     serde_yaml::from_str(text).map_err(|error| invalid(format!("Invalid YAML: {error}")))
 }
 
-/// Resolves `!Env` values recursively while preserving provider tags and mapping keys.
-/// The supplied lookup returns `None` for an unset environment variable.
-pub(crate) fn resolve_env_vars(value: &mut Yaml, lookup: &impl Fn(&str) -> Option<String>) -> Result<()> {
-    match value {
-        Yaml::Tagged(tagged) if tagged.tag == "Env" => {
-            let name = scalar_string(&tagged.value, "!Env")?;
-            let resolved = lookup(&name).ok_or_else(|| invalid(format!("Environment variable '{name}' not found")))?;
-            *value = Yaml::String(resolved);
-        }
-        Yaml::Tagged(tagged) => resolve_env_vars(&mut tagged.value, lookup)?,
-        Yaml::Sequence(values) => for value in values { resolve_env_vars(value, lookup)?; },
-        Yaml::Mapping(values) => for (_, value) in values { resolve_env_vars(value, lookup)?; },
-        _ => (),
-    }
-    Ok(())
-}
-
 pub(crate) struct YamlFields { fields: BTreeMap<String, Yaml>, context: String }
 impl YamlFields {
     pub(crate) fn into_entries(self) -> BTreeMap<String, Yaml> { self.fields }
