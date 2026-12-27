@@ -91611,6 +91611,7 @@
         "rtdb_reclaim_ledger::collection::demand_run::DemandRun::step": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
         "rtdb_reclaim_ledger::collection::demand_run::begin": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
         "rtdb_reclaim_ledger::collection::demand_run::fence_result": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+        "rtdb_reclaim_ledger::collection::demand_run::hint_step": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
         "rtdb_reclaim_ledger::collection::demand_run::open_row": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::at": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::joined": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
@@ -91626,6 +91627,7 @@
         "rtdb_reclaim_ledger::collection::drop_gate::opening": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
         "rtdb_reclaim_ledger::collection::drop_gate::owed": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
         "rtdb_reclaim_ledger::collection::drop_step::admit_predecessor_extent": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+        "rtdb_reclaim_ledger::collection::drop_step::journal_write_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::judge_lost_settlement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::may_settle_from_journal": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::needs_tombstone_acknowledgement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
@@ -92180,6 +92182,27 @@
           "find": "if matches!(row.state, Settled(_)) { return Ok(None); }",
           "replace": "if matches!(row.state, Pending) { return Ok(None); }",
           "defect": "Dispatches a second terminal drop for an already settled row."
+        },
+        "journal_ignores_tag": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::journal_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "Some(held) => JournalWrite::Replace(row, held),",
+          "replace": "Some(_) => JournalWrite::Create(row),",
+          "defect": "Replaces a tagged write with a create against absence."
+        },
+        "journal_skips_change": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::journal_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "Some(row) if unchanged => JournalWrite::Complete(Some(row)),",
+          "replace": "Some(row) if !unchanged => JournalWrite::Complete(Some(row)),",
+          "defect": "Reports a changed row as installed before sending its write."
+        },
+        "demand_forgets_hint": {
+          "function": "rtdb_reclaim_ledger::collection::demand_run::hint_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "Some(tag) => Told::Hint(tag),",
+          "replace": "Some(_) => Told::NoHint,",
+          "defect": "Loses a sampled hint before fencing the open row."
         },
         "key_sweep_listed_returns_false": {
           "function": "rtdb_reclaim_ledger::collection::key_sweep::listed",

@@ -12,6 +12,7 @@
   ],
   "required_functions": {
     "proof::demand_run::begin": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+    "proof::demand_run::hint_step": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
     "proof::demand_run::open_row": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
     "proof::demand_run::fence_result": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
     "proof::demand_run::DemandRun::on": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",

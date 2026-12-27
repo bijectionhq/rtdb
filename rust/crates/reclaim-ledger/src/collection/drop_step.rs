@@ -6,6 +6,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A changed journal row must be installed against the exact reading that produced it.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum JournalWrite<R, T> {
+    Complete(Option<R>),
+    Create(R),
+    Replace(R, T),
+}
+
+/// A declined edit or an unchanged row needs no conditional write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    JournalWrite::Complete(row) => row == proposed && (proposed is None || unchanged),
+    JournalWrite::Create(row) => proposed == Some(row) && !unchanged && tag is None,
+    JournalWrite::Replace(row, held) => proposed == Some(row) && !unchanged && tag == Some(held),
+}))]
+pub(crate) fn journal_write_step<R, T>(proposed: Option<R>, unchanged: bool, tag: Option<T>) -> JournalWrite<R, T> {
+    match proposed {
+        None => JournalWrite::Complete(None),
+        Some(row) if unchanged => JournalWrite::Complete(Some(row)),
+        Some(row) => match tag {
+            None => JournalWrite::Create(row),
+            Some(held) => JournalWrite::Replace(row, held),
+        },
+    }
+}
+
 /// Whether a segment journal page fits its requested bound.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -234,4 +260,17 @@ pub(crate) fn seals_require_replace(same_as_observed: bool) -> bool {
 ))]
 pub(crate) fn may_settle_from_journal(whole_absent: bool, pending_empty: bool) -> bool {
     whole_absent && pending_empty
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod journal_tests {
+    use super::{JournalWrite, journal_write_step};
+
+    #[test]
+    fn only_a_changed_row_writes_against_the_observed_tag() {
+        assert_eq!(journal_write_step::<u8, _>(None, false, Some(3)), JournalWrite::Complete(None));
+        assert_eq!(journal_write_step(Some(5), true, Some(3)), JournalWrite::Complete(Some(5)));
+        assert_eq!(journal_write_step(Some(5), false, None::<u8>), JournalWrite::Create(5));
+        assert_eq!(journal_write_step(Some(5), false, Some(3)), JournalWrite::Replace(5, 3));
+    }
 }

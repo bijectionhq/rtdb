@@ -72,6 +72,18 @@ pub fn open_row<H, T, F>(count: usize, row: H) -> Told<H, T, F> {
     if count > 0 { Told::Pending } else { Told::Empty(row) }
 }
 
+/// Only a sampled hint carries authority to delete that exact version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match observed {
+    Some(tag) => out == Told::<H, T, F>::Hint(tag),
+    None => out == Told::<H, T, F>::NoHint,
+}))]
+pub fn hint_step<H, T, F>(observed: Option<T>) -> Told<H, T, F> {
+    match observed {
+        Some(tag) => Told::Hint(tag),
+        None => Told::NoHint,
+    }
+}
+
 /// A lost row comparison gives no authority to remove even the old hint.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if installed { Told::<H, T, F>::Fenced(observed) } else { Told::<H, T, F>::Moved },
@@ -215,5 +227,16 @@ impl<H> DemandRun<H> {
 impl<H, T, F> Plan<Act<H, T>, Told<H, T, F>, End<F>> for DemandRun<H> {
     fn step(self, answer: Told<H, T, F>) -> Turn<H, T, F> {
         self.on(answer)
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::{Told, hint_step};
+
+    #[test]
+    fn only_the_sampled_hint_passes_its_tag_to_the_plan() {
+        assert!(matches!(hint_step::<(), u8, ()>(None), Told::NoHint));
+        assert!(matches!(hint_step::<(), _, ()>(Some(17)), Told::Hint(17)));
     }
 }

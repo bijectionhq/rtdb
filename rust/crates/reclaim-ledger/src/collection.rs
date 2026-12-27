@@ -1614,23 +1614,28 @@ impl<'a> CollectionRecords<'a> {
             if matches!(edit, DropEdit::Send(_, _)) && rtdb_buggify::buggify!("reclaim_ledger::delay_segment_drop_registration") {
                 rtdb_effects::yield_now().await;
             }
-            let observed = self.store.get_tagged(&key).await?;
-            let current = observed.as_ref().map(|(bytes, _)| SegmentRetirement::decode(bytes)).transpose()?;
-            let Some(updated) = retirement::decide(current, edit).map_err(|_| malformed_retirement())? else {
-                return Ok(None);
-            };
-            if current == Some(updated) {
-                return Ok(current);
-            }
-            let bytes = updated.encode()?;
-            let installed = match observed {
-                None => matches!(self.store.create(&key, bytes).await?, CreateOutcome::Created(_)),
-                Some((_, tag)) => matches!(self.store.replace(&key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
-            };
-            if installed {
-                return Ok(Some(updated));
+            if let std::ops::ControlFlow::Break(row) = self.try_segment_drop(&key, edit).await? {
+                return Ok(row);
             }
         }
+    }
+
+    async fn try_segment_drop(
+        &self, key: &ObjectKey, edit: DropEdit<rtdb_log::WitnessedDeadline>,
+    ) -> Result<std::ops::ControlFlow<Option<SegmentRetirement>>> {
+        use drop_step::JournalWrite;
+        use std::ops::ControlFlow;
+
+        let observed = self.store.get_tagged(key).await?;
+        let current = observed.as_ref().map(|(bytes, _)| SegmentRetirement::decode(bytes)).transpose()?;
+        let proposed = retirement::decide(current, edit).map_err(|_| malformed_retirement())?;
+        let tag = observed.map(|(_, tag)| tag);
+        let installed = match drop_step::journal_write_step(proposed, proposed == current, tag) {
+            JournalWrite::Complete(row) => return Ok(ControlFlow::Break(row)),
+            JournalWrite::Create(row) => matches!(self.store.create(key, row.encode()?).await?, CreateOutcome::Created(_)),
+            JournalWrite::Replace(row, tag) => matches!(self.store.replace(key, &tag, row.encode()?).await?, ReplaceOutcome::Replaced(_)),
+        };
+        Ok(if installed { ControlFlow::Break(proposed) } else { ControlFlow::Continue(()) })
     }
 
     /// Record outstanding work without creating live sender authority.
@@ -2414,10 +2419,7 @@ impl<'a> CollectionRecords<'a> {
                 (LeaseRow::Sealed, _) => Told::Sealed,
                 (LeaseRow::Open(leases), tag) => demand_run::open_row(leases.pending_segments.len(), (leases, tag)),
             },
-            Act::ReadHint => match self.store.get_tagged(&hint).await? {
-                Some((_, observed)) => Told::Hint(observed),
-                None => Told::NoHint,
-            },
+            Act::ReadHint => demand_run::hint_step(self.store.get_tagged(&hint).await?.map(|(_, tag)| tag)),
             // The same row under a fresh write, so its tag is another one.
             Act::Fence((leases, tag), observed) => {
                 let installed = self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(leases)).await?;

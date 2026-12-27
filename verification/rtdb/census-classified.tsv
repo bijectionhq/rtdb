@@ -29958,7 +29958,7 @@ rust/crates/reclaim-ledger/src/collection.rs	database	shell	thin collection proj
 rust/crates/reclaim-ledger/src/collection.rs	decode	shell	thin collection shell; key_step::format_matches decides
 rust/crates/reclaim-ledger/src/collection.rs	delete_root_register	shell	thin collection shell; key_step::should_retire_disposed_payloads decides
 rust/crates/reclaim-ledger/src/collection.rs	delete_tombstone	shell	one delete of the tombstone; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/reclaim-ledger/src/collection.rs	demand_act	shell	Reads the tagged row and hint, passes the actual pending count to open_row and the conditional write to fence_result, and deletes only the hint tag returned by the plan.
+rust/crates/reclaim-ledger/src/collection.rs	demand_act	shell	Projects the sampled tag through hint_step and passes the pending count and conditional write to open_row and fence_result.
 rust/crates/reclaim-ledger/src/collection.rs	dispatch_follows	shell	First-polls in scanned order and rotates the unconfirmed prefix only on follow_step exhaustion.
 rust/crates/reclaim-ledger/src/collection.rs	disposal_admitted	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_completed	shell	thin async I/O shell over verified collection steps
@@ -29968,7 +29968,7 @@ rust/crates/reclaim-ledger/src/collection.rs	drop_journalled_segment	shell	Route
 rust/crates/reclaim-ledger/src/collection.rs	drop_terminal_chain	shell	Journals the checked local chain newest first, then drops the pending extents oldest first against the installed inventory.
 rust/crates/reclaim-ledger/src/collection.rs	drop_window	shell	Lists one bounded page under window_overflow and resets an invalidated continuation under its observed tag.
 rust/crates/reclaim-ledger/src/collection.rs	edit_roots	shell	Reads the tagged register, settles the exact pending bytes through readback::resume and CreateDoubt, then sends the epoch-checked edit with that predecessor. The registered-retained-roots shell pins both unknown outcomes and saved answers.
-rust/crates/reclaim-ledger/src/collection.rs	edit_segment_drop	shell	Decodes the tagged row, applies retirement::decide on every attempt and retries the read after a lost conditional write. The restorable-floor shell binds the tag and encoded row to that same attempt.
+rust/crates/reclaim-ledger/src/collection.rs	edit_segment_drop	shell	Retries try_segment_drop with the same edit after a lost conditional write.
 rust/crates/reclaim-ledger/src/collection.rs	encode	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	ended_log_deadline	shell	thin collection shell; frontier::terminal decides
 rust/crates/reclaim-ledger/src/collection.rs	failed_drop	shell	keeps_first decides which of the two failures is told; reads whether each is final
@@ -30111,6 +30111,7 @@ rust/crates/reclaim-ledger/src/collection.rs	tagged_lease_row	shell	thin async I
 rust/crates/reclaim-ledger/src/collection.rs	terminal_extent	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	terminal_sweep	shell	Resumes through terminal_cursor_step and passes the page and fresh lease evidence to after_page.
 rust/crates/reclaim-ledger/src/collection.rs	tombstones	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	try_segment_drop	shell	Reads one tagged row, applies retirement::decide and executes journal_write_step against the same tag.
 rust/crates/reclaim-ledger/src/collection.rs	unread	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	unread_loss	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	update_key_leases	shell	thin async I/O shell over verified collection steps

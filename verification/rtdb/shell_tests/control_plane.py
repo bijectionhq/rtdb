@@ -4427,6 +4427,8 @@ class ControlPlaneShellTests(ShellCase):
              "let installed = self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(leases)).await?;", "let installed = true;"),
             ("cleanup fences the empty lease before deleting just the sampled marker",
              "demand_run::fence_result(installed, observed)", "demand_run::fence_result(true, observed)"),
+            ("cleanup fences the empty lease before deleting just the sampled marker",
+             "demand_run::hint_step(self.store.get_tagged(&hint).await?.map(|(_, tag)| tag))", "demand_run::hint_step(None)"),
             ("demand traversal retries a failed continuation and compares the original pool tag",
              "Expected::at(&pass.key, pass.tag.as_ref())?, &position, COLLECTION_PASS_FORMAT", "Expected::at(&pass.key, None)?, &position, COLLECTION_PASS_FORMAT"),
             ("restore reads the lease before a bounded routed arm",

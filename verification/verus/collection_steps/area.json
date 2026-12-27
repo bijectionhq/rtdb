@@ -30,6 +30,7 @@
     "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::ready_write_action": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::sweep_error_cursor": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::journal_write_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::judge_lost_settlement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::should_remember_settled_row": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::needs_tombstone_acknowledgement": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
