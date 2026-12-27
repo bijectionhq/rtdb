@@ -12044,3 +12044,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Verify the writer differential fixtures with test-only schema vocabulary and JSON support.
   The node and lifecycle remain coupled through tenancy, wake and terminal hold checks.
   The shared host still assembles ingress and custody, and the cell still drives active erasure and reclaim.
+
+- refactor(tx): move explicit bounds into value (unverified)
+  Run `cargo test --locked -p rtdb-tx family`, `cargo test --locked -p rtdb-adapter-api`, `cargo check --locked -p rtdb-native-api -p rtdb-adapter-services` and the told and in-place value and wire proofs.

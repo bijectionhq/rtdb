@@ -20,7 +20,7 @@ use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::window as history_window;
 use rtdb_tx_contract::proto::{typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
-use rtdb_wire::told::reach::{limit_of, reach, Reach};
+use rtdb_value::reach::{limit_of, reach, Reach};
 use rtdb_typed_model::submit::{ExpiredEvent, UniqueCondition};
 use rtdb_typed_model::submit::{
     AddResult, Blinding, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Instant, Lineage,

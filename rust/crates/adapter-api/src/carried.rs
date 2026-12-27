@@ -12,9 +12,10 @@ use vstd::prelude::*;
 
 use bytes::Bytes;
 use rtdb_typed_model::submit::Instant;
+use rtdb_value::reach::{reach, Reach};
 use rtdb_wire::{
     disposal::v1::{drop_statement::{Coverage, EndedBranch, Family, TargetOnly}, DropStatement},
-    told::{disposal::{CoverageForm, StatementForm}, reach::{reach, Reach}},
+    told::disposal::{CoverageForm, StatementForm},
 };
 
 use crate::{
@@ -247,7 +248,7 @@ pub fn window(wire: &HistoryWindow) -> Ends<i64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    rtdb_wire::told::reach::says(window_says(out).from, not_before), rtdb_wire::told::reach::says(window_says(out).to, before),
+    rtdb_value::reach::says(window_says(out).from, not_before), rtdb_value::reach::says(window_says(out).to, before),
 ))]
 pub fn window_message(not_before: Option<i64>, before: Option<i64>) -> HistoryWindow {
     HistoryWindow {
@@ -274,7 +275,7 @@ pub fn retract(wire: &Retract) -> Ends<Instant> {
     Ends { from: bound(*from), to: bound(*to) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures rtdb_wire::told::reach::says(bound_says(Some(out)), limit)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures rtdb_value::reach::says(bound_says(Some(out)), limit)))]
 pub fn bound_message(limit: Option<Instant>) -> ValidTimeBound {
     ValidTimeBound {
         bound: Some(match reach(limit) {

@@ -35,7 +35,8 @@ pub mod data {
     pub mod v1 {
         include!("data_rules.rs");
 
-        use rtdb_wire::told::{field::Refused, reach::{Reach, limit_of, reach}};
+        use rtdb_wire::told::field::Refused;
+        use rtdb_value::reach::{Reach, limit_of, reach};
 
         listed! {
             EraseUnits { units, generation_units }, "erase.listed";

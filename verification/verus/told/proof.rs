@@ -20,7 +20,7 @@ pub mod needed;
 mod cut;
 #[path = "../../../rust/crates/wire/src/told/disposal.rs"]
 pub mod drop_statement;
-#[path = "../../../rust/crates/wire/src/told/reach.rs"]
+#[path = "../../../rust/crates/value/src/reach.rs"]
 pub mod reach;
 #[path = "../../../rust/crates/wire/src/told/table.rs"]
 pub mod table;
@@ -32,7 +32,7 @@ pub mod issued;
 pub mod messages;
 pub use messages::{cell, data, disposal, submit, v1};
 /// The paths by which the readers below name the tables above.
-pub mod told { pub use crate::{drop_statement as disposal, reach}; }
+pub mod told { pub use crate::drop_statement as disposal; }
 pub mod fence { pub use crate::issued; }
 /// `rtdb.tx` as `kept_fields.rs` names it, and `rtdb.fold` as `folded_fields.rs` does.
 pub mod contract {

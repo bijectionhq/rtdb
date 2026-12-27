@@ -20,11 +20,12 @@ use rtdb_typed_model::{
     query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed},
 };
 use {rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid}, rtdb_domain::scope::ScopeTagColumn};
+use rtdb_value::reach::limit_of;
 use rtdb_wire::status::Status;
 
 use crate::{
     carried::{self, series_span, span_message, FootprintRow, SelectorRow, SpanForm, TotalForm}, data::v1 as proto, status::{field_refused, invalid_request_status},
-    told::{field::present, reach::limit_of}, typed_step as step,
+    told::field::present, typed_step as step,
 };
 
 pub mod analytical;
