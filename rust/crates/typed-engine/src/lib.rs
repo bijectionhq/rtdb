@@ -21,6 +21,7 @@ pub mod maintained;
 pub mod optimizer;
 pub mod ordered_merge;
 mod page_note;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod planning;
 pub mod query;
 pub mod replication;

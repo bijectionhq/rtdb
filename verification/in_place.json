@@ -127523,7 +127523,6 @@
         "rtdb_typed_model::query::tuple_predicate::predicate_step::refuses_constant": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
         "rtdb_typed_model::query::tuple_predicate::predicate_step::within_depth": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
         "rtdb_typed_model::query::tuple_predicate::predicate_step::within_terms": "rust/crates/typed-model/src/query/tuple_predicate/predicate_step.rs",
-        "rtdb_typed_model::read::answer_charge::AnswerCharge::section": "rust/crates/typed-model/src/read/answer_charge.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::count_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::field_total": "rust/crates/typed-model/src/read/answer_charge_step.rs",
         "rtdb_typed_model::read::answer_charge::answer_charge_step::held_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
@@ -127545,6 +127544,7 @@
         "rtdb_typed_model::read::page_bytes::AnswerCharge::limited": "rust/crates/typed-model/src/read/page_bytes.rs",
         "rtdb_typed_model::read::page_bytes::AnswerCharge::new": "rust/crates/typed-model/src/read/page_bytes.rs",
         "rtdb_typed_model::read::page_bytes::AnswerCharge::remaining": "rust/crates/typed-model/src/read/page_bytes.rs",
+        "rtdb_typed_model::read::page_bytes::AnswerCharge::section": "rust/crates/typed-model/src/read/answer_charge.rs",
         "rtdb_typed_model::read::page_bytes::PageBytes::cap": "rust/crates/typed-model/src/read/page_bytes.rs",
         "rtdb_typed_model::read::page_bytes::PageBytes::ends_with": "rust/crates/typed-model/src/read/page_bytes.rs",
         "rtdb_typed_model::read::page_bytes::PageBytes::holds": "rust/crates/typed-model/src/read/page_bytes.rs",
@@ -129242,7 +129242,7 @@
           "replace": "    Some(held as u64)\n"
         },
         "typed_read_answer_charge_answercharge_section": {
-          "function": "rtdb_typed_model::read::answer_charge::AnswerCharge::section",
+          "function": "rtdb_typed_model::read::page_bytes::AnswerCharge::section",
           "file": "rust/crates/typed-model/src/read/answer_charge.rs",
           "find": "self.hold(step::section_bytes(true));",
           "replace": "self.hold(step::section_bytes(false));"

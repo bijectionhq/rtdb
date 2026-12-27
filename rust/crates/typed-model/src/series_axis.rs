@@ -96,7 +96,7 @@ impl Cut {
     }
 
     /// The start of a pane, or the end of the range behind the last one.
-    pub open spec fn at(self, index: int) -> int {
+    pub(crate) open spec fn at(self, index: int) -> int {
         match self { Cut::Even { from, every, .. } => from + every * index, Cut::Edges(edges) => edges@[index] as int }
     }
 
@@ -109,7 +109,7 @@ impl Cut {
     }
 
     /// A pane holds its start and not its end, which the pane behind it holds.
-    pub open spec fn holds(self, index: int, at: int) -> bool {
+    pub(crate) open spec fn holds(self, index: int, at: int) -> bool {
         0 <= index < self.panes() && self.at(index) <= at < self.at(index + 1)
     }
 }

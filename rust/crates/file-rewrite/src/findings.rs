@@ -14,6 +14,7 @@ pub const ROWS_OUTSIDE_BOUNDS_TOTAL: &str = "rtdb_rows_outside_bounds_total";
 
 /// Rows that lie outside the time bounds that their file records of their page. Reads may have left them out.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct OutsideBounds {
     pub database: uuid::Uuid,
     pub table: TableRef,
@@ -49,6 +50,7 @@ pub const PATCH_OUTGROWN_TOTAL: &str = "rtdb_patch_outgrown_total";
 /// A page that an erase cannot rewrite in its place, because it would be longer than it was. No page of this build's writer is
 /// one, so another build wrote it, or a writer broke the rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct OutgrownPatch {
     pub database: uuid::Uuid,
     pub table: TableRef,
@@ -90,6 +92,7 @@ fn rewrite_text<T>(by: EvidenceRewrite, merge: T, erase: T) -> T {
 
 /// Units that a file's rows carry and its unit evidence leaves out. An erase of such a unit may have passed the file over.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct MissedUnits {
     pub database: uuid::Uuid,
     pub table: TableRef,

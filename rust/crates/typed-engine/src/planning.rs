@@ -77,6 +77,7 @@ impl ShownReceipt for PlanReceipt {
 
 /// One typed physical plan paired with its scope-safe [`PlanReceipt`].
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PlanChoice<T> {
     pub plan: T,
     pub receipt: PlanReceipt,
@@ -84,6 +85,7 @@ pub struct PlanChoice<T> {
 
 /// Physical index shape observed for one probed right join key.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum IndexShape {
     /// No supporting ordered index shape known.
     #[default]
@@ -105,6 +107,7 @@ pub enum IndexShape {
 /// snapshot cut and no uncommitted staged overlay invalidates the estimate; missing, partial,
 /// stale, or unauthorized inputs trigger deterministic fallback without fabricated defaults.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RelationStats {
     /// Snapshot provenance and admissibility metadata.
     pub provenance: StatsProvenance,
@@ -349,6 +352,7 @@ pub const JOIN_SCRATCH_BYTES: usize = crate::query::equijoin::SIDE_LIMIT * size_
 /// An ordered right vector is non-decreasing with nulls first. An ordered left
 /// vector is non-decreasing over its present keys. Nulls never probe.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct JoinInputs {
     pub left: usize,
     pub right: usize,
@@ -391,6 +395,7 @@ pub const fn run_workspace(right: usize) -> usize {
 /// admission over the frame that reads it. No estimate enters: a fact the
 /// caller cannot establish exactly is stated as its conservative value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct JoinAccessInputs {
     /// The join emits right rows (inner, left), not only whether a probe
     /// matched (semi, anti).
@@ -748,6 +753,7 @@ pub fn plan_join_probe_summary(
 
 /// One relationship candidate for bounded multiway join ordering.
 #[derive(Clone, Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct JoinOrderCandidate<'a> {
     /// Earlier relations read by this relationship's left key expressions (`0` is base,
     /// `1..=N` are earlier relationship results `step + 1`).
@@ -774,6 +780,7 @@ pub struct JoinOrderCandidate<'a> {
 
 /// Inputs to bounded multiway join-order planning (`1..=MAX_RELATIONSHIPS`).
 #[derive(Clone, Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct JoinOrderInputs<'a> {
     pub candidates: &'a [JoinOrderCandidate<'a>],
     pub base_admission: &'a AccessPredicate,
@@ -791,6 +798,7 @@ pub struct JoinOrderInputs<'a> {
 /// Target of one join step in a snapshot-backed [`JoinOrderPlanRequest`].
 /// Committed table targets NEVER carry client-supplied costs or cardinalities.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum JoinOrderTarget {
     Table {
         table: TableName,
@@ -815,6 +823,7 @@ pub enum JoinOrderTarget {
 
 /// One logical/physical step specification in a [`JoinOrderPlanRequest`].
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct JoinOrderStepSpec {
     pub parents: Vec<usize>,
     /// Additional 0-based step ordinals that MUST execute before this step.
@@ -834,6 +843,7 @@ pub struct JoinOrderStepSpec {
 /// Bounded request for snapshot-backed multiway join-order planning executed next to
 /// database statistics (shared by embedded `rtdb-typed-memory` and remote `rtdb-database`).
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct JoinOrderPlanRequest {
     pub base_table: Option<TableName>,
     pub base_admission: AccessPredicate,
@@ -867,6 +877,7 @@ impl JoinOrderPlanRequest {
 /// A structural decision grants no read authority and certifies no cut.
 /// Even fully materialized alternatives can require authoritative reader scope.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum JoinOrderDecision {
     Static(PlanChoice<Vec<usize>>),
     NeedsSnapshot,
@@ -1164,6 +1175,7 @@ pub fn validate_join_order_choice(
 
 /// Snapshot probe descriptor passed to [`SnapshotStatsSource::relation_stats`].
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RelationStatsProbe<'a> {
     pub table: &'a TableName,
     pub index: &'a str,
@@ -1540,6 +1552,7 @@ fn plan_with_evidence(
 
 /// Physical scan strategy selected for one admitted single-table read.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ScanPlan {
     NoAccess,
     UnitsSeek,
@@ -1553,6 +1566,7 @@ pub enum ScanPlan {
 
 /// Legal and declarative inputs to unified single-table scan planning.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ScanPlanInputs<'a> {
     pub properties: &'a Properties,
     pub allow_cost_alternatives: bool,
@@ -1705,6 +1719,7 @@ pub fn scan_receipt_from_choice(
 
 /// Physical execution strategy for a single-table or joined grouping operator.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum GroupStrategy {
     /// Covered ordered-index aggregate / count directly in RTDB sections.
     IndexOnlyAggregate,
@@ -1720,6 +1735,7 @@ pub enum GroupStrategy {
 
 /// Legal, declarative, and memory-bound inputs for unified grouping planning.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct GroupPlanInputs<'a> {
     pub properties: &'a Properties,
     pub seek: Option<SeekInputs<'a>>,
@@ -1904,6 +1920,7 @@ pub fn plan_group(inputs: GroupPlanInputs<'_>) -> PlanChoice<GroupStrategy> {
 
 /// Which ranking operator family is being planned.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RankKind {
     Vector,
     SpatialRegion,
@@ -1914,6 +1931,7 @@ pub enum RankKind {
 
 /// Physical execution strategy for one ranked read.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RankStrategy {
     VectorApproximate,
     VectorExact { exact_fallback: Option<ExactFallback> },
@@ -1925,6 +1943,7 @@ pub enum RankStrategy {
 
 /// Legal, scope admission, router, and continuation inputs to unified ranking planning.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RankPlanInputs<'a> {
     pub kind: RankKind,
     pub properties: &'a Properties,
