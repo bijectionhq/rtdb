@@ -78,7 +78,7 @@ message AppendEnvelope {
   // recipe contents in max_answer_recipe_bytes.
   uint32 max_bytes_per_operation = 4;
   // Total sealed answer recipe bytes in one Submit, including guards in its condition.
-  // The maximum is the same byte budget as one Read or SealedRead request.
+  // The maximum is the same byte budget as one Read request.
   uint32 max_answer_recipe_bytes = 5;
 }
 
@@ -556,6 +556,14 @@ message ReadRequest {
   // A later arm needs a feature of its own, which the reader names in x-rtdb-require. A server that does not know the feature or
   // the arm refuses the read, and never answers it at the head.
   oneof selector {
+    //
+    // A terminally sealed database, a range split's sealed parent included, is a database whose head no longer advances, and
+    // it answers here too, at every cut from its pinned restorable floor through its terminal one while its retention hold
+    // is live, also after a drop during the hold. So a reader that pinned a snapshot before a split finishes on the parent.
+    // The read names the id the database had and its last published name, and no writer epoch, signed cut, recorded answers or
+    // epochs. The page has the cut's frame digest and its Exact writer seal with inline genesis (genesis anchor alone at
+    // position zero). Refuses CutRetired below the floor, BasisRetired{HOLD_EXPIRED} outside the hold,
+    // BasisRetired{DISPOSED} once disposed, CutUnsealable above terminal, and Undone inside a restore's undone span.
     uint64 at = 2;
     // The least applied cut the read may see, potentially served by a follower.
     // A cut that a restore undid is refused Undone, however far the head has moved.
@@ -675,35 +683,4 @@ message PlaceReply {
   // This is cell for a placed row and HOME_UNIT_PREFIX for a row in Home.
   // Present whenever the feature units.home-prefix is advertised.
   optional fixed64 unit_prefix = 3;
-}
-
-// SealedRead. Unary, served on a node of the database's pool without a
-// database route or writer epoch, beside SealedChanges and under the same
-// authority. Answers typed queries at one exact cut of a terminally sealed
-// database, a range split's sealed parent included, while its retention hold
-// is live, including after a drop during the hold: the snapshot a reader
-// pinned before a split finishes on the parent. The page is Read's, answered
-// at the named cut, with the cut's frame digest and its Exact writer seal
-// with inline genesis (genesis anchor alone at position zero). Custody and
-// erase masking apply as they do to every read. A query naming no place and
-// no family selects every place and requires unrestricted Read. Refuses CutRetired below the pinned restorable floor,
-// BasisRetired{HOLD_EXPIRED} outside the hold, BasisRetired{DISPOSED} once
-// disposed, CutUnsealable above terminal, and Undone inside a restore's
-// undone span.
-
-message SealedReadRequest {
-  bytes database_id = 1;
-  // The exact cut (pinned floor <= at <= terminal).
-  optional uint64 at = 2;
-  // 1 to 64 queries, all answered at at, with a 4 MiB encoded request budget apart from section cursors.
-  repeated Query queries = 3;
-  reserved 4;
-  reserved "preparation_estimate";
-  // Include one logical work report per query.
-  bool report_work = 5;
-  // Refused as `ReadRequest.require_audit_proof` is.
-  bool require_audit_proof = 6;
-  // Optional caller byte ceiling on each materialized output page (rows plus side metadata).
-  // Must be positive when present; zero is refused InvalidRequest.
-  optional uint64 max_page_bytes = 7;
 }

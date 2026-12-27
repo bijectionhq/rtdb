@@ -1655,7 +1655,7 @@ class TrustShellTests(ShellCase):
             ("an owner-scoped sealed page is released by the opener's reader permit after the read",
              "let release = port.release_interest(&opener).await?;", "let release = AnswerRelease::for_configured_read();"),
             ("a sealed answer carries its release out and only a refusal goes without one",
-             "(Outcome::Page(page), Some(release))", "(Outcome::Page(page), None)"),
+             "frame: FeedFrame::Released(closure.over(vec![reply(outcome)]), release), next", "frame: FeedFrame::Control(reply(outcome)), next"),
             ("a unary answer leaves only by spending its release",
              "ReleasedFrames::cleared(closure.over(vec![reply]), release, monotonic, wall)",
              "ReleasedFrames::cleared(closure.over(vec![reply]), AnswerRelease::for_configured_read(), monotonic, wall)"),

@@ -13,7 +13,7 @@ The owner register is coarse across the owner's places, and a captured family ma
 The stamp is server-trusted metadata alongside the cut and its certificate.
 Live, speculative and sealed point reads carry this maximum even when the row is absent or masked.
 PlaceCensus joins the captured Home observation with the register and mask of each pinned owner.
-Read, SealedRead and PlaceCensus preserve the maximum collected before a refusal, in-band or in the typed gRPC status, independently of optional work reporting.
+Read and PlaceCensus preserve the maximum collected before a refusal, in-band or in the typed gRPC status, independently of optional work reporting.
 An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
@@ -1103,9 +1103,9 @@ Admission checks the Write right for a cursor pin before opening the writer rout
 Its Active Object (`rtdb_adapter_server::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`).
 Authority entries and interests share the feed's 64 MiB residency limit.
 The client registers and unregisters interest IDs individually and refreshes credentials by authority handle.
-With `typed.byte-budgeted-selectors`, a Changes selection registration and a complete SealedChanges request use the shared 4 MiB Read envelope.
+With `typed.byte-budgeted-selectors`, a Changes selection registration and the open of a sealed range use the shared 4 MiB Read envelope.
 A wide Changes registration that exceeds this byte budget is refused at its interest id and the stream continues.
-An exact-destination `PlaceSetUnion` in `Selection.filter` selects its distinct literal places with the union's residual in both Changes and SealedChanges.
+An exact-destination `PlaceSetUnion` in `Selection.filter` selects its distinct literal places with the union's residual in both a live feed and a sealed range of Changes.
 With `typed.place-set-indexed-interest`, live Changes also accepts `PlaceSet` and indexed `PlaceSetUnion` in `Selection.filter`.
 Registration resolves the registry at the feed cursor's complete basis in the interest's own scope, including the predecessor when the cursor is inside a commit.
 The feed charges the captured destinations and registry dependencies, and positioned pages deliver row events there with the residual and the original image projection.
@@ -1330,9 +1330,16 @@ A held Changes feed also emits `RetainedFloorAdvanced` when the durable head ann
 The held feed checks the bound head at one-second intervals while interests are live.
 The event carries the same `RetainedFloor` snapshot and signer domain as the unary read and authorizes delivery under each named live interest.
 A newly registered interest receives the latest observed nonzero watermark so collection between an earlier unary read and registration cannot leave it waiting.
-A `SealedChanges` read builds the same index from its 1 to 64 interests, every one under the request's own authority and scope.
+A `Changes` feed whose `until` is `sealed` reads the history of a terminally sealed database (`DataService::sealed_feed`).
+The open is its only command: it finds the database by id, names 1 to 64 interests, every one under the request's own authority and scope, and is refused `InvalidRequest` when it names an option of a live feed.
+Each page is read, authorized and released on its own, and the next page starts at its end until the feed reaches its version or, without one, a page that does not advance (`verbs_step::sealed_feed_continues`).
+The sources of one owner state no last cut, so an owner-scoped range without a version is one page.
+A routed frame carries a fresh keeper round of the log that the archive keeps (`FeedWitness::Archive`).
+A feed of a sealed range builds the same index as a live feed.
 It decodes those selections once before opening the history and uses the resulting scoped index to check the reply.
-A `SealedRead` answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as `SealedChanges` does and builds its page with the live read's `rtdb_adapter_server::protocol::pages::typed_read_page`.
+A `Read` at an exact cut of a database named by id falls to the archive when no live placement serves it (`DataService::archived_read`).
+The refusal of the live placement stands where the caller has no such archive, or where the read asks for what only a writer gives: a writer epoch, a signed cut, structural epochs, recorded or unwitnessed answers, or a description (`data_step::archive_answers`).
+The archive answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as a sealed range does and builds its page with the live read's `rtdb_adapter_server::protocol::pages::typed_read_page`.
 The evidence route receives the admitted database and typed queries, and opens their authenticated section cursors under the captured head.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.
 
@@ -1481,7 +1488,7 @@ A whole-subject mask on a diverged history orders a tied source before the recei
 Read revocation compares captured issuer boundaries, so distinct issuers with equal numeric marks still contribute their own recorded deadlines.
 A read applies the committed family mask even when the member has no resolving entry.
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.
-`SealedChanges` and `SealedRead` read exact cuts of a terminally sealed database, which no later commit changes.
+A sealed range and a read of an archive use exact cuts of a terminally sealed database, which no later commit changes.
 
 The embedded typed change feed accepts either a completed commit or an event receipt as its exclusive cursor.
 It limits commit groups, selected events and charged bytes independently, and can stop inside a wide commit.
@@ -1666,7 +1673,7 @@ This section records how release is gated, the endgame in which every release sp
   - family member pages and descendant binding probes read here, from the member page permit;
   - relayed reads, place censuses, member pages and probes, and each routed Changes frame, from the server certificate proved on the exact connection to the target data pool;
   - adapter `Data.Changes` pages, local and owner-scoped, from the joint release every active interest authority mints after the page's snapshot (`ReadCall::interest_release_after_snapshot`, and the owner binding's reader permit in `OwnerAuthority::release_reader`); an interest whose release fails ends the page as a lapsed authority, as its check did before;
-  - adapter `SealedRead` and `SealedChanges` pages, local and owner-scoped, from the caller's authority re-confirmed after the read (`BoundHeads::sealed_read_release`): a capability's Read permit on the database's birth in its own pool at the current root observation (`PoolWatch::release_sealed_page`), or a configured account's current grant on the published name; the owner-scoped route mints the opener's reader permit where it re-checked it.
+  - adapter pages of an archive, of a read and of a sealed range, local and owner-scoped, from the caller's authority re-confirmed after the read (`BoundHeads::sealed_read_release`): a capability's Read permit on the database's birth in its own pool at the current root observation (`PoolWatch::release_sealed_page`), or a configured account's current grant on the published name; the owner-scoped route mints the opener's reader permit where it re-checked it.
     The permit only releases: the page's scope stays the one the pool watch's interval check admitted, which it re-confirms with the hold.
   - Each successful `Heads` entry consumes a configured whole read after confirmation, including the incarnation and generation evidence.
     `ConfirmScopes` and `Heads` use `UnaryAnswer::batch` to keep all successful releases in request order alongside any refusals.
@@ -1823,7 +1830,7 @@ The release export must confirm both paths and the absence of client, relayed an
 | --- | --- | --- |
 | 1 | `AnswerRelease` with its permit, member page and configured mints; every page that `DeliveryGrant::deliver` or the connection egress hands off consumes one; the checker's authority types | landed |
 | 2a | Per-stream release (`ReleasedFrames`, `FeedFrame`); local and owner-scoped `Data.Changes` pages released by their interests' joint release | landed |
-| 2b | `SealedRead` and `SealedChanges` released by a Read permit at the current root observation or the configured grant (`UnaryAnswer`); `Place` recorded as no answer | landed |
+| 2b | The pages of a sealed database released by a Read permit at the current root observation or the configured grant (`UnaryAnswer`); `Place` recorded as no answer | landed |
 | 2c | A `StreamEgress` per call, polled by its fenced response body; the connection egress and its socket fence removed | landed |
 | 2d | Host-only read authority for peer terminal seals and fence recovery | implemented, release export pending |
 | 3 | Relays, relayed `Data.Changes` included, mint from the authenticated peer; `restrict` removed | landed |
@@ -1866,14 +1873,14 @@ The typed engine counts logical inputs after R18 visibility and the admitted R52
 The reason depends on the reader's own labels and on the routers of admitted places only.
 `member_roots` counts distinct destinations of the admitted indexed place set before data predicates or pagination, including those without matching data.
 
-`Read` and `SealedRead` admit at most 4 MiB of encoded protobuf per request across all queries and their explicit places and families, with a separate allowance for sealed section cursors.
+`Read` admits at most 4 MiB of encoded protobuf per request across all queries and their explicit places and families, with a separate allowance for sealed section cursors.
 The receive ceiling includes a maximum section cursor and its framing, and the query budget still charges wire bytes Prost discards.
 The byte count includes unknown or repeated fields that protobuf normalization would discard.
 Continuation routing derives the exact cut without adding fields to the request.
 The adapter reports `LimitExceeded(ReadRequestBytes)` with the byte limit before admitting an oversized query.
 This contract is advertised as `typed.read-request-bytes`.
 The same byte limit bounds the sealed answer recipe, including its authentication framing, so every recipe issued for an answer fits the replay budget of a Submit.
-`ReadRequest.max_page_bytes` and `SealedReadRequest.max_page_bytes` let callers attach a positive byte ceiling to each materialized output page (rows plus side metadata including cursors, footprints, and ranked metadata) without clamping internal corpus index scanning.
+`ReadRequest.max_page_bytes` lets callers attach a positive byte ceiling to each materialized output page (rows plus side metadata including cursors, footprints, and ranked metadata) without clamping internal corpus index scanning.
 `evaluate_pages` marks the slots inserted by fusion expansion so that only component inputs bypass this ceiling.
 An ordinary sibling still selects a bounded prefix in `answer_at`, even when the same probe also appears inside fusion.
 Zero `max_page_bytes` is refused `InvalidRequest`.
@@ -1910,8 +1917,8 @@ Never sum these fields as a cost, infer a cache miss from a transfer or attribut
 Canceled attempts and other evaluation paths can lack an event.
 The optional replica flag describes the successful service route only when observed.
 Live Changes reads each interest under the scope of its own admitted chain, including after renewal.
-SealedRead and SealedChanges use the sealed database request's scope and re-confirm it with the hold before delivering.
-Indexed SealedChanges runs a registry window through `rtdb_typed::interest::indexed_change_window`, shared by the durable reader and `MemoryDatabase::sealed_indexed_changes`.
+A read of an archive and a sealed range use the request's scope and re-confirm it with the hold before delivering.
+An indexed sealed range runs a registry window through `rtdb_typed::interest::indexed_change_window`, shared by the durable reader and `MemoryDatabase::sealed_indexed_changes`.
 At each complete cut it opens the scoped, erasure-masked membership ranges with the same resolver as indexed reads and live interest registration.
 It compares the ordered admitted member stream of every selector and deduplicates the captured row destinations for projection.
 The probe covers at most 64 further complete positions under the request's read admission.
@@ -1951,7 +1958,7 @@ At a ceiling of `-0.0`, a distance of `+0.0` qualifies even though the float key
 The [adapter](../../rust/crates/adapter-server/src/data/service.rs) forwards required features to the serving peer, so discovery at ingress cannot admit a peer that silently drops this hit.
 
 The typed change feed uses the same predecessor-image fold and interest projection in hosted and embedded reads.
-The adapter advertises `typed.change-projection` for `Selection.columns` and `ChangeImages` on Changes and SealedChanges.
+The adapter advertises `typed.change-projection` for `Selection.columns` and `ChangeImages` on Changes.
 The Arrow encoder borrows the interned images and walks only the declared fields of that stream, without cloning schema defaults.
 The decoder concatenates streams in encounter order within each table and binds each page-relative index to the requested image shape, place and id.
 The owned group decoder counts references within that table, refuses unused images and transfers the decoded row on its last validated use.
@@ -1969,7 +1976,7 @@ A full scan still reads every declared field and retained history can be wider t
 While building a hosted page, interests on one admitted touch share each projected slice by original image identity and exact demand.
 The cache lives only for that touch and each interest still matches the original images independently.
 
-`typed.change-transition` adds optional `RowEvent.transition` on Changes and SealedChanges and the corresponding `ReceiptedChange.transition` in memory.
+`typed.change-transition` adds optional `RowEvent.transition` on Changes and the corresponding `ReceiptedChange.transition` in memory.
 A present transition binds one ordinary point edit to the normalized selection including table, filter, places, families, projection and valid selector, the database and writer position, receipt key, interest, address and exact selected images.
 Embedded delivery uses interest zero and the big-endian ordinal.
 The native [binding](../../rust/crates/typed/src/changes/transition.rs) streams ordered cells into a digest without copying the payload.
@@ -2055,7 +2062,7 @@ Embedded range and keyed lane readers apply this same predecessor projection and
 [`PutOrigin`](../../rust/crates/typed/src/changes/replaced.rs) names what made the put and `replaced` turns it into the statement, so no source of a put can read as an insertion by default.
 The hosted feed sets the origin where it makes the touch; the embedded feed derives it from the commit, since a snapshot does not store it.
 A label-restricted reader always gets zero.
-The Data API advertises `typed.delete-before-image`, `typed.delete-names-erased-row` and `typed.put-names-erased-row` through `Capabilities.features` and uses `RowEvent.before` and `RowEvent.erased` on Changes and SealedChanges.
+The Data API advertises `typed.delete-before-image`, `typed.delete-names-erased-row` and `typed.put-names-erased-row` through `Capabilities.features` and uses `RowEvent.before` and `RowEvent.erased` on Changes.
 After a cell handoff or merge, the receiving fold supplies the former owner's carried predecessor at the original delete receipt.
 The placement trail and retained writer addresses authenticate that history, and R18 uses the global definition at the recorded predecessor version.
 

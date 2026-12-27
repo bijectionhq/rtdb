@@ -178,7 +178,7 @@ Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` 
 The certificate can carry names for other programs, such as a SPIFFE ID or a sign-in name; they give nothing at the ingress.
 Any other name that begins with `urn:rtdb:`, in any letter case, refuses the certificate, and so do bytes that are no name.
 An ordinary route requires the certificate to name the target pool.
-For owner-scoped `Changes` and `SealedChanges`, the selector may name the certificate-authorized home as `authorized_pool` and the physical owner pool as `pool`.
+For owner-scoped `Changes`, the selector may name the certificate-authorized home as `authorized_pool` and the physical owner pool as `pool`.
 For `FamilyMemberPage` and `DescendantBindingProbe`, the selector may name the certificate-authorized root pool and the member’s physical pool.
 The ingress authenticates the target member in its own cell and preserves the client's proved key for the target pool's capability admission.
 On cross-pool requests the ingress requires `changes.owner-relay` for feeds or `typed.family-member-relay` for family reads and probes.

@@ -522,11 +522,3 @@ message ReadReply {
     Refusal refusal = 2;
   }
 }
-
-message SealedReadReply {
-  bytes database_id = 100;
-  oneof outcome {
-    ReadPage page = 1;
-    Refusal refusal = 2;
-  }
-}

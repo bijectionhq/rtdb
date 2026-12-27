@@ -1831,7 +1831,7 @@ rule RefuseSubmitOverItsEnvelope {
     -- Each put is charged for its row every time it names it (Row::charged_bytes).
     -- One sealed guard, mutation or other non-predicate condition member, with the row a put names, is at most 2 MiB after the same deduction.
     -- Predicate guards in either arm draw entirely from the whole append byte budget.
-    -- Sealed answer recipes across ordinary and conditional guards share the 4 MiB Read and SealedRead budget.
+    -- Sealed answer recipes across ordinary and conditional guards share the 4 MiB Read budget.
     -- Their handles and protobuf field framing count toward the append.
     -- So one submit carries at most about 4 MiB of typed rows each named once, and a row named by many puts costs each of them its bytes.
     -- The writer judges at most 8192 guard predicates at the ordered predecessor, each with at most 1024 filter terms.

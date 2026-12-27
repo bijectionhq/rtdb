@@ -59,7 +59,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "RX1 the cross-pool Changes and SealedChanges handlers both require owner scope": "data_paths::CHANGES => Some\\(Route::OwnerChanges\\),\\s*data_paths::SEALED_CHANGES => Some\\(Route::OwnerSealedChanges\\),[\\s\\S]*?require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\),\\s*matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\?;[\\s\\S]*?require_owner_scope\\(true, body\\.owner_scope\\.is_some\\(\\)\\)\\?;"
+        "RX1 the cross-pool Changes handler requires owner scope before it opens a live feed or a sealed range": "data_paths::CHANGES => Some\\(Route::OwnerChanges\\),[\\s\\S]*?require_owner_scope\\(origin\\.authorized_pool\\.is_some\\(\\),\\s*matches!\\(first\\.command\\.as_ref\\(\\), Some\\(Command::Open\\(open\\)\\) if open\\.owner_scope\\.is_some\\(\\)\\)\\)\\?;[\\s\\S]*?Until::Sealed\\(range\\)\\) = &open\\.until \\{\\s*return Ok\\(Response::new\\(self\\.sealed_feed\\(admitted, open\\.clone\\(\\), range\\.clone\\(\\), deadline\\)\\?\\)\\);"
       }
     },
     {

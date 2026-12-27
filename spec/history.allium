@@ -1694,7 +1694,7 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- Each child sweeps for itself the rows that the parent swept after the cut. It is born with every row alive at the cut that its filter admits, held on the parent or not, and with the index entries of those rows (AFilteredBirthTakesTheIndexRowsOfItsRows). Its first opening arms their expiries from the entries.
     -- The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays where the seal left it (SealedHold.pinned_floor), whatever its holds' untils, and it renews or releases no hold.
     -- It stays readable at cuts from that floor through its terminal cut for its terminal retention hold (retain_for, which the sealing request names, at most the deployment's maximum history window), then is disposed.
-    -- Readable means both changes inspection (SealedChanges) and typed snapshot reads at an exact cut (SealedRead, read.allium SealedSnapshotRead), each refused below the pinned floor, above the terminal cut and outside the hold.
+    -- Readable means both changes inspection (a sealed range of Changes) and typed snapshot reads at an exact cut (Read, read.allium SealedSnapshotRead), each refused below the pinned floor, above the terminal cut and outside the hold.
     -- A changes page carries its end's own frame under its Exact seal, or the birth record where it ends in inherited history, as a live page does.
     -- The embedded ledger installs the final cut, successor or ordered split targets and filter commitments, optional source cut, opening clock and granted duration in one decision.
     -- A standing seal takes precedence over the parent writer's suspension, then a moved head, then the successor.

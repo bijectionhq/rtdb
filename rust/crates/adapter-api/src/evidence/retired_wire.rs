@@ -124,12 +124,11 @@ mod tests {
     use prost::encoding::bytes::encode;
 
     #[test]
-    fn only_queries_on_read_messages_have_a_descriptor_limit() {
-        for message in [".rtdb.data.v1.ReadRequest", ".rtdb.data.v1.SealedReadRequest"] {
-            assert_eq!(most(message, "queries"), Some(MAX_QUERIES));
-            assert_eq!(most(message, "query"), None);
-            assert_eq!(most(message, "Queries"), None);
-        }
+    fn only_queries_on_the_read_message_have_a_descriptor_limit() {
+        let message = ".rtdb.data.v1.ReadRequest";
+        assert_eq!(most(message, "queries"), Some(MAX_QUERIES));
+        assert_eq!(most(message, "query"), None);
+        assert_eq!(most(message, "Queries"), None);
         for other in ["rtdb.data.v1.ReadRequest", ".rtdb.data.v1.ReadRequestExtra", ".rtdb.data.v1.ReadPage"] {
             assert_eq!(most(other, "queries"), None);
         }
@@ -346,7 +345,6 @@ mod tests {
         refused::<cell::AttachRequest>(4, &[]);
         refused::<data::FamilyMemberPageRequest>(4, &[]);
         refused::<data::ReadRequest>(4, &[3, 27]);
-        refused::<data::SealedReadRequest>(4, &[3, 27]);
         refused::<data::FamilyMemberPageRequest>(4, &[2, 3, 27]);
 
         // It asked only for evidence beside the same rows.

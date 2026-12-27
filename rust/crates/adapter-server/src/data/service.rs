@@ -34,6 +34,7 @@ use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reo
 use unary::{UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
 use unary_step::UnaryBudget;
 mod family_subjects;
+mod sealed;
 use family::FamilyRelay;
 use family_subjects::FamilySubjects;
 
@@ -95,7 +96,7 @@ use tonic::{
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, right_of};
-use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
 use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
 
@@ -213,11 +214,10 @@ impl AdmittedRoutes for DataService {
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OBSERVE_TRANSITIONS
             | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
-            data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT
+            data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS | data_paths::READ_FENCE_ACTOR => Some(Route::Ordinary),
             data_paths::CHANGES => Some(Route::OwnerChanges),
-            data_paths::SEALED_CHANGES => Some(Route::OwnerSealedChanges),
             _ => None,
         }
     }
@@ -243,7 +243,7 @@ impl AdmittedRoutes for DataService {
     /// call holds, its memory, its cut and its place among the reads, is held until it ends. A family scan has its own limit.
     /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
     fn statement_time(&self, path: &str) -> Option<Duration> {
-        matches!(path, data_paths::READ | data_paths::SEALED_READ | data_paths::FAMILY_MEMBER_PAGE
+        matches!(path, data_paths::READ | data_paths::FAMILY_MEMBER_PAGE
             | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OBSERVE_TRANSITIONS
             | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT).then_some(self.0.read_time)
     }
@@ -408,6 +408,9 @@ pub(crate) enum FeedWitness {
     /// This node serves the feed for a routed caller: each control reply and each released batch carries a fresh keeper
     /// round of the database it reads, with that frame's window capped from the round's floor.
     Origin(Arc<dyn Serves>),
+    /// This node serves the feed from the archive of a sealed database for a routed caller: as [`Self::Origin`], with the
+    /// keeper round of the log that the archive keeps.
+    Archive(sealed::ArchiveSource),
     /// This node relays the feed to a routed caller: each frame keeps the origin's witness unchanged, which the next
     /// hop judges by its own anchor.
     Forward,
@@ -456,6 +459,7 @@ async fn frame_witness(
     Ok(match witness {
         FeedWitness::Unrouted => FrameSource::Unrouted,
         FeedWitness::Origin(database) => FrameSource::Origin(to_wire_witness(&origin_witness(database.serving(), window).await?)),
+        FeedWitness::Archive(source) => FrameSource::Origin(to_wire_witness(&source.witness(window).await?)),
         FeedWitness::Forward => FrameSource::Forward,
     })
 }
@@ -1377,9 +1381,11 @@ impl DataService {
             name: &request.name, database: request.database, writer_epoch: request.writer_epoch, at: request.at.into(), seat,
             want_signed_cut: request.signed_cut.is_some(), index: read_index,
         };
-        let (reading, held) = match self.place_read(&admitted, &request_metadata, route).await? {
-            ReadPlaced::Here(reading, held) => (reading, held),
-            ReadPlaced::Peer(peer, index) =>
+        let placed = self.place_read(&admitted, &request_metadata, route).await;
+        let (reading, held) = match placed {
+            Err(refused) => return self.archived_read(&admitted, request, refused, deadline).await,
+            Ok(ReadPlaced::Here(reading, held)) => (reading, held),
+            Ok(ReadPlaced::Peer(peer, index)) =>
                 return self.relay_read(admitted, &egress, peer, request_metadata, body, request.at.into(), index, report.clone(), deadline).await,
         };
         let database = reading.database().clone();
@@ -1594,6 +1600,9 @@ impl DataService {
         let Some(Command::Open(open)) = first.command.as_ref() else {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
+        if let Some(proto::changes_open::Until::Sealed(range)) = &open.until {
+            return Ok(Response::new(self.sealed_feed(admitted, open.clone(), range.clone(), deadline)?));
+        }
         crate::protocol::change_feed::require_feed_visibility(&admitted.principal().reader_scope(&open.database))
             .map_err(|reason| owner_feed_refusal(reason, "Changes requires unrestricted row visibility"))?;
         if pin_needs_write(open.owner_scope.is_some(), open.cursor_pin_id) {
@@ -2023,54 +2032,6 @@ impl DataService {
         Ok(Response::new(replies))
     }
 
-    async fn sealed_changes(&self, request: Request<proto::SealedChangesRequest>) -> Result<Response<proto::SealedChangesReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(&admitted, request.metadata(), false)?;
-        let deadline = controls.deadline;
-        read_right(&admitted)?;
-        let origin = admitted.origin();
-        let body = request.into_inner();
-        if let Some(authorized_pool) = origin.authorized_pool.as_ref() {
-            require_owner_scope(true, body.owner_scope.is_some())?;
-            let DataRoutes::Pool(routes) = &self.0.routes else {
-                return Err(forbidden_status("An owner-scoped archive requires a data pool"));
-            };
-            let mut decoded = DecodedSealedChanges::try_from(body)?;
-            let scope = decoded.owner_scope.take()
-                .ok_or_else(|| invalid_request_status("The routed request names no owner scope"))?;
-            let (range, report) = (decoded.range, decoded.work.clone());
-            let response = run_until(&admitted, self.0.monotonic.as_ref(), deadline, OwnerFeedPort::sealed(Arc::clone(&routes.heads), decoded, scope,
-                authorized_pool.as_str(), Arc::clone(admitted.principal()), origin.clone()), RefusalEffect::NotApplied).await?;
-            let answer = verbs::sealed_changes_reply(range, &report, response)?;
-            return Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?));
-        }
-        let backend = self.heads(&admitted, body.writer_epoch)?;
-        let answer = run_until(&admitted, self.0.monotonic.as_ref(), deadline, verbs::sealed_changes(&backend, body), RefusalEffect::NotApplied).await??;
-        Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?))
-    }
-
-    async fn sealed_read(&self, request: Request<proto::SealedReadRequest>) -> Result<Response<proto::SealedReadReply>, Status> {
-        let report = ReadReport::from(request.get_ref().report_work);
-        self.sealed_read_with_report(request, &report).await.map_err(|error| read_status(error, &report))
-    }
-
-    async fn sealed_read_with_report(
-        &self, request: Request<proto::SealedReadRequest>, report: &ReadReport,
-    ) -> Result<Response<proto::SealedReadReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(&admitted, request.metadata(), true)?;
-        read_right(&admitted)?;
-        let body = request.into_inner();
-        let resume_bytes = body.resume_bytes();
-        let _cursor_charge = service_step::sealed_read_charges_cursor(resume_bytes)
-            .then(|| charge(admitted.memory(), resume_bytes, 4)).transpose()?;
-        let backend = self.heads(&admitted, None)?;
-        let answer = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, verbs::sealed_read(&backend, body, report), RefusalEffect::NotApplied).await??;
-        Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?))
-    }
-
     // The shared heads route admits ReadFootprint against each exact target before opening its operational projection.
     async fn retained_footprint(&self, request: Request<proto::RetainedFootprintRequest>) -> Result<Response<proto::RetainedFootprintReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
@@ -2199,10 +2160,9 @@ async fn bind_changes_pin(
 
 fn route_group_code(path: &str) -> u8 {
     match path {
-        data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES
-        | data_paths::READ_INDEX
+        data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::READ_INDEX
         | data_paths::FAMILY_RELAY_CAPABILITIES | data_paths::FAMILY_SCAN | data_paths::FAMILY_MEMBER_PAGE
-        | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::SEALED_READ => 1,
+        | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS => 1,
         data_paths::READ_FENCES | data_paths::LIST_FENCE_ENROLLMENTS
         | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR
         | data_paths::OBSERVE_TRANSITIONS
@@ -2217,8 +2177,7 @@ fn route_group_code(path: &str) -> u8 {
 
 fn data_ops_subgroup(path: &str) -> u8 {
     match path {
-        data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES
-        | data_paths::READ_INDEX => 1,
+        data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::READ_INDEX => 1,
         _ => 2,
     }
 }
@@ -2293,9 +2252,6 @@ impl DataService {
                 streaming, request, move |request: Request<Streaming<proto::ChangesCommand>>| async move { service.changes(request).await },
                 CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
-            data_paths::SEALED_CHANGES => {
-                unary_route!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply, ReadCodec::default())
-            }
             data_paths::READ_INDEX => unary_route!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
@@ -2314,9 +2270,6 @@ impl DataService {
             data_paths::DESCENDANT_BINDING_PROBE => unary_route!(service, request, descendant_binding_probe, proto::DescendantBindingProbeRequest, proto::DescendantBindingProbeReply),
             data_paths::PLACE => unary_route!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
             data_paths::PLACE_CENSUS => unary_route!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
-            data_paths::SEALED_READ => {
-                unary_route!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default())
-            }
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
     }
@@ -2784,14 +2737,13 @@ mod tests {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }
         for path in [
-            data_paths::SEALED_READ, data_paths::PENDING_ROW_DUES, data_paths::REACTION_DEBT,
+            data_paths::PENDING_ROW_DUES, data_paths::REACTION_DEBT,
             data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR, data_paths::LOGICAL_CENSUS,
             data_paths::CAPABILITIES,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");
         }
         assert_eq!(DataService::route(data_paths::CHANGES), Some(Route::OwnerChanges));
-        assert_eq!(DataService::route(data_paths::SEALED_CHANGES), Some(Route::OwnerSealedChanges));
         assert_eq!(DataService::route(data_paths::READ), Some(Route::Read));
         assert_eq!(DataService::route(data_paths::PLACE), Some(Route::Read));
         assert_eq!(DataService::route("/rtdb.data.v1.Data/NoSuchMethod"), None);
@@ -2801,13 +2753,11 @@ mod tests {
     #[test]
     fn an_origin_via_another_pool_admits_only_owner_scoped_changes() {
         for path in [data_paths::READ, data_paths::SUBMIT, "/rtdb.cell.v1.Cell/Watch"] {
-            assert!(!matches!(DataService::route(path), Some(Route::OwnerChanges | Route::OwnerSealedChanges)));
+            assert!(!matches!(DataService::route(path), Some(Route::OwnerChanges)));
         }
-        for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES] {
-            assert!(matches!(DataService::route(path), Some(Route::OwnerChanges | Route::OwnerSealedChanges)));
-            assert_eq!(require_owner_scope(true, false).unwrap_err().code(), tonic::Code::PermissionDenied);
-            require_owner_scope(true, true).unwrap();
-        }
+        assert_eq!(DataService::route(data_paths::CHANGES), Some(Route::OwnerChanges));
+        assert_eq!(require_owner_scope(true, false).unwrap_err().code(), tonic::Code::PermissionDenied);
+        require_owner_scope(true, true).unwrap();
         require_owner_scope(false, false).unwrap();
     }
 
@@ -2860,16 +2810,11 @@ mod tests {
     }
 
     #[test]
-    fn owner_relay_is_negotiated_only_where_both_feed_handlers_are_available() {
+    fn owner_relay_is_negotiated_only_where_the_feed_handler_is_available() {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_HEADER, OWNER_RELAY_FEATURE.parse().unwrap());
-        for (path, route) in [
-            (data_paths::CHANGES, Route::OwnerChanges),
-            (data_paths::SEALED_CHANGES, Route::OwnerSealedChanges),
-        ] {
-            assert!(rtdb_adapter_api::pool_relay::owner_feed_path(path));
-            assert_eq!(DataService::route(path), Some(route));
-        }
+        assert!(rtdb_adapter_api::pool_relay::owner_feed_path(data_paths::CHANGES));
+        assert_eq!(DataService::route(data_paths::CHANGES), Some(Route::OwnerChanges));
 
         let reply = advertised_capabilities(true, false);
         let wire = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
@@ -4117,10 +4062,8 @@ mod tests {
             LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 2, 2, 1)),
             Duration::from_secs(300),
         );
-        for path in [data_paths::READ, data_paths::SEALED_READ] {
-            assert_eq!(service.statement_time(path), Some(Duration::from_secs(300)), "{path}");
-        }
-        for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES, data_paths::SUBMIT] {
+        assert_eq!(service.statement_time(data_paths::READ), Some(Duration::from_secs(300)));
+        for path in [data_paths::CHANGES, data_paths::SUBMIT] {
             assert_eq!(service.statement_time(path), None, "{path}");
         }
 

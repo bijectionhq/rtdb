@@ -61,7 +61,7 @@
     "proof::pool_relay_step::disjoint": "rust/crates/adapter-api/src/pool_relay_step.rs",
     "proof::pool_relay_step::unique": "rust/crates/adapter-api/src/pool_relay_step.rs",
     "proof::pool_relay_step::family_paths": "rust/crates/adapter-api/src/pool_relay_step.rs",
-    "proof::pool_relay_step::owner_paths": "rust/crates/adapter-api/src/pool_relay_step.rs",
+    "proof::pool_relay_step::owner_path": "rust/crates/adapter-api/src/pool_relay_step.rs",
     "proof::pool_relay_step::distinct_features": "rust/crates/adapter-api/src/pool_relay_step.rs",
     "proof::pool_relay_step::family_feature": "rust/crates/adapter-api/src/pool_relay_step.rs",
     "proof::laws::busy_erase_has_the_same_cause_as_overtaking": "verification/verus/w25_c16_steps/laws.rs",
@@ -836,14 +836,14 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "find": "    unique(feeds) && disjoint(feeds, private) && disjoint(feeds, exchanges)\n",
-          "replace": "    unique(feeds) && disjoint(feeds, private)\n"
+          "find": "    !contains(feed, private) && !contains(feed, exchanges)\n",
+          "replace": "    !contains(feed, private)\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "function": "owner_paths",
+          "function": "owner_path",
           "category": "postcondition not satisfied"
         }
       ]

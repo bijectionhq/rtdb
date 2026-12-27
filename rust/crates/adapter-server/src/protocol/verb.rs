@@ -43,8 +43,6 @@ verbs! {
     PlaceCensus,
     Submit,
     Changes,
-    SealedChanges,
-    SealedRead,
     LookupReactionLane,
     LookupReactionLayout,
     PendingRowDues,

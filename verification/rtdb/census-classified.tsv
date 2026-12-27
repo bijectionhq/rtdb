@@ -1776,9 +1776,6 @@ rust/crates/adapter-server/src/data/service.rs	route	shell	thin data-service RPC
 rust/crates/adapter-server/src/data/service.rs	route_group_code	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	route_read	shell	dispatches the placed read, surfaces the checked epoch refusal before announcement and binds read_handoff and opening_ceiling to each streamed view and the original keeper round
 rust/crates/adapter-server/src/data/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
-rust/crates/adapter-server/src/data/service.rs	sealed_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	sealed_read	shell	makes one call and words its error; open callees: sealed_read_with_report (this file), read_status (adapter-server/src/protocol/status.rs)
-rust/crates/adapter-server/src/data/service.rs	sealed_read_with_report	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	serve_forwarded_member	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	serve_forwarded_read	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	serve_writer_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1867,6 +1864,12 @@ rust/crates/adapter-server/src/data/service/page_release.rs	authority_cutoff	she
 rust/crates/adapter-server/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	release_page	shell	runs the serving checks around the read of the authority and hands the page over; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/recovery.rs	read_recovery_certificate	shell	maps recovery_request failures to invalid requests, checks unrestricted read at admission and binding, then forwards or returns the writer's refusal or unavailable response
+rust/crates/adapter-server/src/data/service/sealed.rs	archived_read	shell	answers a refused exact read from the archive that into_sealed admits, or gives back the refusal of the live read
+rust/crates/adapter-server/src/data/service/sealed.rs	new	shell	puts each value in the field that names it
+rust/crates/adapter-server/src/data/service/sealed.rs	sealed_feed	shell	charges the open, decodes its first page and gives the pages to released_feed under the witness of the archive
+rust/crates/adapter-server/src/data/service/sealed.rs	sealed_page	shell	chooses the owner feed port for a routed origin and the bound heads otherwise
+rust/crates/adapter-server/src/data/service/sealed.rs	sealed_pages	shell	reads page after page until sealed_feed_step names no next one
+rust/crates/adapter-server/src/data/service/sealed.rs	witness	shell	caps the delivery window by a fresh keeper round of the archive
 rust/crates/adapter-server/src/data/service/unary.rs	refusal	shell	wraps Refusal::for_verb before handoff in a gRPC status
 rust/crates/adapter-server/src/data/service/unary.rs	relay_effect	shell	asks effect_for about unavailability after handoff
 rust/crates/adapter-server/src/data/service/unary.rs	relay_unary	shell	forwards the admitted request under run_until and returns relayed_reply
@@ -1985,10 +1988,12 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	encoder	shell	passes the 
 rust/crates/adapter-server/src/protocol/decode/data.rs	family_resume_bytes	shell	Measures the admitted after field and growth of the scan and query delimiters with Prost.
 rust/crates/adapter-server/src/protocol/decode/data.rs	feed_fault_status	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	from	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-server/src/protocol/decode/data.rs	into_sealed	shell	projects an exact read into archive_answers
 rust/crates/adapter-server/src/protocol/decode/data.rs	is_complete_query_shape	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	judge_read_cut_evidence	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	malformed_request_frame	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	measured	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-server/src/protocol/decode/data.rs	page	shell	projects an open of a sealed range into asks_live_feed and archive_fault
 rust/crates/adapter-server/src/protocol/decode/data.rs	read_fault	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	records_all_place_series	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	refuse_audit_proof	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
@@ -2350,7 +2355,6 @@ rust/crates/adapter-server/src/verbs.rs	drain	shell	thin verb dispatch wrapper d
 rust/crates/adapter-server/src/verbs.rs	drop_database	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	erase_status	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	feed_position	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	finish_sealed_changes_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	fired_deadlines	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	fork	shell	decodes the fork, renders the authenticated child end separately from a refusal and passes each birth through lifecycle::forked
@@ -2361,6 +2365,7 @@ rust/crates/adapter-server/src/verbs.rs	keep	shell	thin verb dispatch wrapper de
 rust/crates/adapter-server/src/verbs.rs	lane_cursor_for_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	list_forks	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	next	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-server/src/verbs.rs	no_archive	shell	names the refusals of an archive that leave the refusal of the live read standing
 rust/crates/adapter-server/src/verbs.rs	pin_feed	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	pin_feed_refusal_reason	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	pool_envelope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2377,6 +2382,7 @@ rust/crates/adapter-server/src/verbs.rs	register_other_target	shell	thin verb di
 rust/crates/adapter-server/src/verbs.rs	register_selection_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	release_feed_pin	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	replies	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-server/src/verbs.rs	reply	shell	projects the one reply of a step
 rust/crates/adapter-server/src/verbs.rs	restore	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	restore_chain	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	resume	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2385,8 +2391,9 @@ rust/crates/adapter-server/src/verbs.rs	retained_footprint	shell	thin verb dispa
 rust/crates/adapter-server/src/verbs.rs	route_changes	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	route_snapshot	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	seal_terminal	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	sealed_changes	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	sealed_changes_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-server/src/verbs.rs	sealed_feed_next	shell	projects the end of a page into sealed_feed_continues
+rust/crates/adapter-server/src/verbs.rs	sealed_feed_step	shell	checks each answer of an archive against its request and names the next page by sealed_feed_next
+rust/crates/adapter-server/src/verbs.rs	sealed_page	shell	reads one page through the bound heads and passes it to sealed_feed_step
 rust/crates/adapter-server/src/verbs.rs	sealed_read	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	seals_after	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	serving_scope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step

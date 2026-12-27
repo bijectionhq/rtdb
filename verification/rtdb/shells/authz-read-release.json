@@ -183,7 +183,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "a sealed answer carries its release out and only a refusal goes without one": "\\(Outcome::Page\\(page\\), Some\\(release\\)\\)[\\s\\S]*?\\(Outcome::IndexedPage\\(page\\), Some\\(release\\)\\)[\\s\\S]*?\\(Outcome::RegistryChanged\\(terminal\\), Some\\(release\\)\\)[\\s\\S]*?cap_time: cap_time_micros \\}\\)\\), Some\\(release\\)\\)\\s*\\}\\s*Err\\(reason\\) => \\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::SealedChanges, reason, report\\)\\), None\\),[\\s\\S]*?let \\(page, closure\\) = page\\.split\\(\\);\\s*UnaryAnswer::cleared\\(closure\\.over\\(proto::SealedReadReply \\{ database_id, outcome: Some\\(Outcome::Page\\(page\\)\\) \\}\\), release\\)",
+        "a sealed answer carries its release out and only a refusal goes without one": "Err\\(reason\\) => return Ok\\(SealedFeedStep \\{\\s*frame: FeedFrame::Control\\(reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Changes, reason, report\\)\\)\\)\\), next: None,\\s*\\}\\),[\\s\\S]*?let \\(response, closure\\) = response\\.split\\(\\);[\\s\\S]*?frame: FeedFrame::Released\\(closure\\.over\\(vec!\\[reply\\(outcome\\)\\]\\), release\\), next \\}\\)[\\s\\S]*?let \\(page, closure\\) = page\\.split\\(\\);\\s*Some\\(UnaryAnswer::cleared\\(closure\\.over\\(proto::ReadReply \\{ database_id, outcome: Some\\(Outcome::Page\\(page\\)\\) \\}\\), release\\)\\)",
         "RetainedFootprint keeps its release through reply validation": "let answer = backend\\.retained_footprint\\(queries\\)\\.await;\\s*directory::footprint_reply\\(&request, answer\\.reply\\(\\)\\)\\?;\\s*Ok\\(answer\\.map\\(\\|databases\\| proto::RetainedFootprintReply \\{\\s*outcome: Some\\(Outcome::Read\\(proto::RetainedFootprints \\{ databases \\}\\)\\),",
         "RetainedFloor keeps its release through reply validation": "Ok\\(match backend\\.retained_floor\\(database\\)\\.await \\{\\s*Ok\\(\\(retained, release\\)\\) => \\{\\s*directory::retained_floor_reply\\(&database_id, &retained\\)\\?;\\s*UnaryAnswer::cleared\\(Cleared::unerasable\\(reply\\(Outcome::Retained\\(retained\\)\\), NoErasable::HistoryFloors\\), release\\)",
         "registration catch-up leaves as a released feed answer": "let delivered = port\\.retained_floor_for\\(&mut baseline, &interests, Some\\(id\\)\\)\\.await;\\s*if let Some\\(\\(ids, release\\)\\) = delivered \\{\\s*yield FeedFrame::Released\\(Cleared::unerasable\\(vec!\\[reply\\(Reply::RetainedFloorAdvanced\\(proto::RetainedFloorAdvanced \\{\\s*at: position, retained: Some\\(baseline\\), interests: ids,\\s*\\}\\)\\)\\], NoErasable::HistoryFloors\\), release\\);",
@@ -201,10 +201,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
+        "rust/crates/adapter-server/src/data/service/sealed.rs"
       ],
       "require": {
-        "sealed reads and changes reply through their release": "let\\s*answer\\s*=\\s*verbs::sealed_changes_reply\\(range,\\s*&report,\\s*response\\)\\?;\\s*return\\s*Ok\\(Response::new\\(released_reply\\(answer,[\\s\\S]*?let\\s*answer\\s*=\\s*run_until\\(&admitted,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*deadline,\\s*verbs::sealed_changes\\(&backend,\\s*body\\),\\s*RefusalEffect::NotApplied\\)\\.await\\?\\?;\\s*Ok\\(Response::new\\(released_reply\\(answer,[\\s\\S]*?let\\s*answer\\s*=\\s*run_until\\(&admitted,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*controls\\.deadline,\\s*verbs::sealed_read\\(&backend,\\s*body,\\s*report\\),\\s*RefusalEffect::NotApplied\\)\\.await\\?\\?;\\s*Ok\\(Response::new\\(released_reply\\(answer,"
+        "sealed reads and changes reply through their release": "verbs::sealed_read\\(&backend, request\\), RefusalEffect::NotApplied\\)\\.await\\?\\?;\\s*let Some\\(answer\\) = answer else \\{ return Err\\(refused\\) \\};[\\s\\S]*?let reply = released_reply\\(answer,[\\s\\S]*?let mut replies = released_feed\\(self\\.sealed_pages\\(admitted\\.clone\\(\\), open, range, deadline\\),"
       }
     },
     {

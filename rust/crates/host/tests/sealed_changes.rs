@@ -12,6 +12,7 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 use bytes::Bytes;
 use logkeeper_contract::{Head, Lsn};
 use rtdb_adapter_server::protocol::{
+    decode::data::{DecodedRead, DecodedSealedChanges},
     proto::{
         self, Empty,
         refusal::{BasisRetired, Reason, RetiredCause},
@@ -177,10 +178,11 @@ fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
 
 async fn sealed_changes(
     heads: &BoundHeads,
-    request: proto::SealedChangesRequest,
+    (open, range): SealedOpen,
 ) -> std::result::Result<proto::RowChangePage, Reason> {
-    use proto::sealed_changes_reply::Outcome;
-    match verbs::sealed_changes(heads, request).await.unwrap().reply().outcome.clone().unwrap() {
+    use proto::changes_reply::Outcome;
+    let page = DecodedSealedChanges::page(&open, &range).unwrap();
+    match verbs::sealed_page(heads, page).await.unwrap().reply().unwrap().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
         Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
         other => panic!("expected a sealed changes page or refusal, got {other:?}"),
@@ -189,21 +191,24 @@ async fn sealed_changes(
 
 async fn sealed_read(
     heads: &BoundHeads,
-    request: proto::SealedReadRequest,
+    request: proto::ReadRequest,
 ) -> std::result::Result<proto::ReadPage, Reason> {
-    use proto::sealed_read_reply::Outcome;
-    match verbs::sealed_read(heads, request, &rtdb_typed::read::ReadReport::default()).await.unwrap().reply().outcome.clone().unwrap() {
+    use proto::read_reply::Outcome;
+    let request = DecodedRead::try_from(&request).unwrap().into_sealed().unwrap();
+    match verbs::sealed_read(heads, request).await.unwrap().expect("the caller has the archive").reply().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
         Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
     }
 }
 
-fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -> proto::SealedChangesRequest {
-    proto::SealedChangesRequest {
-        database_id: Bytes::copy_from_slice(db.0.as_bytes()),
-        after,
-        until: Some(proto::sealed_changes_request::Until::of(through)),
-        limit_groups,
+type SealedOpen = (proto::ChangesOpen, proto::SealedRange);
+
+fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -> SealedOpen {
+    let open = proto::ChangesOpen {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()), after, limit_groups, ..Default::default()
+    };
+    (open, proto::SealedRange {
+        until: Some(proto::sealed_range::Until::of(through)),
         interests: vec![proto::Interest {
             id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection {
@@ -214,9 +219,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
         }],
         writer_epoch: None,
         expected_registry_digest: None,
-        owner_scope: None,
-        pin_id: None,
-    }
+    })
 }
 
 fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
@@ -332,7 +335,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     });
     let authorized = route.bind(reader(&["orders"]).await, None);
     let mut request = sealed_request(db, after, Some(through), 10);
-    request.owner_scope = Some(proto::OwnerScope {
+    request.0.owner_scope = Some(proto::OwnerScope {
         table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
         cells: Some(proto::CellWindow { start: Some(0), end: None }),
         owner_hint: Some(0),
@@ -432,11 +435,11 @@ impl ParkedOwner {
     async fn page(&self, table: &str, after: u64, limit_groups: u32) -> std::result::Result<proto::RowChangePage, Reason> {
         let table = proto::Table { schema: "app".into(), name: table.into() };
         let mut request = sealed_request(self.db, after, None, limit_groups);
-        request.interests = vec![proto::Interest {
+        request.1.interests = vec![proto::Interest {
             id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })),
         }];
-        request.owner_scope = Some(proto::OwnerScope {
+        request.0.owner_scope = Some(proto::OwnerScope {
             table: Some(table), cells: Some(proto::CellWindow { start: Some(0), end: None }), owner_hint: Some(0),
         });
         sealed_changes(&self.heads, request).await
@@ -1373,10 +1376,10 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert_eq!((restore.cap, restore.at), (Some(cap_pos), Some(marker)));
 }
 
-fn count_at(db: Db, at: u64) -> proto::SealedReadRequest {
-    proto::SealedReadRequest {
-        database_id: Bytes::copy_from_slice(db.0.as_bytes()),
-        at: Some(at),
+fn count_at(db: Db, at: u64) -> proto::ReadRequest {
+    proto::ReadRequest {
+        identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(db.0.as_bytes()))),
+        selector: Some(proto::read_request::Selector::At(at)),
         queries: vec![proto::Query {
             predicate: Some(proto::Predicate {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
@@ -1388,9 +1391,8 @@ fn count_at(db: Db, at: u64) -> proto::SealedReadRequest {
             staged: None,
             section_after: None,
         }],
-        require_audit_proof: false,
         report_work: true,
-        max_page_bytes: None,
+        ..Default::default()
     }
 }
 
@@ -1536,7 +1538,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         interest::Selection,
         model::{IndexDef, IndexKind},
     };
-    use proto::sealed_changes_reply::Outcome;
+    use proto::changes_reply::Outcome;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -1611,9 +1613,12 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         }),
     };
     let mut request = sealed_request(db, opening, Some(reverted), 1);
-    request.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&selection)));
-    let reply = |request| verbs::sealed_changes(&heads, request);
-    let outcome = reply(request.clone()).await.unwrap().reply().outcome.clone().unwrap();
+    request.1.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&selection)));
+    let reply = async |(open, range): SealedOpen| {
+        let step = verbs::sealed_page(&heads, DecodedSealedChanges::page(&open, &range).unwrap()).await.unwrap();
+        step.reply().unwrap().outcome.clone().unwrap()
+    };
+    let outcome = reply(request.clone()).await;
     let Outcome::IndexedPage(page) = outcome else { panic!("expected a bounded prefix, got {outcome:?}") };
     let page_cut = page.page.as_ref().unwrap().through.as_ref().unwrap();
     assert_eq!(page_cut.position, Some(first));
@@ -1621,9 +1626,9 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     assert_eq!(frontier.cut.as_ref(), Some(page_cut));
     assert_eq!(frontier.digest.len(), 32);
 
-    request.after = first;
-    request.expected_registry_digest = Some(frontier.digest.clone());
-    let Outcome::RegistryChanged(change) = reply(request.clone()).await.unwrap().reply().outcome.clone().unwrap() else { panic!("expected a registry terminal") };
+    request.0.after = first;
+    request.1.expected_registry_digest = Some(frontier.digest.clone());
+    let Outcome::RegistryChanged(change) = reply(request.clone()).await else { panic!("expected a registry terminal") };
     let prefix = change.prefix.unwrap().page.unwrap();
     assert_exact_seal(&prefix, second);
     let ids = |page: &proto::RowChangePage| page.groups.iter().flat_map(|group| &group.events)
@@ -1634,12 +1639,12 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     assert_ne!(pin.digest, frontier.digest);
     assert_eq!(change.sealed.unwrap().kind(), proto::SealKind::Exact);
 
-    request.after = changed;
-    let Outcome::Refusal(refusal) = reply(request.clone()).await.unwrap().reply().outcome.clone().unwrap() else { panic!("the old pin cannot reopen") };
+    request.0.after = changed;
+    let Outcome::Refusal(refusal) = reply(request.clone()).await else { panic!("the old pin cannot reopen") };
     assert!(matches!(refusal.reason, Some(Reason::InvalidReadWitness(_))));
-    request.expected_registry_digest = Some(pin.digest);
-    request.until = Some(proto::sealed_changes_request::Until::of(Some(tail)));
-    let Outcome::IndexedPage(page) = reply(request).await.unwrap().reply().outcome.clone().unwrap() else { panic!("expected a replacement page") };
+    request.1.expected_registry_digest = Some(pin.digest);
+    request.1.until = Some(proto::sealed_range::Until::of(Some(tail)));
+    let Outcome::IndexedPage(page) = reply(request).await else { panic!("expected a replacement page") };
     let page = page.page.unwrap();
     assert_exact_seal(&page, tail);
     assert_eq!(ids(&page), [Bytes::from_static(b"new-tail")]);
@@ -1648,8 +1653,8 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let empty = Selection {
         families: [b"absent-family".to_vec()].into(), filter: Some(Filter::PlaceSet { membership, residual: None }), ..selection
     };
-    request.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&empty)));
-    let Outcome::IndexedPage(page) = reply(request).await.unwrap().reply().outcome.clone().unwrap() else { panic!("expected empty covered page") };
+    request.1.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&empty)));
+    let Outcome::IndexedPage(page) = reply(request).await else { panic!("expected empty covered page") };
     let rows = page.page.unwrap();
     assert_exact_seal(&rows, reverted);
     assert!(rows.groups.is_empty());

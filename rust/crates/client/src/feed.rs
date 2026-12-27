@@ -136,7 +136,8 @@ fn reply_of(outcome: Outcome) -> Reply<proto::RowChangePage, proto::ChangesResto
         Outcome::Ended(proto::InterestEnded { refusal, .. }) | Outcome::AuthorityEnded(proto::AuthorityEnded { refusal, .. }) => {
             Reply::AuthorityEnded(refusal)
         }
-        Outcome::Unregistered(_) | Outcome::AuthorityUnregistered(_) => Reply::Unasked,
+        Outcome::Unregistered(_) | Outcome::AuthorityUnregistered(_)
+        | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_) => Reply::Unasked,
         Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
         | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_) | Outcome::CursorAcknowledged(_)
         | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => Reply::Quiet,

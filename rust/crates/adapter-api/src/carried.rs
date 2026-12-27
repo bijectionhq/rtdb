@@ -22,9 +22,9 @@ use crate::{
         fork_filter_entry::Ids, fork_request::{BoundTo, Inherits}, id_range, seal_terminal_request::Cause, ForkFilter, ForkFilterEntry, ForkRequest, IdRange,
         RegionLoss, RestoreRequest, SealTerminalRequest},
     data::v1::{
-        changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
+        changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_range, valid_time_bound::Bound,
         BoundedAdd, ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, FenceId, FieldDelta, HistoryWindow, Hold, Lineage, NamedCut, PinFeedRequest,
-        RaiseFloorRequest, ReadFootprint, Retract, SealFenceRange, SealedChangesRequest, UnitBindingRef, ValidTimeBound,
+        RaiseFloorRequest, ReadFootprint, Retract, SealFenceRange, SealedRange, UnitBindingRef, ValidTimeBound,
         read_footprint::Dependency, scoped_unique::Holder, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
 };
@@ -451,7 +451,7 @@ pub fn bound_message(limit: Option<Instant>) -> ValidTimeBound {
     out.until == (match wire.until {
         Some(changes_open::Until::Live(_)) => Some(Reach::Everything),
         Some(changes_open::Until::Through(version)) => Some(Reach::To(version)),
-        None => None,
+        Some(changes_open::Until::Sealed(_)) | None => None,
     }),
 ))]
 pub fn feed(wire: &ChangesOpen) -> FeedForm {
@@ -464,7 +464,7 @@ pub fn feed(wire: &ChangesOpen) -> FeedForm {
         until: match until {
             Some(changes_open::Until::Live(_)) => Some(Reach::Everything),
             Some(changes_open::Until::Through(version)) => Some(Reach::To(*version)),
-            None => None,
+            Some(changes_open::Until::Sealed(_)) | None => None,
         },
         pin_id: *pin_id,
         cursor_pin_id: *cursor_pin_id,
@@ -472,23 +472,24 @@ pub fn feed(wire: &ChangesOpen) -> FeedForm {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out.after == wire.after, out.pin_id == wire.pin_id, out.writer_epoch == wire.writer_epoch,
-    out.until == (match wire.until {
-        Some(sealed_changes_request::Until::Terminal(_)) => Some(Reach::Everything),
-        Some(sealed_changes_request::Until::Through(version)) => Some(Reach::To(version)),
+    out.after == open.after, out.pin_id == open.pin_id, out.writer_epoch == range.writer_epoch,
+    out.until == (match range.until {
+        Some(sealed_range::Until::Terminal(_)) => Some(Reach::Everything),
+        Some(sealed_range::Until::Through(version)) => Some(Reach::To(version)),
         None => None,
     }),
 ))]
-pub fn sealed_changes(wire: &SealedChangesRequest) -> SealedForm {
-    let SealedChangesRequest {
-        database_id: _, after, limit_groups: _, interests: _, writer_epoch, expected_registry_digest: _, owner_scope: _, pin_id,
-        until,
-    } = wire;
+pub fn sealed_changes(open: &ChangesOpen, range: &SealedRange) -> SealedForm {
+    let ChangesOpen {
+        database_id: _, after, limit_groups: _, require_seal_evidence: _, database: _, event_pages: _, cursor_pin_id: _,
+        cursor_account: _, owner_scope: _, pin_id, holds_nothing: _, until: _,
+    } = open;
+    let SealedRange { until, interests: _, writer_epoch, expected_registry_digest: _ } = range;
     SealedForm {
         after: *after,
         until: match until {
-            Some(sealed_changes_request::Until::Terminal(_)) => Some(Reach::Everything),
-            Some(sealed_changes_request::Until::Through(version)) => Some(Reach::To(*version)),
+            Some(sealed_range::Until::Terminal(_)) => Some(Reach::Everything),
+            Some(sealed_range::Until::Through(version)) => Some(Reach::To(*version)),
             None => None,
         },
         pin_id: *pin_id,

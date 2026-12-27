@@ -125,7 +125,22 @@ pub fn pin_feed_dispatch(
     }
 }
 
-/// Whether a plain row page is admissible for a `SealedChanges` request (refused when indexed).
+/// Whether the feed of a sealed range goes on after a page from `after` through `through`. It ends at the version it was
+/// asked for and at a page that does not advance. The archive of an owner states no last cut, so without a version its feed
+/// is one page.
+#[cfg_attr(verus_keep_ghost, verus_spec(goes_on =>
+    ensures
+        goes_on ==> through > after,
+        goes_on == (through > after && until != Some(through) && (until is Some || !owner_scoped)),
+))]
+pub fn sealed_feed_continues(after: u64, through: u64, until: Option<u64>, owner_scoped: bool) -> bool {
+    match until {
+        Some(until) => through > after && through != until,
+        None => through > after && !owner_scoped,
+    }
+}
+
+/// Whether a plain row page is admissible for a sealed range (refused when indexed).
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
         ok == !request_indexed,

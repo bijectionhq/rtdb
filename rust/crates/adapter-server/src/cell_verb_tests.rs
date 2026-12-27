@@ -9,7 +9,7 @@ use crate::cell::heads::route::{refused, test_fixtures::{
     Fixture, address, configured_reader, evidence_record, evidence_record_at, footprint_query, footprint_reader,
     query, reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 }};
-use crate::protocol::{decode::{cell::DecodedRestoreChain, data::CensusQuery}, proto::{self, Empty, refusal::Reason}};
+use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{CensusQuery, DecodedSealedChanges}}, proto::{self, Empty, refusal::Reason}};
 use crate::protocol::seal_evidence::seal_evidence;
 use rtdb_auth::{AuthConfig, Authenticator, LabelCoverage};
 use rtdb_budget::memory::MemoryBudget;
@@ -103,12 +103,12 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         heads_reply[0].head.as_ref(),
         Some(proto::head_evidence::Head::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))
     ));
-    let changes = proto::SealedChangesRequest {
-        database_id: query(allowed).database_id, limit_groups: 10,
+    let open = proto::ChangesOpen { database_id: query(allowed).database_id, limit_groups: 10, ..Default::default() };
+    let range = proto::SealedRange {
         interests: vec![proto::Interest { id: Some(1), target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table), ..Default::default() })) }],
-        until: Some(proto::sealed_changes_request::Until::Terminal(proto::Empty {})), ..Default::default()
+        until: Some(proto::sealed_range::Until::Terminal(proto::Empty {})), ..Default::default()
     };
-    assert!(matches!(bound.sealed_changes(changes.try_into().unwrap()).await, Err(Reason::Unauthorized(_))));
+    assert!(matches!(bound.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await, Err(Reason::Unauthorized(_))));
     let malformed = Bytes::from_static(&[0; 15]);
     let request = proto::RetainedFootprintRequest {
         databases: vec![query(allowed), proto::HeadQuery { database_id: malformed.clone(), incarnation_name: None }, query(denied)],
@@ -335,11 +335,11 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
 async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader() {
     let fixture = Fixture::new();
     let db = fixture.create("sealed", 9).await;
-    let request = proto::SealedChangesRequest {
-        database_id: Bytes::copy_from_slice(db.0.as_bytes()),
-        after: 0,
-        until: Some(proto::sealed_changes_request::Until::of(None)),
-        limit_groups: 10,
+    let open = proto::ChangesOpen {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()), after: 0, limit_groups: 10, ..Default::default()
+    };
+    let range = proto::SealedRange {
+        until: Some(proto::sealed_range::Until::of(None)),
         interests: vec![proto::Interest {
             id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection {
@@ -352,30 +352,30 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     };
 
     let bound_epoch = fixture.heads.bind(reader(&["sealed"]).await, Some(1));
-    assert_eq!(bound_epoch.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Forbidden(Empty {})));
+    assert_eq!(bound_epoch.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await.err(), Some(Reason::Forbidden(Empty {})));
 
     let wrong_grant = fixture.heads.bind(reader(&["other"]).await, None);
-    assert_eq!(wrong_grant.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(crate::protocol::gone(proto::refusal::GoneCause::Unspecified)));
+    assert_eq!(wrong_grant.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await.err(), Some(crate::protocol::gone(proto::refusal::GoneCause::Unspecified)));
 
     let public = configured_reader(&["sealed"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await;
     let public = fixture.heads.bind(public, None);
     let restricted = Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() });
-    assert_eq!(public.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(restricted.clone()));
+    assert_eq!(public.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await.err(), Some(restricted.clone()));
     let unrestricted = fixture.heads.bind(reader(&["sealed"]).await, None);
-    assert_eq!(unrestricted.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
-    let Some(proto::interest::Target::Selection(selection)) = &request.interests[0].target else { unreachable!() };
-    let every_place = proto::SealedChangesRequest {
+    assert_eq!(unrestricted.sealed_changes(DecodedSealedChanges::page(&open, &range).unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
+    let Some(proto::interest::Target::Selection(selection)) = &range.interests[0].target else { unreachable!() };
+    let every_place = proto::SealedRange {
         interests: vec![proto::Interest {
             id: Some(1),
             target: Some(proto::interest::Target::Selection(proto::Selection { places: Vec::new(), ..selection.clone() })),
         }],
-        ..request.clone()
+        ..range.clone()
     };
-    assert_eq!(public.sealed_changes(every_place.clone().try_into().unwrap()).await.err(), Some(restricted));
-    assert_eq!(unrestricted.sealed_changes(every_place.try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
+    assert_eq!(public.sealed_changes(DecodedSealedChanges::page(&open, &every_place).unwrap()).await.err(), Some(restricted));
+    assert_eq!(unrestricted.sealed_changes(DecodedSealedChanges::page(&open, &every_place).unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
 
-    let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
-    let status = crate::verbs::sealed_changes(&unrestricted, bad_id).await.unwrap_err();
+    let bad_id = proto::ChangesOpen { database_id: Bytes::from_static(b"short"), ..open };
+    let status = DecodedSealedChanges::page(&bad_id, &range).err().unwrap();
     assert_eq!(status.code(), tonic::Code::InvalidArgument);
 }
 

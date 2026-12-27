@@ -27,8 +27,6 @@ pub enum Verb {
     PlaceCensus,
     Submit,
     Changes,
-    SealedChanges,
-    SealedRead,
     LookupReactionLane,
     LookupReactionLayout,
     PendingRowDues,
@@ -128,8 +126,8 @@ pub(crate) fn work(verb: Verb) -> Work {
         Verb::ReadFences | Verb::ObserveTransitions
         | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
-        | Verb::Place | Verb::PlaceCensus | Verb::Changes | Verb::SealedChanges
-        | Verb::SealedRead | Verb::LookupReactionLane | Verb::LookupReactionLayout | Verb::PendingRowDues
+        | Verb::Place | Verb::PlaceCensus | Verb::Changes
+        | Verb::LookupReactionLane | Verb::LookupReactionLayout | Verb::PendingRowDues
         | Verb::WakeupDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
         | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::LogicalCensus
         | Verb::Capabilities | Verb::ReadCellRecovery | Verb::ReadSurvivingRecoveryCertificate | Verb::GetCellAccount

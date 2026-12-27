@@ -131,8 +131,8 @@ pub mod data {
             }
         }
 
-        impl sealed_changes_request::Until {
-            /// The end of a sealed read at `through`, or at the terminal cut.
+        impl sealed_range::Until {
+            /// The end of a sealed range at `through`, or at the terminal cut.
             pub fn of(through: Option<u64>) -> Self {
                 match reach(through) { Reach::Everything => Self::Terminal(Empty {}), Reach::To(version) => Self::Through(version) }
             }

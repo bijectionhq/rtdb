@@ -39,8 +39,6 @@ pub mod data_paths {
     pub const READ_FENCE_ACTOR: &str = "/rtdb.data.v1.Data/ReadFenceActor";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
-    pub const SEALED_CHANGES: &str = "/rtdb.data.v1.Data/SealedChanges";
-    pub const SEALED_READ: &str = "/rtdb.data.v1.Data/SealedRead";
     pub const LOOKUP_REACTION_LAYOUT: &str = "/rtdb.data.v1.Data/LookupReactionLayout";
     pub const LOOKUP_REACTION_LANE: &str = "/rtdb.data.v1.Data/LookupReactionLane";
     pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
@@ -301,11 +299,6 @@ where
         /// The caller's own stable fence actor digest in this Cell.
         read_fence_actor, data_paths::READ_FENCE_ACTOR, data::ReadFenceActorRequest, data::ReadFenceActorReply
     );
-    unary!(sealed_changes, data_paths::SEALED_CHANGES, data::SealedChangesRequest, data::SealedChangesReply);
-    unary!(
-        /// Typed queries at an exact cut of a terminally sealed database, a split's sealed parent included, within its hold.
-        sealed_read, data_paths::SEALED_READ, data::SealedReadRequest, data::SealedReadReply
-    );
     unary!(
         /// The pending row dues of one database: replaces Flight's `pending_row_dues` exchange.
         pending_row_dues, data_paths::PENDING_ROW_DUES, data::PendingRowDuesRequest, data::PendingRowDuesReply
@@ -521,8 +514,6 @@ mod tests {
         );
         client.read(data::ReadRequest::default()).await.unwrap_err();
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
-        client.sealed_changes(data::SealedChangesRequest::default()).await.unwrap_err();
-        client.sealed_read(data::SealedReadRequest::default()).await.unwrap_err();
         client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
         client.wakeup_debt(data::ReactionDebtRequest::default()).await.unwrap_err();
         client.pin_feed(data::PinFeedRequest::default()).await.unwrap_err();
@@ -541,7 +532,6 @@ mod tests {
         client.read_fence_actor(data::ReadFenceActorRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
-            data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::REACTION_DEBT, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::READ_PIN_REGISTER,
             data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,
             data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,

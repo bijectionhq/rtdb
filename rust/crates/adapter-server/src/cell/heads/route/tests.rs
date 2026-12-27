@@ -2927,21 +2927,21 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
         rank: Some(Rank::Text(Text { index: "words".into(), query: "fox".into(), ..Default::default() })),
         ..Default::default()
     };
-    let request = |components| proto::SealedReadRequest {
-        at: Some(0),
-        database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+    let request = |components| crate::protocol::decode::data::DecodedRead::try_from(&proto::ReadRequest {
+        identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(db.0.as_bytes()))),
+        selector: Some(proto::read_request::Selector::At(0)),
         queries: vec![proto::Query {
             shape: Some(Shape::Fuse(Fuse { components, limit: 1, ..Default::default() })),
             ..Default::default()
         }],
         ..Default::default()
-    };
+    }).unwrap().into_sealed().unwrap();
     let explicit = request(vec![component("docs"), component("notes")]);
-    assert_eq!(bound.sealed_read(explicit.try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
+    assert_eq!(bound.sealed_read(explicit).await.err(), Some(Reason::Unavailable(Empty {})));
 
     let every_place = Component { places: Vec::new(), ..component("notes") };
     let wide = request(vec![component("docs"), every_place]);
-    assert_eq!(bound.sealed_read(wide.try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
+    assert_eq!(bound.sealed_read(wide).await.err(), Some(Reason::Unauthorized(Default::default())));
 }
 
 #[tokio::test]

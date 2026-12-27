@@ -19,19 +19,19 @@ pub(super) enum PoolRpc {
 /// Match all bytes, including the service and its separator.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is OwnerFeed <==> relay::member(path@, relay::paths(feeds)),
-        out is FamilyScan <==> !relay::member(path@, relay::paths(feeds)) && path@ == private.0@,
-        out is CapabilityProbe <==> !relay::member(path@, relay::paths(feeds))
+        out is OwnerFeed <==> path@ == feed@,
+        out is FamilyScan <==> path@ != feed@ && path@ == private.0@,
+        out is CapabilityProbe <==> path@ != feed@
             && path@ != private.0@ && path@ == private.1@,
-        out is MemberExchange <==> !relay::member(path@, relay::paths(feeds))
+        out is MemberExchange <==> path@ != feed@
             && !relay::member(path@, relay::paths(private)) && relay::member(path@, relay::paths(exchanges)),
-        out is Other <==> !relay::member(path@, relay::paths(feeds))
+        out is Other <==> path@ != feed@
             && !relay::member(path@, relay::paths(private)) && !relay::member(path@, relay::paths(exchanges)),
 ))]
 pub(super) fn classify(
-    path: &[u8], feeds: (&[u8], &[u8]), private: (&[u8], &[u8]), exchanges: (&[u8], &[u8]),
+    path: &[u8], feed: &[u8], private: (&[u8], &[u8]), exchanges: (&[u8], &[u8]),
 ) -> PoolRpc {
-    if relay::contains(path, feeds) {
+    if relay::same_path(path, feed) {
         PoolRpc::OwnerFeed
     } else if relay::same_path(path, private.0) {
         PoolRpc::FamilyScan

@@ -43,10 +43,9 @@ proof fn hidden_held_unit_is_refused(bytes: usize, limit: usize)
 
 
 
-fn reads_share_the_query_bound(maximum: usize) {
-    let ordinary = retired_wire_step::query_limit(".rtdb.data.v1.ReadRequest", "queries", maximum);
-    let sealed = retired_wire_step::query_limit(".rtdb.data.v1.SealedReadRequest", "queries", maximum);
-    assert(ordinary == Some(maximum) && sealed == ordinary);
+fn a_read_has_the_query_bound(maximum: usize) {
+    let read = retired_wire_step::query_limit(".rtdb.data.v1.ReadRequest", "queries", maximum);
+    assert(read == Some(maximum));
 }
 
 fn a_longer_retained_frame_never_frees_memory(walked: usize, frame: usize, longer: usize, message: usize, overhead: usize) {

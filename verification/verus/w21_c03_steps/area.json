@@ -117,8 +117,8 @@
       "mutate": [
         {
           "file": "rust/crates/grpc/src/admission_step.rs",
-          "find": "Route::OwnerSealedChanges | Route::Watch => relayed,",
-          "replace": "Route::OwnerSealedChanges | Route::Watch => false,"
+          "find": "Route::Ordinary | Route::Watch => relayed,",
+          "replace": "Route::Ordinary | Route::Watch => false,"
         }
       ],
       "expect": [

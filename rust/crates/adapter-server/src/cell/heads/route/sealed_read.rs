@@ -1,4 +1,4 @@
-//! Typed snapshot reads of a terminally sealed database (`rtdb.data.v1.Data/SealedRead`): a range split's sealed parent
+//! Typed snapshot reads of a terminally sealed database (`rtdb.data.v1.Data/Read` at an exact cut): a range split's sealed parent
 //! answers the typed queries a live database answers, at an exact cut from its pinned floor through its terminal cut,
 //! for the length of its terminal retention hold (round-30 J8b). A Capture snapshot epoch taken before a split
 //! finishes here; new epochs open on the children.

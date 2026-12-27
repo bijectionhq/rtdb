@@ -5,6 +5,7 @@ use rtdb_adapter_server::cell::heads::{
     collaborators::CellHeadsCollaborators,
     route::{NodeHeads, PoolWatch},
 };
+use rtdb_adapter_server::protocol::decode::data::DecodedSealedChanges;
 use rtdb_adapter_server::verbs;
 use rtdb_cell::{PoolLogs, head_access::HeadAccess};
 use rtdb_cell_records::records::{NameRecord, NamedRecord};
@@ -230,10 +231,9 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     )
     .await;
     assert!(terminal > row_cut, "parking orders later log records beyond the row cut");
-    let request = data::SealedChangesRequest {
-        database_id: db.0.as_bytes().to_vec().into(),
-        after: retained_after,
-        until: Some(data::sealed_changes_request::Until::of(Some(row_cut))),
+    let open = data::ChangesOpen { database_id: db.0.as_bytes().to_vec().into(), after: retained_after, ..Default::default() };
+    let range = data::SealedRange {
+        until: Some(data::sealed_range::Until::of(Some(row_cut))),
         interests: vec![data::Interest {
             id: Some(1),
             target: Some(data::interest::Target::Selection(data::Selection {
@@ -245,31 +245,34 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         ..Default::default()
     };
     let opens_before = (before_access.opens(), after_access.opens());
-    let left = verbs::sealed_changes(&absent.bind(visitor.clone(), None), request.clone())
+    let left = verbs::sealed_page(&absent.bind(visitor.clone(), None), DecodedSealedChanges::page(&open, &range).unwrap())
         .await
         .unwrap()
         .reply()
+        .unwrap()
         .clone();
-    let right = verbs::sealed_changes(&private.bind(visitor, None), request.clone())
+    let right = verbs::sealed_page(&private.bind(visitor, None), DecodedSealedChanges::page(&open, &range).unwrap())
         .await
         .unwrap()
         .reply()
+        .unwrap()
         .clone();
     assert_eq!(left, right);
     assert_eq!((before_access.opens(), after_access.opens()), opens_before);
     assert!(
-        matches!(right.outcome, Some(data::sealed_changes_reply::Outcome::Refusal(refusal))
+        matches!(right.outcome, Some(data::changes_reply::Outcome::Refusal(refusal))
         if refusal.work.is_empty() && refusal.edep_evidence.is_none())
     );
-    let visible = verbs::sealed_changes(&private.bind(owner, None), request)
+    let visible = verbs::sealed_page(&private.bind(owner, None), DecodedSealedChanges::page(&open, &range).unwrap())
         .await
         .unwrap()
         .reply()
+        .unwrap()
         .clone();
     assert!(
         matches!(
             &visible.outcome,
-            Some(data::sealed_changes_reply::Outcome::Page(page))
+            Some(data::changes_reply::Outcome::Page(page))
                 if page.groups.iter().any(|group| group.at == Some(row_cut) && !group.events.is_empty())
         ),
         "{visible:?}"

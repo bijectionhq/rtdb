@@ -28,13 +28,16 @@ import public "data/types.proto";
 // path:
 //   /rtdb.data.v1.Data/Read             server stream: ReadRequest -> ReadReply
 //                                       pages at one cut through the terminal
-//                                       page, or one refusal
+//                                       page, or one refusal. A sealed database
+//                                       is one whose head no longer advances, so
+//                                       the same call reads it at a named cut
 //   /rtdb.data.v1.Data/Submit           bidi: SubmitRequest -> SubmitReply, in
 //                                       request order
 //   /rtdb.data.v1.Data/Changes          bidi: ChangesCommand -> ChangesReply,
 //                                       one typed change feed over a
-//                                       persistent interest index
-//   /rtdb.data.v1.Data/SealedChanges, SealedRead, PendingRowDues, ReactionDebt,
+//                                       persistent interest index, or the changes
+//                                       of a sealed database through its last cut
+//   /rtdb.data.v1.Data/PendingRowDues, ReactionDebt,
 //     EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, LogicalCensus
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
@@ -116,8 +119,6 @@ service Data {
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
-  rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);
-  rpc SealedRead(SealedReadRequest) returns (SealedReadReply);
   rpc LookupReactionLane(LookupReactionLaneRequest) returns (LookupReactionLaneReply);
   rpc LookupReactionLayout(LookupReactionLayoutRequest) returns (LookupReactionLayoutReply);
   rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);

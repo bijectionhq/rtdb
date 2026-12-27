@@ -273,6 +273,15 @@ A caller that prepares an index reads the coverage of its stage from a `Describe
 `Handoff` is gone from `rtdb.data.v1.Data`, with its messages, the refusal `epoch_exhausted` and the codes `rtdb.multi/handoff-seal` and `rtdb.multi/handoff-successor`.
 A drain or a planned move of RTDB still hands a database to another node, and no caller asks for it.
 
+=== `Read` and `Changes` answer a sealed database
+
+`SealedRead` and `SealedChanges` are gone from `rtdb.data.v1.Data`, with their messages.
+A `Read` at an exact cut that names its database by id is answered from the archive of a terminally sealed database when no live database serves it.
+It names no writer epoch, signed cut, structural epoch or description, and neither records its answers nor asks for them unwitnessed. A read that does keeps the refusal of the live database.
+A `Changes` feed opens with `until.sealed`, which carries the interests, the writer epoch and the registry digest that `SealedChangesRequest` had. It names the database by id, takes no other command, and gives page after page until the end of the range.
+Such an open with a name, `require_seal_evidence`, `event_pages`, `cursor_pin_id`, `cursor_account` or `holds_nothing` is refused `InvalidRequest`.
+Both answer through a cell ingress under a fresh keeper witness, like every other read and feed.
+
 === No caller of the wire reads or writes a global
 
 `ReadGlobalGenerations` and `SubscribeGlobalChanges` are gone from `rtdb.data.v1.Data`, with their messages.
@@ -387,7 +396,7 @@ A field that was left out used to read as zero, and zero is a valid version, gen
 * `RaiseFloorRequest.floor`, `PinFeedRequest.pin_id` and `after`, `ReleaseFeedPinRequest.pin_id` and `PinAccount.quota` have presence and are required. A release without its pin id gave up pin 0, and an account without its quota admitted no pin.
 * "Everything" and "without a limit" are said by the sender, and silence is refused.
 `SubmitRequest.within` and `PublishRequest.within` are required, and `HistoryWindow` names both its ends (`start` and `end`, numbers 3 to 6; 1 and 2 are reserved). `HistoryWindow::open()` is the window of a write that may land at any time.
-`Retract.from` and `Retract.to` are required, with `ValidTimeBound.unbounded`. `ReactionEdit.Enroll.members` is required, with `every_place`. `ChangesOpen.until` is `through` or `live`, and `SealedChangesRequest.until` is `through` or `terminal`.
+`Retract.from` and `Retract.to` are required, with `ValidTimeBound.unbounded`. `ReactionEdit.Enroll.members` is required, with `every_place`. `ChangesOpen.until` is `through`, `live` or `sealed`, and `SealedRange.until` is `through` or `terminal`.
 `ReadRequest`, `ReadIndexRequest` and `PlaceRequest` have a required `identity`, which is `database_id` or `by_name`. `EraseStatusRequest.bound`, `PublicationTarget.bound` and `SubmitRequest.bound` are `writer_epoch` or `any_epoch`. `SubmitRequest.incarnation` and `PublicationTarget.incarnation` are `expected_incarnation` or `any_incarnation`, and `AdmitPublicationPartRequest.replaces` is `expected_part` or `new_part`. `HandoffRequest.predecessor` is `from_epoch` or `current`. Until now a handoff that lost its epoch handed off whichever one was current.
 * `CreateRequest.lineage_policy` and the `mode` of a fork, a restore and a terminal seal are required. `LINEAGE_POLICY_MUTABLE` and `LIFECYCLE_MODE_ORDER` have the number 2, and 0 is `UNSPECIFIED`, which is refused.
 * `UnitBindingRef.must_exist` and `UnitBindingRef.attach_only` have presence and are required. An `EpochMismatch` whose cut is above 0 says the time of that cut.
@@ -412,7 +421,7 @@ A message without one of these fields is refused now, and nothing is applied. A 
 * In `rtdb.v1`: `SearchIndexOptions.history`. Send `false` for an index of the current rows alone.
 * In `rtdb.v1`: `Put.if_absent`. Send `false` for a put that may replace a row.
 * In `rtdb.v1`: `QueryRequest.require_clear_rank_input` and `QueryRequest.verify_ranked_artefacts`. Send `false` for a query that asks for neither proof.
-* In a typed read: the corners, points and radii of a spatial read, the weight of a fused component, the operator of a comparison, the side of a keyset bound, `OrderKey.descending`, `SealedReadRequest.at`, the starts of the ranges, the clocks of a total, and each part of a cursor.
+* In a typed read: the corners, points and radii of a spatial read, the weight of a fused component, the operator of a comparison, the side of a keyset bound, `OrderKey.descending`, the starts of the ranges, the clocks of a total, and each part of a cursor.
 * In a typed submit: `PublicationCell.Span.start`, `Put.row`, `TableDef.valid_mode`, the scale of a decimal, the numbers of a field delta and of a bounded add, the times of a row deadline, and the owner of an owner counter.
 * In an answer: the count of a total, the score and origin of a fused hit, whether a component was cut short, whether scores may be sampled or statistics were limited, the totals of a logical census, and what of an index is held and missing. The client refuses an answer without one of them.
 * In a join plan: each property of a disclosure, `protected_order_fixed`, `base_staged`, and in a step `staged`, `has_residual_filter` and the `rows` of a materialized relation.
@@ -550,7 +559,7 @@ An id without a database answered `Gone`, so the account could tell which ids ex
 Both now answer `Gone` without a cause. That holds for `Heads`, `Route`, `ServingScope`, `WriterContinuation`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening` and the sealed reads.
 
 * The footprint, census and floor reads answer `Unauthorized` with `outside_footprint_audience` for both.
-* An owner-scoped `Changes` and `SealedChanges` answer `Forbidden` for both, also to a capability.
+* An owner-scoped `Changes` answers `Forbidden` for both, also to a capability.
 * An account whose grant names the database for fewer rows still hears which right it lacks.
 * `Gone` without a cause never proves that a database ended. Do not delete anything on it.
 
@@ -2103,7 +2112,7 @@ The members of a pool refuse such a field too when one asks another for a mark, 
 
 === Audited reads are refused
 
-A `Read` or `SealedRead` with `require_audit_proof` is now refused with `UNIMPLEMENTED`, `NOT_APPLIED` and the feature `data.audited-read`.
+A `Read` with `require_audit_proof` is now refused with `UNIMPLEMENTED`, `NOT_APPLIED` and the feature `data.audited-read`.
 Earlier releases sent proofs in which nothing bound a returned row to a commit, so an answer that verified proved nothing about its rows.
 Do not rely on such an answer.
 `verify_audited_read_page` now takes an `AuditScope` with the cell, the database and the identities that certify its writers.

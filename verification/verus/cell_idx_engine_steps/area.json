@@ -63,7 +63,6 @@
     "proof::service_step::relay_witness_forwards": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::feed_witness_mode": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::submit_frame_matches_session": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::sealed_read_charges_cursor": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::place_census_has_epoch": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::dispatch_group_of": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::records_step::next_route_generation": "rust/crates/cell-records/src/records/records_step.rs",
@@ -929,23 +928,6 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
           "function": "submit_frame_matches_session",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "service_step_sealed_read_never_charges": {
-      "defect": "Sealed read skips cursor memory charging.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    resume_bytes > 0\n}",
-          "replace": "{\n    resume_bytes > 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "function": "sealed_read_charges_cursor",
           "category": "postcondition not satisfied"
         }
       ]

@@ -672,6 +672,13 @@ impl HeadAccess {
         Ok(KeeperTime::new(&log).witness().await?.witnessed_lower())
     }
 
+    /// A fresh keeper witness `(floor, ceiling)` of a database's log, µs, for a routed answer that an archive gives.
+    pub async fn archive_round(&self, pool: &str, database: Uuid) -> Result<(i64, i64)> {
+        let log = self.logs.of(&Pool::new(pool)).await?.database(database);
+        let now = KeeperTime::new(&log).witness().await?;
+        Ok((now.lower().0, now.upper().0))
+    }
+
     pub fn install_owner_time_seats(&self, seats: &Arc<crate::lifecycle::seats::Seats>) {
         let _ = self.owner_time_seats.set(Arc::downgrade(seats));
     }

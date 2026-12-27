@@ -252,7 +252,7 @@
         "rtdb_adapter_api::pool_relay::pool_relay_step::distinct_features": "rust/crates/adapter-api/src/pool_relay_step.rs",
         "rtdb_adapter_api::pool_relay::pool_relay_step::family_feature": "rust/crates/adapter-api/src/pool_relay_step.rs",
         "rtdb_adapter_api::pool_relay::pool_relay_step::family_paths": "rust/crates/adapter-api/src/pool_relay_step.rs",
-        "rtdb_adapter_api::pool_relay::pool_relay_step::owner_paths": "rust/crates/adapter-api/src/pool_relay_step.rs",
+        "rtdb_adapter_api::pool_relay::pool_relay_step::owner_path": "rust/crates/adapter-api/src/pool_relay_step.rs",
         "rtdb_adapter_api::pool_relay::pool_relay_step::same_path": "rust/crates/adapter-api/src/pool_relay_step.rs",
         "rtdb_adapter_api::pool_relay::pool_relay_step::unique": "rust/crates/adapter-api/src/pool_relay_step.rs",
         "rtdb_adapter_api::pool_relay::route_step::classify": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
@@ -3136,11 +3136,11 @@
           "find": "same_name(field, \"queries\")",
           "replace": "same_name(field, \"query\")"
         },
-        "w19_c12_wire_sealed_unbounded": {
+        "w19_c12_wire_read_unbounded": {
           "function": "rtdb_adapter_api::evidence::retired_wire_step::read_message",
           "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-          "find": " || same_name(message, \".rtdb.data.v1.SealedReadRequest\")",
-          "replace": ""
+          "find": "same_name(message, \".rtdb.data.v1.ReadRequest\")",
+          "replace": "same_name(message, \".rtdb.data.v1.ReadReply\")"
         },
         "w19_c12_wire_unbilled_overhead": {
           "function": "rtdb_adapter_api::evidence::retired_wire_step::retained_bytes",
@@ -3737,10 +3737,10 @@
           "replace": "    unique(exchanges) && disjoint(private, exchanges)\n"
         },
         "w25_c16_pool_relay_owner_paths": {
-          "function": "rtdb_adapter_api::pool_relay::pool_relay_step::owner_paths",
+          "function": "rtdb_adapter_api::pool_relay::pool_relay_step::owner_path",
           "file": "rust/crates/adapter-api/src/pool_relay_step.rs",
-          "find": "    unique(feeds) && disjoint(feeds, private) && disjoint(feeds, exchanges)\n",
-          "replace": "    unique(feeds) && disjoint(feeds, private)\n"
+          "find": "    !contains(feed, private) && !contains(feed, exchanges)\n",
+          "replace": "    !contains(feed, private)\n"
         },
         "w25_c16_pool_relay_same_path": {
           "function": "rtdb_adapter_api::pool_relay::pool_relay_step::same_path",
@@ -4313,7 +4313,6 @@
         "rtdb_adapter_server::data::service::service_step::relay_witness_forwards": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::relayed_page_database_matches": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::scan_permit_expired": "rust/crates/adapter-server/src/data/service/service_step.rs",
-        "rtdb_adapter_server::data::service::service_step::sealed_read_charges_cursor": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::single_witness": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::submit_frame_matches_session": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::unary_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
@@ -4748,6 +4747,9 @@
         "rtdb_adapter_server::verbs::verbs_step::read_page_basis_matches": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::read_stream_should_stop": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::register_indexed_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+        "rtdb_adapter_server::verbs::verbs_step::sealed_feed_continues": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+        "rtdb_adapter_server::protocol::decode::data_step::asks_live_feed": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+        "rtdb_adapter_server::protocol::decode::data_step::archive_answers": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::sealed_rows_page_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::strict_scan_certificate_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::exact_seal_required": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
@@ -5781,12 +5783,6 @@
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
           "find": "{\n    !has_capability && !has_pool && !is_read_or_erase\n}",
           "replace": "{\n    !has_capability && !is_read_or_erase\n}"
-        },
-        "service_step_sealed_read_never_charges": {
-          "function": "rtdb_adapter_server::data::service::service_step::sealed_read_charges_cursor",
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    resume_bytes > 0\n}",
-          "replace": "{\n    resume_bytes > 1\n}"
         },
         "service_step_submit_frame_ignores_epoch": {
           "function": "rtdb_adapter_server::data::service::service_step::submit_frame_matches_session",
@@ -8427,6 +8423,24 @@
           "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
           "find": "    !holds_nothing\n}",
           "replace": "    true\n}"
+        },
+        "w8_verbs_sealed_feed_repeats_a_page": {
+          "function": "rtdb_adapter_server::verbs::verbs_step::sealed_feed_continues",
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "        None => through > after && !owner_scoped,",
+          "replace": "        None => !owner_scoped,"
+        },
+        "w8_decode_sealed_range_names_a_database": {
+          "function": "rtdb_adapter_server::protocol::decode::data_step::asks_live_feed",
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls || asks.holds_nothing\n}",
+          "replace": "    asks.seal_evidence || asks.event_pages || asks.enrolls || asks.holds_nothing\n}"
+        },
+        "w8_decode_archive_answers_at_an_epoch": {
+          "function": "rtdb_adapter_server::protocol::decode::data_step::archive_answers",
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.epochs\n}",
+          "replace": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.signed_cut && !asks.epochs\n}"
         },
         "w8_verbs_sealed_rows_allows_indexed": {
           "function": "rtdb_adapter_server::verbs::verbs_step::sealed_rows_page_admitted",
@@ -58871,8 +58885,8 @@
         "w21_c03_admission_relay_refused": {
           "function": "rtdb_grpc::admission::admission_step::relay_refused",
           "file": "rust/crates/grpc/src/admission_step.rs",
-          "find": "Route::OwnerSealedChanges | Route::Watch => relayed,",
-          "replace": "Route::OwnerSealedChanges | Route::Watch => false,"
+          "find": "Route::Ordinary | Route::Watch => relayed,",
+          "replace": "Route::Ordinary | Route::Watch => false,"
         },
         "w21_c03_admission_seat": {
           "function": "rtdb_grpc::admission::admission_step::seat",

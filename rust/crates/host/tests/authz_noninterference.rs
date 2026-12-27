@@ -376,14 +376,15 @@ impl World {
         let auth = Authenticator::open(auth_config(), self.running.node.memory().clone(), self.running.node.monotonic(), None)
             .await.unwrap();
         let bound = heads.bind(auth.verify_password(READER, PASSWORD).await.unwrap(), None);
-        let reply = verbs::sealed_read(&bound, data::SealedReadRequest {
-            database_id: bytes::Bytes::copy_from_slice(database.0.as_bytes()),
-            at: Some(at),
+        let request = rtdb_adapter_server::protocol::decode::data::DecodedRead::try_from(&data::ReadRequest {
+            identity: Some(data::read_request::Identity::DatabaseId(bytes::Bytes::copy_from_slice(database.0.as_bytes()))),
+            selector: Some(data::read_request::Selector::At(at)),
             queries,
             ..Default::default()
-        }, &Default::default()).await.unwrap();
+        }).unwrap().into_sealed().unwrap();
+        let reply = verbs::sealed_read(&bound, request).await.unwrap().expect("the reader has the archive");
         let reply = reply.reply().clone();
-        let Some(data::sealed_read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a sealed page: {reply:?}") };
+        let Some(data::read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a sealed page: {reply:?}") };
         page
     }
 
@@ -878,7 +879,7 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
         let sealed = world.sealed_ranked_page(queries.clone()).await;
         fused_scores.push(assert_typed_score_bytes(&sealed, expected));
     }
-    assert_eq!(fused_scores[0], fused_scores[1], "Data.SealedRead fusion scores");
+    assert_eq!(fused_scores[0], fused_scores[1], "fusion scores of a sealed database");
     left.stop().await;
     right.stop().await;
 }

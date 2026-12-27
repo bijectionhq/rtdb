@@ -3,7 +3,7 @@
 //! Covers authorization prechecks, scan-permit deadline gating, certified read-index
 //! admission and position bounds, relayed-page database checks, opening-head and demand
 //! counting rules, witness forwarding/mode selection, submit
-//! session frame matching, sealed-read cursor charging, and RPC dispatch grouping.
+//! session frame matching, and RPC dispatch grouping.
 //!
 //! `verification/verus/cell_idx_engine_steps` mounts this file and `rust/crates/adapter-server` verifies it in place.
 
@@ -221,15 +221,6 @@ pub fn feed_witness_mode(routed: bool, has_origin: bool) -> FeedWitnessMode {
 ))]
 pub fn submit_frame_matches_session(same_database: bool, same_epoch: bool) -> bool {
     same_database && same_epoch
-}
-
-/// Whether a sealed read carries a non-empty continuation cursor that must be memory-charged.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (resume_bytes > 0),
-))]
-pub fn sealed_read_charges_cursor(resume_bytes: usize) -> bool {
-    resume_bytes > 0
 }
 
 /// Whether a place census request carries its required writer epoch.

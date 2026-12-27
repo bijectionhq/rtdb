@@ -1436,7 +1436,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
     -- The ingress finds the pool of a named database from its route, which it caches for the route lifetime. A caller that was told a move sends its generation, and a cached route below that generation is read again.
     -- SNI selects the client DNS endpoint and provides a routing hint for choosing a member.
     -- The edge checks the requested pool, or the one that it found, against the live certificate before contacting any node.
-    -- Changes, SealedChanges, FamilyMemberPage and DescendantBindingProbe can name a different authorized pool.
+    -- Changes, FamilyMemberPage and DescendantBindingProbe can name a different authorized pool.
     -- The ingress requires changes.owner-relay for an owner feed and negotiates typed.family-member-relay for a family member exchange.
     -- The ingress opens the root scan and forwards each requested member exchange with the original TLS key and credentials.
     -- The edge forwards to a registered member of the target pool in the ingress's own cell and installs any relayed answer cutoff before passing the response to the client socket.

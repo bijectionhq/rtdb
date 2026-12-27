@@ -560,7 +560,6 @@ mod tests {
 
         for (path, feature) in [
             ("/rtdb.data.v1.Data/Changes", OWNER_RELAY_FEATURE),
-            ("/rtdb.data.v1.Data/SealedChanges", OWNER_RELAY_FEATURE),
             ("/rtdb.data.v1.Data/FamilyMemberPage", FAMILY_RELAY_FEATURE),
             ("/rtdb.data.v1.Data/DescendantBindingProbe", FAMILY_RELAY_FEATURE),
         ] {

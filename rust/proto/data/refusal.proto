@@ -699,7 +699,7 @@ message Refusal {
     LIMIT_KIND_FEED_INTERVALS = 12;
     // Maximum number of split children in one terminal split.
     LIMIT_KIND_SPLIT_CHILDREN = 13;
-    // Maximum encoded request bytes across all queries of a Read or SealedRead.
+    // Maximum encoded request bytes across all queries of a Read.
     LIMIT_KIND_READ_REQUEST_BYTES = 14;
     // Native admission classes survive a data reply as well as status metadata.
     // The read or the decision needs more memory than the node ever gives to one. The same request is refused again: ask for

@@ -36,7 +36,7 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope, SignedEnd};
 use crate::cell::lifecycle::{BoundLifecycle, BoundLifecycleReads, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
-    DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, FeedCursor, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
+    DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, FeedCursor, PinFeedOrder, SealedChangeRange,
 };
 use bijection_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, FeedPinRequest};
@@ -1384,15 +1384,6 @@ pub async fn restore_chain(
     }))
 }
 
-pub async fn sealed_changes(
-    backend: &BoundHeads, request: proto::SealedChangesRequest,
-) -> Result<UnaryAnswer<proto::SealedChangesReply>, Status> {
-    let decoded = DecodedSealedChanges::try_from(request)?;
-    let (range, report) = (decoded.range, decoded.work.clone());
-    let answer = backend.sealed_changes(decoded).await;
-    sealed_changes_reply(range, &report, answer)
-}
-
 fn check_sealed_rows_page(
     page: &proto::RowChangePage,
     request: SealedChangeRange,
@@ -1411,83 +1402,103 @@ fn check_sealed_restore_meets(cap: u64, at: u64, after: u64) -> Result<(), Statu
     Ok(())
 }
 
-fn finish_sealed_changes_reply(
-    database_id: Bytes,
-    outcome: proto::sealed_changes_reply::Outcome,
-    release: Option<(Cleared<()>, AnswerRelease)>,
-) -> UnaryAnswer<proto::SealedChangesReply> {
-    let reply = proto::SealedChangesReply { database_id, outcome: Some(outcome) };
-    match release {
-        Some((closure, release)) => UnaryAnswer::cleared(closure.over(reply), release),
-        None => UnaryAnswer::refused(reply),
+/// One step of the feed of a sealed range: the frame it sends, and where the next page starts, if the feed goes on.
+pub struct SealedFeedStep {
+    pub frame: FeedFrame,
+    pub next: Option<SealedFeedNext>,
+}
+
+impl SealedFeedStep {
+    /// The reply that the frame carries.
+    pub fn reply(&self) -> Option<&proto::ChangesReply> {
+        match &self.frame {
+            FeedFrame::Control(reply) => Some(reply),
+            FeedFrame::Released(replies, _) => replies.value().first(),
+        }
     }
 }
 
-/// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, or the
-/// marker of the restore the cursor sits in, each released by the release its read minted; or a refusal with the erase that
-/// `report` observed.
-pub(crate) fn sealed_changes_reply(
-    request: SealedChangeRange, report: &ReadReport, answer: Outcome<(Cleared<crate::protocol::SealedChangeResponse>, InterestIndex, AnswerRelease)>,
-) -> Result<UnaryAnswer<proto::SealedChangesReply>, Status> {
-    use crate::protocol::SealedChangeResponse;
-    use proto::sealed_changes_reply::Outcome;
-    let database_id = to_wire(request.database);
-    let answer = answer.map(|(response, interests, release)| {
-        let (response, closure) = response.split();
-        (response, interests, (closure, release))
-    });
-    let (outcome, release) = match answer {
-        Ok((SealedChangeResponse::Rows(RowChangeResponse::Page(page)), interests, release)) => {
-            check_sealed_rows_page(&page, request, &interests)?;
-            (Outcome::Page(page), Some(release))
-        }
-        Ok((SealedChangeResponse::Indexed(page), interests, release)) => {
-            directory::indexed_sealed_change_page(&page, request, &interests)?;
-            (Outcome::IndexedPage(page), Some(release))
-        }
-        Ok((SealedChangeResponse::RegistryChanged(terminal), interests, release)) => {
-            directory::sealed_registry_changed(&terminal, request, &interests)?;
-            (Outcome::RegistryChanged(terminal), Some(release))
-        }
-        Ok((SealedChangeResponse::Rows(RowChangeResponse::Restored { cap, at, cap_time_micros }), _, release)) => {
-            check_sealed_restore_meets(cap, at, request.after)?;
-            (Outcome::Restored(carried::restored_message(RestoredForm { cap, at, cap_time: cap_time_micros })), Some(release))
-        }
-        Err(reason) => (Outcome::Refusal(read_refusal_with_work(Verb::SealedChanges, reason, report)), None),
-    };
-    Ok(finish_sealed_changes_reply(database_id, outcome, release))
+/// Reads one page of a sealed range as the next step of its feed.
+pub async fn sealed_page(backend: &BoundHeads, page: DecodedSealedChanges) -> Result<SealedFeedStep, Status> {
+    let (range, report) = (page.range, page.work.clone());
+    sealed_feed_step(range, &report, backend.sealed_changes(page).await)
 }
 
-pub async fn sealed_read(
-    backend: &BoundHeads, request: proto::SealedReadRequest, report: &rtdb_typed::read::ReadReport,
-) -> Result<UnaryAnswer<proto::SealedReadReply>, Status> {
-    use proto::sealed_read_reply::Outcome;
-    let continues = typed_wire::continues(&request.queries);
-    let (database, result, work) = match DecodedSealedRead::try_from(request) {
-        Ok(mut decoded) => {
-            decoded.work = report.clone();
-            let (database, at, queries, work) = (decoded.database, decoded.at, decoded.queries.len(), decoded.work.clone());
-            let result = backend.sealed_read(decoded).await;
-            if let Ok((page, _)) = &result {
-                directory::sealed_read_page(page.value(), &database.0, at, queries, work.enabled())?;
-            }
-            (database, result, work)
-        }
-        Err(SealedReadDecodeError::Malformed(status)) => return Err(status),
-        Err(SealedReadDecodeError::InvalidPredicate(database, cause)) => (
-            database, Err(proto::refusal::Reason::InvalidPredicate(cause)), Default::default(),
-        ),
+/// Where the next page of a sealed range starts, and the registry it must find there if its interests are indexed.
+pub struct SealedFeedNext {
+    pub after: u64,
+    pub registry_digest: Option<Bytes>,
+}
+
+fn sealed_feed_next(request: SealedChangeRange, page: Option<&proto::RowChangePage>, registry_digest: Option<Bytes>) -> Option<SealedFeedNext> {
+    let after = page?.through.as_ref()?.position?;
+    verbs_step::sealed_feed_continues(request.after, after, request.through, request.owner_scoped)
+        .then_some(SealedFeedNext { after, registry_digest })
+}
+
+/// One answer of an archive as a step of its feed, checked against the request: a page under an Exact seal of its cut, or
+/// the marker of the restore the cursor sits in, each released by the release its read minted; or a refusal with the erase
+/// that `report` observed, which ends the feed.
+pub(crate) fn sealed_feed_step(
+    request: SealedChangeRange, report: &ReadReport, answer: Outcome<(Cleared<crate::protocol::SealedChangeResponse>, InterestIndex, AnswerRelease)>,
+) -> Result<SealedFeedStep, Status> {
+    use crate::protocol::SealedChangeResponse;
+    use proto::changes_reply::Outcome;
+    let reply = |outcome| proto::ChangesReply { database_id: to_wire(request.database), outcome: Some(outcome), ..Default::default() };
+    let (response, interests, release) = match answer {
+        Ok(answer) => answer,
+        Err(reason) => return Ok(SealedFeedStep {
+            frame: FeedFrame::Control(reply(Outcome::Refusal(read_refusal_with_work(Verb::Changes, reason, report)))), next: None,
+        }),
     };
-    let database_id = Bytes::copy_from_slice(&database.0);
-    let result = result.map_err(|reason| crate::protocol::continuation::told_reason(continues, reason, &work));
+    let (response, closure) = response.split();
+    let (outcome, next) = match response {
+        SealedChangeResponse::Rows(RowChangeResponse::Page(page)) => {
+            check_sealed_rows_page(&page, request, &interests)?;
+            let next = sealed_feed_next(request, Some(&page), None);
+            (Outcome::Page(page), next)
+        }
+        SealedChangeResponse::Indexed(page) => {
+            let (pin, _) = directory::indexed_sealed_change_page(&page, request, &interests)?;
+            let next = sealed_feed_next(request, page.page.as_ref(), Some(pin.digest.clone()));
+            (Outcome::IndexedPage(page), next)
+        }
+        SealedChangeResponse::RegistryChanged(terminal) => {
+            directory::sealed_registry_changed(&terminal, request, &interests)?;
+            (Outcome::RegistryChanged(terminal), None)
+        }
+        SealedChangeResponse::Rows(RowChangeResponse::Restored { cap, at, cap_time_micros }) => {
+            check_sealed_restore_meets(cap, at, request.after)?;
+            (Outcome::Restored(carried::restored_message(RestoredForm { cap, at, cap_time: cap_time_micros })), None)
+        }
+    };
+    Ok(SealedFeedStep { frame: FeedFrame::Released(closure.over(vec![reply(outcome)]), release), next })
+}
+
+/// Whether an archive refused because it is not one that `reason`'s caller may read: the refusal of the live read stands.
+fn no_archive(reason: &proto::refusal::Reason) -> bool {
+    use proto::refusal::Reason;
+    matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::NoDecision(_) | Reason::Unavailable(_) | Reason::Gone(_))
+}
+
+/// The answer of a terminally sealed database to an exact read, or none if the caller has no such archive.
+pub async fn sealed_read(backend: &BoundHeads, request: DecodedSealedRead) -> Result<Option<UnaryAnswer<proto::ReadReply>>, Status> {
+    use proto::read_reply::Outcome;
+    let (database, at, queries, work) = (request.database, request.at, request.queries.len(), request.work.clone());
+    let result = backend.sealed_read(request).await;
+    if let Ok((page, _)) = &result {
+        directory::sealed_read_page(page.value(), &database.0, at, queries, work.enabled())?;
+    }
+    let database_id = to_wire(database);
     Ok(match result {
         Ok((page, release)) => {
             let (page, closure) = page.split();
-            UnaryAnswer::cleared(closure.over(proto::SealedReadReply { database_id, outcome: Some(Outcome::Page(page)) }), release)
+            Some(UnaryAnswer::cleared(closure.over(proto::ReadReply { database_id, outcome: Some(Outcome::Page(page)) }), release))
         }
-        Err(reason) => UnaryAnswer::refused(proto::SealedReadReply {
-            database_id, outcome: Some(Outcome::Refusal(read_refusal_with_work(Verb::SealedRead, reason, &work))),
-        }),
+        Err(reason) if no_archive(&reason) => None,
+        Err(reason) => Some(UnaryAnswer::refused(proto::ReadReply {
+            database_id, outcome: Some(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work))),
+        })),
     })
 }
 

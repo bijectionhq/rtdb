@@ -42,7 +42,7 @@
     "proof::operand_step::null_is_decisive": "rust/crates/typed/src/filter/operand_step.rs",
     "proof::operand_step::keyset_width": "rust/crates/typed/src/filter/operand_step.rs",
     "proof::operand_step::needs_shape": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::laws::reads_share_the_query_bound": "verification/verus/w19_c12_steps/laws.rs",
+    "proof::laws::a_read_has_the_query_bound": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::a_longer_retained_frame_never_frees_memory": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::an_unread_reply_never_proves_nonexecution": "verification/verus/w19_c12_steps/laws.rs",
     "proof::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
@@ -91,9 +91,9 @@
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "name == expected", "replace": "name != expected"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "same_name", "category": "postcondition not satisfied"}]
     },
-    "wire_sealed_unbounded": {
-      "defect": "Sealed reads can send an unbounded query list.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": " || same_name(message, \".rtdb.data.v1.SealedReadRequest\")", "replace": ""}],
+    "wire_read_unbounded": {
+      "defect": "Reads can send an unbounded query list.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "same_name(message, \".rtdb.data.v1.ReadRequest\")", "replace": "same_name(message, \".rtdb.data.v1.ReadReply\")"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "read_message", "category": "postcondition not satisfied"}]
     },
     "wire_query_spelling": {

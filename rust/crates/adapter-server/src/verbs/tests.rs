@@ -3778,25 +3778,26 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
 #[test]
 fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
     let table = proto::Table { schema: "app".into(), name: "bytes".into() };
-    let request = proto::SealedChangesRequest {
+    let open = proto::ChangesOpen {
         database_id: to_wire(BOUND),
         after: 2,
-        until: Some(proto::sealed_changes_request::Until::of(Some(5))),
         owner_scope: Some(proto::OwnerScope {
             table: Some(table.clone()), cells: Some(proto::CellWindow { start: Some(6), end: None }), owner_hint: Some(1),
         }),
+        ..Default::default()
+    };
+    let sealed = proto::SealedRange {
+        until: Some(proto::sealed_range::Until::of(Some(5))),
         interests: vec![proto::Interest { id: Some(1), target: Some(proto::interest::Target::Selection(proto::Selection {
             table: Some(table), ..Default::default()
         })) }],
         ..Default::default()
     };
-    let decoded = DecodedSealedChanges::try_from(request.clone()).unwrap();
+    let decoded = DecodedSealedChanges::page(&open, &sealed).unwrap();
     let range = decoded.range;
     let (interests, _) = decoded.interests.admit(ScopeFilter::Unrestricted);
     assert_eq!(decoded.owner_scope.unwrap().cells.end, None);
-    assert!(DecodedSealedChanges::try_from(proto::SealedChangesRequest {
-        writer_epoch: Some(8), ..request
-    }).is_err());
+    assert!(DecodedSealedChanges::page(&open, &proto::SealedRange { writer_epoch: Some(8), ..sealed }).is_err());
 
     let mut page = proto::RowChangePage {
         after: 2, through: Some(cut(4)),
@@ -3866,33 +3867,42 @@ fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
 }
 
 #[test]
-fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal() {
+fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_the_feed() {
     use crate::protocol::SealedChangeResponse;
     let table = proto::Table { schema: "app".into(), name: "bytes".into() };
-    let request = proto::SealedChangesRequest {
-        database_id: to_wire(BOUND),
-        after: 1,
-        until: Some(proto::sealed_changes_request::Until::of(Some(3))),
-        limit_groups: 2,
+    let open = proto::ChangesOpen { database_id: to_wire(BOUND), after: 1, limit_groups: 2, ..Default::default() };
+    let request = proto::SealedRange {
+        until: Some(proto::sealed_range::Until::of(Some(3))),
         interests: vec![proto::Interest { id: Some(9), target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })) }],
         ..Default::default()
     };
     let interests = || SealedInterests::decode(&request.interests).unwrap().admit(ScopeFilter::Unrestricted).0;
-    let range = DecodedSealedChanges::try_from(request.clone()).unwrap().range;
-    let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
-    assert!(DecodedSealedChanges::try_from(bad_bounds).is_err());
-    let endless = proto::SealedChangesRequest { until: None, ..request.clone() };
-    assert_eq!(DecodedSealedChanges::try_from(endless).err().unwrap().message(), "sealed_changes.until is missing");
-    let no_interest = proto::SealedChangesRequest { interests: Vec::new(), ..request.clone() };
-    let refusal = crate::protocol::status::decode_status_refusal(&DecodedSealedChanges::try_from(no_interest).err().unwrap()).unwrap();
+    let range = DecodedSealedChanges::page(&open, &request).unwrap().range;
+    let bad_bounds = proto::ChangesOpen { after: 4, ..open.clone() };
+    assert!(DecodedSealedChanges::page(&bad_bounds, &request).is_err());
+    for live in [
+        proto::ChangesOpen { database: "orders".into(), ..open.clone() },
+        proto::ChangesOpen { require_seal_evidence: true, ..open.clone() },
+        proto::ChangesOpen { event_pages: Some(Default::default()), ..open.clone() },
+        proto::ChangesOpen { cursor_pin_id: Some(1), ..open.clone() },
+        proto::ChangesOpen { cursor_account: Some(Default::default()), ..open.clone() },
+        proto::ChangesOpen { holds_nothing: true, ..open.clone() },
+    ] {
+        let refusal = crate::protocol::status::decode_status_refusal(&DecodedSealedChanges::page(&live, &request).err().unwrap()).unwrap();
+        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_))), "an archive has no option of a live feed");
+    }
+    let endless = proto::SealedRange { until: None, ..request.clone() };
+    assert_eq!(DecodedSealedChanges::page(&open, &endless).err().unwrap().message(), "sealed_range.until is missing");
+    let no_interest = proto::SealedRange { interests: Vec::new(), ..request.clone() };
+    let refusal = crate::protocol::status::decode_status_refusal(&DecodedSealedChanges::page(&open, &no_interest).err().unwrap()).unwrap();
     assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_))), "an empty list exceeds no limit");
-    let reused = proto::SealedChangesRequest { interests: [request.interests.clone(), request.interests.clone()].concat(), ..request.clone() };
-    assert!(DecodedSealedChanges::try_from(reused).is_err(), "interest ids are distinct");
-    let too_many = proto::SealedChangesRequest {
+    let reused = proto::SealedRange { interests: [request.interests.clone(), request.interests.clone()].concat(), ..request.clone() };
+    assert!(DecodedSealedChanges::page(&open, &reused).is_err(), "interest ids are distinct");
+    let too_many = proto::SealedRange {
         interests: (0..65).map(|id| proto::Interest { id: Some(id), ..request.interests[0].clone() }).collect(),
         ..request.clone()
     };
-    assert!(DecodedSealedChanges::try_from(too_many).is_err(), "a paged read names at most 64 interests");
+    assert!(DecodedSealedChanges::page(&open, &too_many).is_err(), "a paged read names at most 64 interests");
 
     let segments = SealedSubmits::new(1);
     let (signer, genesis) = &segments.segments[0];
@@ -3924,15 +3934,16 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
         let answer = Ok(RowChangeResponse::Page(page(invalid)));
-        assert_eq!(sealed_changes_reply(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap_err().code(), tonic::Code::Internal);
+        assert_eq!(sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).err().unwrap().code(), tonic::Code::Internal);
     }
 
     let answer = Ok(RowChangeResponse::Page(page(Some(seal(3, proto::SealKind::Exact)))));
-    let reply = sealed_changes_reply(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap();
-    let (reply, release) = reply.into_parts();
-    assert!(release.is_some(), "a sealed page leaves only under its release");
-    assert_eq!(reply.database_id, request.database_id);
-    let Some(proto::sealed_changes_reply::Outcome::Page(returned)) = reply.outcome else {
+    let reply = sealed_feed_step(range, &Default::default(), answer.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap();
+    assert!(reply.next.is_none(), "the page ends at the version the range was asked to");
+    assert!(reply.frame.control().is_none(), "a sealed page leaves only under its release");
+    let reply = reply.reply().unwrap().clone();
+    assert_eq!(reply.database_id, open.database_id);
+    let Some(proto::changes_reply::Outcome::Page(returned)) = reply.outcome else {
         panic!("expected sealed changes page");
     };
     assert_eq!(returned.through, Some(cut(3)));
@@ -3962,18 +3973,31 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         guard_index: None,
     });
     let restored = Ok(RowChangeResponse::Restored { cap: 1, at: 2, cap_time_micros: None });
-    assert!(sealed_changes_reply(range, &Default::default(), restored.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).is_ok(), "a cursor in [cap, at) gets the marker");
+    assert!(sealed_feed_step(range, &Default::default(), restored.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).is_ok(), "a cursor in [cap, at) gets the marker");
     let outside = Ok(RowChangeResponse::Restored { cap: 2, at: 3, cap_time_micros: None });
-    assert_eq!(sealed_changes_reply(range, &Default::default(), outside.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).unwrap_err().code(), tonic::Code::Internal);
-    let (reply, release) = sealed_changes_reply(range, &Default::default(), Err(expired.clone())).unwrap().into_parts();
-    assert!(release.is_none(), "a refusal carries no answer and takes no release");
-    assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired.clone(), RefusalEffect::NotApplied))));
+    assert_eq!(sealed_feed_step(range, &Default::default(), outside.map(|response| (Cleared::fixture(SealedChangeResponse::Rows(response)), interests(), rtdb_auth::AnswerRelease::for_configured_read()))).err().unwrap().code(), tonic::Code::Internal);
+    let ended = sealed_feed_step(range, &Default::default(), Err(expired.clone())).unwrap();
+    assert!(ended.next.is_none());
+    let reply = ended.frame.control().expect("a refusal carries no answer and takes no release");
+    assert_eq!(reply.outcome, Some(proto::changes_reply::Outcome::Refusal(proto::Refusal::new(expired.clone(), RefusalEffect::NotApplied))));
     let observed = rtdb_typed::read::ReadReport::default();
     observed.observe_cover(Some(4)).unwrap();
-    let Some(proto::sealed_changes_reply::Outcome::Refusal(refusal)) =
-        sealed_changes_reply(range, &observed, Err(expired)).unwrap().reply().outcome.clone() else { panic!("a refusal") };
+    let Some(proto::changes_reply::Outcome::Refusal(refusal)) =
+        sealed_feed_step(range, &observed, Err(expired)).unwrap().reply().unwrap().outcome.clone() else { panic!("a refusal") };
     assert_eq!(refusal.admitted_edep().unwrap(), Some((rtdb_adapter_api::evidence::edep::Opening::SingleLog, 4)),
         "the refusal names the erase that refused the page");
+}
+
+#[test]
+fn the_feed_of_a_sealed_range_ends_at_its_version_or_at_a_page_that_does_not_advance() {
+    use verbs_step::sealed_feed_continues;
+    assert!(sealed_feed_continues(1, 3, Some(5), false));
+    assert!(!sealed_feed_continues(1, 5, Some(5), false));
+    assert!(!sealed_feed_continues(5, 5, Some(5), false));
+    assert!(sealed_feed_continues(1, 3, None, false));
+    assert!(!sealed_feed_continues(3, 3, None, false));
+    assert!(sealed_feed_continues(1, 3, Some(5), true));
+    assert!(!sealed_feed_continues(1, 3, None, true));
 }
 
 /// Pool ingress wakes a parked suspended database for erasure on the branches this lowering gives, classified by the

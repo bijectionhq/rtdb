@@ -607,8 +607,8 @@
       "mutate": [
         {
           "file": "verification/verus/ingress_route/laws.rs",
-          "find": "classify(path, feeds, private, exchanges)",
-          "replace": "classify(path, feeds, exchanges, private)"
+          "find": "classify(path, feed_path, private, exchanges)",
+          "replace": "classify(path, feed_path, exchanges, private)"
         }
       ],
       "expect": [

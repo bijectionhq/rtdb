@@ -1,4 +1,4 @@
-//! Compile-time separation of owner feeds, private ingress and family exchanges.
+//! Compile-time separation of the owner feed, private ingress and family exchanges.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -78,11 +78,10 @@ pub(crate) const fn family_paths(private: (&[u8], &[u8]), exchanges: (&[u8], &[u
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (distinct(paths(feeds)) && separate(paths(feeds), paths(private))
-        && separate(paths(feeds), paths(exchanges))),
+    ensures out <==> (!member(feed@, paths(private)) && !member(feed@, paths(exchanges))),
 ))]
-pub(crate) const fn owner_paths(feeds: (&[u8], &[u8]), private: (&[u8], &[u8]), exchanges: (&[u8], &[u8])) -> bool {
-    unique(feeds) && disjoint(feeds, private) && disjoint(feeds, exchanges)
+pub(crate) const fn owner_path(feed: &[u8], private: (&[u8], &[u8]), exchanges: (&[u8], &[u8])) -> bool {
+    !contains(feed, private) && !contains(feed, exchanges)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

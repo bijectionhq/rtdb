@@ -680,7 +680,7 @@ async fn page_times<F: Future<Output = Result<Timestamp>>>(
     Ok(times)
 }
 
-/// Indexed SealedChanges uses the same floor and restore bounds as the row page.
+/// An indexed page of a sealed range uses the same floor and restore bounds as the row page.
 /// A stopped window carries the ordinary history response before any registry seeks.
 ///
 /// A sealed history with a placement trail is read from home alone, once home is certified to hold the whole window

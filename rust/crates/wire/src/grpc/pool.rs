@@ -17,7 +17,7 @@ pub fn target<T>(request: &mut Request<T>, pool: &PoolName) {
     set_target(request, Selector::Direct(pool));
 }
 
-/// Routes an owner-scoped Changes or SealedChanges RPC through its certificate-authorized home.
+/// Routes an owner-scoped Changes RPC through its certificate-authorized home.
 pub fn target_owner_feed<T>(request: &mut Request<T>, owner: &PoolName, home: &PoolName) {
     set_target(request, Selector::Through { destination: owner, home });
 }

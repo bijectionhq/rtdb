@@ -162,7 +162,7 @@ pub fn answers(reply: &proto::ChangesReply) -> bool {
     use proto::changes_reply::Outcome;
     change_feed_step::requires_release(match &reply.outcome {
         None => Event::Missing,
-        Some(Outcome::Page(_)) => Event::Page,
+        Some(Outcome::Page(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)) => Event::Page,
         Some(Outcome::Refusal(_)) => Event::Refusal,
         Some(Outcome::Restored(_)) => Event::Restored,
         Some(Outcome::Registered(_)) => Event::Registered,
@@ -294,6 +294,7 @@ mod tests {
             Outcome::Page(Default::default()), Outcome::Restored(Default::default()),
             Outcome::FloorsAdvanced(Default::default()), Outcome::RetainedFloorAdvanced(Default::default()),
             Outcome::WitnessInvalidated(Default::default()),
+            Outcome::IndexedPage(Default::default()), Outcome::RegistryChanged(Default::default()),
         ] {
             assert!(answer(Some(outcome)));
         }

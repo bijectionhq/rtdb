@@ -661,17 +661,6 @@ message ChangeCursor {
   ChangeEventPosition event = 2;
 }
 
-// SealedChanges. Unary, served on a node of the database's pool
-// without a database route or writer epoch. Reads paged, Exact typed row
-// changes over (after, terminal] on a terminally sealed database while its
-// retention hold is live, including after a drop during the hold. The page is
-// the typed change feed's, selected as the request's interests select.
-// Custody and erase masking apply before paging so nothing masked is revealed.
-// Every positive-position page carries its Exact writer seal with inline
-// genesis. Refuses CursorExpired.retired below the pinned restorable floor,
-// BasisRetired{HOLD_EXPIRED} outside the hold, BasisRetired{DISPOSED} once
-// disposed, and CutUnsealable above terminal.
-
 message CellWindow {
   optional fixed64 start = 1;
   // Exclusive end. Absence denotes the top of the 64-bit cell space.

@@ -914,7 +914,7 @@ With `typed.place-set-indexed-guard`, an indexed guard resolves registry members
 `Unchanged` opens membership at `since` and judges the signed registry intervals together with the ordinary row predicate at those destinations.
 An empty membership selection supplies no data seek.
 Each put pays for the row it names through `Row::charged_bytes`.
-With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read and SealedRead, in both hosts.
+With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read, in both hosts.
 `AppendEnvelope.max_answer_recipe_bytes` advertises that allowance, while handles and protobuf framing count toward the append.
 The hosted transaction adapter checks at compile time that the combined guard and mutation count of `SUBMIT_ENVELOPE` equals Logkeeper's append record limit.
 `rtdb-adapter-api::typed::append` owns the framing and decoded-row accounting shared by client measurement, Submit and publication-part admission.

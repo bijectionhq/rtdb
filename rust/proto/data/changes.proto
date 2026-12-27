@@ -11,8 +11,8 @@ import "data/refusal.proto";
 import "data/types.proto";
 
 // The rows of one table, at named places, a change feed selects.
-// Changes bounds the encoded selection registration, and SealedChanges bounds
-// its request, by the same byte budget as Read.
+// Changes bounds the encoded selection registration, and the open of a sealed
+// range, by the same byte budget as Read.
 message Selection {
   Table table = 1;
   // Empty places and families select every place. The request or Changes
@@ -46,7 +46,7 @@ message ChangeImages {
 }
 
 // One target under an id the client chooses, distinct among the feed's live
-// interests. SealedChanges accepts selection targets.
+// interests. A SealedRange accepts selection targets.
 message Interest {
   // Whole-row updates of one place family in a table without valid time.
   message LatestRows {
@@ -181,6 +181,8 @@ message ChangesOpen {
     uint64 through = 11;
     // The feed follows the database and ends at no version.
     Empty live = 16;
+    // The changes of a sealed database, whose head no longer advances.
+    SealedRange sealed = 17;
   }
   // A named PinFeed hold of the opener, already admitted through the selected history.
   // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired.anew for a cursor before the hold.
@@ -197,6 +199,39 @@ message ChangesOpen {
   // InvalidRequest together with event_pages.after, cursor_pin_id or owner_scope. The feed follows selections of rows
   // and latest rows only, and refuses any other interest InvalidRequest.
   bool holds_nothing = 15;
+}
+
+// The retained changes after ChangesOpen.after of a terminally sealed database, or, with owner_scope, of one owner from its
+// retained sources. The range is whole when the call opens: the open names every interest, no command follows it, and no
+// writer is woken. The feed gives pages under the caller's own authority until one reaches the end of the range, and then ends.
+// The page that reaches `terminal` is followed by one page that ends at its own cursor. A page has an Exact seal, the birth
+// record of the history it ends in, or its owner's certificate. Each page is read, authorized and released on its own, so a
+// feed can end with a refusal after some pages, for example BasisRetired when the retention hold ends.
+//
+// Only database_id, after, limit_groups, owner_scope, pin_id and this message are read. Another field is refused
+// InvalidRequest, the name too: a sealed database can have lost its name, and the id alone finds it.
+// It is served while the retention hold is live, also after a drop. Erase and custody masks apply before the paging.
+// A database that is not sealed is refused NoDecision, a cursor below the pinned floor CursorExpired.retired, a range outside
+// the hold BasisRetired{HOLD_EXPIRED} or, once disposed, BasisRetired{DISPOSED}, and a version above the terminal cut CutUnsealable.
+message SealedRange {
+  // Required.
+  oneof until {
+    // Inclusive upper cut (after <= through <= terminal).
+    uint64 through = 1;
+    // The last cut of the database. The sources of an owner state no last cut, so with owner_scope the feed is one page.
+    Empty terminal = 2;
+  }
+  // 1 to 64 interests with distinct ids; each event names the interest it
+  // matched.
+  repeated Interest interests = 3;
+  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  // Refused together with owner_scope.
+  optional uint64 writer_epoch = 4;
+  // For indexed interests, the 32-byte digest from the registry pin at after.
+  // If supplied, it must match the newly admitted registry at that cut under the same indexed interests and scope.
+  // Omit to open a new window. The feed carries the digest from one of its pages to the next.
+  optional bytes expected_registry_digest = 5;
 }
 
 message ChangePageOptions {
@@ -574,6 +609,10 @@ message ChangesReply {
     AuthorityRefused authority_refused = 17;
     uint64 authority_unregistered = 18;
     AuthorityEnded authority_ended = 19;
+    // A page of a SealedRange with indexed interests.
+    IndexedSealedChangesPage indexed_page = 20;
+    // Ends the feed of a SealedRange with indexed interests.
+    SealedChangesRegistryChanged registry_changed = 21;
   }
 }
 
@@ -630,49 +669,6 @@ message RetainedFloorAdvanced {
   RetainedFloor retained = 2;
   // The ids of the live interests it is delivered under, ascending.
   repeated uint64 interests = 3;
-}
-
-message SealedChangesRequest {
-  bytes database_id = 1;
-  // Exclusive starting cursor C (pinned floor <= after <= terminal).
-  uint64 after = 2;
-  // Required.
-  oneof until {
-    // Inclusive upper cut (after <= through <= terminal).
-    uint64 through = 3;
-    Empty terminal = 14;
-  }
-  reserved 4, 5, 7, 8;
-  reserved "ranges", "projection", "table", "selections";
-  // Maximum selected batch groups per page. Zero selects the server default.
-  uint32 limit_groups = 6;
-  // 1 to 64 interests with distinct ids; each event names the interest it
-  // matched.
-  repeated Interest interests = 10;
-  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
-  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
-  optional uint64 writer_epoch = 9;
-  // For indexed interests, the 32-byte digest from the registry pin at after.
-  // If supplied, it must match the newly admitted registry at that cut under the same indexed interests and scope.
-  // Omit to open a new window.
-  optional bytes expected_registry_digest = 11;
-  // Reads one owner from retained sealed sources. A single-log Home uses the whole keyspace.
-  // The request has no writer epoch.
-  OwnerScope owner_scope = 12;
-  // A named PinFeed hold of the caller, checked before and after each page read.
-  // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired.anew for a cursor before the hold.
-  optional uint64 pin_id = 13;
-}
-
-message SealedChangesReply {
-  bytes database_id = 100;
-  oneof outcome {
-    RowChangePage page = 1;
-    Refusal refusal = 2;
-    ChangesRestored restored = 3;
-    IndexedSealedChangesPage indexed_page = 4;
-    SealedChangesRegistryChanged registry_changed = 5;
-  }
 }
 
 // With typed.indexed-sealed-changes, a selection can use PlaceSet or PlaceSetUnion.

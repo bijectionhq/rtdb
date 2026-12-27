@@ -37,15 +37,12 @@ pub mod data {
         }
         pub mod changes_open {
             use super::Empty;
-            #[derive(Clone, Copy)]
-            pub enum Until { Through(u64), Live(Empty) }
+            pub enum Until { Through(u64), Live(Empty), Sealed(super::SealedRange) }
         }
-        pub struct SealedChangesRequest {
-            pub database_id: u8, pub after: u64, pub limit_groups: u8, pub interests: u8, pub writer_epoch: Option<u64>,
-            pub expected_registry_digest: u8, pub owner_scope: u8, pub pin_id: Option<u64>,
-            pub until: Option<sealed_changes_request::Until>,
+        pub struct SealedRange {
+            pub until: Option<sealed_range::Until>, pub interests: u8, pub writer_epoch: Option<u64>, pub expected_registry_digest: u8,
         }
-        pub mod sealed_changes_request {
+        pub mod sealed_range {
             use super::Empty;
             #[derive(Clone, Copy)]
             pub enum Until { Through(u64), Terminal(Empty) }

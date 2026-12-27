@@ -24,11 +24,9 @@ pub enum Route {
     Read,
     /// A writer call, which a pool member may also relay on its client's behalf.
     Writer,
-    /// A live change feed that verifies cross-pool owner scope and placement in its handler.
+    /// A change feed that verifies cross-pool owner scope and placement in its handler.
     /// A pool member may also use the existing same-pool writer relay.
     OwnerChanges,
-    /// A sealed change feed that verifies cross-pool owner scope and placement in its handler.
-    OwnerSealedChanges,
     /// A long-lived watch session: a direct keyed TLS connection only, charged to the bounded watch memory scope and
     /// outside the concurrent-call limit.
     Watch,
@@ -67,7 +65,7 @@ pub(crate) open spec fn capped(bytes: int) -> int {
 pub(crate) fn relay_refused(route: Route, relayed: bool) -> bool {
     match route {
         Route::Read | Route::Writer | Route::OwnerChanges | Route::FamilyMember => false,
-        Route::Public | Route::FamilyRelayCapabilities | Route::Ordinary | Route::OwnerSealedChanges | Route::Watch => relayed,
+        Route::Public | Route::FamilyRelayCapabilities | Route::Ordinary | Route::Watch => relayed,
     }
 }
 
@@ -79,7 +77,7 @@ pub(crate) fn stray_member(route: Route, relayed: bool, pooled: bool) -> bool {
     match route {
         Route::FamilyMember => !relayed && !pooled,
         Route::Public | Route::FamilyRelayCapabilities | Route::Ordinary | Route::Read | Route::Writer
-            | Route::OwnerChanges | Route::OwnerSealedChanges | Route::Watch => false,
+            | Route::OwnerChanges | Route::Watch => false,
     }
 }
 
@@ -90,7 +88,7 @@ pub(crate) fn is_watch(route: Route) -> bool {
     match route {
         Route::Watch => true,
         Route::Public | Route::FamilyMember | Route::FamilyRelayCapabilities | Route::Ordinary | Route::Read
-            | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges => false,
+            | Route::Writer | Route::OwnerChanges => false,
     }
 }
 
@@ -102,7 +100,7 @@ pub(crate) fn is_stranger(route: Route) -> bool {
     match route {
         Route::Public | Route::FamilyRelayCapabilities => true,
         Route::FamilyMember | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges
-            | Route::OwnerSealedChanges | Route::Watch => false,
+            | Route::Watch => false,
     }
 }
 

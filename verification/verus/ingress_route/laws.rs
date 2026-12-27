@@ -29,17 +29,17 @@ fn method_frame_round_trip(path: &[u8], start: usize)
 
 /// The same two checks used on the constant path table make client authority exact on raw bytes.
 fn path_bytes_authorize_home(
-    path: &[u8], feeds: (&[u8], &[u8]), private: (&[u8], &[u8]), exchanges: (&[u8], &[u8]),
+    path: &[u8], feed_path: &[u8], private: (&[u8], &[u8]), exchanges: (&[u8], &[u8]),
     target: u64, home: u64,
 ) {
-    if relay::owner_paths(feeds, private, exchanges) && relay::family_paths(private, exchanges) {
-        let rpc = crate::route_step::classify(path, feeds, private, exchanges);
+    if relay::owner_path(feed_path, private, exchanges) && relay::family_paths(private, exchanges) {
+        let rpc = crate::route_step::classify(path, feed_path, private, exchanges);
         let internal = ingress_only(rpc);
         let feature = pool_feature(rpc, false, true);
         let route = authorizing_pool(internal, feature.is_some(), &target, Some(&home));
         assert(internal <==> relay::member(path@, relay::paths(private)));
         assert(feature == Some(true) <==> path@ == private.1@ || relay::member(path@, relay::paths(exchanges)));
-        assert(route is Ok <==> relay::member(path@, relay::paths(feeds)) || relay::member(path@, relay::paths(exchanges)));
+        assert(route is Ok <==> path@ == feed_path@ || relay::member(path@, relay::paths(exchanges)));
     }
 }
 
@@ -47,7 +47,7 @@ fn path_bytes_authorize_home(
 /// An explicit home remains a claim even if it equals the destination.
 /// The certificate must authorize the original claim, and only a crossing needs the relay feature.
 fn selector_authority(
-    path: &[u8], owners: (&[u8], &[u8]), private: (&[u8], &[u8]), members: (&[u8], &[u8]),
+    path: &[u8], owner: &[u8], private: (&[u8], &[u8]), members: (&[u8], &[u8]),
     target: u64, home: Option<u64>, extra: Option<(u64, Option<u64>)>,
 ) {
     let selector = match home {
@@ -67,13 +67,13 @@ fn selector_authority(
         if let Ok(route) = opened {
             let (destination, authorized) = selector_fields(route);
             assert(destination == target && authorized == home);
-            if relay::owner_paths(owners, private, members) && relay::family_paths(private, members) {
-                let rpc = crate::route_step::classify(path, owners, private, members);
+            if relay::owner_path(owner, private, members) && relay::family_paths(private, members) {
+                let rpc = crate::route_step::classify(path, owner, private, members);
                 let internal = ingress_only(rpc);
                 let feature = pool_feature(rpc, false, true);
                 let trust = authorizing_pool(internal, feature.is_some(), &destination, authorized.as_ref());
                 assert(trust is Ok <==> !relay::member(path@, relay::paths(private)) && (
-                    home is None || relay::member(path@, relay::paths(owners)) || relay::member(path@, relay::paths(members))
+                    home is None || path@ == owner@ || relay::member(path@, relay::paths(members))
                 ));
                 if let Ok(pool) = trust {
                     let required = crate::ingress_step::relay_requirement(*pool != destination, feature);

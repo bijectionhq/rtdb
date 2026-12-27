@@ -201,13 +201,6 @@ impl ReadFrame for proto::ReadRequest {
     }
 }
 
-impl ReadFrame for proto::SealedReadRequest {
-    fn resume_budget() -> usize { section_resume_budget() }
-    fn resume_bytes(&self) -> usize { section_resume_bytes(&self.queries) }
-}
-
-impl ReadFrame for proto::SealedChangesRequest {}
-
 /// The codec of a request. One that carries a field which this build does not have is refused before Prost can discard it.
 pub struct CheckedRequestCodec<Reply, Request>(ProstCodec<Reply, Request>, DecodeMemory);
 
@@ -276,6 +269,7 @@ impl TryFrom<proto::RetainedFloorRequest> for DecodedFloorRequest {
     }
 }
 
+/// An exact read as the archive of a terminally sealed database answers it.
 pub struct DecodedSealedRead {
     pub database: DatabaseId,
     pub at: u64,
@@ -541,6 +535,23 @@ fn read_fault(fault: ReadFault) -> Status {
 }
 
 impl DecodedRead {
+    /// The read as an archive can answer it, or none. An archive has one cut to a position and no writer, so it answers
+    /// a read at an exact cut of a named database and gives no epoch, signature, record or description.
+    pub fn into_sealed(self) -> Option<DecodedSealedRead> {
+        let (ReadAt::Exact(at), Some(database), Ok(queries)) = (self.at, self.database, self.queries) else { return None };
+        let asks = data_step::ArchiveReadAsks {
+            queries: queries.len(),
+            describes: self.describes,
+            at_epoch: self.writer_epoch.is_some(),
+            signed_cut: self.signed_cut.is_some(),
+            epochs: self.epochs.is_some(),
+            inline: self.witness == AnswerWitness::Inline,
+        };
+        data_step::archive_answers(asks).then_some(DecodedSealedRead {
+            database, at, queries, work: self.work, max_page_bytes: self.max_page_bytes,
+        })
+    }
+
     pub fn records_all_place_series(&self) -> bool {
         let (queries_ok, has_all_place) = match &self.queries {
             Ok(queries) => (true, queries.iter().any(|query| query.query.is_all_place_series())),
@@ -733,12 +744,6 @@ impl DecodedReadIndex {
     }
 }
 
-#[derive(Debug)]
-pub enum SealedReadDecodeError {
-    Malformed(Status),
-    InvalidPredicate(DatabaseId, proto::refusal::InvalidPredicateDetail),
-}
-
 #[derive(Clone, Copy)]
 pub struct SealedChangeRange {
     pub database: DatabaseId,
@@ -775,27 +780,36 @@ pub struct DecodedSealedChanges {
     pub interests: SealedInterests,
     pub owner_scope: Option<DecodedOwnerScope>,
     pub expected_registry_digest: Option<[u8; 32]>,
+    pub writer_epoch: Option<u64>,
     /// What the read observed, for its refusal.
     pub work: rtdb_typed::read::ReadReport,
 }
 
-impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
-    type Error = Status;
-
-    fn try_from(request: proto::SealedChangesRequest) -> std::result::Result<Self, Status> {
-        require_read_request_budget(request.encoded_len())?;
-        let database = database(&request.database_id)?;
-        let SealedForm { after, until, pin_id, writer_epoch } = carried::sealed_changes(&request);
-        let through = limit_of("sealed_changes.until", until).map_err(field_refused)?;
-        let interests = SealedInterests::decode(&request.interests)?;
-        let owner_scope = request.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
+impl DecodedSealedChanges {
+    /// One page of the sealed `range` that `open` asks for. An open names what a live feed can do too, and an archive does
+    /// none of that, so each such field is refused.
+    pub fn page(open: &proto::ChangesOpen, range: &proto::SealedRange) -> std::result::Result<Self, Status> {
+        require_read_request_budget(open.encoded_len())?;
+        let live = data_step::LiveFeedAsks {
+            named: !open.database.is_empty(),
+            seal_evidence: open.require_seal_evidence,
+            event_pages: open.event_pages.is_some(),
+            enrolls: open.cursor_pin_id.is_some() || open.cursor_account.is_some(),
+            holds_nothing: open.holds_nothing,
+        };
+        require(!data_step::asks_live_feed(live), "the feed of a sealed range names its database by id and has no option of a live feed")?;
+        let database = database(&open.database_id)?;
+        let SealedForm { after, until, pin_id, writer_epoch } = carried::sealed_changes(open, range);
+        let through = limit_of("sealed_range.until", until).map_err(field_refused)?;
+        let interests = SealedInterests::decode(&range.interests)?;
+        let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
         let ask = ArchiveAsk {
             after,
             through,
             of_owner: owner_scope.is_some(),
             at_epoch: writer_epoch.is_some(),
             indexed: interests.is_indexed(),
-            digest: request.expected_registry_digest.as_ref().map(|digest| digest.len()),
+            digest: range.expected_registry_digest.as_ref().map(|digest| digest.len()),
         };
         if let Some(fault) = archive_fault(ask) {
             return Err(invalid_request_status(match fault {
@@ -805,51 +819,15 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
                 ArchiveFault::Digest => "a registry digest names an indexed selection and is 32 bytes",
             }));
         }
-        let expected_registry_digest = request.expected_registry_digest.map(|digest| {
+        let expected_registry_digest = range.expected_registry_digest.as_ref().map(|digest| {
             let mut array = [0; 32];
             array.copy_from_slice(digest.as_ref());
             array
         });
         let range = SealedChangeRange { database, after, through,
-            limit_groups: request.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some(),
+            limit_groups: open.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some(),
             pin_id };
-        Ok(Self { range, interests, owner_scope, expected_registry_digest, work: Default::default() })
-    }
-}
-
-impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
-    type Error = SealedReadDecodeError;
-
-    fn try_from(request: proto::SealedReadRequest) -> std::result::Result<Self, Self::Error> {
-        use SealedReadDecodeError::{InvalidPredicate, Malformed};
-        refuse_audit_proof(request.require_audit_proof).map_err(Malformed)?;
-        request.check_bytes(request.encoded_len()).map_err(Malformed)?;
-        let database = database(&request.database_id).map_err(Malformed)?;
-        require(!request.queries.is_empty(), "a sealed read names at least one query").map_err(Malformed)?;
-        require_at_most(request.queries.len(), rtdb_typed::model::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries").map_err(Malformed)?;
-        for query in &request.queries {
-            match &query.shape {
-                Some(proto::query::Shape::Fuse(fuse)) => {
-                    for component in &fuse.components { table(component.table.as_ref()).map_err(Malformed)?; }
-                }
-                Some(proto::query::Shape::SpatialJoin(proto::query::SpatialJoin { right, .. })
-                    | proto::query::Shape::NearestJoin(proto::query::NearestJoin { right, .. })) => {
-                    table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref())).map_err(Malformed)?;
-                    table(right.as_ref().and_then(|right| right.table.as_ref())).map_err(Malformed)?;
-                }
-                Some(_) => { table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref())).map_err(Malformed)?; }
-                None => return Err(Malformed(invalid_request_status("a query names its shape"))),
-            }
-        }
-        require(data_step::max_page_bytes_valid(request.max_page_bytes), "max_page_bytes must be positive").map_err(Malformed)?;
-        let queries = typed_wire::queries(&request.queries).map_err(|status| InvalidPredicate(database, proto::refusal::InvalidPredicateDetail::from_status(status)))?;
-        Ok(Self {
-            database,
-            at: present("sealed_read.at", request.at).map_err(field_refused).map_err(Malformed)?,
-            queries,
-            work: request.report_work.into(),
-            max_page_bytes: request.max_page_bytes,
-        })
+        Ok(Self { range, interests, owner_scope, expected_registry_digest, writer_epoch, work: Default::default() })
     }
 }
 
@@ -1172,17 +1150,11 @@ mod tests {
     #[test]
     fn retired_owner_scope_field_is_refused_before_feed_admission() {
         let live = nested_fields(&[1, 10, 4], &[]);
-        let sealed = nested_fields(&[12, 4], &[]);
         assert!(proto::ChangesCommand::decode(live.clone()).is_ok());
-        assert!(proto::SealedChangesRequest::decode(sealed.clone()).is_ok());
-        for status in [
-            decode_checked_request::<proto::ChangesCommand>(live, &DecodeMemory::alone()).unwrap_err(),
-            decode_read_frame::<proto::SealedChangesRequest>(sealed, &DecodeMemory::alone()).unwrap_err(),
-        ] {
-            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-            assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
-            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-        }
+        let status = decode_checked_request::<proto::ChangesCommand>(live, &DecodeMemory::alone()).unwrap_err();
+        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+        assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
     #[test]
@@ -1534,7 +1506,7 @@ mod tests {
     }
 
     #[test]
-    fn sealed_read_decodes_queries_and_distinguishes_invalid_predicates() {
+    fn an_archive_answers_an_exact_read_of_a_named_database_and_nothing_of_its_writer() {
         let database = DatabaseId([6; 16]);
         let count = proto::Query {
             predicate: Some(proto::Predicate {
@@ -1546,10 +1518,14 @@ mod tests {
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
             ..Default::default()
         };
-        let mut request = proto::SealedReadRequest {
-            database_id: Bytes::copy_from_slice(&database.0), at: Some(15), queries: vec![count], report_work: true, require_audit_proof: false, max_page_bytes: None,
+        let sealed = |request: &proto::ReadRequest| DecodedRead::try_from(request).unwrap().into_sealed();
+        let mut request = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&database.0))),
+            selector: Some(proto::read_request::Selector::At(15)), queries: vec![count], report_work: true, max_page_bytes: Some(32_768),
+            ..Default::default()
         };
-        let read = DecodedSealedRead::try_from(request.clone()).unwrap();
+        let read = sealed(&request).unwrap();
+        assert_eq!(read.max_page_bytes, Some(32_768));
         assert_eq!(read.database, database);
         assert_eq!(read.at, 15);
         assert_eq!(read.queries.len(), 1);
@@ -1558,15 +1534,21 @@ mod tests {
 
         request.queries[0].predicate.as_mut().unwrap().places = (0..65u32)
             .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect();
-        let wider = DecodedSealedRead::try_from(request.clone()).unwrap();
+        let wider = sealed(&request).unwrap();
         assert_eq!(wider.queries[0].query.predicate.places.len(), 65);
         let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: request.queries.clone(), ..Default::default() };
         assert_eq!(DecodedRead::try_from(&live).unwrap().queries.unwrap()[0].query.predicate.places.len(), 65);
+        for live in [
+            proto::ReadRequest { selector: None, ..request.clone() },
+            proto::ReadRequest { writer_epoch: Some(1), ..request.clone() },
+            proto::ReadRequest { unwitnessed: true, ..request.clone() },
+            proto::ReadRequest { record_answers: true, ..request.clone() },
+            proto::ReadRequest { queries: Vec::new(), ..request.clone() },
+        ] {
+            assert!(sealed(&live).is_none(), "{live:?}");
+        }
         request.queries[0].predicate.as_mut().unwrap().filter = Some(proto::Filter::default());
-        assert!(matches!(DecodedSealedRead::try_from(request.clone()), Err(SealedReadDecodeError::InvalidPredicate(id, cause)) if id == database && !cause.detail.is_empty()));
-        request.queries[0].shape = None;
-        assert!(matches!(DecodedSealedRead::try_from(request), Err(SealedReadDecodeError::Malformed(status))
-            if status.code() == tonic::Code::InvalidArgument));
+        assert!(sealed(&request).is_none(), "the refusal of an invalid predicate stands");
     }
 
     #[test]
@@ -1581,12 +1563,9 @@ mod tests {
             ..Default::default()
         };
         let queries = vec![query.clone(), query];
-        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: queries.clone(), ..Default::default() };
+        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries, ..Default::default() };
         let Err(live) = DecodedRead::try_from(&live) else { panic!("oversized live request admitted") };
-        let sealed = proto::SealedReadRequest { queries, ..Default::default() };
-        let Err(SealedReadDecodeError::Malformed(sealed)) = DecodedSealedRead::try_from(sealed)
-            else { panic!("oversized sealed request did not return a typed limit") };
-        for error in [live, sealed] {
+        for error in [live] {
             let refusal = decode_status_refusal(&error).unwrap();
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
             assert!(matches!(refusal.reason, Some(proto::refusal::Reason::LimitExceeded(limit))
@@ -1631,7 +1610,6 @@ mod tests {
         }
 
         repeated_field(proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), database: "x".repeat(READ_ENVELOPE_BYTES / 2), ..Default::default() });
-        repeated_field(proto::SealedReadRequest { database_id: Bytes::from(vec![1; READ_ENVELOPE_BYTES / 2]), ..Default::default() });
     }
 
     #[test]
@@ -1659,7 +1637,7 @@ mod tests {
     }
 
     #[test]
-    fn live_and_sealed_reads_admit_an_issued_section_cursor_above_the_query_budget() {
+    fn a_read_admits_an_issued_section_cursor_above_the_query_budget() {
         use rtdb_index::read_token::TokenSealer;
         use rtdb_typed::query::{SectionCursor, SectionPosition};
         use rtdb_value::coord::Cut;
@@ -1685,18 +1663,14 @@ mod tests {
             }),
             ..Default::default()
         };
-        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![query.clone()], ..Default::default() };
+        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![query], ..Default::default() };
         let admitted = decode_read_frame::<proto::ReadRequest>(live.encode_to_vec().as_slice(), &DecodeMemory::alone()).unwrap();
         assert_eq!(DecodedRead::try_from(&admitted).unwrap().at, ReadAt::Exact(17));
         let returned = admitted.queries[0].section_after.as_ref().unwrap();
         let payload = sealer.open::<SectionCursorToken>(0, &key, &returned.token).unwrap();
         assert_eq!(SectionCursor::decode(&payload).unwrap(), position);
 
-        let sealed = proto::SealedReadRequest {
-            database_id: Bytes::copy_from_slice(&database), at: Some(17), queries: vec![query], ..Default::default()
-        };
-        let admitted = decode_read_frame::<proto::SealedReadRequest>(sealed.encode_to_vec().as_slice(), &DecodeMemory::alone()).unwrap();
-        assert!(DecodedSealedRead::try_from(admitted).is_ok());
+        assert!(DecodedRead::try_from(&admitted).unwrap().into_sealed().is_some(), "an archive continues a page of the live database");
 
         let mut oversized = live;
         oversized.database = "x".repeat(READ_ENVELOPE_BYTES);
@@ -1799,13 +1773,6 @@ mod tests {
         };
         let head = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![query.clone()], ..Default::default() };
         assert!(!DecodedRead::try_from(&head).unwrap().cut_evidence);
-        let sealed = proto::SealedReadRequest {
-            database_id: Bytes::from_static(&[1; 16]), at: Some(1), queries: vec![query.clone()], ..Default::default()
-        };
-        assert!(DecodedSealedRead::try_from(sealed.clone()).is_ok());
-        let Err(SealedReadDecodeError::Malformed(lost)) = DecodedSealedRead::try_from(proto::SealedReadRequest { at: None, ..sealed.clone() })
-            else { panic!("a sealed read says its cut") };
-        assert_eq!(lost.message(), "sealed_read.at is missing");
 
         let mut refused = Vec::new();
         for read in [
@@ -1815,12 +1782,6 @@ mod tests {
             proto::ReadRequest { queries: vec![proto::Query { shape: None, ..query.clone() }], ..head },
         ] {
             refused.push(DecodedRead::try_from(&proto::ReadRequest { require_audit_proof: true, ..read }).err().unwrap());
-        }
-        for read in [sealed.clone(), proto::SealedReadRequest { database_id: Bytes::new(), ..sealed }] {
-            let Err(SealedReadDecodeError::Malformed(status)) =
-                DecodedSealedRead::try_from(proto::SealedReadRequest { require_audit_proof: true, ..read })
-            else { panic!("an audited sealed read is refused") };
-            refused.push(status);
         }
         for status in refused {
             assert_eq!(status.code(), tonic::Code::Unimplemented);
@@ -1832,7 +1793,7 @@ mod tests {
     }
 
     #[test]
-    fn read_and_sealed_read_reject_zero_max_page_bytes_and_preserve_positive_ceilings() {
+    fn a_read_rejects_zero_max_page_bytes_and_preserves_a_positive_ceiling() {
         let base_query = proto::Query {
             predicate: Some(proto::Predicate {
                 table: Some(proto::Table { schema: "app".into(), name: "docs".into() }),
@@ -1852,34 +1813,11 @@ mod tests {
 
         let bounded_read = proto::ReadRequest {
             identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
-            queries: vec![base_query.clone()],
+            queries: vec![base_query],
             max_page_bytes: Some(65_536),
             ..Default::default()
         };
         assert_eq!(DecodedRead::try_from(&bounded_read).unwrap().max_page_bytes, Some(65_536));
-
-        let zero_sealed = proto::SealedReadRequest {
-            database_id: Bytes::from_static(&[1; 16]),
-            at: Some(1),
-            queries: vec![base_query.clone()],
-            report_work: false,
-            require_audit_proof: false,
-            max_page_bytes: Some(0),
-        };
-        assert!(matches!(
-            DecodedSealedRead::try_from(zero_sealed),
-            Err(SealedReadDecodeError::Malformed(status)) if status.code() == tonic::Code::InvalidArgument
-        ));
-
-        let bounded_sealed = proto::SealedReadRequest {
-            database_id: Bytes::from_static(&[1; 16]),
-            at: Some(1),
-            queries: vec![base_query],
-            report_work: false,
-            require_audit_proof: false,
-            max_page_bytes: Some(32_768),
-        };
-        assert_eq!(DecodedSealedRead::try_from(bounded_sealed).unwrap().max_page_bytes, Some(32_768));
     }
 
     #[test]

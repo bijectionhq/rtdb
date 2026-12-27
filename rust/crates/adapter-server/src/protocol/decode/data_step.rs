@@ -103,6 +103,48 @@ pub fn changes_open_needs_cut_evidence(
     require_seal_evidence || has_through || has_owner_scope
 }
 
+/// What an open of a sealed range names that only a live feed has.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct LiveFeedAsks {
+    pub named: bool,
+    pub seal_evidence: bool,
+    pub event_pages: bool,
+    pub enrolls: bool,
+    pub holds_nothing: bool,
+}
+
+/// Whether an open of a sealed range names anything that an archive cannot give.
+#[cfg_attr(verus_keep_ghost, verus_spec(live =>
+    ensures
+        live == (asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls || asks.holds_nothing),
+))]
+pub fn asks_live_feed(asks: LiveFeedAsks) -> bool {
+    asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls || asks.holds_nothing
+}
+
+/// What an exact read of a named database asks for.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct ArchiveReadAsks {
+    pub queries: usize,
+    pub describes: bool,
+    pub at_epoch: bool,
+    pub signed_cut: bool,
+    pub epochs: bool,
+    /// The answers come with the page, and the server neither records them nor leaves their witness out.
+    pub inline: bool,
+}
+
+/// Whether the archive of a sealed database can answer the read. It has rows and no writer.
+#[cfg_attr(verus_keep_ghost, verus_spec(answers =>
+    ensures
+        answers == (asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.epochs),
+))]
+pub fn archive_answers(asks: ArchiveReadAsks) -> bool {
+    asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.epochs
+}
+
 /// Selects the answer-witness mode for a decoded read request (`unwitnessed` takes precedence).
 #[cfg_attr(verus_keep_ghost, verus_spec(kind =>
     ensures

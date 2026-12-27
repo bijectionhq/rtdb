@@ -70,9 +70,9 @@ proof fn the_order_of_units_does_not_change_the_row_charge(rows: u64, a: bool, b
 }
 
 proof fn an_owner_feed_cannot_name_a_family_route(
-    path: Seq<u8>, feeds: (Seq<u8>, Seq<u8>), private: (Seq<u8>, Seq<u8>), exchanges: (Seq<u8>, Seq<u8>),
+    path: Seq<u8>, feed: Seq<u8>, private: (Seq<u8>, Seq<u8>), exchanges: (Seq<u8>, Seq<u8>),
 )
-    requires relay::separate(feeds, private), relay::separate(feeds, exchanges), relay::member(path, feeds),
+    requires !relay::member(feed, private), !relay::member(feed, exchanges), path == feed,
     ensures !relay::member(path, private), !relay::member(path, exchanges),
 {
 }

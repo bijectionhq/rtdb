@@ -6,7 +6,7 @@
       ],
       "require": {
         "R103 both live refusal exits carry examined evidence": "(?s)let\\s+mut\\s+responses\\s+=\\s+match\\s+started\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work\\)\\)\\);.*?let\\s+page\\s+=\\s+match\\s+response\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work\\)\\)\\);",
-        "R103 sealed and live refusals encode the same report maximum": "(?s)Outcome::Refusal\\(read_refusal_with_work\\(Verb::SealedRead,\\s+reason,\\s+\\&work\\)\\).*?fn\\s+read_refusal_with_work\\(.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+work\\.evidence\\(\\)\\)"
+        "R103 sealed and live refusals encode the same report maximum": "(?s)Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work\\)\\).*?fn\\s+read_refusal_with_work\\(.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+work\\.evidence\\(\\)\\)"
       }
     },
     {

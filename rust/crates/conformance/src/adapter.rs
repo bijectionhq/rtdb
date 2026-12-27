@@ -478,14 +478,21 @@ impl Runner for Adapter {
     }
 
     async fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> Result<SealedWindow> {
-        use wire::sealed_changes_reply::Outcome;
+        use wire::changes_reply::Outcome;
 
-        let request = self.request(wire::SealedChangesRequest {
-            database_id: Bytes::copy_from_slice(&self.target.id), after, limit_groups: 32,
+        let range = wire::SealedRange {
+            until: Some(wire::sealed_range::Until::Terminal(wire::Empty {})),
             interests: vec![wire::Interest { id: Some(1), target: Some(wire::interest::Target::Selection(typed::selection_to_wire(selection))) }],
-            until: Some(wire::sealed_changes_request::Until::Terminal(wire::Empty {})), ..Default::default()
-        });
-        let reply = self.data.sealed_changes(request).await?.into_inner();
+            ..Default::default()
+        };
+        let open = wire::ChangesOpen {
+            database_id: Bytes::copy_from_slice(&self.target.id), after, limit_groups: 32,
+            until: Some(wire::changes_open::Until::Sealed(range)), ..Default::default()
+        };
+        let request = self.request(futures::stream::iter([wire::ChangesCommand {
+            command: Some(wire::changes_command::Command::Open(open)),
+        }]));
+        let reply = self.data.changes(request).await?.into_inner().message().await?.ok_or("a sealed range gave no page")?;
         let keys = |page: Option<&wire::RowChangePage>| -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
             let page = page.ok_or("a sealed window lacks its page")?;
             let mut keys = Vec::new();
