@@ -2,7 +2,7 @@
 use rtdb_adapter_api::{
     data::v1 as proto,
     evidence::{
-        database_end::{self, AskedDatabase, StatedCause}, failover::verify_failover_certificate, floors, lineage::LineageEvidence,
+        database_end::{self, AskedDatabase, EndStatedByPool, StatedCause}, failover::verify_failover_certificate, floors, lineage::LineageEvidence,
         purge::{self, AcceptedAssurance},
     },
     typed::purge::SettledPurge,
@@ -21,6 +21,10 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timest
 use rtdb_wire::admin::v1::{self as admin, failed_over_database::Outcome as TakenOver};
 
 use super::{CellTrustAnchors, PoolKey, unproven};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verifier_w40_step;
+use verifier_w40_step::Takeover;
 
 /// Judges kept evidence of one cell under what the caller believes about the cell.
 ///
@@ -80,23 +84,10 @@ impl EvidenceVerifier {
         let stated = self.by_a_pool(|key| {
             database_end::verify_kept_end_statement(statement, self.anchors.cell.as_str(), key.pool.as_str(), &key.signer, about)
         })?.stated_then;
-        if challenge.is_some_and(|asked| asked != stated.challenge) {
+        if !verifier_w40_step::answers_request(challenge.map(|asked| asked == stated.challenge)) {
             return Err(unproven(Anomaly::from_code(database_end::DATABASE_END_NOT_CURRENT, "The statement of the end answers another request")));
         }
-        Ok(VerifiedDatabaseEnd::new(Ending {
-            database,
-            cause: match stated.cause {
-                StatedCause::Dropped { unreadable_by, dropped_at, .. } => EndCause::Dropped { unreadable_by, dropped_at },
-                StatedCause::Ended => EndCause::Ended,
-                StatedCause::Lost { successor, shared } => EndCause::Lost {
-                    successor: successor.into(), shared: shared.map(|shared| Version(shared.position)),
-                },
-            },
-            head_version: stated.head_version,
-            position: stated.position,
-            recorded_at: stated.recorded_at,
-            observed_at: stated.observed_at,
-        }))
+        Ok(VerifiedDatabaseEnd::new(ending(database, stated)))
     }
 
     /// What a restore of `database` could reach when the statement was made.
@@ -163,11 +154,12 @@ impl EvidenceVerifier {
 
     pub(crate) fn recovered(&self, certificate: &admin::FailoverCertificate) -> Result<VerifiedRecoveryCertificate, Anomaly> {
         // The certificate names a key itself, which proves nothing. Only the keys of the anchors count.
-        if !self.anchors.control_keys.iter().any(|key| verify_failover_certificate(certificate, key).is_ok()) {
-            return Err(unproven(Invalid::Downgrade.anomaly()));
+        let signed = self.anchors.control_keys.iter().any(|key| verify_failover_certificate(certificate, key).is_ok());
+        match verifier_w40_step::takeover(signed, certificate.replacement_cell == self.anchors.cell.as_str()) {
+            Takeover::Unsigned => return Err(unproven(Invalid::Downgrade.anomaly())),
+            Takeover::Elsewhere => return Err(unproven(Invalid::Identity.anomaly())),
+            Takeover::Admitted => {}
         }
-        if certificate.replacement_cell != self.anchors.cell.as_str() { return Err(unproven(Invalid::Identity.anomaly())); }
-        let database = |id: &[u8]| DatabaseId::from_slice(id).ok_or_else(malformed);
         Ok(VerifiedRecoveryCertificate::new(Recovery {
             loss: certificate.operation_id.as_slice().try_into().map_err(|_| malformed())?,
             lost_cell: certificate.lost_cell.clone(),
@@ -175,14 +167,7 @@ impl EvidenceVerifier {
             partner_region: certificate.partner_region.clone(),
             cut: certificate.manifest_digest.as_slice().try_into().map_err(|_| malformed())?,
             images_readable_until: Timestamp(certificate.images_readable_until_micros),
-            databases: certificate.databases.iter().map(|ended| Ok(Recovered {
-                lost: database(&ended.lost_database_id)?,
-                replacement: database(&ended.replacement_database_id)?,
-                end: match ended.outcome.as_ref().ok_or_else(malformed)? {
-                    TakenOver::Serves(serves) => RecoveryEnd::Serves { covered: Version(serves.covered_version) },
-                    TakenOver::IdSpent(_) => RecoveryEnd::IdSpent,
-                },
-            })).collect::<Result<_, Anomaly>>()?,
+            databases: certificate.databases.iter().map(taken_over).collect::<Result<_, _>>()?,
         }))
     }
 
@@ -212,13 +197,47 @@ impl EvidenceVerifier {
     }
 
     fn in_scope(&self, key: &PoolKey, cell: &str, pool: &str) -> Result<(), Anomaly> {
-        if cell == self.anchors.cell.as_str() && pool == key.pool.as_str() { Ok(()) } else { Err(Invalid::Identity.anomaly()) }
+        let (cell, pool) = (cell == self.anchors.cell.as_str(), pool == key.pool.as_str());
+        if verifier_w40_step::is_in_scope(cell, pool) { Ok(()) } else { Err(Invalid::Identity.anomaly()) }
     }
 }
 
 fn malformed() -> Anomaly { unproven(Invalid::Malformed.anomaly()) }
 
 fn read<M: prost::Message + Default>(bytes: &[u8]) -> Result<M, Anomaly> { M::decode(bytes).map_err(|_| malformed()) }
+
+fn ending(database: DatabaseId, stated: EndStatedByPool) -> Ending {
+    Ending {
+        database,
+        cause: end_cause(stated.cause),
+        head_version: stated.head_version,
+        position: stated.position,
+        recorded_at: stated.recorded_at,
+        observed_at: stated.observed_at,
+    }
+}
+
+fn end_cause(stated: StatedCause) -> EndCause {
+    match stated {
+        StatedCause::Dropped { unreadable_by, dropped_at, .. } => EndCause::Dropped { unreadable_by, dropped_at },
+        StatedCause::Ended => EndCause::Ended,
+        StatedCause::Lost { successor, shared } => EndCause::Lost {
+            successor: successor.into(), shared: shared.map(|shared| Version(shared.position)),
+        },
+    }
+}
+
+fn taken_over(ended: &admin::FailedOverDatabase) -> Result<Recovered, Anomaly> {
+    let database = |id: &[u8]| DatabaseId::from_slice(id).ok_or_else(malformed);
+    Ok(Recovered {
+        lost: database(&ended.lost_database_id)?,
+        replacement: database(&ended.replacement_database_id)?,
+        end: match ended.outcome.as_ref().ok_or_else(malformed)? {
+            TakenOver::Serves(serves) => RecoveryEnd::Serves { covered: Version(serves.covered_version) },
+            TakenOver::IdSpent(_) => RecoveryEnd::IdSpent,
+        },
+    })
+}
 
 fn ancestry(birth: Birth) -> Ancestry {
     let Some(fork) = birth.forked() else { return Ancestry::Created };
@@ -252,7 +271,7 @@ fn past_restore(fields: &RestoredControlFields) -> Result<PastRestore, Anomaly> 
 mod tests {
     use prost::Message as _;
     use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
-    use rtdb_adapter_api::evidence::{database_end::EndStatedByPool, failover};
+    use rtdb_adapter_api::evidence::failover;
     use rtdb_crypto::Signer as _;
     use rtdb_domain::names::{CellName, PoolName};
     use rtdb_trust::capability::PoolSigner;

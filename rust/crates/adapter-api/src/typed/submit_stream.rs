@@ -10,6 +10,10 @@ use rtdb_wire::status::Status;
 use super::{proto, recorded_refusal_class, speculative_generation, submit_stream_step as step};
 use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_stream_w40_step;
+use submit_stream_w40_step as fits;
+
 /// A malformed stream has no effect judgement. A transport status is still subject
 /// to the caller's authority and effect checks.
 #[derive(Debug)]
@@ -49,28 +53,34 @@ impl Exchange {
         &self, announced: &mut Option<u64>, reply: Result<Option<proto::SubmitReply>, Status>,
         progress: &mut impl FnMut(u64, SpeculativeGeneration),
     ) -> Result<Option<Terminal>, Failure> {
-        let reply = match reply {
-            Ok(Some(reply)) => reply,
-            Ok(None) => return Err(Failure::Malformed),
-            Err(status) => return Err(interrupted(status, *announced)),
-        };
-        if reply.database_id.as_ref() != self.database.0.as_slice() { return Err(Failure::Malformed); }
+        let reply = reply.map_err(|status| interrupted(status, *announced))?.ok_or(Failure::Malformed)?;
+        if !self.is_own(&reply.database_id) { return Err(Failure::Malformed); }
         let outcome = reply.outcome.as_ref().ok_or(Failure::Malformed)?;
         let has_refusal_fields = reply.refusal_site.is_some() || reply.refusal_evidence.is_some();
         if let Outcome::Decided(decision) = outcome {
-            let generation = speculative_generation(decision.generation.as_ref().ok_or(Failure::Malformed)?)
-                .map_err(|_| Failure::Malformed)?;
-            let position = step::progress_decision(
-                *announced, has_refusal_fields, decision.position, self.floor, generation.generation,
-                self.generation.map(|basis| (basis.incarnation == generation.incarnation, basis.generation)),
-            ).ok_or(Failure::Malformed)?;
+            let (position, generation) = self.notice(*announced, has_refusal_fields, decision)?;
             *announced = Some(position);
             progress(position, generation);
             return Ok(None);
         }
-        if has_refusal_fields && !matches!(outcome, Outcome::Refusal(_)) { return Err(Failure::Malformed); }
+        if !fits::fields_fit(has_refusal_fields, matches!(outcome, Outcome::Refusal(_))) { return Err(Failure::Malformed); }
         self.terminal(outcome, *announced, reply.refusal_evidence.as_ref())?;
         Ok(Some(Terminal(reply)))
+    }
+
+    fn is_own(&self, database: &[u8]) -> bool { database == self.database.0.as_slice() }
+
+    /// The position and the generation that a progress notice announces, if it may come now.
+    fn notice(
+        &self, announced: Option<u64>, has_refusal_fields: bool, decision: &proto::Decided,
+    ) -> Result<(u64, SpeculativeGeneration), Failure> {
+        let generation = speculative_generation(decision.generation.as_ref().ok_or(Failure::Malformed)?)
+            .map_err(|_| Failure::Malformed)?;
+        let position = step::progress_decision(
+            announced, has_refusal_fields, decision.position, self.floor, generation.generation,
+            self.generation.map(|basis| (basis.incarnation == generation.incarnation, basis.generation)),
+        ).ok_or(Failure::Malformed)?;
+        Ok((position, generation))
     }
 
     fn finish(extra: Result<Option<proto::SubmitReply>, Status>, terminal: Terminal) -> Result<Terminal, Failure> {
@@ -111,40 +121,13 @@ impl Exchange {
     fn terminal(
         &self, outcome: &Outcome, announced: Option<u64>, evidence: Option<&proto::RecordedRefusalEvidence>,
     ) -> Result<(), Failure> {
-        let cut = match outcome {
-            Outcome::Decided(_) => return Err(Failure::Malformed),
-            Outcome::Refusal(refusal) => return self.refusal(refusal, announced, evidence),
-            Outcome::Validated(validated) => {
-                if !step::can_validate(announced) || validated.took_alternative.is_none() { return Err(Failure::Malformed); }
-                validated.cut.as_ref()
-            }
-            Outcome::Applied(applied) => applied.cut.as_ref(),
-            Outcome::ErasedLate(late) => late.applied.as_ref().filter(|a| !a.erasures.is_empty()).and_then(|a| a.cut.as_ref()),
-            Outcome::AnswerErased(answer) => {
-                let cut = answer.cut.as_ref().ok_or(Failure::Malformed)?;
-                let signed = answer.frame.is_some();
-                if signed != answer.sealed.is_some() || signed != cut.time_micros.is_some()
-                    || (!signed && answer.commit.is_some()) || cut.position == Some(0) {
-                    return Err(Failure::Malformed);
-                }
-                Some(cut)
-            }
-        }.ok_or(Failure::Malformed)?;
+        if let Outcome::Refusal(refusal) = outcome { return self.refusal(refusal, announced, evidence); }
+        let cut = settled_cut(outcome, announced).ok_or(Failure::Malformed)?;
         let position = cut.position.ok_or(Failure::Malformed)?;
-        if cut.database_id.as_ref() != self.database.0.as_slice() || !step::terminal_consistent(announced, Some(position)) {
-            return Err(Failure::Malformed);
-        }
+        if !self.is_own(&cut.database_id) || !step::terminal_consistent(announced, Some(position)) { return Err(Failure::Malformed); }
         // A no-op fence reports the head, which may be genesis. A real decision
         // has a positive position and a time. An unsigned erased answer omits time.
-        let recorded = match outcome {
-            Outcome::Applied(applied) => {
-                if applied.batch_digest.is_empty() && announced.is_some() { return Err(Failure::Malformed); }
-                !applied.batch_digest.is_empty()
-            }
-            Outcome::ErasedLate(_) => true,
-            _ => false,
-        };
-        if recorded && (position == 0 || cut.time_micros.is_none()) { return Err(Failure::Malformed); }
+        if !fits::cut_fits(is_decision(outcome), position, cut.time_micros.is_some()) { return Err(Failure::Malformed); }
         Ok(())
     }
 
@@ -152,37 +135,85 @@ impl Exchange {
         &self, refusal: &proto::Refusal, announced: Option<u64>, evidence: Option<&proto::RecordedRefusalEvidence>,
     ) -> Result<(), Failure> {
         let reason = refusal.reason.as_ref().ok_or(Failure::Malformed)?;
-        let effect = Effect::try_from(refusal.effect).map_err(|_| Failure::Malformed)?;
-        if !matches!(effect, Effect::NotApplied | Effect::MayHaveApplied) { return Err(Failure::Malformed); }
-        let definite = effect == Effect::NotApplied;
-        if let Some(position) = announced {
-            if !definite || !step::recorded_refusal(
-                position, refusal.recorded_cut.as_ref().and_then(|cut| cut.position),
-                matches!(reason, Reason::GenerationEnded(_)), matches!(reason, Reason::Withdrawn(_)),
-            ) { return Err(Failure::Malformed); }
-        }
+        let definite = is_definite(refusal.effect)?;
+        if !follows_notice(refusal, reason, definite, announced) { return Err(Failure::Malformed); }
         let Some(cut) = &refusal.recorded_cut else {
             return if evidence.is_none() { Ok(()) } else { Err(Failure::Malformed) };
         };
         // An in-process caller may have left an unsigned receipt. It cannot
         // close a lost exchange across this wire, even if its cut looks valid.
         let proof = evidence.ok_or(Failure::Malformed)?;
-        // An empty commit proof is omitted when the frame's seal already carries it.
-        let complete = proof.sealed.is_some() && proof.frame.is_some()
-            && proof.decision.as_ref().is_some_and(|opening| opening.salt.len() == 32);
-        // The retry fingerprint binds the window. Replay checks its original
-        // assigned time against that window and never samples the caller's clock.
-        let class_fits = match recorded_refusal_class(reason).ok_or(Failure::Malformed)? {
-            RefusalClass::OutsideEarly => self.not_before.zip(cut.time_micros).is_some_and(|(floor, at)| at < floor),
-            RefusalClass::OutsideLate => self.before.zip(cut.time_micros).is_some_and(|(cap, at)| step::late_time(cap, at)),
-            RefusalClass::Fence | RefusalClass::ClockExhausted | RefusalClass::Capacity => true,
-        };
-        if !step::recorded_cut(
-            cut.database_id.as_ref() == self.database.0.as_slice(), cut.position.ok_or(Failure::Malformed)?,
-            cut.time_micros.is_some(), definite, !refusal.appended_nothing && class_fits && complete,
-        ) { return Err(Failure::Malformed); }
+        let class = recorded_refusal_class(reason).ok_or(Failure::Malformed)?;
+        let bound = fits::is_bound(refusal.appended_nothing, self.class_fits(class, cut.time_micros), is_complete(proof));
+        let position = cut.position.ok_or(Failure::Malformed)?;
+        if !step::recorded_cut(self.is_own(&cut.database_id), position, cut.time_micros.is_some(), definite, bound) {
+            return Err(Failure::Malformed);
+        }
         Ok(())
     }
+
+    /// The retry fingerprint binds the window. Replay checks its original
+    /// assigned time against that window and never samples the caller's clock.
+    fn class_fits(&self, class: RefusalClass, at: Option<i64>) -> bool {
+        match class {
+            RefusalClass::OutsideEarly => fits::is_early(self.not_before, at),
+            RefusalClass::OutsideLate => self.before.zip(at).is_some_and(|(cap, at)| step::late_time(cap, at)),
+            RefusalClass::Fence | RefusalClass::ClockExhausted | RefusalClass::Capacity => true,
+        }
+    }
+}
+
+/// The cut that a reply other than a refusal settles at, if its parts agree.
+fn settled_cut(outcome: &Outcome, announced: Option<u64>) -> Option<&proto::Cut> {
+    match outcome {
+        Outcome::Decided(_) | Outcome::Refusal(_) => None,
+        Outcome::Validated(validated) => {
+            validated.took_alternative.filter(|_| step::can_validate(announced)).and(validated.cut.as_ref())
+        }
+        Outcome::Applied(applied) => {
+            fits::applied_fits(!applied.batch_digest.is_empty(), announced.is_some()).then_some(applied.cut.as_ref()).flatten()
+        }
+        Outcome::ErasedLate(late) => late.applied.as_ref().filter(|a| !a.erasures.is_empty()).and_then(|a| a.cut.as_ref()),
+        Outcome::AnswerErased(answer) => erased_cut(answer),
+    }
+}
+
+fn erased_cut(answer: &proto::AnswerErased) -> Option<&proto::Cut> {
+    answer.cut.as_ref().filter(|cut| fits::erased_fits(
+        answer.frame.is_some(), answer.sealed.is_some(), cut.time_micros.is_some(), answer.commit.is_some(), cut.position,
+    ))
+}
+
+/// Whether the log holds the answer as a decision of its own.
+fn is_decision(outcome: &Outcome) -> bool {
+    match outcome {
+        Outcome::Applied(applied) => !applied.batch_digest.is_empty(),
+        Outcome::ErasedLate(_) => true,
+        Outcome::Decided(_) | Outcome::Refusal(_) | Outcome::Validated(_) | Outcome::AnswerErased(_) => false,
+    }
+}
+
+/// Whether a refusal says that nothing was applied. One that says neither this nor that something may have been is malformed.
+fn is_definite(effect: i32) -> Result<bool, Failure> {
+    match Effect::try_from(effect) {
+        Ok(Effect::NotApplied) => Ok(true),
+        Ok(Effect::MayHaveApplied) => Ok(false),
+        Ok(Effect::Unspecified) | Err(_) => Err(Failure::Malformed),
+    }
+}
+
+/// Whether a refusal may come after what was announced.
+fn follows_notice(refusal: &proto::Refusal, reason: &Reason, definite: bool, announced: Option<u64>) -> bool {
+    let Some(position) = announced else { return true };
+    let recorded = refusal.recorded_cut.as_ref().and_then(|cut| cut.position);
+    definite && step::recorded_refusal(
+        position, recorded, matches!(reason, Reason::GenerationEnded(_)), matches!(reason, Reason::Withdrawn(_)),
+    )
+}
+
+/// An empty commit proof is omitted when the frame's seal already carries it.
+fn is_complete(proof: &proto::RecordedRefusalEvidence) -> bool {
+    fits::proves_refusal(proof.sealed.is_some(), proof.frame.is_some(), proof.decision.as_ref().map(|opening| opening.salt.len()))
 }
 
 fn interrupted(status: Status, announced: Option<u64>) -> Failure {

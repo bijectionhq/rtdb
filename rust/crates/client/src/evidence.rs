@@ -8,12 +8,14 @@
 //! over an authenticated connection to the cell, and is a [`PoolKey`]. The takeover of a lost cell is signed by Control, whose key the
 //! installation names too.
 mod verifier;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence_w40_step;
 
 use std::sync::Arc;
 
 use rtdb_adapter_api::{
     data::v1::{self as proto, submit_reply::Outcome},
-    evidence::{certificate::PageRecord, cut::CutStanding, reply::ReplyVerifier, request::DecisionRequest},
+    evidence::{certificate::PageRecord, cut::CutStanding, reply::{Commitment, ReplyVerifier}, request::DecisionRequest},
 };
 use rtdb_client_api::{CommitReceipt, CutRecord, VerifiedCut};
 use rtdb_crypto::{PublicKey, cbor::{Reader, Writer}};
@@ -28,6 +30,7 @@ use rtdb_value::{
 };
 
 use crate::answers::invalid;
+use evidence_w40_step::KeyStep;
 pub use verifier::EvidenceVerifier;
 
 /// Whom a caller believes about one cell. It comes from the installation, and never from a reply.
@@ -53,8 +56,11 @@ impl CellTrustAnchors {
     /// Also believes this key about its pool. Add each key under which evidence was kept: a pool changes its key, and the cell
     /// tells only the present one.
     pub fn with_pool_key(mut self, key: PoolKey) -> Result<Self, Anomaly> {
-        if key.cell != self.cell { return Err(invalid("The key is one of another cell")); }
-        if !self.pool_keys.contains(&key) { self.pool_keys.push(key); }
+        match evidence_w40_step::joins(key.cell == self.cell, self.pool_keys.contains(&key)) {
+            KeyStep::Foreign => return Err(invalid("The key is one of another cell")),
+            KeyStep::Held => {}
+            KeyStep::New => self.pool_keys.push(key),
+        }
         Ok(self)
     }
 
@@ -66,7 +72,7 @@ impl CellTrustAnchors {
         Ok(self)
     }
 
-    pub(crate) fn names_control(&self) -> bool { !self.control_keys.is_empty() }
+    pub(crate) fn names_control(&self) -> bool { evidence_w40_step::names_key(self.control_keys.len()) }
 
     pub fn cell(&self) -> &CellName { &self.cell }
 
@@ -112,7 +118,7 @@ impl PoolKey {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Anomaly> {
         let unread = || invalid("The bytes are not a pool key");
         let mut input = Reader::new(bytes);
-        if input.array() != Some(Self::FIELDS) { return Err(unread()); }
+        if !evidence_w40_step::has_fields(input.array(), Self::FIELDS) { return Err(unread()); }
         let cell = CellName::try_from(input.str().ok_or_else(unread)?.to_owned()).map_err(|_| unread())?;
         let pool = PoolName::try_from(input.str().ok_or_else(unread)?.to_owned()).map_err(|_| unread())?;
         let version = input.u64().ok_or_else(unread)?;
@@ -134,40 +140,49 @@ impl HandleEvidence {
     /// Verifies the record at the cut of a page. `cut` is that cut, decoded.
     pub(crate) fn page(&self, id: DatabaseId, cut: TimedCut, page: &proto::ReadPage) -> Result<VerifiedCut, Anomaly> {
         let verifier = self.anchors.replies(id);
-        let record = match verifier.page_record(page).map_err(unproven)? {
-            PageRecord::Empty => CutRecord::Empty,
-            PageRecord::Frame { digest, signs_time } => CutRecord::Frame { digest, signs_time },
-            PageRecord::Birth { digest, .. } => CutRecord::Birth { digest },
-        };
+        let record = record_of(verifier.page_record(page).map_err(unproven)?);
         // A follower has no signature for a cut that the caller named, and leaves it out. One that is there has to hold.
-        let committed = match &page.signed_cut {
-            Some(_) => verifier.read_page(page, None).map_err(unproven)?.standing == CutStanding::Committed,
-            None => false,
-        };
-        Ok(VerifiedCut::new(cut, record, committed))
+        let signed = page.signed_cut.as_ref().map(|_| verifier.read_page(page, None)).transpose().map_err(unproven)?;
+        let committed = signed.map(|signed| signed.standing == CutStanding::Committed);
+        Ok(VerifiedCut::new(cut, record, evidence_w40_step::shows_committed(committed)))
     }
 
     /// Verifies the record of a decision. `None` for an answer that claims no record, and for one whose record is erased.
     pub(crate) fn decision(
         &self, id: DatabaseId, request: &DecisionRequest, reply: &proto::SubmitReply,
     ) -> Result<Option<CommitReceipt>, Anomaly> {
+        Ok(self.commitment(id, request, reply)?.map(|commitment| receipt(id, &commitment)))
+    }
+
+    fn commitment(
+        &self, id: DatabaseId, request: &DecisionRequest, reply: &proto::SubmitReply,
+    ) -> Result<Option<Commitment>, Anomaly> {
         let (verifier, owner) = (self.anchors.replies(id), self.owner.into_bytes());
-        let commitment = match &reply.outcome {
+        let verified = match &reply.outcome {
             Some(Outcome::Applied(applied)) => verifier.applied(applied, &owner, request),
             Some(Outcome::ErasedLate(late)) => verifier.erased_late(late, &owner, request),
             Some(Outcome::Refusal(refusal)) if refusal.recorded_cut.is_some() => {
                 verifier.refused(reply, &owner, request).map(|(_, commitment)| commitment)
             }
-            Some(Outcome::AnswerErased(_)) => {
-                let _ = verifier.erased(reply).map_err(unproven)?;
-                return Ok(None);
-            }
+            Some(Outcome::AnswerErased(_)) => return verifier.erased(reply).map(|_| None).map_err(unproven),
             Some(Outcome::Refusal(_) | Outcome::Validated(_) | Outcome::Decided(_)) | None => return Ok(None),
-        }.map_err(unproven)?;
-        let opening = commitment.opening();
-        let cut = TimedCut { basis: Cut::new(id.0, opening.version), system_time: Timestamp(opening.time) };
-        Ok(Some(CommitReceipt::new(cut, opening.header_digest, commitment.evidence())))
+        };
+        verified.map(Some).map_err(unproven)
     }
+}
+
+fn record_of(record: PageRecord) -> CutRecord {
+    match record {
+        PageRecord::Empty => CutRecord::Empty,
+        PageRecord::Frame { digest, signs_time } => CutRecord::Frame { digest, signs_time },
+        PageRecord::Birth { digest, .. } => CutRecord::Birth { digest },
+    }
+}
+
+fn receipt(id: DatabaseId, commitment: &Commitment) -> CommitReceipt {
+    let opening = commitment.opening();
+    let cut = TimedCut { basis: Cut::new(id.0, opening.version), system_time: Timestamp(opening.time) };
+    CommitReceipt::new(cut, opening.header_digest, commitment.evidence())
 }
 
 /// A reply that does not prove what it says. It settles nothing.

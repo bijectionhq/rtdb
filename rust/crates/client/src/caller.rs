@@ -10,6 +10,10 @@ use rtdb_wire::session::v1::{self as wire, effective_capabilities};
 
 use crate::answers::malformed;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod caller_w40_step;
+use caller_w40_step as step;
+
 /// The rights of one caller, as one node judged them at one time. Every call is judged again.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EffectiveCapabilities {
@@ -32,7 +36,7 @@ pub struct DatabaseGrant {
 
 impl DatabaseGrant {
     /// Whether the caller has all of `needed` at every place, whatever the birth of the database says.
-    pub fn gives_everywhere(&self, needed: RightSet) -> bool { self.all_places && needed.is_subset_of(self.rights) }
+    pub fn gives_everywhere(&self, needed: RightSet) -> bool { step::gives_everywhere(self.all_places, needed.is_subset_of(self.rights)) }
 }
 
 /// The databases that the grants are about.
@@ -65,7 +69,7 @@ impl EffectiveCapabilities {
         let caller = caller.ok_or_else(malformed)?;
         let count = caller.named.len();
         let named = caller.named.into_iter().map(|named| Ok((named.database, grant(named.grant)?))).collect::<Result<BTreeMap<_, _>, Anomaly>>()?;
-        if named.len() != count { return Err(malformed()); }
+        if !step::names_each_once(named.len(), count) { return Err(malformed()); }
         Ok(Self {
             every_other: grant(caller.databases)?,
             named,
@@ -89,32 +93,22 @@ fn grant(grant: Option<wire::DatabaseGrant>) -> Result<DatabaseGrant, Anomaly> {
 fn rights(told: Vec<i32>) -> Result<RightSet, Anomaly> { told.into_iter().map(right).collect() }
 
 fn right(told: i32) -> Result<Right, Anomaly> {
-    Ok(match wire::Right::try_from(told).map_err(|_| malformed())? {
-        wire::Right::Unspecified => return Err(malformed()),
-        wire::Right::Read => Right::Read,
-        wire::Right::Write => Right::Write,
-        wire::Right::HandoffWriter => Right::HandoffWriter,
-        wire::Right::ReadFootprint => Right::ReadFootprint,
-        wire::Right::ReadProtected => Right::ReadProtected,
-        wire::Right::Span => Right::Span,
-        wire::Right::RetirePool => Right::RetirePool,
-        wire::Right::Erase => Right::Erase,
-        wire::Right::Export => Right::Export,
+    Ok(match step::right_of(told).ok_or_else(malformed)? {
+        step::ToldRight::Read => Right::Read, step::ToldRight::Write => Right::Write,
+        step::ToldRight::HandoffWriter => Right::HandoffWriter, step::ToldRight::ReadFootprint => Right::ReadFootprint,
+        step::ToldRight::ReadProtected => Right::ReadProtected, step::ToldRight::Span => Right::Span,
+        step::ToldRight::RetirePool => Right::RetirePool, step::ToldRight::Erase => Right::Erase,
+        step::ToldRight::Export => Right::Export,
     })
 }
 
 fn order(told: i32) -> Result<AccessVerb, Anomaly> {
-    Ok(match wire::DatabaseOrder::try_from(told).map_err(|_| malformed())? {
-        wire::DatabaseOrder::Unspecified => return Err(malformed()),
-        wire::DatabaseOrder::Create => AccessVerb::Create,
-        wire::DatabaseOrder::Fork => AccessVerb::Fork,
-        wire::DatabaseOrder::Suspend => AccessVerb::Suspend,
-        wire::DatabaseOrder::ReadSuspension => AccessVerb::ReadSuspension,
-        wire::DatabaseOrder::Resume => AccessVerb::Resume,
-        wire::DatabaseOrder::Restore => AccessVerb::Restore,
-        wire::DatabaseOrder::Drop => AccessVerb::Drop,
-        wire::DatabaseOrder::Split => AccessVerb::Split,
-        wire::DatabaseOrder::RaiseFloor => AccessVerb::RaiseFloor,
+    Ok(match step::order_of(told).ok_or_else(malformed)? {
+        step::ToldOrder::Create => AccessVerb::Create, step::ToldOrder::Fork => AccessVerb::Fork,
+        step::ToldOrder::Suspend => AccessVerb::Suspend, step::ToldOrder::ReadSuspension => AccessVerb::ReadSuspension,
+        step::ToldOrder::Resume => AccessVerb::Resume, step::ToldOrder::Restore => AccessVerb::Restore,
+        step::ToldOrder::Drop => AccessVerb::Drop, step::ToldOrder::Split => AccessVerb::Split,
+        step::ToldOrder::RaiseFloor => AccessVerb::RaiseFloor,
     })
 }
 
@@ -143,6 +137,18 @@ mod tests {
         assert!(!caller.on("orders").gives_everywhere(read), "it sees some places only");
         assert!(!caller.on("ledger").gives_everywhere(read.with(Right::Write)), "it lacks a right");
         assert_eq!(caller.reach(), Reach::EveryDatabase);
+    }
+
+    #[test]
+    fn each_number_of_the_wire_names_the_right_and_the_order_of_that_name() {
+        for number in -1..=10 {
+            let told = right(number).ok().map(|right| format!("{right:?}"));
+            let sent = wire::Right::try_from(number).ok().filter(|right| *right != wire::Right::Unspecified);
+            assert_eq!(told, sent.map(|right| format!("{right:?}")), "{number}");
+            let told = order(number).ok().map(|verb| format!("{verb:?}"));
+            let sent = wire::DatabaseOrder::try_from(number).ok().filter(|order| *order != wire::DatabaseOrder::Unspecified);
+            assert_eq!(told, sent.map(|order| format!("{order:?}")), "{number}");
+        }
     }
 
     #[test]

@@ -11,6 +11,8 @@ use crate::instant::Op;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod range_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod range_w40_step;
 use range_step::{Asked, Place};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,12 +214,11 @@ impl Node {
 
     fn last(&self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, policy: &impl Fn(&Node) -> Judged) -> Option<i64> {
         let span = self.piece.span;
-        let (lo, hi) = (lo.max(span.lo), hi.min(span.hi));
-        if lo > hi { return None; }
+        let (lo, hi) = range_w40_step::shared_range((lo, hi), span.ends())?;
         overlay.next_gap(lo, hi)?;
         match policy(self) {
             Judged::Unseen => return None,
-            Judged::Seen if hi == span.hi && !overlay.masks(hi) => return Some(hi),
+            Judged::Seen if range_w40_step::is_last(hi, span.hi, overlay.masks(hi)) => return Some(hi),
             Judged::Seen | Judged::Mixed => {}
         }
         let (left, right) = self.children.as_ref()?;
@@ -322,7 +323,7 @@ impl Index {
             while let Some(row) = staged.next_if(|row| range_step::precedes(row.at_micros, node.piece.span.lo)) {
                 stream.push(Version(0), row);
             }
-            for &unit in units { erasure.add_unit_digest(unit, budget)?; }
+            units.iter().try_for_each(|&unit| erasure.add_unit_digest(unit, budget))?;
             stream.append(node.piece);
             Ok(Visit::Done)
         })?;

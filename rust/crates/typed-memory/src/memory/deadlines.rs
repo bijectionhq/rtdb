@@ -21,6 +21,9 @@ use rtdb_typed::{
 
 use super::{ErasedAddresses, MemoryDatabase, Result, State, deadlines_step, version_at};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deadlines_w40_step;
+
 /// The passive deadline state of one embedded snapshot.
 #[derive(Clone, Default)]
 pub(super) struct DeadlineSlots(imbl::OrdMap<RowAddress, Slots>);
@@ -139,8 +142,7 @@ impl State {
             let places: Vec<_> = lost.iter().map(|(table, place)| (table.table_ref(), place)).collect();
             interests.observe_places(decision, places.iter().map(|(table, place)| (table, place.as_slice())));
             // A drop names none of the rows that it takes.
-            let dropped = writes.iter().filter_map(|write| match write { Write::Drop(table) => Some(table.table_ref()), _ => None }).collect();
-            interests.observe_tables(decision, &dropped);
+            interests.observe_tables(decision, &dropped_tables(writes));
             Ok(())
         })
     }
@@ -170,19 +172,25 @@ impl State {
     /// that the same commit puts again starts without any, and so does one that an erase leaves without a version.
     pub(super) fn end_removed(&mut self, writes: &[Write], time: i64, erased: &BTreeSet<KeyId>) {
         if self.deadlines.is_empty() { return; }
-        let (mut rows, mut tables) = (BTreeSet::new(), BTreeSet::<TableRef>::new());
-        for write in writes {
-            match write {
-                Write::Delete { table, key, valid, .. } if valid.at(time).contains(time) => { rows.insert((table.table_ref(), key.as_slice())); }
-                Write::Erase { table, key, versions, ends_visible, .. }
-                    if *ends_visible || self.erase_leaves_nothing(table, key, versions, erased) => { rows.insert((table.table_ref(), key.as_slice())); }
-                Write::Drop(table) => { tables.insert(table.table_ref()); }
-                Write::Delete { .. } | Write::Erase { .. } | Write::Put { .. } | Write::Define { .. } | Write::EndExpiries { .. }
-                | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => {}
+        let rows: BTreeSet<_> = writes.iter().filter_map(|write| self.removed_row(write, time, erased)).collect();
+        let tables = dropped_tables(writes);
+        if deadlines_w40_step::ends_none(rows.len(), tables.len()) { return; }
+        self.end_rows(|_, row| deadlines_w40_step::is_removed(
+            tables.contains(&row.table), rows.contains(&(row.table.clone(), row.row_key.as_slice())),
+        ));
+    }
+
+    /// The row that `write` leaves without a version at `time`. A drop names none of its rows ([`dropped_tables`]).
+    fn removed_row<'a>(&self, write: &'a Write, time: i64, erased: &BTreeSet<KeyId>) -> Option<(TableRef, &'a [u8])> {
+        let (table, key, removed) = match write {
+            Write::Delete { table, key, valid, .. } => (table, key, valid.at(time).contains(time)),
+            Write::Erase { table, key, versions, ends_visible, .. } => {
+                (table, key, *ends_visible || self.erase_leaves_nothing(table, key, versions, erased))
             }
-        }
-        if rows.is_empty() && tables.is_empty() { return; }
-        self.end_rows(|_, row| tables.contains(&row.table) || rows.contains(&(row.table.clone(), row.row_key.as_slice())));
+            Write::Drop(_) | Write::Put { .. } | Write::Define { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. }
+            | Write::SetGlobal { .. } | Write::InstantSeries(_) => return None,
+        };
+        removed.then(|| (table.table_ref(), key.as_slice()))
     }
 
     /// Ends each deadline and each interest of the rows that `ended` names.
@@ -208,7 +216,8 @@ impl State {
     /// Whether each interest has its slot, and each slot of an interest is declared.
     pub(super) fn pairs_interests(&self) -> bool {
         let slots: usize = self.deadlines.values().map(|slots| slots.interests().count()).sum();
-        slots == self.interests.declared().count() && self.interests.declared().all(|entry| self.keeps_slot(entry))
+        let kept = self.interests.declared().all(|entry| self.keeps_slot(entry));
+        deadlines_w40_step::is_paired(slots, self.interests.declared().count(), kept)
     }
 
     /// A branch has no deadline and no interest until it writes one.
@@ -279,6 +288,11 @@ impl State {
         self.deadlines.iter().filter(|(row, _)| self.deadline_row_ended(row, erased, Timestamp::MIN))
             .flat_map(|(_, slots)| slots.arming_events())
     }
+}
+
+/// The tables that `writes` drops.
+fn dropped_tables(writes: &[Write]) -> BTreeSet<TableRef> {
+    writes.iter().filter_map(|write| match write { Write::Drop(table) => Some(table.table_ref()), _ => None }).collect()
 }
 
 fn event_to_slice(event: &super::Event, erased: &BTreeSet<KeyId>) -> Slice {

@@ -24,6 +24,8 @@ mod step;
 mod pages;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_w40_step;
 mod window;
 
 use pages::{Named, Pick, Reading, Then};
@@ -306,8 +308,7 @@ async fn scan<S: Seek, A: Admission>(
         let (from, to) = support;
         // Only the nearest visible frame before the support can cross its left edge.
         let prior_lo = plan.prior_lo(from);
-        let prior = from.checked_sub(1)
-            .filter(|&hi| plan.input == crate::series_query::Input::Frames && prior_lo <= hi)
+        let prior = series_w40_step::prior_end(plan.input == crate::series_query::Input::Frames, prior_lo, from)
             .map(|hi| (prior_lo, hi, true));
         let indexed = if purpose == Purpose::Replay && let Some(index) = source.as_ref().and_then(Seek::index) {
             let predecessor = prior.and_then(|(lo, hi, _)|
@@ -475,8 +476,8 @@ async fn scan<S: Seek, A: Admission>(
                                 drop(payload);
                                 budget.release(len);
                             }
-                            let origin = if version.0 == 0 { AdapterOrigin::Staged }
-                                else { AdapterOrigin::Committed { database: None, position: version.0 } };
+                            let origin = series_w40_step::committed_at(version.0)
+                                .map_or(AdapterOrigin::Staged, |position| AdapterOrigin::Committed { database: None, position });
                             rows.push((row, origin));
                         } else {
                             drop(row);
@@ -496,6 +497,25 @@ async fn scan<S: Seek, A: Admission>(
     budget.release(scratch);
     if !turn.found { return Err(cursor_error()); }
     Ok(Selection { rows, groups: None, digest: digest.map(|hash| hash.finalize().into()), erasure, boundaries, more: turn.more })
+}
+
+/// The reduction and the window of a read that folds frames.
+fn framed(query: &Query) -> Option<(&crate::series_query::Reduction, crate::model::ValidTime)> {
+    match (&query.shape, query.predicate.valid) {
+        (Shape::InstantSeries { reduction: Some(plan), .. }, ValidSelect::Overlaps(window)) if plan.input == crate::series_query::Input::Frames =>
+            Some((plan, window)),
+        _ => None,
+    }
+}
+
+/// Whether an edit of `extent` reaches the answer over a series that met samples at `times`.
+/// The dependency is contiguous before subtracting staged masks.
+fn depends(valid: ValidSelect, times: Option<&Vec<i64>>, extent: (i64, i64)) -> bool {
+    let (back, ahead) = match valid {
+        ValidSelect::All | ValidSelect::Overlaps(_) => (None, None),
+        ValidSelect::At(t) | ValidSelect::Present(t) => times.map_or((None, None), |times| window::around(times, t)),
+    };
+    window::dependency(valid, back, ahead).is_some_and(|depends| window::touches(depends, extent))
 }
 
 impl Selection {
@@ -522,21 +542,10 @@ impl Selection {
     }
 
     fn touches(&self, query: &Query, edit: &crate::instant::Edit, extent: (i64, i64)) -> bool {
-        if let Shape::InstantSeries { reduction: Some(plan), .. } = &query.shape
-            && plan.input == crate::series_query::Input::Frames
-            && let ValidSelect::Overlaps(window) = query.predicate.valid
-        {
-            let first = self.boundaries.get(&(edit.place.clone(), edit.series_id.clone()))
-                .and_then(|times| times.first()).copied().unwrap_or_else(|| plan.prior_lo(window.from));
-            return extent.1 >= first && window.to.is_none_or(|to| extent.0 < to);
-        }
-        // The dependency is contiguous before subtracting staged masks.
-        let (back, ahead) = match query.predicate.valid {
-            ValidSelect::All | ValidSelect::Overlaps(_) => (None, None),
-            ValidSelect::At(t) | ValidSelect::Present(t) => self.boundaries.get(&(edit.place.clone(), edit.series_id.clone()))
-                .map_or((None, None), |times| window::around(times, t)),
-        };
-        window::dependency(query.predicate.valid, back, ahead).is_some_and(|depends| window::touches(depends, extent))
+        let times = self.boundaries.get(&(edit.place.clone(), edit.series_id.clone()));
+        let Some((plan, window)) = framed(query) else { return depends(query.predicate.valid, times, extent) };
+        let first = times.and_then(|times| times.first()).copied().unwrap_or_else(|| plan.prior_lo(window.from));
+        series_w40_step::meets_window(first, window.to, extent)
     }
 
     pub(super) fn page(self, query: &Query, cut: &SectionPageCut) -> Result<(Answer<AdapterRow>, AnswerErasure)> {

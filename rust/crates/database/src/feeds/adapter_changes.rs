@@ -34,6 +34,7 @@ use crate::read_files::{DatabaseFiles, ReadBudget};
 use super::adapter_changes_step as step;
 use adapter_changes_w29_step as page_step;
 use adapter_changes_w33_step as erase_step;
+use adapter_changes_w40_step as owner_step;
 use super::window_events::oldest_first;
 use {
     rtdb_domain::scope::{ScopeFilter, RowAccess}, rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -45,6 +46,9 @@ mod adapter_changes_w29_step;
 #[path = "adapter_changes_w33_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_changes_w33_step;
+#[path = "adapter_changes_w40_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_changes_w40_step;
 
 /// What a key's touch did at its position.
 #[derive(Clone, Debug, PartialEq)]
@@ -273,9 +277,10 @@ async fn read_keyed_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut receipts: Vec<KeyedOwnerReceipt> = Vec::new();
     let mut through = certified;
     for (at, row) in candidates {
-        if !request.retains_event(at.0, row.writer_receipt) || !page_span::reached(certified, at, &row.writer_receipt) { continue; }
+        let due = request.retains_event(at.0, row.writer_receipt);
+        if owner_step::is_passed_over(due, page_span::reached(certified, at, &row.writer_receipt)) { continue; }
         let Some(access) = route(at, row)? else { continue; };
-        if receipts.len() == limit && let Some(last) = receipts.last() {
+        if owner_step::is_full(receipts.len(), limit) && let Some(last) = receipts.last() {
             through = WriterChangeCursor::event(last.position.at, last.position.key);
             window.frontier = Some(last.position);
             break;

@@ -18,12 +18,15 @@ use {rtdb_value::{coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Vers
 use rtdb_wire::grpc::pool::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
 
+use self::database_w40_step::Judge;
 use crate::{
     Capabilities, DatabaseSession, EffectiveCapabilities, answers::{self, malformed}, connections::{Connections, Lane},
     credentials::{self, Credentials}, evidence::{HandleEvidence, PoolKey}, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
     retry::{self, Next, Sends, Told},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod database_w40_step;
 mod evidenced;
 pub use evidenced::EraseProgress;
 
@@ -87,7 +90,7 @@ impl IdleFeeds {
 
     fn keep(&self, feed: LiveFeed) {
         let mut feeds = self.0.lock();
-        if feeds.len() >= IDLE_FEEDS { feeds.pop_front(); }
+        if database_w40_step::makes_room(feeds.len(), IDLE_FEEDS) { feeds.pop_front(); }
         feeds.push_back(feed);
     }
 }
@@ -172,10 +175,13 @@ impl HostedDatabase {
 
     /// Who verifies the page of a read, if it asks for that. Every record that a client verifies is by a certified writer.
     fn page_evidence(&self, verify: Verify) -> Result<Option<&HandleEvidence>, Anomaly> {
-        if verify == Verify::No { return Ok(None); }
-        self.config.evidence.as_ref().map(Some).ok_or_else(|| {
-            Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "The client holds no authority to verify a cut by")
-        })
+        match database_w40_step::judge(verify != Verify::No, self.config.evidence.is_some()) {
+            Judge::Nobody => Ok(None),
+            Judge::Handle => Ok(self.config.evidence.as_ref()),
+            Judge::Missing => Err(Anomaly::from_code(
+                Kind::Unsupported(UnsupportedKind::Unsupported).code(), "The client holds no authority to verify a cut by",
+            )),
+        }
     }
 
     /// What every read says beside its question.
@@ -196,7 +202,7 @@ impl HostedDatabase {
         admit: impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Send + Sync,
     ) -> Result<T, Anomaly> {
         // Only an answer that cannot change is asked for twice, and only by a read that writes nothing.
-        let twice = matches!(at, ReadAt::Exact(_)) && !message.record_answers;
+        let twice = database_w40_step::asks_twice(matches!(at, ReadAt::Exact(_)), message.record_answers);
         let once = |lane| self.read_once(expected, message, lane, &admit);
         let send = || async {
             let lane = self.connections.turn();
@@ -244,27 +250,27 @@ impl HostedDatabase {
             let mut replies = client.submit(request).await.map_err(answers::failed)?.into_inner();
             let told = |position, generation| progress(SpeculativeCut { position: Version(position), generation });
             match exchange.receive_stream(&mut replies, told).await {
-                Ok(terminal) => {
-                    let reply = terminal.into_reply();
-                    let receipt = match verified_by {
-                        Some((evidence, request)) => evidence.decision(self.config.id, request, &reply)?,
-                        None => None,
-                    };
-                    let decision = answers::decision(self.config.id, &reply);
-                    Ok(match receipt {
-                        Some(receipt) => decision.map(|decision| decision.verified_by(receipt)),
-                        None => decision,
-                    })
-                }
+                Ok(terminal) => self.told_decision(&terminal.into_reply(), verified_by.as_ref()),
                 Err(Failure::Malformed) => Err(malformed()),
                 Err(Failure::Interrupted(status)) => Err(answers::failed(status)),
             }
         }).await;
-        match decided {
-            Ok(decision) => decision,
-            Err(anomaly) if anomaly.effect() == OutcomeEffect::NotApplied => Err(SubmitError::NotApplied(anomaly)),
-            Err(anomaly) => Err(SubmitError::Unknown(anomaly)),
-        }
+        decided.unwrap_or_else(|anomaly| Err(undecided(anomaly)))
+    }
+
+    /// The decision in `reply`, with its receipt if the caller verifies it. A receipt that is not valid leaves no decision.
+    fn told_decision(
+        &self, reply: &proto::SubmitReply, verified_by: Option<&(&HandleEvidence, DecisionRequest)>,
+    ) -> Result<Result<Decision, SubmitError>, Anomaly> {
+        let receipt = match verified_by {
+            Some((evidence, request)) => evidence.decision(self.config.id, request, reply)?,
+            None => None,
+        };
+        let decision = answers::decision(self.config.id, reply);
+        Ok(match receipt {
+            Some(receipt) => decision.map(|decision| decision.verified_by(receipt)),
+            None => decision,
+        })
     }
 
     /// [`Database::submit`], and tells the place of the submission in the order before it is durable.
@@ -322,8 +328,7 @@ impl HostedDatabase {
         }).await;
         match opened {
             Ok(opened) => opened,
-            Err(anomaly) if retry::may_repeat(&anomaly) => Err(Err(Ended::Broken(anomaly))),
-            Err(anomaly) => Err(Err(Ended::Failed(anomaly))),
+            Err(anomaly) => Err(Err(Ended::unopened(anomaly))),
         }
     }
 
@@ -342,6 +347,22 @@ impl HostedDatabase {
         };
         followed.feed = None;
         last
+    }
+
+    /// Hears one feed, the `idle` one or a new one, and says how long it stood. One that did not open never stood.
+    async fn follow_once(&self, idle: Option<LiveFeed>, follow: &Follow) -> (Result<Feed, Ended>, Duration) {
+        let opened = match idle {
+            Some(feed) => Ok(feed),
+            None => self.open_feed(follow).await,
+        };
+        match opened {
+            Ok(feed) => {
+                let started = self.now();
+                let told = self.hear(feed).await;
+                (told, self.now().saturating_duration_since(started))
+            }
+            Err(told) => (told, Duration::ZERO),
+        }
     }
 }
 
@@ -379,6 +400,18 @@ enum Ended {
     /// Another feed at the same cursor can go on.
     Broken(Anomaly),
     Failed(Anomaly),
+}
+
+impl Ended {
+    /// What the failure to open a feed says of the next one.
+    fn unopened(anomaly: Anomaly) -> Self {
+        if retry::may_repeat(&anomaly) { Self::Broken(anomaly) } else { Self::Failed(anomaly) }
+    }
+}
+
+/// What a send without a decision says of the submission.
+fn undecided(anomaly: Anomaly) -> SubmitError {
+    if anomaly.effect() == OutcomeEffect::NotApplied { SubmitError::NotApplied(anomaly) } else { SubmitError::Unknown(anomaly) }
 }
 
 /// The one reply of a call, once the call has ended well.
@@ -425,18 +458,7 @@ impl Database for HostedDatabase {
         let mut recovery = self.session.feed_recovery();
         let mut idle = self.idle.take(follow);
         loop {
-            let opened = match idle.take() {
-                Some(feed) => Ok(feed),
-                None => self.open_feed(follow).await,
-            };
-            let (told, standing) = match opened {
-                Ok(feed) => {
-                    let started = self.now();
-                    let told = self.hear(feed).await;
-                    (told, self.now().saturating_duration_since(started))
-                }
-                Err(told) => (told, Duration::ZERO),
-            };
+            let (told, standing) = self.follow_once(idle.take(), follow).await;
             let anomaly = match told {
                 Ok(feed) => return Ok(feed),
                 Err(Ended::Failed(anomaly)) => return Err(anomaly),

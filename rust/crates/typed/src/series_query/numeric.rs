@@ -2,7 +2,11 @@
 //! checking the remaining extent, and charge each owned field before copying.
 use super::*;
 use crate::read::series::Pending;
-use crate::{series_frames::{Frame, Spacing, MAX_FRAME_SAMPLES}, workspace::entry_bytes};
+use crate::{series_axis::frame_size_valid, series_frames::{Frame, Spacing}, workspace::entry_bytes};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod numeric_w40_step;
+use numeric_w40_step::{Spaced, Stored, spacing_tag, stored_count, tagged_spacing, tagged_value, value_tag};
 
 fn malformed() -> Anomaly { invalid_predicate("Invalid numeric series value") }
 
@@ -20,7 +24,7 @@ impl Input {
     pub(crate) fn prefix_len(self, mut first: &[u8], stored: u64) -> Result<usize> {
         let magic = match self { Self::Fields => FIELDS, Self::Frames => FRAME };
         let len = payload_len(&mut first, magic)?;
-        HEADER.checked_add(len).filter(|&end| end as u64 <= stored).ok_or_else(malformed)
+        numeric_w40_step::stored_end(HEADER, len, stored).ok_or_else(malformed)
     }
 }
 
@@ -30,7 +34,7 @@ fn split<'a>(mut bytes: &'a [u8], magic: &[u8; 4]) -> Result<(&'a [u8], &'a [u8]
 }
 
 fn attach(mut bytes: Vec<u8>, attachment: &[u8]) -> Result<Vec<u8>> {
-    let len = u32::try_from(bytes.len() - HEADER).map_err(|_| malformed())?;
+    let len = numeric_w40_step::payload_extent(bytes.len(), HEADER).ok_or_else(malformed)?;
     bytes[4..HEADER].copy_from_slice(&len.to_be_bytes());
     bytes.extend_from_slice(attachment);
     Ok(bytes)
@@ -55,8 +59,22 @@ fn name<'a>(bytes: &mut &'a [u8]) -> Result<&'a str> {
 }
 
 fn write_name(bytes: &mut Vec<u8>, field: &str) -> Result<()> {
-    bytes.extend(u16::try_from(field.len()).map_err(|_| malformed())?.to_be_bytes());
+    bytes.extend(stored_count(field.len()).ok_or_else(malformed)?.to_be_bytes());
     bytes.extend(field.as_bytes());
+    Ok(())
+}
+
+fn write_value(bytes: &mut Vec<u8>, value: &Value) -> Result<()> {
+    match value {
+        Value::Null => bytes.push(value_tag(Stored::Null)),
+        Value::Int64(n) => { bytes.push(value_tag(Stored::Int64)); bytes.extend(n.to_be_bytes()); }
+        Value::Float64(F64(n)) => { bytes.push(value_tag(Stored::Float64)); bytes.extend(n.to_be_bytes()); }
+        Value::Decimal { scale, unscaled } if Value::decimal(*unscaled, u32::from(*scale)).is_some() => {
+            bytes.extend([value_tag(Stored::Decimal), *scale]);
+            bytes.extend(unscaled.to_be_bytes());
+        }
+        _ => return Err(malformed()),
+    }
     Ok(())
 }
 
@@ -70,16 +88,7 @@ pub fn encode_fields_with_attachment(fields: &BTreeMap<String, Value>, attachmen
     bytes.extend([0; 4]);
     for (field, value) in fields {
         write_name(&mut bytes, field)?;
-        match value {
-            Value::Null => bytes.push(0),
-            Value::Int64(n) => { bytes.push(1); bytes.extend(n.to_be_bytes()); }
-            Value::Float64(F64(n)) => { bytes.push(2); bytes.extend(n.to_be_bytes()); }
-            Value::Decimal { scale, unscaled } if Value::decimal(*unscaled, u32::from(*scale)).is_some() => {
-                bytes.extend([3, *scale]);
-                bytes.extend(unscaled.to_be_bytes());
-            }
-            _ => return Err(malformed()),
-        }
+        write_value(&mut bytes, value)?;
     }
     attach(bytes, attachment)
 }
@@ -94,24 +103,27 @@ pub fn replace_fields_attachment(bytes: &[u8], attachment: &[u8]) -> Result<Vec<
     replace(bytes, FIELDS, attachment)
 }
 
+fn read_value(bytes: &mut &[u8]) -> Result<Value> {
+    let [tag] = take::<1>(bytes)?;
+    Ok(match tagged_value(tag).ok_or_else(malformed)? {
+        Stored::Null => Value::Null,
+        Stored::Int64 => Value::Int64(i64::from_be_bytes(take(bytes)?)),
+        Stored::Float64 => Value::Float64(F64(f64::from_be_bytes(take(bytes)?))),
+        Stored::Decimal => {
+            let [scale] = take::<1>(bytes)?;
+            Value::decimal(i128::from_be_bytes(take(bytes)?), u32::from(scale)).ok_or_else(malformed)?
+        }
+    })
+}
+
 pub(super) fn fields(bytes: &[u8], memory: &mut impl Admission) -> Result<(BTreeMap<String, Value>, u64)> {
     let (mut bytes, _) = split(bytes, FIELDS)?;
     let mut out = BTreeMap::new();
     let mut memory = Pending::new(memory);
     while !bytes.is_empty() {
         let field = name(&mut bytes)?;
-        let value = match take::<1>(&mut bytes)? {
-            [0] => Value::Null,
-            [1] => Value::Int64(i64::from_be_bytes(take(&mut bytes)?)),
-            [2] => Value::Float64(F64(f64::from_be_bytes(take(&mut bytes)?))),
-            [3] => {
-                let [scale] = take::<1>(&mut bytes)?;
-                Value::decimal(i128::from_be_bytes(take(&mut bytes)?), u32::from(scale)).ok_or_else(malformed)?
-            }
-            _ => return Err(malformed()),
-        };
-        let charge = (entry_bytes::<String, Value>() + field.len()) as u64;
-        memory.charge(charge)?;
+        let value = read_value(&mut bytes)?;
+        memory.charge(numeric_w40_step::field_charge(entry_bytes::<String, Value>(), field.len()))?;
         if out.insert(field.to_owned(), value).is_some() { return Err(malformed()); }
     }
     Ok((out, memory.retain()))
@@ -127,11 +139,11 @@ pub fn encode_frame_with_attachment(
 ) -> Result<Vec<u8>> {
     let mut bytes = FRAME.to_vec();
     bytes.extend([0; 4]);
-    bytes.extend(u16::try_from(samples).map_err(|_| malformed())?.to_be_bytes());
+    bytes.extend(stored_count(samples).ok_or_else(malformed)?.to_be_bytes());
     match &spacing {
-        Spacing::Step(step) => { bytes.push(0); bytes.extend(step.to_be_bytes()); }
+        Spacing::Step(step) => { bytes.push(spacing_tag(Spaced::Step)); bytes.extend(step.to_be_bytes()); }
         Spacing::Offsets(offsets) => {
-            bytes.push(1);
+            bytes.push(spacing_tag(Spaced::Offsets));
             for offset in offsets { bytes.extend(offset.to_be_bytes()); }
         }
     }
@@ -153,29 +165,36 @@ pub fn replace_frame_attachment(bytes: &[u8], attachment: &[u8]) -> Result<Vec<u
     replace(bytes, FRAME, attachment)
 }
 
+/// `n` words of eight bytes. The caller has charged them.
+fn words<T>(bytes: &mut &[u8], n: usize, read: fn([u8; 8]) -> T) -> Result<Vec<T>> {
+    let mut words = Vec::with_capacity(n);
+    for _ in 0..n { words.push(read(take(bytes)?)); }
+    Ok(words)
+}
+
+fn read_spacing(bytes: &mut &[u8], n: usize, memory: &mut impl Admission) -> Result<Spacing> {
+    let [tag] = take::<1>(bytes)?;
+    match tagged_spacing(tag).ok_or_else(malformed)? {
+        Spaced::Step => Ok(Spacing::Step(i64::from_be_bytes(take(bytes)?))),
+        Spaced::Offsets => {
+            memory.charge(numeric_w40_step::numbers_charge(n))?;
+            Ok(Spacing::Offsets(words(bytes, n, i64::from_be_bytes)?))
+        }
+    }
+}
+
 pub(super) fn frame(at: i64, bytes: &[u8], memory: &mut impl Admission) -> Result<(Frame, u64)> {
     let (mut bytes, _) = split(bytes, FRAME)?;
     let n = usize::from(u16::from_be_bytes(take(&mut bytes)?));
-    if !(1..=MAX_FRAME_SAMPLES).contains(&n) { return Err(malformed()); }
+    if !frame_size_valid(n) { return Err(malformed()); }
     let mut memory = Pending::new(memory);
     memory.charge(size_of::<Frame>() as u64)?;
-    let spacing = match take::<1>(&mut bytes)? {
-        [0] => Spacing::Step(i64::from_be_bytes(take(&mut bytes)?)),
-        [1] => {
-            memory.charge((8 * n) as u64)?;
-            let mut offsets = Vec::with_capacity(n);
-            for _ in 0..n { offsets.push(i64::from_be_bytes(take(&mut bytes)?)); }
-            Spacing::Offsets(offsets)
-        }
-        _ => return Err(malformed()),
-    };
+    let spacing = read_spacing(&mut bytes, n, &mut memory)?;
     let mut columns = BTreeMap::new();
     while !bytes.is_empty() {
         let field = name(&mut bytes)?;
-        let charge = (entry_bytes::<String, Vec<f64>>() + field.len() + 8 * n) as u64;
-        memory.charge(charge)?;
-        let mut column = Vec::with_capacity(n);
-        for _ in 0..n { column.push(f64::from_be_bytes(take(&mut bytes)?)); }
+        memory.charge(numeric_w40_step::column_charge(entry_bytes::<String, Vec<f64>>(), field.len(), n))?;
+        let column = words(&mut bytes, n, f64::from_be_bytes)?;
         if columns.insert(field.to_owned(), column).is_some() { return Err(malformed()); }
     }
     Ok((Frame::new(at, n, spacing, columns)?, memory.retain()))

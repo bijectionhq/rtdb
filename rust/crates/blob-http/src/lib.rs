@@ -5,6 +5,8 @@
 //! The native providers differ in how a store names a missing object, and each reads that for itself. The bounds of a request
 //! and the meaning of a status are the same for all of them, and are here.
 
+mod blob_http_w40_step;
+
 use std::{
     fmt,
     num::{NonZeroU64, NonZeroUsize},
@@ -16,6 +18,8 @@ use rtdb_blob::{
 };
 use rtdb_outbound::{HttpStream, NonZeroTimeout};
 
+use blob_http_w40_step::{self as step, Meaning};
+
 /// Full object reads return a buffer through the blob port, including when the origin streams its response.
 pub const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(rtdb_blob::WHOLE_OBJECT_BYTES).unwrap();
 pub const REQUEST_TIMEOUT: NonZeroTimeout = NonZeroTimeout::of_secs(NonZeroU64::new(120).unwrap());
@@ -26,7 +30,7 @@ pub async fn refusal_text(key: &ObjectKey, response: HttpStream) -> Result<Strin
     let status = response.status().as_u16();
     match response.text().await {
         Ok(text) => Ok(text),
-        Err(error) if status == 404 || status < 300 => {
+        Err(error) if step::needs_body(status) => {
             Err(Error::Remote { key: key.to_string(), message: format!("HTTP {status} whose body was not read: {error}") })
         }
         Err(_) => Ok(String::new()),
@@ -56,38 +60,37 @@ impl Refusal<'_> {
         Error::Remote { key: key.to_string(), message: self.to_string() }
     }
 
-    /// The error of a refusal whose `404` is about the object.
-    pub fn error(self, key: &ObjectKey) -> Error {
-        match self.status {
-            404 => Error::MissingObject(key.to_string()),
-            416 => Error::InvalidRange { key: key.to_string(), start: 0, end: 0, length: 0 },
-            401 | 403 => Error::PermissionDenied { key: key.to_string(), message: self.to_string() },
-            429 | 503 => Error::IoLaneFull,
-            _ => self.remote(key),
+    fn told(self, key: &ObjectKey, meaning: Meaning) -> Error {
+        match meaning {
+            Meaning::Missing => Error::MissingObject(key.to_string()),
+            Meaning::BadRange => Error::InvalidRange { key: key.to_string(), start: 0, end: 0, length: 0 },
+            Meaning::Denied => Error::PermissionDenied { key: key.to_string(), message: self.to_string() },
+            Meaning::Busy => Error::IoLaneFull,
+            Meaning::Remote => self.remote(key),
         }
     }
 
+    /// The error of a refusal whose `404` is about the object.
+    pub fn error(self, key: &ObjectKey) -> Error { self.told(key, step::meaning(self.status)) }
+
     /// The error of a failed read. A `404` says that the object is missing only where the store itself `names_missing_object`.
     pub fn read_error(self, key: &ObjectKey, names_missing_object: bool) -> Error {
-        if self.status == 404 && !names_missing_object { self.remote(key) } else { self.error(key) }
+        self.told(key, step::read_meaning(self.status, names_missing_object))
     }
 
     /// The error of a listing that was refused. A listing asks about the container, so its `404` is never about an object.
     pub fn listing_error(self, key: &ObjectKey) -> Error {
-        match self.status {
-            404 => Error::Remote { key: key.to_string(), message: format!("{self} (answer to a listing)") },
-            _ => self.error(key),
+        if step::is_absent(self.status) {
+            return Error::Remote { key: key.to_string(), message: format!("{self} (answer to a listing)") };
         }
+        self.error(key)
     }
 
     /// The error of a failed write or cancellation. A `503` or `408` may follow the write it answers,
     /// so unlike a throttled read it proves nothing. A `404` to a write names a missing container
     /// or an ended upload rather than a conditional conflict.
     pub fn write_error(self, key: &ObjectKey) -> Error {
-        match self.status {
-            404 | 408 | 503 => self.remote(key),
-            _ => self.error(key),
-        }
+        self.told(key, step::write_meaning(self.status))
     }
 }
 

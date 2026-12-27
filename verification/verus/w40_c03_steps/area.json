@@ -1,0 +1,553 @@
+{
+  "summary": "Pure decisions for the patterns of the key homes, the layout and the claim of an embedded database, frame lookbacks, interest checkpoints, restores in place, slot timers and decoded rows.",
+  "caller_sources": [
+    "rust/crates/iam/src/key_home.rs",
+    "rust/crates/local-log/src/site.rs",
+    "rust/crates/typed/src/read/series.rs",
+    "rust/crates/row-deadlines/src/interest_cuts.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle/in_place.rs",
+    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
+    "rust/crates/adapter-api/src/typed/read_admission/materialized.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::key_home_w40_step::home_of": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+    "proof::key_home_w40_step::needs_pool": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+    "proof::key_home_w40_step::area_of": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+    "proof::key_home_w40_step::names_domain": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+    "proof::key_home_w40_step::names_purpose": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+    "proof::site_w40_step::is_same": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::nothing_seen": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::observe": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::layout_of": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::fits": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::claiming": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::opening": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::series_w40_step::prior_end": "rust/crates/typed/src/read/series/series_w40_step.rs",
+    "proof::series_w40_step::meets_window": "rust/crates/typed/src/read/series/series_w40_step.rs",
+    "proof::series_w40_step::committed_at": "rust/crates/typed/src/read/series/series_w40_step.rs",
+    "proof::interest_cuts_w40_step::newest": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
+    "proof::in_place_w40_step::is_judged": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+    "proof::in_place_w40_step::is_same": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+    "proof::in_place_w40_step::followed": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+    "proof::in_place_w40_step::is_settled": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+    "proof::row_deadlines_w40_step::timer_turn": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadlines_w40_step.rs",
+    "proof::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::is_minimum": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::row_order": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::laws::an_area_lies_in_one_home": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::only_a_pool_area_needs_a_pool": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::the_order_of_a_listing_does_not_matter": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::a_conflict_stays": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::a_site_is_created_or_opened": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::a_published_creation_serves_its_own_kind": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::a_later_floor_keeps_what_is_by_it": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::a_row_that_stands_goes_on_standing": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::a_prior_probe_ends_before_the_window": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::a_followed_head_is_another": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::laws::a_timer_taken_back_was_never_there": "verification/verus/w40_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w40-c03-key-home-home-of": {
+      "defect": "Files the segment keys and their KEKs under the home of RTDB.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "find": "Keys::Segments | Keys::LogKeks => Home::Log,",
+          "replace": "Keys::Segments | Keys::LogKeks => Home::Rtdb,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "function": "home_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-key-home-needs-pool": {
+      "defect": "Renders the keys of one pool without a pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "find": "        Keys::DueSigning | Keys::SessionState => true,\n",
+          "replace": "        Keys::DueSigning | Keys::SessionState => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "function": "needs_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-key-home-area-of": {
+      "defect": "Covers the lineage keys where only the custody keys are meant.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "find": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Custody,\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::Segments => Area::Log(LogKeys::Segments),\n        Keys::LogKeks => Area::Log(LogKeys::Keks),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry",
+          "replace": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Directory(Directory::Lineages),\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::Segments => Area::Log(LogKeys::Segments),\n        Keys::LogKeks => Area::Log(LogKeys::Keks),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "function": "area_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-key-home-names-domain": {
+      "defect": "Looks for the storage domain under the entry of another service.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "find": "        Wrapping::PoolKeys | Wrapping::DueSigning => false,\n",
+          "replace": "        Wrapping::PoolKeys | Wrapping::DueSigning => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "function": "names_domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-key-home-names-purpose": {
+      "defect": "Lets a role that wraps the due signing keys wrap every key of a pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "find": "        Wrapping::DueSigning => true,\n",
+          "replace": "        Wrapping::DueSigning => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "function": "names_purpose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-site-is-same": {
+      "defect": "Takes the storage of a family for a standalone database.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "        (Profile::Family, Profile::Family) => true,\n",
+          "replace": "        (Profile::Family, Profile::Family) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "is_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-site-nothing-seen": {
+      "defect": "Starts a listing as if a journal had been seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "    Seen { mark: None, standalone: false, journal: false }\n",
+          "replace": "    Seen { mark: None, standalone: false, journal: true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "nothing_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-site-observe": {
+      "defect": "Lets a second marker replace the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "            Some(_) => None,\n",
+          "replace": "            Some(_) => Some(seen),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "observe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-site-layout-of": {
+      "defect": "Takes a store without a marker for a free path.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "if seen.standalone || seen.journal { Layout::Foreign } else { Layout::Vacant }",
+          "replace": "if seen.standalone && seen.journal { Layout::Foreign } else { Layout::Vacant }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "layout_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-site-fits": {
+      "defect": "Passes over a journal beside a standalone database.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "        Profile::Standalone => !seen.journal,\n",
+          "replace": "        Profile::Standalone => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-site-claiming": {
+      "defect": "Clears the unfinished creation of another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "Claiming::Resumes } else { Claiming::Occupied },",
+          "replace": "Claiming::Resumes } else { Claiming::Resumes },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "claiming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-site-opening": {
+      "defect": "Opens the storage of another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "Opening::Serves } else { Opening::OtherKind },",
+          "replace": "Opening::Serves } else { Opening::Serves },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-series-prior-end": {
+      "defect": "Looks for an earlier frame where the lookback leaves none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "find": "    if frames && lo < from { Some(from - 1) } else { None }\n",
+          "replace": "    if lo < from { Some(from - 1) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "function": "prior_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-series-meets-window": {
+      "defect": "Counts the end of the window as a part of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "find": "        Some(to) => extent.0 < to,\n",
+          "replace": "        Some(to) => extent.0 <= to,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "function": "meets_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-series-committed-at": {
+      "defect": "Tells a staged sample as committed at the position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "find": "    if version == 0 { None } else { Some(version) }\n",
+          "replace": "    Some(version)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "function": "committed_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-interest-cuts-newest": {
+      "defect": "Takes the older one of two checkpoints.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
+          "find": "if held.0 < named.0 { Some(named) } else { Some(held) }",
+          "replace": "if held.0 < named.0 { Some(held) } else { Some(named) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-in-place-is-judged": {
+      "defect": "Restores over a head at another time than the one judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "find": "        (Some(asked), Some(stands)) => asked == stands,\n",
+          "replace": "        (Some(_), Some(_)) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "function": "is_judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-in-place-is-same": {
+      "defect": "Takes a head whose time is not known for the one that was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "find": "        (Some(_), None) | (None, Some(_)) => false,\n",
+          "replace": "        (Some(_), None) | (None, Some(_)) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "function": "is_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-in-place-followed": {
+      "defect": "Orders the resume again under the head that was refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "find": "if is_same(next, asked) { None } else { Some(next) }",
+          "replace": "Some(next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "function": "followed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-in-place-is-settled": {
+      "defect": "Tells a restore as settled whose fork can be born already.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "find": "    resumed && !keeps\n",
+          "replace": "    resumed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+          "function": "is_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-row-deadlines-timer-turn": {
+      "defect": "Tells the pool of the end of a timer that was never armed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadlines_w40_step.rs",
+          "find": "ends: !same && before && !staged,",
+          "replace": "ends: !same && before,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadlines_w40_step.rs",
+          "function": "timer_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-materialized-is-committed": {
+      "defect": "Takes a row that was written after the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": "{\n    position > 0 && (foreign || position <= cut)\n}\n\n/// Whether a row",
+          "replace": "{\n    position > 0\n}\n\n/// Whether a row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "function": "is_committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-materialized-is-untouched": {
+      "defect": "Tells a row that the staged writes edit as committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": "    committed && !decided && !edited\n",
+          "replace": "    committed && !decided\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "function": "is_untouched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-materialized-is-as-sent": {
+      "defect": "Takes a value for a column that was not sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": "        None => null,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "function": "is_as_sent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-materialized-is-minimum": {
+      "defect": "Takes a group with a key for a minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": "    key == 0 && measures == 1\n",
+          "replace": "    measures == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "function": "is_minimum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-materialized-row-order": {
+      "defect": "Compares rows by a sort key that they leave out.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": "        RowOrder::Unseen\n",
+          "replace": "        RowOrder::Keyed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "function": "row_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-laws-a-prior-probe-ends-before-the-window": {
+      "defect": "Probes at the start of the window instead of before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c03_steps/laws.rs",
+          "find": "Some(hi) => Some((hi, ",
+          "replace": "Some(hi) => Some((from, "
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c03_steps/laws.rs",
+          "function": "a_prior_probe_ends_before_the_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-laws-a-followed-head-is-another": {
+      "defect": "Judges the refused head against itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c03_steps/laws.rs",
+          "find": "is_judged(next, asked)",
+          "replace": "is_judged(asked, asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c03_steps/laws.rs",
+          "function": "a_followed_head_is_another",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-laws-a-timer-taken-back-was-never-there": {
+      "defect": "Forgets that this append armed the timer.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c03_steps/laws.rs",
+          "find": "timer_turn(false, true, false, armed.arms)",
+          "replace": "timer_turn(false, true, false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c03_steps/laws.rs",
+          "function": "a_timer_taken_back_was_never_there",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

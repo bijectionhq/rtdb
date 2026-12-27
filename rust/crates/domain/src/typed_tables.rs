@@ -12,6 +12,8 @@ mod erase_w29_step;
 pub mod table_name;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table_names;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod typed_tables_w40_step;
 
 pub use table_name::TableName;
 pub use table_names::{MAX_NAME_BYTES, OWN, is_application_schema, is_own_table, typed_table};
@@ -65,13 +67,17 @@ impl std::fmt::Display for TableName {
 }
 
 /// Whether `schema` holds typed tables: that of the engine's own, or one of an application.
-pub fn is_typed_schema(schema: &str) -> bool { schema == OWN || is_application_schema(schema) }
+pub fn is_typed_schema(schema: &str) -> bool {
+    typed_tables_w40_step::is_typed(schema == OWN, is_application_schema(schema))
+}
 
 /// Whether only the engine writes `schema.name`, and it is no typed table, no index table of one and not their registry.
 /// [`TableRef::engine_schema`] asks about the schema alone, and `rtdb` has tables of both kinds.
 pub fn engine_table(schema: &str, name: &str) -> bool {
-    let typed_storage = schema == OWN && (name.starts_with('_') || is_own_table(name.split('$').next().unwrap_or(name)));
-    (TableRef::engine_schema(schema) && !typed_storage) || TableRef::retired_owned_schema(schema)
+    let typed_storage = name.starts_with('_') || is_own_table(name.split('$').next().unwrap_or(name));
+    typed_tables_w40_step::is_engine_only(
+        TableRef::engine_schema(schema), schema == OWN, typed_storage, TableRef::retired_owned_schema(schema),
+    )
 }
 
 /// Whether an untyped write may name `table`. The answer rests on the name alone: guards, erasure by unit and feeds read

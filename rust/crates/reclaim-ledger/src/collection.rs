@@ -73,6 +73,8 @@ mod collection_w35_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection_w36_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collection_w40_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod edit;
@@ -1155,19 +1157,26 @@ struct DropScan {
 impl DropScan {
     fn advance(previous: Option<Self>, after: rtdb_blob::ListContinuation, pending: usize) -> Result<Self> {
         if after.as_str().is_empty() { return Err(malformed_retirement()); }
-        let Some(old) = previous else {
-            return Ok(Self { checkpoint: after.clone(), after, interval: 1, age: 0, pending });
-        };
-        if old.after == after || old.checkpoint == after || old.age >= old.interval {
-            return Err(malformed_retirement());
+        let lap = previous.as_ref().map(|old| collection_w40_step::Lap { age: old.age, interval: old.interval });
+        let repeats = previous.as_ref().is_some_and(|old| old.after == after || old.checkpoint == after);
+        match (collection_w40_step::turn(lap, repeats), previous) {
+            (collection_w40_step::Turn::Checkpoint { interval }, _) =>
+                Ok(Self { checkpoint: after.clone(), after, interval, age: 0, pending }),
+            (collection_w40_step::Turn::Further { age }, Some(old)) => Ok(Self { after, age, pending, ..old }),
+            (collection_w40_step::Turn::Further { .. } | collection_w40_step::Turn::Refused, _) => Err(malformed_retirement()),
         }
-        let age = old.age + 1;
-        if age == old.interval {
-            let interval = old.interval.checked_mul(2).ok_or_else(malformed_retirement)?;
-            Ok(Self { checkpoint: after.clone(), after, interval, age: 0, pending })
-        } else {
-            Ok(Self { after, age, pending, ..old })
-        }
+    }
+}
+
+/// The databases that go on from the ended log of `head`.
+fn named_successors(head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<Vec<Uuid>> {
+    use rtdb_log::ended::{HeadEnd, head_end};
+
+    match head_end(head).map_err(rtdb_log::log_error)? {
+        Some(HeadEnd::Split { children }) => Ok(children.into_iter().map(|child| child.successor.db).collect()),
+        Some(HeadEnd::Lost { successor }) => Ok(successor.into_iter().map(|successor| successor.db).collect()),
+        Some(HeadEnd::Dropped | HeadEnd::Decided(_)) => Ok(Vec::new()),
+        None => Err(rtdb_log::log_error(Refusal::InvalidBasis)),
     }
 }
 
@@ -2005,15 +2014,9 @@ impl<'a> CollectionRecords<'a> {
         &self, parent: Uuid, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<SettledChildren> {
         use rtdb_lineage::lineage::settled_children::{ChildStanding, children_to_judge, judge_children};
-        use rtdb_log::{ended::{HeadEnd, head_end}, settled_children};
+        use rtdb_log::settled_children;
 
-        let successors: Vec<Uuid> = match head_end(head).map_err(rtdb_log::log_error)? {
-            Some(HeadEnd::Split { children }) => children.into_iter().map(|child| child.successor.db).collect(),
-            Some(HeadEnd::Lost { successor }) => successor.into_iter().map(|successor| successor.db).collect(),
-            Some(HeadEnd::Dropped | HeadEnd::Decided(_)) => Vec::new(),
-            None => return Err(rtdb_log::log_error(Refusal::InvalidBasis)),
-        };
-        let children = children_to_judge(successors);
+        let children = children_to_judge(named_successors(head)?);
         let mut shown = BTreeMap::new();
         for child in &children {
             match self.show_successor(*child).await {

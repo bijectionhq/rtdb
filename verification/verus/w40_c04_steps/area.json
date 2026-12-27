@@ -1,0 +1,339 @@
+{
+  "summary": "Pure decisions for registries of derivations, embedded submissions and pages, births, late erases, replayed spatial pages, owner pages of the feed and ended heads.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/derivation.rs",
+    "rust/crates/embedded/src/database.rs",
+    "rust/crates/embedded/src/session.rs",
+    "rust/crates/fold-persisted/src/durable_roots.rs",
+    "rust/crates/client-api/src/evidence.rs",
+    "rust/crates/typed/src/query/rank_windows.rs",
+    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/log/src/refusal.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::derivation_w40_step::holds_image": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+    "proof::derivation_w40_step::is_image": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+    "proof::derivation_w40_step::serves_source": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+    "proof::derivation_w40_step::keeps_visits": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+    "proof::derivation_w40_step::counted": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+    "proof::database_w40_step::asks_again": "rust/crates/embedded/src/database/database_w40_step.rs",
+    "proof::database_w40_step::replaces_first": "rust/crates/embedded/src/database/database_w40_step.rs",
+    "proof::session_w40_step::answers_times": "rust/crates/embedded/src/session/session_w40_step.rs",
+    "proof::session_w40_step::continues_commit": "rust/crates/embedded/src/session/session_w40_step.rs",
+    "proof::durable_roots_w40_step::catalog_place": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
+    "proof::durable_roots_w40_step::last_masked": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
+    "proof::durable_roots_w40_step::keeps_owed": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
+    "proof::evidence_w40_step::is_late": "rust/crates/client-api/src/evidence/evidence_w40_step.rs",
+    "proof::rank_windows_w40_step::resumes_at_version": "rust/crates/typed/src/query/rank_windows/rank_windows_w40_step.rs",
+    "proof::adapter_changes_w40_step::is_passed_over": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+    "proof::adapter_changes_w40_step::is_full": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+    "proof::refusal_w40_step::told_end": "rust/crates/log/src/refusal/refusal_w40_step.rs",
+    "proof::laws::a_new_registry_owes_nothing": "verification/verus/w40_c04_steps/laws.rs",
+    "proof::laws::a_doubt_survives_the_second_attempt": "verification/verus/w40_c04_steps/laws.rs",
+    "proof::laws::a_settled_failure_is_final": "verification/verus/w40_c04_steps/laws.rs",
+    "proof::laws::a_commit_joins_one_version": "verification/verus/w40_c04_steps/laws.rs",
+    "proof::laws::an_own_catalog_stands_at_the_birth": "verification/verus/w40_c04_steps/laws.rs",
+    "proof::laws::a_later_deadline_makes_nothing_late": "verification/verus/w40_c04_steps/laws.rs",
+    "proof::laws::an_instant_shows_one_version": "verification/verus/w40_c04_steps/laws.rs",
+    "proof::laws::a_page_with_room_stays_within_its_limit": "verification/verus/w40_c04_steps/laws.rs",
+    "proof::laws::an_end_is_told_only_undamaged": "verification/verus/w40_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w40-c04-derivation-holds-image": {
+      "defect": "Takes a journal with records after its image for a whole image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "find": "    records == 0\n}\n\n/// Whether a checkpoint",
+          "replace": "    true\n}\n\n/// Whether a checkpoint"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "function": "holds_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-derivation-is-image": {
+      "defect": "Publishes a tracked destination that holds nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "find": "    bytes != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "function": "is_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-derivation-serves-source": {
+      "defect": "Serves a source that the held inventory does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "find": "    !matches!(held, Some(false))\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "function": "serves_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-derivation-keeps-visits": {
+      "defect": "Loses the visits of a sweep.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "find": "    visited != 0\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "function": "keeps_visits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-derivation-counted": {
+      "defect": "Counts a debt in a registry that has no inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "find": "        None => (0, None),\n    }\n}",
+          "replace": "        None => (1, None),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w40_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-database-asks-again": {
+      "defect": "Asks once more though the engine runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w40_step.rs",
+          "find": "        Failed::Unknown | Failed::Storage => stopped,\n",
+          "replace": "        Failed::Unknown | Failed::Storage => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w40_step.rs",
+          "function": "asks_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-database-replaces-first": {
+      "defect": "Hides an uncertain first attempt behind a second one that decided nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w40_step.rs",
+          "find": "        Failed::Storage | Failed::Undecided => excluded,\n",
+          "replace": "        Failed::Storage | Failed::Undecided => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w40_step.rs",
+          "function": "replaces_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-session-answers-times": {
+      "defect": "Passes a page that lacks the commit times that the scan asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_w40_step.rs",
+          "find": "    asked == told\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_w40_step.rs",
+          "function": "answers_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-session-continues-commit": {
+      "defect": "Adds the changes of one commit to another.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_w40_step.rs",
+          "find": "        Some(version) => version == at,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_w40_step.rs",
+          "function": "continues_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-roots-catalog-place": {
+      "defect": "Names a projected catalog at the position of the parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
+          "find": "pub(super) fn catalog_place(filtered: bool, shared: bool, at: u64) -> u64 {\n    if filtered || shared { 0 } else { at }",
+          "replace": "pub(super) fn catalog_place(filtered: bool, shared: bool, at: u64) -> u64 {\n    at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
+          "function": "catalog_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-roots-last-masked": {
+      "defect": "Lets a birth stand behind a masking record.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
+          "find": "        None => 0,\n    }\n}\n\n/// Whether a birth",
+          "replace": "        None => 1,\n    }\n}\n\n/// Whether a birth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
+          "function": "last_masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-roots-keeps-owed": {
+      "defect": "Takes a filtered birth that drops an erase of its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
+          "find": "        Some(same) => same,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
+          "function": "keeps_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-evidence-is-late": {
+      "defect": "Calls an erase at its deadline late.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/evidence/evidence_w40_step.rs",
+          "find": "    purged_at > erase_by\n",
+          "replace": "    purged_at >= erase_by\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/evidence/evidence_w40_step.rs",
+          "function": "is_late",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-rank-windows-resumes-at-version": {
+      "defect": "Goes on after a version where the read names one instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/rank_windows/rank_windows_w40_step.rs",
+          "find": "    valid_time && !at_instant\n",
+          "replace": "    valid_time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/rank_windows/rank_windows_w40_step.rs",
+          "function": "resumes_at_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-adapter-changes-is-passed-over": {
+      "defect": "Takes a receipt past the certified window.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+          "find": "    !due || !reached\n",
+          "replace": "    !due\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+          "function": "is_passed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-adapter-changes-is-full": {
+      "defect": "Never ends a page at its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+          "find": "    held == limit\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c04-refusal-told-end": {
+      "defect": "Tells a damaged end as an end without successors.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w40_step.rs",
+          "find": "pub(super) fn told_end<E>(damage: Option<E>, end: E) -> E {\n    match damage {\n        Some(damage) => damage,\n        None => end,\n    }\n}\n",
+          "replace": "pub(super) fn told_end<E>(damage: Option<E>, end: E) -> E {\n    end\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal/refusal_w40_step.rs",
+          "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

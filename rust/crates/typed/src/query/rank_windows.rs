@@ -10,6 +10,9 @@ use super::{
     vector::VectorBudget,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rank_windows_w40_step;
+
 /// What executes a ranked query: each window admits, orders and cuts the hits of one page.
 pub trait RankQuery {
     /// A page of a spatial read, bound to the cut and the generation of its source.
@@ -50,7 +53,7 @@ impl RankQuery for Query {
         let Shape::Spatial { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
         let valid = self.predicate.valid;
         let footprint = (&self.predicate).into();
-        if !def.valid_time() || matches!(valid, crate::filter::ValidSelect::At(_)) {
+        if !rank_windows_w40_step::resumes_at_version(def.valid_time(), matches!(valid, crate::filter::ValidSelect::At(_))) {
             return Ok(RankedWindow::replay(RankOrder::Spatial, cut, after.as_ref(), project, *limit, footprint, valid));
         }
         // Spatial ties order by origin before valid start, so a later hit can have an earlier start.

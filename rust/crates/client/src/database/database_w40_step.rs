@@ -1,0 +1,59 @@
+//! Which reads of a hosted database may be asked twice, who judges a page, and when an idle feed gives way.
+//!
+//! `verification/verus/w40_c02_steps` mounts this file.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Who judges the page of a read.
+#[derive(Clone, Copy)]
+pub(super) enum Judge {
+    /// The read asks for no evidence.
+    Nobody,
+    /// The authority that the handle holds.
+    Handle,
+    /// The read asks for evidence, and the handle holds no authority.
+    Missing,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Two copies of a read are safe if its answer cannot change and it writes nothing.
+pub(super) open spec fn repeatable(exact: bool, records: bool) -> bool { exact && !records }
+
+/// The feeds that are kept after one more came.
+pub(super) open spec fn kept(held: int, most: int) -> int { if held >= most { held } else { held + 1 } }
+
+}
+
+/// Whether a read is asked twice at once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> repeatable(exact, records)))]
+pub(super) fn asks_twice(exact: bool, records: bool) -> bool {
+    exact && !records
+}
+
+/// Who judges a page, where `asked` says that the read wants evidence and `held` that the handle can judge it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Nobody <==> !asked,
+        out is Handle <==> asked && held,
+))]
+pub(super) fn judge(asked: bool, held: bool) -> Judge {
+    if !asked {
+        Judge::Nobody
+    } else if held {
+        Judge::Handle
+    } else {
+        Judge::Missing
+    }
+}
+
+/// Whether the oldest of `held` idle feeds makes room for another one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> kept(held as int, most as int) == held))]
+pub(super) fn makes_room(held: usize, most: usize) -> bool {
+    held >= most
+}

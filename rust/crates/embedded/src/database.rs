@@ -31,7 +31,9 @@ use rtdb_local_log::{
 use crate::replica;
 
 mod database_w33_step;
+mod database_w40_step;
 use database_w33_step::Opening;
+use database_w40_step::Failed;
 
 /// Separates the name that a key gives its database from every other hash of the key.
 const NAMED_BY_KEY: &[u8] = b"rtdb/embedded/database-id/v1";
@@ -164,6 +166,16 @@ impl fmt::Display for SubmitError {
             Self::Withheld { held: None, delivery, .. } => write!(formatter, "reply withheld without a new decision: {delivery}"),
             Self::Storage(error) => fmt::Display::fmt(error, formatter),
         }
+    }
+}
+
+/// What a failure says of the decision that was asked for.
+fn failed(error: &SubmitError) -> Failed {
+    match error {
+        SubmitError::Unknown(_) => Failed::Unknown,
+        SubmitError::Storage(_) => Failed::Storage,
+        SubmitError::Withheld { .. } | SubmitError::DeclaredLoss(_) => Failed::Settled,
+        SubmitError::Reserved | SubmitError::TooLarge | SubmitError::Refused(_) => Failed::Undecided,
     }
 }
 
@@ -417,27 +429,27 @@ impl EmbeddedDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope,
     ) -> Result<Decided, SubmitError> {
         let first = match self.attempt(request, principal, visibility) {
-            Err(error @ (SubmitError::Unknown(_) | SubmitError::Storage(_))) if self.stopped() => error,
+            Err(error) if database_w40_step::asks_again(failed(&error), self.stopped()) => error,
             ended => return ended,
         };
         if self.resume().is_err() { return Err(first); }
-        let excluded = match &first {
-            SubmitError::Unknown(claim) => match self.settle(claim) {
-                Ok(Settled::DeclaredLoss(loss)) => return Err(SubmitError::DeclaredLoss(loss)),
-                Ok(Settled::Refused(_)) => true,
-                // An image that covers the decision took the frame of the claim. The retry identity still answers.
-                Ok(Settled::Held(_) | Settled::Unknown(_)) | Err(_) => false,
-            },
-            _ => false,
-        };
-        self.attempt(request, principal, visibility).map_err(|error| match error {
-            error @ (SubmitError::Unknown(_) | SubmitError::Withheld { .. } | SubmitError::DeclaredLoss(_)) => error,
-            // This attempt decided nothing, and says nothing about the first one.
-            error => if excluded { error } else { first },
-        })
+        let excluded = self.excludes(&first)?;
+        self.attempt(request, principal, visibility)
+            .map_err(|error| if database_w40_step::replaces_first(failed(&error), excluded) { error } else { first })
     }
 
-    fn stopped(&self) -> bool { self.owner.running.as_ref().is_none_or(|running| running.local.stopped()) }
+    /// Whether the log excluded the append of an uncertain submission, or the declared loss that ended the database.
+    fn excludes(&self, first: &SubmitError) -> Result<bool, SubmitError> {
+        let SubmitError::Unknown(claim) = first else { return Ok(false) };
+        match self.settle(claim) {
+            Ok(Settled::DeclaredLoss(loss)) => Err(SubmitError::DeclaredLoss(loss)),
+            Ok(Settled::Refused(_)) => Ok(true),
+            // An image that covers the decision took the frame of the claim. The retry identity still answers.
+            Ok(Settled::Held(_) | Settled::Unknown(_)) | Err(_) => Ok(false),
+        }
+    }
+
+    fn stopped(&self) -> bool { database_w33_step::reopens(self.owner.running.as_ref().map(|running| running.local.stopped())) }
 
     fn attempt(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope) -> Result<Decided, SubmitError> {
         self.compact().map_err(SubmitError::Storage)?;

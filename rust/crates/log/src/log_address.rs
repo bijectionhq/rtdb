@@ -15,20 +15,13 @@ use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{DbRef, Po
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
-/// The groups of a storage domain that hold no database. [`PoolName`] refuses both names.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ServicePool {
-    Control,
-    Ingress,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod log_address_w40_step;
+pub use log_address_w40_step::ServicePool;
 
 impl ServicePool {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Control => "control",
-            Self::Ingress => "ingress",
-        }
-    }
+    /// The name of the group. [`PoolName`] refuses both.
+    pub fn as_str(self) -> &'static str { log_address_w40_step::name_of(self) }
 }
 
 #[allow(clippy::expect_used, reason = "A cell name has 1 to 63 bytes, and a cluster name 1 to 255.")]

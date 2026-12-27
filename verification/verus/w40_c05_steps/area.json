@@ -1,0 +1,595 @@
+{
+  "summary": "Pure decisions for change interests, the answers to an order, the rights of a caller, service groups, the terminal reply of a Submit, embedded reads, cyclic listings and the pages of a custodian.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit/interest.rs",
+    "rust/crates/client/src/admin/messages.rs",
+    "rust/crates/client/src/caller.rs",
+    "rust/crates/log/src/log_address.rs",
+    "rust/crates/adapter-api/src/typed/submit_stream.rs",
+    "rust/crates/typed-memory/src/memory/reads.rs",
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/writer/src/pipeline/writer/row_deadlines/interests.rs",
+    "rust/crates/typed/src/replication/observation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::interest_w40_step::names_deadline": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+    "proof::interest_w40_step::begins_place": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+    "proof::interest_w40_step::is_on": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+    "proof::interest_w40_step::does_nothing": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+    "proof::messages_w40_step::is_same": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+    "proof::messages_w40_step::is_pair": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+    "proof::messages_w40_step::is_proof": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+    "proof::messages_w40_step::ends_each": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+    "proof::messages_w40_step::accounts_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+    "proof::caller_w40_step::right_of": "rust/crates/client/src/caller/caller_w40_step.rs",
+    "proof::caller_w40_step::order_of": "rust/crates/client/src/caller/caller_w40_step.rs",
+    "proof::caller_w40_step::gives_everywhere": "rust/crates/client/src/caller/caller_w40_step.rs",
+    "proof::caller_w40_step::names_each_once": "rust/crates/client/src/caller/caller_w40_step.rs",
+    "proof::log_address_w40_step::name_of": "rust/crates/log/src/log_address/log_address_w40_step.rs",
+    "proof::submit_stream_w40_step::fields_fit": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::applied_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::erased_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::cut_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::proves_refusal": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::is_early": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::is_bound": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::reads_w40_step::may_open": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
+    "proof::reads_w40_step::is_of_cut": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
+    "proof::reads_w40_step::is_primary_page": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
+    "proof::collection_w40_step::turn": "rust/crates/reclaim-ledger/src/collection/collection_w40_step.rs",
+    "proof::interests_w40_step::takes_nothing": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
+    "proof::interests_w40_step::is_slot_of": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
+    "proof::observation_w40_step::is_page": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+    "proof::observation_w40_step::is_of_scope": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+    "proof::observation_w40_step::is_reached": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+    "proof::observation_w40_step::is_of_birth": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+    "proof::laws::rights_have_their_own_numbers": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::orders_have_their_own_numbers": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::zero_names_no_right_and_no_order": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::a_service_group_is_not_that_of_the_keepers": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::the_service_groups_have_two_names": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::an_undone_head_has_one_end": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::a_higher_floor_leaves_no_time_in": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::a_circle_is_refused": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::a_scan_stays_within_its_interval": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::a_checkpoint_lasts_twice_as_long": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::an_empty_page_is_the_only_one": "verification/verus/w40_c05_steps/laws.rs",
+    "proof::laws::a_page_before_the_last_is_full": "verification/verus/w40_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w40_c05_interest_names_deadline": {
+      "defect": "Takes an address with an empty key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+          "find": "role && key > 0 && key <= most && typed\n",
+          "replace": "role && key <= most && typed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+          "function": "names_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_interest_begins_place": {
+      "defect": "Refuses a family prefix of the greatest length.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+          "find": "    len <= most\n",
+          "replace": "    len < most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+          "function": "begins_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_interest_is_on": {
+      "defect": "Tells an interest of a table of the same name in another schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+          "find": "    same_schema && same_name\n",
+          "replace": "    same_name\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+          "function": "is_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_interest_does_nothing": {
+      "defect": "Drops a new registry when no slot changes with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+          "find": "    no_slots && !new_registry\n",
+          "replace": "    no_slots\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w40_step.rs",
+          "function": "does_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_messages_is_same": {
+      "defect": "Takes a name of another length for the one that was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "find": "    if told.len() != asked.len() {\n        return false;",
+          "replace": "    if told.len() != asked.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "function": "is_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_messages_is_pair": {
+      "defect": "Takes an answer whose second part is of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "find": "    is_same(told, asked) && is_same(also_told, also_asked)",
+          "replace": "    is_same(told, asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "function": "is_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_messages_is_proof": {
+      "defect": "Takes an empty proof of an erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "find": "    proof_bytes > 0 && is_same(told, asked)",
+          "replace": "    is_same(told, asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "function": "is_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_messages_ends_each": {
+      "defect": "Takes a certificate that leaves out a database of the order.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "find": "    same_loss && ended == named\n",
+          "replace": "    same_loss\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "function": "ends_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_messages_accounts_for": {
+      "defect": "Refuses a restore that undid nothing and kept nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "find": "    !rewound || kept == named\n",
+          "replace": "    kept == named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "function": "accounts_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_caller_right_of": {
+      "defect": "Reads a right to write as a right to read.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
+          "find": "        2 => Some(ToldRight::Write),\n",
+          "replace": "        2 => Some(ToldRight::Read),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
+          "function": "right_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_caller_order_of": {
+      "defect": "Reads the order to split a database as the order to drop it.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
+          "find": "        8 => Some(ToldOrder::Split),\n",
+          "replace": "        8 => Some(ToldOrder::Drop),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
+          "function": "order_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_caller_gives_everywhere": {
+      "defect": "Takes a grant over some places for one over all.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
+          "find": "    all_places && covers\n",
+          "replace": "    covers\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
+          "function": "gives_everywhere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_caller_names_each_once": {
+      "defect": "Loses one of two grants that name the same database.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
+          "find": "    named == told\n",
+          "replace": "    named <= told\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/caller/caller_w40_step.rs",
+          "function": "names_each_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_log_address_name_of": {
+      "defect": "Puts the ingress logs under the name of the control group.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/log_address/log_address_w40_step.rs",
+          "find": "        ServicePool::Ingress => \"ingress\",\n",
+          "replace": "        ServicePool::Ingress => \"control\",\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/log_address/log_address_w40_step.rs",
+          "function": "name_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_submit_stream_fields_fit": {
+      "defect": "Refuses a refusal that carries its evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "find": "    !has_fields || refused\n",
+          "replace": "    !has_fields\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "function": "fields_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_submit_stream_applied_fits": {
+      "defect": "Refuses the decision that a notice announced.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "find": "    has_digest || !announced\n",
+          "replace": "    !announced\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "function": "applied_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_submit_stream_erased_fits": {
+      "defect": "Takes an erased answer at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "find": "        Some(at) => at > 0,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "function": "erased_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_submit_stream_cut_fits": {
+      "defect": "Takes a decision at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "find": "    !decided || (position > 0 && timed)\n",
+          "replace": "    !decided || timed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "function": "cut_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_submit_stream_proves_refusal": {
+      "defect": "Takes a decision opening with a salt of any length.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "find": "sealed && framed && len == 32,",
+          "replace": "sealed && framed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "function": "proves_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_submit_stream_is_early": {
+      "defect": "Calls a time at the floor of the window early.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "find": "=> at < floor,\n",
+          "replace": "=> at <= floor,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "function": "is_early",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_submit_stream_is_bound": {
+      "defect": "Takes a recorded refusal that says it appended nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "find": "    !appended_nothing && class_fits && proven\n",
+          "replace": "    class_fits && proven\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+          "function": "is_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_reads_may_open": {
+      "defect": "Refuses a guard of the greatest length.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
+          "find": "    len <= most\n",
+          "replace": "    len < most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
+          "function": "may_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_reads_is_of_cut": {
+      "defect": "Seals the cursor of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
+          "find": "    same_database && same_cut\n",
+          "replace": "    same_cut\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
+          "function": "is_of_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_reads_is_primary_page": {
+      "defect": "Takes a page without room for a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
+          "find": " && page != 0 && page <= scan\n",
+          "replace": " && page <= scan\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
+          "function": "is_primary_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_collection_turn": {
+      "defect": "Never lengthens the interval, so a longer circle is never found.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/collection_w40_step.rs",
+          "find": "Turn::Checkpoint { interval: lap.interval * 2 }",
+          "replace": "Turn::Checkpoint { interval: lap.interval }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/collection_w40_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_interests_takes_nothing": {
+      "defect": "Overlooks an erase that took only samples.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
+          "find": "    rows == 0 && series == 0\n",
+          "replace": "    rows == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
+          "function": "takes_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_interests_is_slot_of": {
+      "defect": "Ends an interest for the slot of another row.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
+          "find": "    same_role && same_row\n",
+          "replace": "    same_role\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs",
+          "function": "is_slot_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_observation_is_page": {
+      "defect": "Takes an empty page after the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+          "find": "(terminal || units == full) && (units != 0 || ordinal == 0)\n",
+          "replace": "(terminal || units == full)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+          "function": "is_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_observation_is_of_scope": {
+      "defect": "Takes a basis that lists units beside its scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+          "find": "    !listed_apart && in_scope\n",
+          "replace": "    in_scope\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+          "function": "is_of_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_observation_is_reached": {
+      "defect": "Answers from a basis past the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+          "find": "    same_database && position <= head\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+          "function": "is_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c05_observation_is_of_birth": {
+      "defect": "Takes a predecessor of another incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+          "find": "    same_writer && same_incarnation\n",
+          "replace": "    same_writer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/observation/observation_w40_step.rs",
+          "function": "is_of_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

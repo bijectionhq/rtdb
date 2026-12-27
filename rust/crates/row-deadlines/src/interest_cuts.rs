@@ -1,6 +1,8 @@
 #[path = "interest_cuts_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interest_cuts_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interest_cuts_w40_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,15 +29,15 @@ impl RowDeadlineIndex<'_> {
     pub async fn interest_cut(&self, roots: RowDeadlineRoots, at: Version) -> Result<Option<(Version, RowDeadlineRoots)>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
         let inline = inline_cut(&root)?.filter(|version| interest_cuts_step::inline_visible(version.0, at.0));
-        let mut selected = inline.map(|version| (version, RowDeadlineRoots { slots: roots.slots, fired: None }));
+        let mut stored: Option<interest_cuts_w40_step::Cut> = None;
         let end = inline.map_or_else(|| KeyNamespace::InterestCut.end(), cut_key);
         rtdb_cow_tree::visit(&self.pages, &root, cut_key(at)..end, self.memory, |row| {
             let at = cut_version(&row.key)?;
-            let slots = decode_value(FORMAT, &row.value)?;
-            selected = Some((at, RowDeadlineRoots { slots, fired: None }));
+            stored = Some((at.0, decode_value(FORMAT, &row.value)?));
             Ok(false)
         }).await?;
-        Ok(selected)
+        let newest = interest_cuts_w40_step::newest(inline.map(|version| (version.0, roots.slots)), stored);
+        Ok(newest.map(|(version, slots)| (Version(version), RowDeadlineRoots { slots, fired: None })))
     }
 
     /// Keep the newest checkpoint at or below the inclusive floor, and every newer checkpoint.

@@ -9,6 +9,9 @@ use rtdb_value::{coord::Version, error::Result, hash::Digest, id::TableRef};
 
 use super::{Append, invalid_frame};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interests_w40_step;
+
 /// What an erase of an ancestor takes from this database, by the places that the interests follow. The mask that records the
 /// erase is no transaction, and no effect of it names a row.
 #[derive(Clone, Debug, Default)]
@@ -19,7 +22,7 @@ pub struct MaskedPlaces {
 }
 
 impl MaskedPlaces {
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.series.is_empty() }
+    pub fn is_empty(&self) -> bool { interests_w40_step::takes_nothing(self.rows.len(), self.series.len()) }
 }
 
 /// The decision of one record, with the interests that stood before it and do not after it.
@@ -99,7 +102,9 @@ impl OwnerInterests {
     /// ended. One of an interest says so of every interest of the row.
     fn removes(&self, removals: &RowRemovals, row: &RowAddress) -> bool {
         removals.removes(row) || removals.slots.iter().any(|(ended, role)| {
-            ended == row && self.0.declared().any(|entry| entry.interest.deadline.role == *role && entry.interest.deadline.row() == *row)
+            ended == row && self.0.declared().any(|entry| interests_w40_step::is_slot_of(
+                entry.interest.deadline.row() == *row, entry.interest.deadline.role == *role,
+            ))
         })
     }
 }

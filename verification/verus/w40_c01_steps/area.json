@@ -1,0 +1,446 @@
+{
+  "summary": "Pure decisions for the edits of retained cuts, restore chains, pages of closures, derived event ids, refusals of an HTTP object store and the versions that a page observed.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/snapshot/cut.rs",
+    "rust/crates/client/src/database/evidenced.rs",
+    "rust/crates/derivation/src/closure.rs",
+    "rust/crates/history/src/row_deadline.rs",
+    "rust/crates/blob-http/src/lib.rs",
+    "rust/crates/client/src/answers.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::cut_w40_step::advance": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+    "proof::cut_w40_step::basis": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+    "proof::cut_w40_step::table_source": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+    "proof::cut_w40_step::slots_stand": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+    "proof::cut_w40_step::first_turned": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+    "proof::evidenced_w40_step::walked": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
+    "proof::evidenced_w40_step::is_single": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
+    "proof::closure_w40_step::evicts": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+    "proof::closure_w40_step::page_stands": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+    "proof::closure_w40_step::revisits": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+    "proof::closure_w40_step::page_end": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+    "proof::closure_w40_step::expected_ordinal": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+    "proof::closure_w40_step::next_ordinal": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+    "proof::closure_w40_step::owed": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+    "proof::closure_w40_step::undone": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+    "proof::row_deadline_w40_step::leading_id": "rust/crates/history/src/row_deadline/row_deadline_w40_step.rs",
+    "proof::blob_http_w40_step::meaning": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+    "proof::blob_http_w40_step::is_absent": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+    "proof::blob_http_w40_step::read_meaning": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+    "proof::blob_http_w40_step::write_meaning": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+    "proof::blob_http_w40_step::needs_body": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+    "proof::answers_w40_step::versions": "rust/crates/client/src/answers/answers_w40_step.rs",
+    "proof::answers_w40_step::is_unchanged": "rust/crates/client/src/answers/answers_w40_step.rs",
+    "proof::laws::a_merge_ends_with_its_streams": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::laws::a_merge_has_an_inverse": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::laws::a_first_cut_stands_alone": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::laws::places_stand_in_a_longer_row": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::laws::a_walk_never_returns": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::laws::an_owed_pass_stays_owed": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::laws::a_visit_completes_over_an_unchanged_prefix": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::laws::insertions_add_up": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::laws::an_open_write_is_never_settled": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::laws::an_unchecked_page_was_asked_nothing": "verification/verus/w40_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w40_c01_cut_advance": {
+      "defect": "Skips the comparison and drops an entry that both streams have.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "find": "            Advance::Both\n",
+          "replace": "            Advance::Gone\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_cut_basis": {
+      "defect": "Turns the empty state where the cut before is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "find": "        None => Basis::Missing,\n",
+          "replace": "        None => Basis::Empty,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "function": "basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_cut_table_source": {
+      "defect": "Keeps the old definition of a redefined table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "find": "            Some(defined) => TableSource::Redefined(held, defined),\n",
+          "replace": "            Some(_) => TableSource::Kept(held),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "function": "table_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_cut_slots_stand": {
+      "defect": "Takes the place of a version that the row does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "find": "        if gone[at] >= length {\n            return false;\n",
+          "replace": "        if gone[at] >= length {\n            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "function": "slots_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_cut_first_turned": {
+      "defect": "Indexes only new versions again though an erase changed old ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "find": "    if rewritten { 0 } else { held }\n",
+          "replace": "    held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_w40_step.rs",
+          "function": "first_turned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_chain_walked": {
+      "defect": "Follows a marker that does not go back.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
+          "find": "        Told::Marker(marker) => if marker < from { Walked::On(marker) } else { Walked::Broken },\n        Told::Birth => Walked::Ended(None),\n        Told::Floor(floor)",
+          "replace": "        Told::Marker(marker) => Walked::On(marker),\n        Told::Birth => Walked::Ended(None),\n        Told::Floor(floor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
+          "function": "walked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_chain_is_single": {
+      "defect": "Takes one of several answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
+          "find": "    answers == 1\n}",
+          "replace": "    answers >= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/evidenced/evidenced_w40_step.rs",
+          "function": "is_single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_closure_evicts": {
+      "defect": "Lets the suffix grow past its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "find": "    held == limit\n}",
+          "replace": "    held > limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "function": "evicts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_closure_page_stands": {
+      "defect": "Takes a page that closes units of another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "find": "(terminal || units == limit) && within\n}\n\n/// Whether the visit",
+          "replace": "(terminal || units == limit)\n}\n\n/// Whether the visit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "function": "page_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_closure_revisits": {
+      "defect": "Forgets that the prefix changed under the visit.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "find": "        Some(revisit) => revisit || !unchanged,\n        None => false,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        Some(revisit) => revisit,\n        None => false,\n    }\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "function": "revisits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_closure_page_end": {
+      "defect": "Completes a visit that owes another pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "find": "        PageEnd::Revisit\n",
+          "replace": "        PageEnd::Complete\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_closure_expected_ordinal": {
+      "defect": "Starts a visit at its second page.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "function": "expected_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_closure_next_ordinal": {
+      "defect": "Asks for the same page again.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "find": "{ None } else { Some(ordinal + 1) }",
+          "replace": "{ None } else { Some(ordinal) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "function": "next_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_closure_owed": {
+      "defect": "Reads back further than the suffix goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "find": "    if left <= kept as u64 { Some(left) } else { None }\n",
+          "replace": "    Some(left)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_closure_undone": {
+      "defect": "Passes over an insertion that the visit had to see.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "find": "    if selected || held == 0 { None }",
+          "replace": "    if held == 0 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/closure/closure_w40_step.rs",
+          "function": "undone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_event_leading_id": {
+      "defect": "Gives every digest one id.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/row_deadline_w40_step.rs",
+          "find": "    id\n}",
+          "replace": "    [0u8; 16]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/row_deadline_w40_step.rs",
+          "function": "leading_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_blob_meaning": {
+      "defect": "Reports a refused caller as a store that is busy.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "find": "        401 | 403 => Meaning::Denied,\n",
+          "replace": "        401 | 403 => Meaning::Busy,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "function": "meaning",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_blob_is_absent": {
+      "defect": "Takes an object that is gone for good for an unknown refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "find": "    status == 404\n}",
+          "replace": "    status == 410\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "function": "is_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_blob_read_meaning": {
+      "defect": "Takes a missing container for a missing object.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "find": "    if status == 404 && !names_object { Meaning::Remote } else { meaning(status) }\n}",
+          "replace": "    meaning(status)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "function": "read_meaning",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_blob_write_meaning": {
+      "defect": "Says that a throttled write did not happen.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "find": "    if status == 404 || status == 408 || status == 503 { Meaning::Remote }",
+          "replace": "    if status == 404 || status == 408 { Meaning::Remote }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "function": "write_meaning",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_blob_needs_body": {
+      "defect": "Takes a success that was cut for an empty answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "find": "    status == 404 || status < 300\n}",
+          "replace": "    status == 404\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob-http/src/blob_http_w40_step.rs",
+          "function": "needs_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_answers_versions": {
+      "defect": "Takes a page that left out a version that was to be checked.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "find": "            None => if checks { Versions::Broken } else { Versions::Unasked },\n",
+          "replace": "            None => Versions::Unasked,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "function": "versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c01_answers_is_unchanged": {
+      "defect": "Takes a page whose tables have other versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "find": "    !catalog && !erasure && tables == 0\n}",
+          "replace": "    !catalog && !erasure\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "function": "is_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -15,6 +15,7 @@ use crate::{
     connector::{dial_resolved, secure},
     egress::egress_denied,
     infrastructure::{check_host, check_ip},
+    outbound_step::{plaintext_connection_admitted, scheme_matches_security},
 };
 
 /// The bound of a dial, and of the TLS handshake after it.
@@ -64,7 +65,7 @@ impl GrpcOrigin {
     pub fn tls(network: Arc<dyn Network>, url: &str, security: TransportSecurity) -> Result<Self> {
         let destination = Destination::parse_http(url)?;
         check_host(&destination)?;
-        if destination.scheme() != DestinationScheme::Https {
+        if !scheme_matches_security(destination.scheme() == DestinationScheme::Https, true) {
             return Err(egress_denied("An origin that is not on this machine is reached over https"));
         }
         // A trust anchor, a name or a certificate that cannot be used is refused here and not at each dial.
@@ -74,7 +75,7 @@ impl GrpcOrigin {
 
     /// An origin of this machine without TLS.
     pub fn loopback(network: Arc<dyn Network>, address: SocketAddr) -> Result<Self> {
-        if !address.ip().is_loopback() {
+        if !plaintext_connection_admitted(true, address.ip().is_loopback()) {
             return Err(egress_denied("Only a loopback address is reached without TLS"));
         }
         Self::of(network, Destination::parse_http(&format!("http://{address}"))?, TransportSecurity::Plaintext)

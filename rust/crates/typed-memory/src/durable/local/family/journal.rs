@@ -3,20 +3,18 @@
 #[path = "journal_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod journal_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod journal_w40_step;
 
 use std::io;
 use bincode::Options;
 use rtdb_effects::journal::{CommitError, Expectation, Held, Journal as Storage, JournalDirectory, Kind, Position, Write};
+use journal_w40_step::{Place, Record, record_tag, tagged_record};
 use super::{FamilyCommit, FamilyError, FamilyMaintenance, Id, family_step, invalid, manifest::Image};
 
 pub(super) const IMAGE_LIMIT: usize = 128 * 1024 * 1024;
 const MAX_TURNS: u64 = 64;
 const JOURNAL_LIMIT: u64 = 64 * 1024 * 1024;
-const ROOT: u8 = 0;
-const TURN: u8 = 1;
-const REPLACE: u8 = 2;
-const RECEIPT: u8 = 3;
-const FULL_RECEIPT: u8 = 4;
 const HEADER: u64 = 1 + 8 + 32 + 32 + 8;
 
 type Entry<'a> = (u8, u64, [u8; 32], [u8; 32], &'a [u8]);
@@ -30,12 +28,60 @@ fn decode(bytes: &[u8]) -> io::Result<Entry<'_>> {
     codec().deserialize(bytes).map_err(|_| invalid("invalid family record"))
 }
 
-fn encode(kind: u8, sequence: u64, prior: [u8; 32], image: &Image, body: &[u8]) -> io::Result<Vec<u8>> {
-    codec().serialize(&(kind, sequence, prior, image.digest(), body)).map_err(|_| invalid("invalid family extent"))
+fn encode(record: Record, sequence: u64, prior: [u8; 32], image: &Image, body: &[u8]) -> io::Result<Vec<u8>> {
+    codec().serialize(&(record_tag(record), sequence, prior, image.digest(), body)).map_err(|_| invalid("invalid family extent"))
 }
 
 fn root(sequence: u64, image: &Image) -> io::Result<Vec<u8>> {
-    encode(ROOT, sequence, [0; 32], image, &image.checkpoint())
+    encode(Record::Root, sequence, [0; 32], image, &image.checkpoint())
+}
+
+/// What a replay has come to: the image, and what the entries behind the root spent.
+struct Replayed {
+    base: u64,
+    sequence: u64,
+    suffix: u64,
+    /// The last entry holds the whole image, so it takes the place of the root.
+    replaces: bool,
+    image: Image,
+}
+
+impl Replayed {
+    fn begin(root: &[u8]) -> io::Result<Self> {
+        let (kind, base, prior, digest, body) = decode(root)?;
+        let begins = journal_w40_step::begins(tagged_record(kind), prior == [0; 32], family_step::is_published(base));
+        require!(begins, "invalid family root");
+        let image = Image::read(body, None)?;
+        require!(image.digest() == digest, "divergent family root");
+        Ok(Self { base, sequence: base, suffix: 0, replaces: false, image })
+    }
+
+    fn follow(&mut self, bytes: &[u8]) -> io::Result<()> {
+        require!(!self.replaces, "unretired family replacement");
+        let (kind, next, prior, digest, body) = decode(bytes)?;
+        require!(prior == self.image.digest(), "wrong family predecessor");
+        self.replaces = self.admit(tagged_record(kind), next)?;
+        self.suffix = journal_w40_step::grown(self.suffix, bytes.len() as u64).ok_or_else(|| invalid("family extent overflow"))?;
+        let generation = family_step::journal_generation(self.base, next, MAX_TURNS);
+        require!(journal_w40_step::is_bounded(self.replaces, generation, self.suffix, JOURNAL_LIMIT), "oversize family suffix");
+        self.image = Image::read(body, (!self.replaces).then_some(&self.image))?;
+        require!(self.image.digest() == digest, "divergent family replay");
+        self.sequence = next;
+        Ok(())
+    }
+
+    /// Whether the entry takes the place of the root. One that may not stand here is refused.
+    fn admit(&self, record: Option<Record>, next: u64) -> io::Result<bool> {
+        let follows = journal_step::accepts_turn(family_step::next_sequence(self.sequence), next);
+        let beside_root = family_step::receipt_due(next, self.base, self.suffix != 0);
+        match journal_w40_step::place(record, follows, beside_root) {
+            Place::Extends => Ok(false),
+            Place::Replaces => Ok(true),
+            Place::SkipsTurn => Err(invalid("nonconsecutive family turn")),
+            Place::Misplaced => Err(invalid("misplaced family receipt")),
+            Place::Foreign => Err(invalid("unexpected family entry")),
+        }
+    }
 }
 
 pub(super) struct Journal {
@@ -64,35 +110,9 @@ impl Journal {
         before_repair: impl FnOnce(&Self) -> io::Result<()>,
     ) -> Result<Self, FamilyError> {
         let storage = dir.open(Kind::Family, scope, key)?;
-        let (kind, base, prior, digest, body) = decode(storage.root().1)?;
-        require!(kind == ROOT && prior == [0; 32] && family_step::is_published(base), "invalid family root");
-        let mut sequence = base;
-        let mut image = Image::read(body, None)?;
-        require!(image.digest() == digest, "divergent family root");
-        let mut suffix = 0u64;
-        let mut replace = false;
-        storage.replay(&mut |_, bytes| {
-            require!(!replace, "unretired family replacement");
-            let (kind, next, prior, digest, body) = decode(bytes)?;
-            require!(prior == image.digest(), "wrong family predecessor");
-            match kind {
-                TURN | REPLACE => {
-                    require!(journal_step::accepts_turn(family_step::next_sequence(sequence), next), "nonconsecutive family turn");
-                }
-                RECEIPT | FULL_RECEIPT => {
-                    require!(suffix == 0 && next == base, "misplaced family receipt");
-                }
-                _ => return Err(invalid("unexpected family entry")),
-            }
-            replace = matches!(kind, REPLACE | FULL_RECEIPT);
-            suffix = suffix.checked_add(bytes.len() as u64).ok_or_else(|| invalid("family extent overflow"))?;
-            require!(replace || (family_step::journal_generation(base, next, MAX_TURNS) && suffix <= JOURNAL_LIMIT),
-                "oversize family suffix");
-            image = Image::read(body, (!replace).then_some(&image))?;
-            require!(image.digest() == digest, "divergent family replay");
-            sequence = next;
-            Ok(())
-        })?;
+        let mut replayed = Replayed::begin(storage.root().1)?;
+        storage.replay(&mut |_, bytes| replayed.follow(bytes))?;
+        let Replayed { base, sequence, suffix, replaces, image } = replayed;
         let mut journal = Self {
             storage, scope, sequence, base, suffix, image,
             #[cfg(test)]
@@ -101,7 +121,7 @@ impl Journal {
         // A selected replacement still has its exact append receipt here.
         // Settle before any repair can retire it, even if repair later fails.
         before_repair(&journal)?;
-        if replace {
+        if replaces {
             journal.compact().map_err(|error| FamilyError::maintenance(sequence, FamilyMaintenance::Checkpoint(error)))?;
         }
         Ok(journal)
@@ -148,7 +168,7 @@ impl Journal {
 
     pub(super) fn publish(&mut self, sequence: u64, image: Image, replace: bool) -> Result<FamilyCommit, FamilyError> {
         require!(journal_step::accepts_turn(family_step::next_sequence(self.sequence), sequence), "nonconsecutive family publication");
-        let (bytes, replacement) = self.prepare(sequence, &image, replace, TURN)?;
+        let (bytes, replacement) = self.prepare(sequence, &image, replace, Record::Turn)?;
         let append = self.install(sequence, image, replacement, &bytes)
             .map_err(|error| FamilyError::Append { sequence, replacement, error })?;
         let commit = FamilyCommit { sequence, append };
@@ -160,7 +180,7 @@ impl Journal {
 
     pub(super) fn date(&mut self, image: Image) -> Result<(), FamilyMaintenance> {
         require!(self.undated_base(), "family receipt outside its checkpoint");
-        let (bytes, replacement) = self.prepare(self.sequence, &image, false, RECEIPT)?;
+        let (bytes, replacement) = self.prepare(self.sequence, &image, false, Record::Receipt)?;
         let receipt = self.install(self.sequence, image, replacement, &bytes).map_err(FamilyMaintenance::Receipt)?;
         if replacement {
             self.compact().map_err(|error| FamilyMaintenance::ReceiptCheckpoint { receipt, error })?;
@@ -168,7 +188,7 @@ impl Journal {
         Ok(())
     }
 
-    fn prepare(&self, sequence: u64, image: &Image, replace: bool, kind: u8) -> io::Result<(Vec<u8>, bool)> {
+    fn prepare(&self, sequence: u64, image: &Image, replace: bool, record: Record) -> io::Result<(Vec<u8>, bool)> {
         let prior = self.image.digest();
         if family_step::can_extend(replace, self.base, sequence, MAX_TURNS) {
             let delta = image.changes(&self.image);
@@ -176,11 +196,10 @@ impl Journal {
                 .ok_or_else(|| invalid("invalid family stream length"))?;
             if family_step::record_fits(delta.len() as u64, HEADER, room) {
                 require!(Image::read(&delta, Some(&self.image))?.digest() == image.digest(), "family delta disagrees with source image");
-                return Ok((encode(kind, sequence, prior, image, &delta)?, false));
+                return Ok((encode(record, sequence, prior, image, &delta)?, false));
             }
         }
-        let kind = if kind == TURN { REPLACE } else { FULL_RECEIPT };
-        Ok((encode(kind, sequence, prior, image, &image.checkpoint())?, true))
+        Ok((encode(journal_w40_step::whole(record), sequence, prior, image, &image.checkpoint())?, true))
     }
 
     fn install(&mut self, sequence: u64, image: Image, replacement: bool, bytes: &[u8]) -> Result<Expectation, CommitError> {
@@ -201,7 +220,7 @@ impl Journal {
 
     #[cfg(test)]
     pub(super) fn append_wrong_generation(&mut self) -> io::Result<()> {
-        let bytes = encode(REPLACE, self.sequence, self.image.digest(), &self.image, &self.image.checkpoint())?;
+        let bytes = encode(Record::Replace, self.sequence, self.image.digest(), &self.image, &self.image.checkpoint())?;
         self.commit(Position::Decision(self.storage.end() + 1), &bytes).map(|_| ()).map_err(io::Error::other)
     }
 }

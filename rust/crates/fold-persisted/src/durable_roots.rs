@@ -56,6 +56,8 @@ mod root_layout;
 mod roots_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod durable_roots_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod durable_roots_w40_step;
 pub mod staged_selection;
 mod stored;
 
@@ -270,8 +272,7 @@ impl ForkRoot {
     /// The position that the catalog the child opens is named at. An inherited catalog is the parent's, at the parent's
     /// position. A projected one is the child's own and stands where its log begins, below every root that the child cuts.
     pub fn catalog_at(&self) -> rtdb_value::coord::Lsn {
-        let projected = self.filtered.is_some() || self.shared.is_some();
-        rtdb_value::coord::Lsn(if projected { 0 } else { self.at })
+        rtdb_value::coord::Lsn(durable_roots_w40_step::catalog_place(self.filtered.is_some(), self.shared.is_some(), self.at))
     }
 
     /// The parent system time the child reads its inherited root as of, within the cap its basis names.
@@ -812,10 +813,10 @@ impl ColdImage {
 impl ColdRoot {
     /// The last masking position at or below the root's cut, in the log of its database. A birth stands before every record.
     fn last_masking(&self) -> Lsn {
-        match self {
-            Self::Root(root) => root.last_masking,
-            Self::Empty { .. } | Self::Fork(_) | Self::Imported(_) => Lsn(0),
-        }
+        Lsn(durable_roots_w40_step::last_masked(match self {
+            Self::Root(root) => Some(root.last_masking.0),
+            Self::Empty { .. } | Self::Fork(_) | Self::Imported(_) => None,
+        }))
     }
 
     /// How far the versions of a database on this root lie above its log positions.
@@ -1087,9 +1088,8 @@ fn check_fork_basis(fork: &ForkRoot, parent: &Checkpoint) -> Result<()> {
     if !forks_at(fork.parent.as_u128(), fork.at, parent.log_ref.log.0, parent.through.0) {
         return Err(malformed("a fork names another parent or another position of it"));
     }
-    if let Some(embedded) = fork.checkpoint_image(parent)?
-        && embedded.decode()?.owed() != fork.owed.as_slice()
-    {
+    let embedded = fork.checkpoint_image(parent)?.map(|image| image.decode()).transpose()?;
+    if !durable_roots_w40_step::keeps_owed(embedded.map(|root| root.owed() == fork.owed.as_slice())) {
         return Err(malformed("a filtered birth changed its parent checkpoint obligations"));
     }
     Ok(())

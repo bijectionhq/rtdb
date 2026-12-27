@@ -198,6 +198,11 @@ impl AdminService {
         if let Err(status) = require_known_features(request.headers()) {
             return Box::pin(async move { Ok(status.into_http()) });
         }
+        self.serve(request)
+    }
+
+    /// Runs the handler of the call that the path names.
+    fn serve(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match call_at(request.uri().path()) {
             Some(admin_step::Call::Create) =>

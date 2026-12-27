@@ -7,8 +7,6 @@
 //! What an edit takes away stands in the cut before it, which the same history holds. So an edit names nothing that the
 //! retained cuts do not hold themselves, and an erase that has taken a row from every cut has taken it from every edit.
 
-use std::cmp::Ordering;
-
 use imbl::{ordmap::DiffItem, ordset::DiffItem as SetDiff};
 use rtdb_index::section::{Sign, SignedEntry, WideSummary};
 use rtdb_typed::{
@@ -22,6 +20,10 @@ use super::{*, stats::StatsStep};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_w40_step;
+
+use cut_w40_step::{Advance, Basis, TableSource};
 
 /// What turns one collection into the next, ascending by key: the keys that go, and the entries that come or change.
 struct Edits<K, V> {
@@ -41,16 +43,13 @@ impl<K: Ord, V: PartialEq> Edits<K, V> {
         let mut edits = Self::none();
         let (mut prior, mut next) = (prior.into_iter().peekable(), next.into_iter().peekable());
         loop {
-            let order = match (prior.peek(), next.peek()) {
-                (Some((old, _)), Some((new, _))) => old.cmp(new),
-                (Some(_), None) => Ordering::Less,
-                (None, Some(_)) => Ordering::Greater,
-                (None, None) => return edits,
-            };
-            match order {
-                Ordering::Less => edits.gone.extend(prior.next().map(|(key, _)| key)),
-                Ordering::Greater => edits.put.extend(next.next()),
-                Ordering::Equal => {
+            let (old, new) = (prior.peek(), next.peek());
+            let order = old.zip(new).map_or(0, |((old, _), (new, _))| old.cmp(new) as i8);
+            match cut_w40_step::advance(old.is_some(), new.is_some(), order) {
+                Advance::End => return edits,
+                Advance::Gone => edits.gone.extend(prior.next().map(|(key, _)| key)),
+                Advance::Put => edits.put.extend(next.next()),
+                Advance::Both => {
                     if let (Some((_, old)), Some((key, new))) = (prior.next(), next.next()) && old != new {
                         edits.put.push((key, new));
                     }
@@ -133,10 +132,10 @@ pub(super) fn decode_cut(
     input: &mut &[u8], at: u64, prior: Option<&Entry>, closed: &BTreeSet<KeyId>, epoch: usize,
 ) -> Result<Entry> {
     let follows: bool = snapshot_read!(input);
-    let mut state = match (follows, prior) {
-        (false, _) => State::default(),
-        (true, Some(prior)) => State::clone(&prior.state),
-        (true, None) => return Err(invalid()),
+    let mut state = match cut_w40_step::basis(follows, prior) {
+        Basis::Empty => State::default(),
+        Basis::Prior(prior) => State::clone(&prior.state),
+        Basis::Missing => return Err(invalid()),
     };
     let definitions = decode_registers(input, &mut state, at)?;
     decode_versions(input, &mut state)?;
@@ -187,30 +186,54 @@ fn dropped(state: &State) -> impl Iterator<Item = (&TableName, (&Option<ScopeTag
 
 /// Turns the registers, and returns the definitions of the tables that are new or redefined, in the order of the tables.
 fn decode_registers(input: &mut &[u8], state: &mut State, at: u64) -> Result<Vec<Defined>> {
+    decode_clock(input, state, at)?;
+    let (definitions, told) = decode_catalog(input, state)?;
+    turn_floors(state, Edits::read(input)?)?;
+    turn_globals(state, Edits::read(input)?, at)?;
+    let armed = turn_deadlines(state, Edits::read(input)?);
+    if cut_step::check_pairs(told, armed) && !state.pairs_interests() { return Err(invalid()); }
+    let (gone, put): (Vec<(i64, TableName, Vec<u8>)>, Vec<(i64, TableName, Vec<u8>)>) = snapshot_read!(input);
+    turn_expiries(state, gone, put)?;
+    turn_dropped(state, Edits::read(input)?)?;
+    Ok(definitions)
+}
+
+fn decode_clock(input: &mut &[u8], state: &mut State, at: u64) -> Result<()> {
     let (ancestry, time, incarnation, custody_edep): (Digest, Option<Timestamp>, u64, Option<u64>) = snapshot_read!(input);
     if !snapshot_step::timed_soundly(time.is_some(), at) { return Err(invalid()); }
     state.ancestry = ancestry::Ancestry(ancestry);
     (state.time, state.incarnation, state.custody_edep) = (time, incarnation, custody_edep);
+    Ok(())
+}
+
+/// The definitions that come with a cut, and whether it changes an interest.
+fn decode_catalog(input: &mut &[u8], state: &mut State) -> Result<(Vec<Defined>, bool)> {
     let (catalog, ended): (Vec<u8>, Vec<RowDeadlineAddress>) = snapshot_read!(input);
     let catalog = Catalog::decode(&catalog).map_err(|_| invalid())?;
     let told = !cut_step::empty_edit(ended.len(), catalog.interests.len());
     if told { turn_interests(state, &ended, catalog.interests)?; }
-    turn_floors(state, Edits::read(input)?)?;
-    let globals = Edits::<Vec<u8>, Version>::read(input)?;
+    Ok((catalog.definitions, told))
+}
+
+fn turn_globals(state: &mut State, globals: Edits<Vec<u8>, Version>, at: u64) -> Result<()> {
     if globals.put.iter().any(|(_, version)| !snapshot_step::known_at(version.0, at)) { return Err(invalid()); }
     for key in &globals.gone { state.named_globals.remove(key).ok_or_else(invalid)?; }
     state.named_globals.extend(globals.put);
-    let deadlines = Edits::<RowAddress, Slots>::read(input)?;
+    Ok(())
+}
+
+/// Returns whether a row got other slots.
+fn turn_deadlines(state: &mut State, deadlines: Edits<RowAddress, Slots>) -> bool {
     let armed = !deadlines.is_empty();
     for address in deadlines.gone { state.deadlines.replace(address, Slots::default()); }
     for (address, slots) in deadlines.put { state.deadlines.replace(address, slots); }
-    if cut_step::check_pairs(told, armed) && !state.pairs_interests() { return Err(invalid()); }
-    let (gone, put): (Vec<(i64, TableName, Vec<u8>)>, Vec<(i64, TableName, Vec<u8>)>) = snapshot_read!(input);
-    turn_expiries(state, gone, put)?;
-    let dropped = Edits::<TableName, (Option<ScopeTagColumn>, bool)>::read(input)?;
+    armed
+}
+
+fn turn_dropped(state: &mut State, dropped: Edits<TableName, (Option<ScopeTagColumn>, bool)>) -> Result<()> {
     for name in &dropped.gone { state.dropped.remove(name).ok_or_else(invalid)?; }
     state.dropped.extend(dropped.put.into_iter().map(|(name, (visibility, placed))| (name, Dropped { visibility, placed })));
-    Ok(catalog.definitions)
+    Ok(())
 }
 
 fn turn_interests(state: &mut State, ended: &[RowDeadlineAddress], put: Vec<DeclaredInterest>) -> Result<()> {
@@ -320,16 +343,20 @@ fn decode_series(input: &mut &[u8], state: &mut State, at: u64, closed: &BTreeSe
     for key in &gone { state.instant_series.remove(key); }
     for _ in 0..count {
         let (key, gone, put): (Address, Vec<i64>, Vec<(Version, Sample)>) = snapshot_read!(input);
-        let stands = |(version, sample): &(Version, Sample)|
-            snapshot_step::sample_stands(version.0, at, sample.is_erased(|unit| closed.contains(unit)));
-        let ordered = put.is_sorted_by(|(_, left), (_, right)| cut_step::sample_before(left.at_micros, right.at_micros));
-        if !ordered || !put.iter().all(stands) { return Err(invalid()); }
+        if !samples_stand(&put, at, closed) { return Err(invalid()); }
         let mut series = state.instant_series.remove(&key).unwrap_or_default();
         turn_series(&mut series, gone, put);
         // An earlier build kept the address of a series that had lost every sample.
         if !series.is_empty() { state.instant_series.insert(key, series); }
     }
     Ok(())
+}
+
+/// Whether the samples come in order, and each stands at the cut `at`.
+fn samples_stand(put: &[(Version, Sample)], at: u64, closed: &BTreeSet<KeyId>) -> bool {
+    let stands = |(version, sample): &(Version, Sample)|
+        snapshot_step::sample_stands(version.0, at, sample.is_erased(|unit| closed.contains(unit)));
+    put.is_sorted_by(|(_, left), (_, right)| cut_step::sample_before(left.at_micros, right.at_micros)) && put.iter().all(stands)
 }
 
 /// The samples of one commit go in as the commit put them. Those of several versions are indexed with the rest at once.
@@ -370,12 +397,17 @@ impl<'a> TableEdit<'a> {
             Some(prior) => Edits::of(&prior.rows.0, &next.rows.0),
             None => Edits { gone: Vec::new(), put: next.rows.iter().collect() },
         };
-        let redefined = prior.is_none_or(|prior| prior.def != next.def);
-        let recounted = cut_step::recount_stats(redefined, prior.is_none_or(|prior| prior.visibility != next.visibility));
+        let (redefined, recounted) = Self::renewed(prior, next);
         let stats = StatsStep::between(prior.filter(|_| !recounted).map(|prior| &prior.stats), &next.stats);
         let same = prior.is_some_and(|prior| (prior.defined_at, prior.generation) == (next.defined_at, next.generation));
         if cut_step::omit_table(same, recounted, rows.is_empty(), stats.keeps()) { return None; }
         Some(Self { name, prior, next, redefined, rows, stats })
+    }
+
+    /// Whether the definition of a table is written with it, and whether its statistics are counted again.
+    fn renewed(prior: Option<&Table>, next: &Table) -> (bool, bool) {
+        let redefined = prior.is_none_or(|prior| prior.def != next.def);
+        (redefined, cut_step::recount_stats(redefined, prior.is_none_or(|prior| prior.visibility != next.visibility)))
     }
 
     fn encode(&self, out: &mut impl std::io::Write) -> Result<()> {
@@ -430,28 +462,33 @@ fn decode_tables(
         Arc::make_mut(&mut state.definitions).remove(name);
     }
     let mut last: Option<TableName> = None;
-    for _ in 0..count {
-        let (name, redefined, defined_at, visibility, generation):
-            (TableName, bool, Version, Option<ScopeTagColumn>, u64) = snapshot_read!(input);
-        let repeated = last.as_ref().is_some_and(|last| *last >= name);
-        let unnamed = snapshot_step::table_unnamed(repeated, state.dropped.contains_key(&name));
-        if !cut_step::table_header(unnamed, snapshot_step::known_at(defined_at.0, cut)) { return Err(invalid()); }
-        let prior = state.tables.get(&name).cloned();
-        let mut table = match (&prior, decode_definition(redefined, &name, &mut definitions)?) {
-            (Some(prior), None) => Table::clone(prior),
-            (Some(prior), Some(def)) => Table { def, ..Table::clone(prior) },
-            (None, Some(def)) => Table::new(def, defined_at, None, generation),
-            (None, None) => return Err(invalid()),
-        };
-        (table.defined_at, table.visibility, table.generation) = (defined_at, visibility, generation);
-        let turned = decode_rows(input, &mut table, cut, closed)?;
-        table.stats = stats::TableStats::default();
-        table.stats = stats::TableStats::decode_step(input, prior.as_ref().map(|prior| &prior.stats), &table, &turned)?;
-        last = Some(name.clone());
-        if redefined { state.insert_table(name, table); } else { state.tables.insert(name, Arc::new(table)); }
-    }
+    for _ in 0..count { last = Some(decode_table(input, state, &mut definitions, last.as_ref(), cut, closed)?); }
     if definitions.next().is_some() { return Err(invalid()); }
     Ok(())
+}
+
+/// Turns one table, and returns its name. `last` is the table before it.
+fn decode_table(
+    input: &mut &[u8], state: &mut State, definitions: &mut impl Iterator<Item = Defined>, last: Option<&TableName>, cut: u64,
+    closed: &BTreeSet<KeyId>,
+) -> Result<TableName> {
+    let (name, redefined, defined_at, visibility, generation):
+        (TableName, bool, Version, Option<ScopeTagColumn>, u64) = snapshot_read!(input);
+    let unnamed = snapshot_step::table_unnamed(last.is_some_and(|last| *last >= name), state.dropped.contains_key(&name));
+    if !cut_step::table_header(unnamed, snapshot_step::known_at(defined_at.0, cut)) { return Err(invalid()); }
+    let prior = state.tables.get(&name).cloned();
+    let mut table = match cut_w40_step::table_source(prior.as_deref(), decode_definition(redefined, &name, definitions)?) {
+        TableSource::Kept(prior) => Table::clone(prior),
+        TableSource::Redefined(prior, def) => Table { def, ..Table::clone(prior) },
+        TableSource::Fresh(def) => Table::new(def, defined_at, None, generation),
+        TableSource::Undefined => return Err(invalid()),
+    };
+    (table.defined_at, table.visibility, table.generation) = (defined_at, visibility, generation);
+    let turned = decode_rows(input, &mut table, cut, closed)?;
+    table.stats = stats::TableStats::default();
+    table.stats = stats::TableStats::decode_step(input, prior.as_ref().map(|prior| &prior.stats), &table, &turned)?;
+    if redefined { state.insert_table(name.clone(), table); } else { state.tables.insert(name.clone(), Arc::new(table)); }
+    Ok(name)
 }
 
 fn decode_definition(redefined: bool, name: &TableName, definitions: &mut impl Iterator<Item = Defined>) -> Result<Option<Defined>> {
@@ -488,26 +525,40 @@ fn decode_row(
     rtdb_value::place::split_key(&key).ok_or_else(invalid)?;
     let prior = table.rows.get(&key).cloned();
     let mut events = prior.clone().unwrap_or_default();
-    if !ascends(&gone) || gone.last().is_some_and(|last| !cut_step::event_slot(*last, events.len())) { return Err(invalid()); }
+    if !cut_w40_step::slots_stand(&gone, events.len()) { return Err(invalid()); }
+    decode_changed(input, &key, purged, closed, changed, &mut events)?;
+    let rewritten = cut_step::rewrite_prefix(changed, gone.len());
+    if !gone.is_empty() { events = events.without(&gone.into_iter().collect()); }
+    events.purged = purged;
+    let first = cut_w40_step::first_turned(rewritten, events.len());
+    for _ in 0..added { decode_added(input, &key, purged, cut, closed, &mut events)?; }
+    if !table.turn_row(&key, events.clone(), first) { return Err(invalid()); }
+    Ok((key, prior, events))
+}
+
+/// Puts the content that an erase left into the versions that it changed.
+fn decode_changed(
+    input: &mut &[u8], key: &[u8], purged: bool, closed: &BTreeSet<KeyId>, changed: usize, events: &mut EventList,
+) -> Result<()> {
     for _ in 0..changed {
         let index: usize = snapshot_read!(input);
-        let event = decode_event(input, &key, purged, closed)?;
+        let event = decode_event(input, key, purged, closed)?;
         if !cut_step::event_slot(index, events.len()) { return Err(invalid()); }
         let old = &events[index];
         if !cut_step::same_event(old.version == event.version, old.valid == event.valid) { return Err(invalid()); }
         *events.slot_mut(index) = Arc::new(event);
     }
-    let rewritten = cut_step::rewrite_prefix(changed, gone.len());
-    if !gone.is_empty() { events = events.without(&gone.into_iter().collect()); }
-    events.purged = purged;
-    let first = if rewritten { 0 } else { events.len() };
-    for _ in 0..added {
-        let event = decode_event(input, &key, purged, closed)?;
-        if !snapshot_step::event_placed(event.at, cut, events.last().map(|last| last.at)) { return Err(invalid()); }
-        events.push(event);
-    }
-    if !table.turn_row(&key, events.clone(), first) { return Err(invalid()); }
-    Ok((key, prior, events))
+    Ok(())
+}
+
+/// Reads one version that comes after those of the row.
+fn decode_added(
+    input: &mut &[u8], key: &[u8], purged: bool, cut: u64, closed: &BTreeSet<KeyId>, events: &mut EventList,
+) -> Result<()> {
+    let event = decode_event(input, key, purged, closed)?;
+    if !snapshot_step::event_placed(event.at, cut, events.last().map(|last| last.at)) { return Err(invalid()); }
+    events.push(event);
+    Ok(())
 }
 
 fn decode_event(input: &mut &[u8], key: &[u8], purged: bool, closed: &BTreeSet<KeyId>) -> Result<Event> {

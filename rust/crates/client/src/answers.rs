@@ -1,6 +1,8 @@
 //! What the replies of `rtdb.data.v1` say, and what is made of one that cannot be read.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answers_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod answers_w40_step;
 
 use bytes::Bytes;
 use prost::Message;
@@ -17,6 +19,7 @@ use tonic::Status;
 use crate::evidence::HandleEvidence;
 
 use answers_step::{self as step, Asked, Fate, Ruling, Said};
+use answers_w40_step::Versions;
 
 /// A reply that breaks the contract. It settles nothing, whatever it says.
 pub(crate) fn malformed() -> Anomaly {
@@ -82,17 +85,16 @@ pub(crate) fn query(ask: &Ask) -> Result<proto::Query, Anomaly> {
 
 /// The versions that a page observed for what the read expected of them. A page can leave them out only if none was checked.
 fn observed_versions(expected: Option<&VersionExpectation>, told: Option<&proto::TableVersions>) -> Result<Option<ObservedVersions>, Anomaly> {
-    match (expected, told) {
-        (None, None) => Ok(None),
-        (Some(expected), None) if !expected.checks() => Ok(None),
-        (Some(expected), Some(told)) => {
+    match answers_w40_step::versions(expected, expected.is_some_and(VersionExpectation::checks), told) {
+        Versions::Unasked => Ok(None),
+        Versions::Compare(expected, told) => {
             let observed = table_versions::observed_from_wire(expected, told).map_err(unreadable)?;
             // A page answers only where every checked version is the expected one.
             let changed = expected.changes(&observed).ok_or_else(malformed)?;
-            if changed.catalog || changed.erasure || !changed.tables.is_empty() { return Err(malformed()); }
+            if !answers_w40_step::is_unchanged(changed.catalog, changed.erasure, changed.tables.len()) { return Err(malformed()); }
             Ok(Some(observed))
         }
-        (None, Some(_)) | (Some(_), None) => Err(malformed()),
+        Versions::Broken => Err(malformed()),
     }
 }
 

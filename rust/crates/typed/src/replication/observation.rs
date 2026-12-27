@@ -16,6 +16,9 @@ use super::{Continuation, Frontier, replication_w33_step::{is_span, names_relati
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod observation_step;
 use observation_step as step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod observation_w40_step;
+use observation_w40_step as paging;
 
 const MAX_BYTES: usize = 256 << 20;
 /// How many units a tip may depend on.
@@ -260,12 +263,11 @@ impl ClosurePage {
     /// Shape and membership checks shared by both source adapters.
     /// The custodian independently authenticates the page.
     pub fn validate(&self) -> Result<(), Refusal> {
-        let n = self.dependencies.len();
-        if !self.basis.0.dependencies.is_empty() || n > CLOSURE_PAGE_UNITS
-            || !self.dependencies.iter().all(|id| self.basis.scope().contains(id))
-            || (!self.terminal && n != CLOSURE_PAGE_UNITS) || (n == 0 && self.ordinal != 0) {
+        if !paging::is_page(self.dependencies.len(), CLOSURE_PAGE_UNITS, self.terminal, self.ordinal) {
             return Err(Refusal::InvalidHistory);
         }
+        let in_scope = self.dependencies.iter().all(|id| self.basis.scope().contains(id));
+        if !paging::is_of_scope(!self.basis.0.dependencies.is_empty(), in_scope) { return Err(Refusal::InvalidHistory); }
         Ok(())
     }
 
@@ -338,7 +340,7 @@ impl HostedCapture {
                 if *revision == self.closure_revision => &page.basis.0,
             _ => return Err(Refusal::Corrupt),
         };
-        if prior.writer != self.writer || prior.incarnation != Some(self.incarnation) {
+        if !paging::is_of_birth(prior.writer == self.writer, prior.incarnation == Some(self.incarnation)) {
             return Err(Refusal::SourceChanged);
         }
         Ok(())
@@ -372,12 +374,11 @@ impl Captured {
             (Request::Baseline { relations, dependencies }, Observation::Baseline { tip, .. }) =>
                 head.founds(relations, dependencies, tip),
             (Request::Resume { prior, through }, Observation::Resumed(plan)) =>
-                head.resumes(prior, through.unwrap_or(head.position), plan),
+                head.resumes(prior, *through, plan),
             (Request::Reconcile { prior }, Observation::Reconciled { position, closed }) =>
                 head.reconciles(prior, *position, closed),
             (Request::ReconcilePage(page), Observation::ReconciledPage { request, closed, .. }) =>
-                page.basis.database() == head.database && page.basis.position() <= head.position
-                    && page.commitment()? == *request && closed.is_subset(&page.dependencies),
+                head.answers_page(page, request, closed)?,
             _ => false,
         };
         if matches { Ok(()) } else { Err(Refusal::Corrupt) }
@@ -403,8 +404,10 @@ impl CapturedHead {
         self.is(tip) && tip.relations == selected && dependencies.is_subset(&tip.dependencies)
     }
 
-    /// A replaced predecessor may be of any history. Every other answer continues one that reaches `target`.
-    fn resumes(&self, prior: &SourceTip, target: u64, plan: &Advancement) -> bool {
+    /// A replaced predecessor may be of any history. Every other answer continues one that reaches the target, which is the head
+    /// where the request names none.
+    fn resumes(&self, prior: &SourceTip, through: Option<u64>, plan: &Advancement) -> bool {
+        let target = through.unwrap_or(self.position);
         matches!(plan, Continuation::Replaced) || (step::may_resume(
             prior.database == self.database, prior.position, target, self.position, prior.timestamp_us, self.timestamp_us,
         ) && self.answers(prior, target, plan))
@@ -428,6 +431,12 @@ impl CapturedHead {
             && leads(prior, tip, turns)
             && continues(prior, tip, target)
             && prior.dependencies.is_subset(&tip.dependencies)
+    }
+
+    /// Whether `closed` answers the very page that was asked for, from a basis that this head has reached.
+    fn answers_page(&self, page: &ClosurePage, request: &Digest, closed: &BTreeSet<Digest>) -> Result<bool, Refusal> {
+        Ok(paging::is_reached(page.basis.database() == self.database, page.basis.position(), self.position)
+            && page.commitment()? == *request && closed.is_subset(&page.dependencies))
     }
 
     fn reconciles(&self, prior: &SourceTip, position: u64, closed: &BTreeSet<Digest>) -> bool {
@@ -496,15 +505,17 @@ impl Request {
             }
             Self::Standing => Ok(Observation::Standing),
             Self::Reconcile { prior } => reconciled(db, frontier, &prior).await,
-            Self::ReconcilePage(page) => {
-                let request = page.commitment()?;
-                admit_closures(db, frontier, &page.basis.0).await?;
-                let closed = db.closed(&page.dependencies)?;
-                if !closed.is_subset(&page.dependencies) { return Err(Refusal::Corrupt); }
-                Ok(Observation::ReconciledPage { request, revision: db.closure_revision(), coverage: db.closure_coverage(&page.basis), closed })
-            }
+            Self::ReconcilePage(page) => reconciled_page(db, frontier, &page).await,
         }
     }
+}
+
+async fn reconciled_page(db: &impl Capture, frontier: Frontier, page: &ClosurePage) -> Result<Observation, Refusal> {
+    let request = page.commitment()?;
+    admit_closures(db, frontier, &page.basis.0).await?;
+    let closed = db.closed(&page.dependencies)?;
+    if !closed.is_subset(&page.dependencies) { return Err(Refusal::Corrupt); }
+    Ok(Observation::ReconciledPage { request, revision: db.closure_revision(), coverage: db.closure_coverage(&page.basis), closed })
 }
 
 async fn admit_closures(db: &impl Capture, frontier: Frontier, prior: &SourceTip) -> Result<(), Refusal> {

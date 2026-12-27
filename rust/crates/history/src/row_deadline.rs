@@ -10,6 +10,9 @@ pub mod retired_erase;
 mod role;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_deadline_w33_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_deadline_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -369,9 +372,7 @@ impl Slots {
 /// ended event alone, so a decision, its replay and a failover give the same one.
 pub fn next_interest_event_id(previous: Uuid) -> Uuid {
     let digest: [u8; 32] = Sha256::new_with_prefix(b"rtdb/interest-again/v1\0").chain_update(previous.as_bytes()).finalize().into();
-    let mut id = [0; 16];
-    id.copy_from_slice(&digest[..16]);
-    let id = removal::fallback_id_nonzero(id, *previous.as_bytes());
+    let id = removal::fallback_id_nonzero(row_deadline_w40_step::leading_id(&digest), *previous.as_bytes());
     uuid::Builder::from_custom_bytes(id).into_uuid()
 }
 

@@ -10,6 +10,9 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::admin::v1::{self as wire, failed_over_database::{IdSpent, Outcome, Serves}};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod failover_w40_step;
+
 /// What a lost Cell can be taken over from. Every other database that its census named is told by its id.
 pub fn encode_certified_cut(coverage: &VerifiedCoverage<'_>) -> wire::CertifiedCut {
     let cut = coverage.cut();
@@ -126,7 +129,7 @@ pub fn verify_failover_certificate(certificate: &wire::FailoverCertificate, cont
 }
 
 fn id(bytes: &[u8]) -> Result<Uuid> {
-    Uuid::from_slice(bytes).ok().filter(|id| !id.is_nil()).ok_or_else(malformed)
+    Uuid::from_slice(bytes).ok().filter(|id| failover_w40_step::is_named(id.as_u128())).ok_or_else(malformed)
 }
 
 fn digest(bytes: &[u8]) -> Result<[u8; 32]> { bytes.try_into().map_err(|_| malformed()) }

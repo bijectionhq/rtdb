@@ -2,6 +2,8 @@
 mod append_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_deadline_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_deadlines_w40_step;
 mod interests;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -20,7 +22,7 @@ use {
 use rtdb_store::register::Db;
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
 use {
-    rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
+    rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::EntryBatch},
 };
 use rtdb_value::{coord::Version, error::{Anomaly, BusyKind, Kind, Result}, id::TableRef};
@@ -621,19 +623,16 @@ impl DeadlineEdits {
     ) {
         let armed = |slot| match slot { Some(Slot::Armed(armed)) => Some(armed), _ => None };
         let (before, after) = (armed(before), armed(after));
-        if before == after { return; }
         let timer = |armed: Armed| RowDeadlineDue {
             target: self.target,
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(),
             at_micros: armed.at_micros, event_id: armed.event_id,
         };
         let key = (row.clone(), role.to_owned());
-        if let Some(previous) = before && timers.remove(&key).is_none() {
-            ended.push(timer(previous));
-        }
-        if let Some(armed) = after {
-            timers.insert(key, timer(armed));
-        }
+        let turn = row_deadlines_w40_step::timer_turn(before == after, before.is_some(), after.is_some(), timers.contains_key(&key));
+        if turn.drops { timers.remove(&key); }
+        if turn.ends { ended.extend(before.map(&timer)); }
+        if turn.arms { timers.extend(after.map(|armed| (key, timer(armed)))); }
     }
 
     async fn slots_of<'s>(
@@ -668,28 +667,34 @@ impl DeadlineEdits {
         Ok(())
     }
 
+    async fn end_interest(
+        &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, deadline: &RowDeadlineAddress,
+        rows: &mut BTreeMap<RowAddress, Slots>, timers: &mut Timers, ended: &mut Vec<RowDeadlineDue>,
+    ) -> Result<()> {
+        let row = deadline.row();
+        let slots = Self::slots_of(index, roots, &row, rows).await?;
+        if slots.keeps_interest(&deadline.role) {
+            let before = slots.end(&deadline.role);
+            self.stage_slot_timers(&row, &deadline.role, before, None, timers, ended);
+        }
+        Ok(())
+    }
+
     /// Ends the slots of the interests that this record ends, and applies its declarations and observations to the others.
     async fn stage_interests(
         &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, interests: &InterestEdits,
         rows: &mut BTreeMap<RowAddress, Slots>, timers: &mut Timers, ended: &mut Vec<RowDeadlineDue>,
     ) -> Result<()> {
-        for deadline in &interests.ended {
-            let row = deadline.row();
-            let slots = Self::slots_of(index, roots, &row, rows).await?;
-            if !slots.keeps_interest(&deadline.role) { continue; }
-            let before = slots.end(&deadline.role);
-            self.stage_slot_timers(&row, &deadline.role, before, None, timers, ended);
+        for address in &interests.ended {
+            self.end_interest(index, roots, address, rows, timers, ended).await?;
         }
-        for (deadline, edit) in interests.decision.slots() {
-            let row = deadline.row();
+        for (address, edit) in interests.decision.slots() {
+            let row = address.row();
             let slots = Self::slots_of(index, roots, &row, rows).await?;
-            let before = slots.get(&deadline.role);
-            edit.apply(interests.decision.at(), deadline, slots).map_err(|error| {
-                // The registry judged the interest already, so the row itself has no room.
-                if error.is(&Kind::Busy(BusyKind::Busy)) { Anomaly::from_code(crate::errors::ROW_DEADLINE_LIMIT, "The row has no room for another deadline") } else { error }
-            })?;
-            let after = slots.get(&deadline.role);
-            self.stage_slot_timers(&row, &deadline.role, before, after, timers, ended);
+            let before = slots.get(&address.role);
+            edit.apply(interests.decision.at(), address, slots).map_err(interest_refused)?;
+            let after = slots.get(&address.role);
+            self.stage_slot_timers(&row, &address.role, before, after, timers, ended);
         }
         Ok(())
     }
@@ -845,6 +850,15 @@ fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
         _ => crate::errors::ROW_DEADLINE_EDIT,
     };
     Anomaly::from_code(code, format!("Row deadline mutation {ordinal} was refused: {refusal:?}"))
+}
+
+/// The registry judged the interest already, so a row that is busy has no room itself.
+fn interest_refused(error: Anomaly) -> Anomaly {
+    if error.is(&Kind::Busy(BusyKind::Busy)) {
+        Anomaly::from_code(crate::errors::ROW_DEADLINE_LIMIT, "The row has no room for another deadline")
+    } else {
+        error
+    }
 }
 
 fn before_append(error: Anomaly) -> DeadlineAppendFailure {

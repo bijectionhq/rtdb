@@ -10,6 +10,8 @@
 use rtdb_history::writer_evidence::CommitEvidence;
 use rtdb_value::{coord::{DatabaseId, TimedCut, Version}, hash::Digest, timestamp::Timestamp};
 
+mod evidence_w40_step;
+
 /// What a read asks to have verified of its cut.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Verify {
@@ -197,7 +199,7 @@ pub struct Purge {
 }
 
 impl Purge {
-    pub fn is_late(&self) -> bool { self.purged_at > self.erase_by }
+    pub fn is_late(&self) -> bool { evidence_w40_step::is_late(self.purged_at.0, self.erase_by.0) }
 }
 
 /// How a database ended, as a pool stated it.

@@ -13,6 +13,10 @@ use rtdb_value::{coord::Version, error::Result};
 
 use super::{RowDeadlineIndex, TreeEdits, invalid};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interests_w40_step;
+use interests_w40_step::EntryStep;
+
 const FORMAT: u32 = 1;
 
 /// The interests as a commit at `at` leaves them.
@@ -46,7 +50,7 @@ impl RowDeadlineIndex<'_> {
             let deadline = &entry.interest.deadline;
             if interest_key(&deadline.row(), &deadline.role) != row.key { return Err(invalid("An interest differs from its address")); }
             declared.push(entry);
-            if declared.len() > MAX_DATABASE_INTERESTS { return Err(invalid("The deadline index holds too many interests")); }
+            if interests_w40_step::is_beyond(declared.len(), MAX_DATABASE_INTERESTS) { return Err(invalid("The deadline index holds too many interests")); }
             Ok(true)
         }).await?;
         InterestRegistry::new(declared)
@@ -58,26 +62,41 @@ impl RowDeadlineIndex<'_> {
 pub(super) fn edit_interests(
     row: &RowAddress, before: &Slots, next: &Slots, decided: Option<&InterestRegistry>, edits: &mut TreeEdits,
 ) -> Result<bool> {
-    let mut changed = false;
+    let mut changed = end_interests(row, before, next, edits);
+    for role in next.interests() {
+        changed |= edit_interest(row, role, before.keeps_interest(role), decided, edits)?;
+    }
+    if interests_w40_step::is_unasked(changed, decided.is_some()) { return Err(invalid("A write that decided no interest ends one")); }
+    Ok(changed)
+}
+
+/// Ends the entry of each interest whose slot goes, and answers whether there was one.
+fn end_interests(row: &RowAddress, before: &Slots, next: &Slots, edits: &mut TreeEdits) -> bool {
+    let mut ended = false;
     for role in before.interests().filter(|role| !next.keeps_interest(role)) {
         edits.insert(interest_key(row, role), None);
-        changed = true;
+        ended = true;
     }
-    for role in next.interests() {
-        let address = RowDeadlineAddress {
-            key: Key { table: row.table.clone(), bytes: row.row_key.clone().into() }, role: role.to_owned(),
-        };
-        match decided.and_then(|registry| registry.get(&address)) {
-            Some(entry) => {
-                edits.insert(interest_key(row, role), Some(encode_value(FORMAT, entry)?));
-                changed = true;
-            }
-            None if decided.is_none() && before.keeps_interest(role) => {}
-            None => return Err(invalid("The slot of an interest has no entry")),
+    ended
+}
+
+/// Edits the entry of the interest that has the slot `role` after the commit, and answers whether it changed. `kept` says that
+/// the slot was there before.
+fn edit_interest(
+    row: &RowAddress, role: &str, kept: bool, decided: Option<&InterestRegistry>, edits: &mut TreeEdits,
+) -> Result<bool> {
+    let address = RowDeadlineAddress {
+        key: Key { table: row.table.clone(), bytes: row.row_key.clone().into() }, role: role.to_owned(),
+    };
+    let entry = decided.and_then(|registry| registry.get(&address));
+    match (interests_w40_step::entry_step(entry.is_some(), decided.is_some(), kept), entry) {
+        (EntryStep::Write, Some(entry)) => {
+            edits.insert(interest_key(row, role), Some(encode_value(FORMAT, entry)?));
+            Ok(true)
         }
+        (EntryStep::Keep, _) => Ok(false),
+        (EntryStep::Write | EntryStep::Missing, _) => Err(invalid("The slot of an interest has no entry")),
     }
-    if changed && decided.is_none() { return Err(invalid("A write that decided no interest ends one")); }
-    Ok(changed)
 }
 
 fn interest_key(row: &RowAddress, role: &str) -> Vec<u8> {

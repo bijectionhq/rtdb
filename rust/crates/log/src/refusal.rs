@@ -21,6 +21,8 @@ mod refusal_step;
 mod refusal_w33_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_w35_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refusal_w40_step;
 use refusal_step::{self as step, Judged, Naming};
 use refusal_w35_step::Ground;
 
@@ -125,7 +127,7 @@ pub fn is_retired_unborn(refusal: &Refusal) -> bool {
 /// in it would otherwise be told as an end without successors.
 pub(crate) fn read_end(error: Refusal) -> Refusal {
     match error {
-        Refusal::Ended { ref current } => head_end(current).err().unwrap_or(error),
+        Refusal::Ended { ref current } => refusal_w40_step::told_end(head_end(current).err(), error),
         other => other,
     }
 }

@@ -21,6 +21,9 @@ use super::{EventList, EventOperation, Result, State, Table};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stats_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stats_w40_step;
+use stats_w40_step::Start;
 
 const MAX_EXACT_DISTINCT_KEYS: usize = 4_096;
 
@@ -237,18 +240,18 @@ impl TableStats {
     /// Reads a [`StatsStep`]. `prior` are the statistics that it may start from, and `turned` the rows that changed since.
     pub(super) fn decode_step(input: &mut &[u8], prior: Option<&Self>, table: &Table, turned: &[TurnedRow]) -> Result<Self> {
         let tag: u8 = snapshot_read!(input);
-        if tag == DROPPED {
+        if !stats_w40_step::tells_trackers(tag) {
             let mut stats = Self::default();
             stats.mark_erased();
             return Ok(stats);
         }
         let (columns, composite_keys): (StoredTrackers<String>, StoredTrackers<Vec<String>>) = snapshot_read!(input);
-        let (mut stats, base) = match (tag, prior) {
-            (COUNTED, _) => (Self::rebuild(table, &BTreeSet::new()), None),
-            (TURNED, Some(prior)) => (prior.turned(table, turned), Some(prior)),
+        let (mut stats, base) = match (stats_w40_step::tagged_start(tag, prior.is_some()), prior) {
+            (Some(Start::Counted), _) => (Self::rebuild(table, &BTreeSet::new()), None),
+            (Some(Start::Turned), Some(prior)) => (prior.turned(table, turned), Some(prior)),
             _ => return Err(super::snapshot::invalid()),
         };
-        if Self::is_eligible(&table.def.def, &table.visibility) && !stats.sketches_dropped {
+        if stats.counts_rows_of(table) {
             restore(&mut stats.columns, base.map(|base| &base.columns), columns)?;
             restore(&mut stats.composite_keys, base.map(|base| &base.composite_keys), composite_keys)?;
         }
@@ -259,30 +262,35 @@ impl TableStats {
     /// count passes through more keys than it ends with.
     fn turned(&self, table: &Table, rows: &[TurnedRow]) -> Self {
         let mut stats = self.clone();
-        if stats.sketches_dropped || !Self::is_eligible(&table.def.def, &table.visibility) { return stats; }
-        if rows.iter().filter_map(|(_, next)| next.as_ref()).flatten().any(|event| matches!(event.operation, EventOperation::Erased)) {
+        if !stats.counts_rows_of(table) { return stats; }
+        if holds_erase(rows.iter().filter_map(|(_, next)| next.as_ref())) {
             stats.mark_erased();
             return stats;
         }
-        for events in rows.iter().filter_map(|(prior, _)| prior.as_ref()) {
-            for (row, _) in table.visible(events, |_| false) { stats.remove_row(&table.def.def, &row); }
-        }
-        for events in rows.iter().filter_map(|(_, next)| next.as_ref()) {
-            for (row, _) in table.visible(events, |_| false) { stats.insert_row(&table.def.def, &row); }
-        }
+        stats.take_lists(table, rows.iter().filter_map(|(prior, _)| prior.as_ref()));
+        stats.count_lists(table, rows.iter().filter_map(|(_, next)| next.as_ref()));
         stats
+    }
+
+    fn counts_rows_of(&self, table: &Table) -> bool {
+        stats_w40_step::counts_rows(Self::is_eligible(&table.def.def, &table.visibility), self.sketches_dropped)
+    }
+
+    fn take_lists<'a>(&mut self, table: &Table, lists: impl Iterator<Item = &'a EventList>) {
+        for events in lists {
+            for (row, _) in table.visible(events, |_| false) { self.remove_row(&table.def.def, &row); }
+        }
+    }
+
+    fn count_lists<'a>(&mut self, table: &Table, lists: impl Iterator<Item = &'a EventList>) {
+        for events in lists {
+            for (row, _) in table.visible(events, |_| false) { self.insert_row(&table.def.def, &row); }
+        }
     }
 }
 
 /// What a row held before a commit and holds after it.
 pub(super) type TurnedRow = (Option<EventList>, Option<EventList>);
-
-/// An erase took the statistics.
-const DROPPED: u8 = 0;
-/// They are counted from all rows of the table.
-const COUNTED: u8 = 1;
-/// They follow from those of the cut before, by the rows that changed.
-const TURNED: u8 = 2;
 
 /// How a reader gets the statistics of a table: by counting rows, and by what no count of rows tells it. That is each tracker
 /// without a key, and each sketch.
@@ -295,7 +303,8 @@ pub(super) struct StatsStep<'a> {
 
 /// The trackers that count no key, and each sketch by name: all its bytes, or none and the bytes that changed since the cut
 /// before, and whether a deletion made it stale.
-type TrackerStep<'a, K> = (Vec<&'a K>, Vec<(&'a K, &'a [u8], Vec<(u32, u8)>, bool)>);
+type TrackerStep<'a, K> = (Vec<&'a K>, Vec<SketchStep<'a, K>>);
+type SketchStep<'a, K> = (&'a K, &'a [u8], Vec<(u32, u8)>, bool);
 type StoredTrackers<K> = (Vec<K>, Vec<(K, Vec<u8>, Vec<(u32, u8)>, bool)>);
 
 impl<'a> StatsStep<'a> {
@@ -303,15 +312,17 @@ impl<'a> StatsStep<'a> {
     pub(super) fn between(prior: Option<&'a TableStats>, next: &'a TableStats) -> Self {
         if next.sketches_dropped {
             let keeps = prior.is_some_and(|prior| prior.sketches_dropped);
-            return Self { tag: DROPPED, columns: Default::default(), composite_keys: Default::default(), keeps };
+            let tag = stats_w40_step::start_tag(stats_w40_step::start(true, false));
+            return Self { tag, columns: Default::default(), composite_keys: Default::default(), keeps };
         }
         let prior = prior.filter(|prior| !prior.sketches_dropped
             && leads_to(&prior.columns, &next.columns) && leads_to(&prior.composite_keys, &next.composite_keys));
         let columns = tracker_step(prior.map(|prior| &prior.columns), &next.columns);
         let composite_keys = tracker_step(prior.map(|prior| &prior.composite_keys), &next.composite_keys);
-        let told = [columns.0.len(), columns.1.len(), composite_keys.0.len(), composite_keys.1.len()];
-        let keeps = prior.is_some() && told == [0; 4];
-        Self { tag: if prior.is_some() { TURNED } else { COUNTED }, columns, composite_keys, keeps }
+        let (uncounted, sketches) = ((columns.0.len(), composite_keys.0.len()), (columns.1.len(), composite_keys.1.len()));
+        let keeps = stats_w40_step::stays(prior.is_some(), uncounted, sketches);
+        let tag = stats_w40_step::start_tag(stats_w40_step::start(false, prior.is_some()));
+        Self { tag, columns, composite_keys, keeps }
     }
 
     /// Whether the statistics stay as they are while no row changes.
@@ -319,40 +330,57 @@ impl<'a> StatsStep<'a> {
 
     pub(super) fn encode(&self, out: &mut impl std::io::Write) -> Result<()> {
         snapshot_write!(out, self.tag);
-        if self.tag != DROPPED { snapshot_write!(out, (&self.columns, &self.composite_keys)); }
+        if stats_w40_step::tells_trackers(self.tag) { snapshot_write!(out, (&self.columns, &self.composite_keys)); }
         Ok(())
     }
 }
 
 /// Whether changed rows alone can lead from `prior` to `next`. They take no tracker away, and turn no sketch back into counts.
 fn leads_to<K: Ord>(prior: &imbl::OrdMap<K, KeyTracker>, next: &imbl::OrdMap<K, KeyTracker>) -> bool {
-    prior.iter().all(|(name, tracker)| match (tracker, next.get(name)) {
-        (_, None) | (KeyTracker::Hll { .. }, Some(KeyTracker::Exact { .. })) => false,
-        (_, Some(_)) => true,
-    })
+    prior.iter().all(|(name, tracker)| stats_w40_step::leads_on(is_sketch(tracker), next.get(name).map(is_sketch)))
 }
+
+fn is_sketch(tracker: &KeyTracker) -> bool { matches!(tracker, KeyTracker::Hll { .. }) }
 
 fn tracker_step<'a, K: Ord>(
     prior: Option<&'a imbl::OrdMap<K, KeyTracker>>, next: &'a imbl::OrdMap<K, KeyTracker>,
 ) -> TrackerStep<'a, K> {
     let (mut uncounted, mut sketches) = (Vec::new(), Vec::new());
     for (name, tracker) in next {
-        match (tracker, prior.and_then(|prior| prior.get(name))) {
-            (KeyTracker::Exact { counts, .. }, None) if counts.is_empty() => uncounted.push(name),
-            (KeyTracker::Exact { .. }, _) => {}
-            (KeyTracker::Hll { sketch, stale_after_delete }, Some(KeyTracker::Hll { sketch: held, stale_after_delete: stale }))
-                if held.as_bytes().len() == sketch.as_bytes().len() =>
-            {
-                let edits: Vec<_> = (0u32..).zip(held.as_bytes().iter().zip(sketch.as_bytes()))
-                    .filter(|(_, (old, new))| old != new).map(|(index, (_, new))| (index, *new)).collect();
-                if !edits.is_empty() || stale != stale_after_delete { sketches.push((name, Default::default(), edits, *stale_after_delete)); }
+        let held = prior.and_then(|prior| prior.get(name));
+        match tracker {
+            KeyTracker::Exact { counts, .. } => {
+                if stats_w40_step::is_uncounted(held.is_some(), counts.len()) { uncounted.push(name); }
             }
-            (KeyTracker::Hll { sketch, stale_after_delete }, _) => {
-                sketches.push((name, sketch.as_bytes(), Vec::new(), *stale_after_delete));
+            KeyTracker::Hll { sketch, stale_after_delete } => {
+                sketches.extend(sketch_step(name, sketch.as_bytes(), *stale_after_delete, held));
             }
         }
     }
     (uncounted, sketches)
+}
+
+/// What tells a sketch to a reader that has the tracker `held`: the bytes that changed, or all of them where it has no sketch of
+/// this size. None where the reader has it already.
+fn sketch_step<'a, K>(name: &'a K, bytes: &'a [u8], stale: bool, held: Option<&KeyTracker>) -> Option<SketchStep<'a, K>> {
+    let Some((held, was_stale)) = held_sketch(held, bytes.len()) else { return Some((name, bytes, Vec::new(), stale)) };
+    let edits: Vec<_> = (0u32..).zip(held.iter().zip(bytes))
+        .filter(|(_, (old, new))| old != new).map(|(index, (_, new))| (index, *new)).collect();
+    stats_w40_step::tells_sketch(edits.len(), was_stale, stale).then(|| (name, Default::default(), edits, stale))
+}
+
+fn held_sketch(held: Option<&KeyTracker>, size: usize) -> Option<(&[u8], bool)> {
+    match held {
+        Some(KeyTracker::Hll { sketch, stale_after_delete }) if sketch.as_bytes().len() == size => {
+            Some((sketch.as_bytes(), *stale_after_delete))
+        }
+        _ => None,
+    }
+}
+
+/// Whether a commit put an erased version into one of `lists`.
+fn holds_erase<'a>(lists: impl Iterator<Item = &'a EventList>) -> bool {
+    lists.flatten().any(|event| matches!(event.operation, EventOperation::Erased))
 }
 
 /// Whether an event is erased, by itself or by a unit that it depends on.
@@ -378,16 +406,22 @@ fn restore<K: Clone + Ord>(
     for name in uncounted {
         trackers.entry(name).or_default();
     }
-    for (name, mut bytes, edits, stale_after_delete) in sketches {
-        if bytes.is_empty() {
-            let Some(KeyTracker::Hll { sketch, .. }) = base.and_then(|base| base.get(&name)) else { return Err(super::snapshot::invalid()) };
-            bytes = sketch.as_bytes().to_vec();
-        }
-        for (index, byte) in edits { *bytes.get_mut(index as usize).ok_or_else(super::snapshot::invalid)? = byte; }
+    for (name, bytes, edits, stale_after_delete) in sketches {
+        let bytes = sketch_bytes(base.and_then(|base| base.get(&name)), bytes, edits)?;
         let sketch = Hll::from_bytes(bytes).map_err(|_| super::snapshot::invalid())?;
         trackers.insert(name, KeyTracker::Hll { sketch: Box::new(sketch), stale_after_delete });
     }
     Ok(())
+}
+
+/// The bytes of a sketch: those that were told, or those of `held` where none were, and in either the ones that changed.
+fn sketch_bytes(held: Option<&KeyTracker>, mut bytes: Vec<u8>, edits: Vec<(u32, u8)>) -> Result<Vec<u8>> {
+    if bytes.is_empty() {
+        let Some(KeyTracker::Hll { sketch, .. }) = held else { return Err(super::snapshot::invalid()) };
+        bytes = sketch.as_bytes().to_vec();
+    }
+    for (index, byte) in edits { *bytes.get_mut(index as usize).ok_or_else(super::snapshot::invalid)? = byte; }
+    Ok(bytes)
 }
 
 fn unique_composite_prefixes(def: &TableDef) -> Vec<&[String]> {

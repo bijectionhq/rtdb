@@ -13,6 +13,10 @@ use rtdb_derivation::custody::{Coverage, Locator, SourceIdentity};
 use sha2::{Digest as _, Sha256};
 
 use super::{CommitError, Expectation, decisions::AttachmentJournal, transitions::Source};
+use derivation_w40_step as step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derivation_w40_step;
 
 pub type Visit = lifecycle::Visit<AttachmentJournal>;
 
@@ -44,12 +48,12 @@ local_publication!(super::LocalDatabase);
 impl PublicationJournal for AttachmentJournal {
     fn incarnation(&self) -> [u8; 16] { AttachmentJournal::incarnation(self) }
     fn root(&self) -> io::Result<&[u8]> {
-        if self.records() != 0 { return Err(invalid()); }
+        if !step::holds_image(self.records()) { return Err(invalid()); }
         AttachmentJournal::root(self)
     }
     fn generation(&self) -> u64 { AttachmentJournal::generation(self) }
     fn check_checkpoint(&self, bytes: usize) -> Result<(), CommitError> {
-        if self.records() != 0 { return Err(refused()); }
+        if !step::holds_image(self.records()) { return Err(refused()); }
         self.check_append(0, bytes)
     }
     fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
@@ -75,7 +79,7 @@ impl PublicationJournal for Tracked<'_> {
     fn root(&self) -> io::Result<&[u8]> { PublicationJournal::root(self.journal) }
     fn generation(&self) -> u64 { self.journal.generation() }
     fn check_checkpoint(&self, bytes: usize) -> Result<(), CommitError> {
-        if bytes == 0 { return Err(refused()); }
+        if !step::is_image(bytes) { return Err(refused()); }
         self.journal.check_checkpoint(bytes)
     }
     fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
@@ -109,11 +113,30 @@ pub struct Progress {
     pub outstanding: Option<Rejection>,
 }
 
+impl Progress {
+    /// Records one visit in the inventory and counts it.
+    fn note(&mut self, index: &mut State, id: RegistrationId, accepted: Result<lifecycle::Visit, Rejection>) {
+        match index.record(id, accepted, self.at) {
+            Ok(deferred) => {
+                self.deferred += usize::from(deferred);
+                if let Some(reason) = index.entries()[&id].outstanding() {
+                    self.rejections.insert(id, reason);
+                }
+            }
+            Err(reason) => {
+                self.failed.push(id);
+                self.rejections.insert(id, reason);
+            }
+        }
+        self.visited += 1;
+    }
+}
+
 fn refused() -> CommitError { CommitError::Refused(invalid()) }
 
 impl Registry {
     pub fn from_journal(journal: AttachmentJournal) -> io::Result<Self> {
-        if journal.records() != 0 { return Err(invalid()); }
+        if !step::holds_image(journal.records()) { return Err(invalid()); }
         let selected = State::decode(journal.root()?)?;
         Ok(Self { journal, selected })
     }
@@ -138,7 +161,7 @@ impl Registry {
         let at = cut.basis.position();
         let coverage = Coverage::Observed { position: at, closure_revision: revision };
         let identity = SourceIdentity { database, writer, incarnation };
-        if self.held()?.is_some_and(|held| !held.matches(identity)) { return Err(invalid()); }
+        if !step::serves_source(self.held()?.map(|held| held.matches(identity))) { return Err(invalid()); }
         Ok((State::new(identity, coverage), at, guard))
     }
 
@@ -214,7 +237,7 @@ impl Registry {
 
     pub fn status(&self, source: &dyn Source) -> io::Result<Progress> {
         let (now, at, _guard) = self.frame(source)?;
-        let (pending, outstanding) = self.held()?.map_or((0, None), |held| held.status(now.coverage()));
+        let (pending, outstanding) = step::counted(self.held()?.map(|held| held.status(now.coverage())));
         Ok(Progress { at, pending, outstanding, ..Default::default() })
     }
 
@@ -244,28 +267,16 @@ impl Registry {
                 Ok(Opened::Journal(journal)) => {
                     // Preserve earlier visits before a nested checkpoint. An
                     // uncertain write leaves its preparation in the inventory.
-                    if result.visited != 0 { self.save(&index)?; }
+                    if step::keeps_visits(result.visited) { self.save(&index)?; }
                     self.retire_nested(source, journal, &mut index)?
                 }
                 Ok(Opened::Answer(answer)) => Ok(answer),
                 Err(reason) => Err(reason),
             };
-            match index.record(id, accepted, at) {
-                Ok(deferred) => {
-                    result.deferred += usize::from(deferred);
-                    if let Some(reason) = index.entries()[&id].outstanding() {
-                        result.rejections.insert(id, reason);
-                    }
-                }
-                Err(reason) => {
-                    result.failed.push(id);
-                    result.rejections.insert(id, reason);
-                }
-            }
-            result.visited += 1;
+            result.note(&mut index, id, accepted);
         }
         (result.pending, result.outstanding) = index.status(index.coverage());
-        if result.visited > 0 { self.save(&index)?; }
+        if step::keeps_visits(result.visited) { self.save(&index)?; }
         Ok(result)
     }
 

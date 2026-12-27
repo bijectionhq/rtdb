@@ -6,6 +6,8 @@ mod reads_step;
 use reads_step as step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reads_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reads_w40_step;
 
 use super::*;
 use rtdb_index::read_token::SectionCursorToken;
@@ -39,7 +41,7 @@ impl MemoryDatabase {
     fn guard_binding(
         &self, position: u64, selection: [u8; 32], guard: &[u8],
     ) -> Result<rtdb_crypto::symmetric::HmacSha256Context> {
-        if guard.len() > Self::MAX_GUARD_BYTES || GuardToken::open(guard)?.is_empty() {
+        if !reads_w40_step::may_open(guard.len(), Self::MAX_GUARD_BYTES) || GuardToken::open(guard)?.is_empty() {
             return Err(DerivedReadToken::invalid());
         }
         let mut mac = rtdb_crypto::symmetric::HmacSha256::new(&self.key).context();
@@ -73,7 +75,7 @@ impl MemoryDatabase {
     /// Carry a continuation from this writer's page. A different writer
     /// or position cannot supply a cursor for the selected cut.
     pub fn seal_section_cursor(&self, cut: Cut, cursor: &SectionCursor) -> Result<Vec<u8>> {
-        if cut.database_id() != self.id || cursor.cut != cut { return Err(SectionCursorToken::invalid()); }
+        if !reads_w40_step::is_of_cut(cut.database_id() == self.id, cursor.cut == cut) { return Err(SectionCursorToken::invalid()); }
         Ok(TokenSealer::new(self.id).seal::<SectionCursorToken>(0, &self.key, &cursor.encode()?)?.into_bytes())
     }
 
@@ -446,7 +448,7 @@ impl MemoryDatabase {
     pub async fn read_primary_page(
         &self, query: &Query, at: Cut, scope: &ScopeFilter, scan: usize, page: usize, now: Timestamp,
     ) -> Result<MemoryRead> {
-        if at.database_id() != self.id || query.primary_page_columns().is_none() || page == 0 || page > scan {
+        if !reads_w40_step::is_primary_page(at.database_id() == self.id, query.primary_page_columns().is_some(), page, scan) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Expected one bounded primary page at a cut of this database"));
         }

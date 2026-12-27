@@ -34,6 +34,11 @@ use serde_json::{Value, json};
 
 use super::{Callers, Condition, Effect, Facts, Resource, Root, Statement};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_home_w40_step;
+use key_home_w40_step::{Area, Directory, Home, Keys, LogKeys, PoolKeys, area_of, home_of, names_domain, names_purpose, needs_pool};
+pub(super) use key_home_w40_step::Wrapping;
+
 /// The entries of the encryption context by which Logkeeper's `AwsKms` names the storage domain and what it wraps.
 const SCOPE_CONTEXT: &str = "scope";
 const WRAPPING_CONTEXT: &str = "keyhome-context";
@@ -43,60 +48,35 @@ const PUT: &str = "s3:PutObject";
 const LIST: &str = "s3:ListBucket";
 const VERSIONING: &str = "s3:GetBucketVersioning";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Home {
-    Rtdb,
-    Log,
+fn directory_name(directory: Directory) -> &'static str {
+    match directory {
+        Directory::Lineages => directory::LINEAGES,
+        Directory::Keyrings => directory::KEYRINGS,
+        Directory::LineageKeks => directory::LINEAGE_KEKS,
+        Directory::Recovery => directory::RECOVERY_KEYS,
+    }
 }
 
-/// Which keys of a home a pattern covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Keys {
-    /// Every key of the home.
-    All(Home),
-    /// The keys of the fork families, and their custody keys below them.
-    Lineages,
-    Custody,
-    Keyrings,
-    LineageKeks,
-    /// The token keys of the databases, `<database id>/<generation>`. The id is 64 hex digits, which no directory's name matches.
-    Tokens,
-    Recovery,
-    Segments,
-    LogKeks,
-    /// The due signing keys of every pool of the cell.
-    EveryDueSigning,
-    /// The due signing keys of the pool that the statements are bound to.
-    DueSigning,
-    SessionState,
+fn pool_pattern(keys: PoolKeys, cell: &str, pool: &str) -> String {
+    let purpose = |purpose: &PoolKeyPurpose| format!("{}/*", purpose.directory(cell, pool));
+    match keys {
+        PoolKeys::EveryDueSigning => DUE_SIGNING.directory(cell, "*"),
+        PoolKeys::DueSigning => purpose(&DUE_SIGNING),
+        PoolKeys::SessionState => purpose(&SESSION_STATE),
+    }
 }
 
 impl Keys {
-    const fn home(self) -> Home {
-        match self {
-            Self::All(home) => home,
-            Self::Segments | Self::LogKeks => Home::Log,
-            Self::Lineages | Self::Custody | Self::Keyrings | Self::LineageKeks | Self::Tokens | Self::Recovery | Self::EveryDueSigning
-                | Self::DueSigning | Self::SessionState => Home::Rtdb,
-        }
-    }
-
     /// The pattern below `keys/<domain>/`.
     fn pattern(self, cell: &str, pool: &str) -> String {
-        let purpose = |purpose: &PoolKeyPurpose| format!("{}/*", purpose.directory(cell, pool));
-        match self {
-            Self::All(_) => "*".into(),
-            Self::Lineages => format!("{}/*", directory::LINEAGES),
-            Self::Custody => format!("{}/*/{}/*", directory::LINEAGES, directory::CUSTODY),
-            Self::Keyrings => format!("{}/*", directory::KEYRINGS),
-            Self::LineageKeks => format!("{}/*", directory::LINEAGE_KEKS),
-            Self::Tokens => format!("{}/*", "?".repeat(64)),
-            Self::Recovery => format!("{}/*", directory::RECOVERY_KEYS),
-            Self::Segments => "log/*/seg/*".into(),
-            Self::LogKeks => "kek/*".into(),
-            Self::EveryDueSigning => DUE_SIGNING.directory(cell, "*"),
-            Self::DueSigning => purpose(&DUE_SIGNING),
-            Self::SessionState => purpose(&SESSION_STATE),
+        match area_of(self) {
+            Area::Whole => "*".into(),
+            Area::Directory(directory) => format!("{}/*", directory_name(directory)),
+            Area::Custody => format!("{}/*/{}/*", directory::LINEAGES, directory::CUSTODY),
+            Area::Tokens => format!("{}/*", "?".repeat(64)),
+            Area::Log(LogKeys::Segments) => "log/*/seg/*".into(),
+            Area::Log(LogKeys::Keks) => "kek/*".into(),
+            Area::Pool(keys) => pool_pattern(keys, cell, pool),
         }
     }
 }
@@ -163,12 +143,9 @@ impl Place {
             Self::KmsKeys(Home::Rtdb) => homes.domain_keys.clone(),
             Self::KmsKeys(Home::Log) => homes.log_keys.clone(),
             Self::Objects(keys) => {
-                let pool = match keys {
-                    Keys::DueSigning | Keys::SessionState => pool.expect("pool scope was bound before rendering"),
-                    _ => "",
-                };
+                let pool = if needs_pool(keys) { pool.expect("pool scope was bound before rendering") } else { "" };
                 let (domain, pattern) = (facts.domain.as_str(), keys.pattern(facts.cell.as_str(), pool));
-                buckets(keys.home()).iter().map(|bucket| format!("{bucket}/{KEY_HOME_PREFIX}/{domain}/{pattern}")).collect()
+                buckets(home_of(keys)).iter().map(|bucket| format!("{bucket}/{KEY_HOME_PREFIX}/{domain}/{pattern}")).collect()
             }
         }
     }
@@ -184,38 +161,19 @@ impl Place {
             Self::KmsKeys(Home::Rtdb) => "domain_keys".into(),
             Self::KmsKeys(Home::Log) => "log_keys".into(),
             Self::Objects(keys) => format!(
-                r#"[for bucket in {} : "${{bucket}}/{KEY_HOME_PREFIX}/${{domain}}/{}"]"#, buckets(keys.home()), keys.pattern("${cell}", "${pool}"),
+                r#"[for bucket in {} : "${{bucket}}/{KEY_HOME_PREFIX}/${{domain}}/{}"]"#, buckets(home_of(keys)), keys.pattern("${cell}", "${pool}"),
             ),
         }
     }
 }
 
-/// What a KMS key wraps, told by the encryption context.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Wrapping {
-    /// The token keys and the keys of the recovery buckets, which `BucketKeyService` wraps.
-    Generations,
-    /// The keys that Logkeeper's `AwsKms` wraps: every KEK, and the session-state and due signing keys.
-    PoolKeys,
-    /// The due signing keys alone.
-    DueSigning,
-}
-
 impl Wrapping {
     /// The entry that names the storage domain.
-    const fn domain_entry(self) -> &'static str {
-        match self {
-            Self::Generations => DOMAIN_CONTEXT,
-            Self::PoolKeys | Self::DueSigning => SCOPE_CONTEXT,
-        }
-    }
+    fn domain_entry(self) -> &'static str { if names_domain(self) { DOMAIN_CONTEXT } else { SCOPE_CONTEXT } }
 
     /// The pattern of the wrapping context, if only some of these keys count. Logkeeper gives KMS the context in hex.
     fn context(self) -> Option<String> {
-        match self {
-            Self::Generations | Self::PoolKeys => None,
-            Self::DueSigning => Some(format!("{}*", hex_bytes(DUE_SIGNING.context_start()))),
-        }
+        names_purpose(self).then(|| format!("{}*", hex_bytes(DUE_SIGNING.context_start())))
     }
 
     pub(super) fn concrete(self, facts: &Facts) -> Vec<(String, Value)> {

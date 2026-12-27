@@ -12,6 +12,9 @@ use rtdb_cell_records::records::{Db, RestoreBasis, RestoreStatement};
 use rtdb_value::coord::TerminalCut;
 use sha2::{Digest, Sha256};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod in_place_w40_step;
+
 use super::{Done, Ordered, Request};
 use crate::protocol::decode::{admin::DecodedDatabaseRestore, cell::{DecodedRestore, DecodedResume, DecodedSuspend}};
 use crate::protocol::proto::{self, refusal::Reason};
@@ -44,6 +47,14 @@ enum Lifted {
     Over,
 }
 
+/// What the answer to one resume says of the next.
+enum Lifting {
+    Done(Lifted),
+    /// Another head stands, under which the suspension can be lifted.
+    Follow(TerminalCut),
+    Unknown,
+}
+
 /// The answer names the scope that serves the database afterwards as the successor.
 pub(super) async fn restore(orders: &dyn Orders, order: &DecodedDatabaseRestore) -> Ordered<proto::RestoreDone> {
     let stopped = Stopped::begin(orders, order).await?;
@@ -52,22 +63,9 @@ pub(super) async fn restore(orders: &dyn Orders, order: &DecodedDatabaseRestore)
         return Err(Refused::settled(stopped.moved()));
     }
     match orders.order(Request::Restore(stopped.restore())).await {
-        Ok(Done::Restored(done)) if done.restored.is_some() => Ok(done),
-        // A restore to the head undoes nothing and leaves the suspension.
-        Ok(Done::Restored(mut done)) => {
-            done.successor = Some(match stopped.lift(orders).await? {
-                Lifted::Resumed(scope) => scope,
-                Lifted::Over => orders.serving(order.scope.database_id).await.map_err(Refused::open)?,
-            });
-            Ok(done)
-        }
+        Ok(Done::Restored(done)) => stopped.restored(orders, done).await,
         Ok(_) => Err(Refused::open(unavailable())),
-        Err(refused) => Err(match stopped.lift(orders).await? {
-            // The suspension stood until now, so no attempt restored under it, and none can any more. The fork that was to keep
-            // the undone head can be born already.
-            Lifted::Resumed(_) if order.keep_name.is_none() => Refused::settled(refused.reason().clone()),
-            Lifted::Resumed(_) | Lifted::Over => refused,
-        }),
+        Err(refused) => Err(stopped.refused(orders, refused).await?),
     }
 }
 
@@ -82,7 +80,7 @@ impl<'a> Stopped<'a> {
     }
 
     fn is_at(&self, judged: TerminalCut) -> bool {
-        self.fence.position == judged.position && judged.time_micros.is_none_or(|time| self.fence.time_micros == Some(time))
+        in_place_w40_step::is_judged(head(self.fence), head(judged))
     }
 
     fn moved(&self) -> Reason {
@@ -109,29 +107,66 @@ impl<'a> Stopped<'a> {
         }
     }
 
+    /// A restore to the head undoes nothing and leaves the suspension.
+    async fn restored(&self, orders: &dyn Orders, mut done: proto::RestoreDone) -> Ordered<proto::RestoreDone> {
+        if done.restored.is_none() {
+            done.successor = Some(match self.lift(orders).await? {
+                Lifted::Resumed(scope) => scope,
+                Lifted::Over => orders.serving(self.order.scope.database_id).await.map_err(Refused::open)?,
+            });
+        }
+        Ok(done)
+    }
+
+    /// What the caller hears of a refused restore, once the suspension is lifted.
+    async fn refused(&self, orders: &dyn Orders, refused: Refused) -> Ordered<Refused> {
+        let resumed = matches!(self.lift(orders).await?, Lifted::Resumed(_));
+        Ok(if in_place_w40_step::is_settled(resumed, self.order.keep_name.is_some()) {
+            Refused::settled(refused.reason().clone())
+        } else {
+            refused
+        })
+    }
+
+    fn resume(&self, head: TerminalCut) -> DecodedResume {
+        DecodedResume {
+            scope: self.order.scope, retry_key: step_key(self.order, b"resume", Some(head)),
+            suspension_retry_key: self.retry_key.clone(), expected: head,
+        }
+    }
+
     async fn lift(&self, orders: &dyn Orders) -> Ordered<Lifted> {
         let mut head = self.fence;
         for _ in 0..HEADS_FOLLOWED {
-            let resume = DecodedResume {
-                scope: self.order.scope, retry_key: step_key(self.order, b"resume", Some(head)),
-                suspension_retry_key: self.retry_key.clone(), expected: head,
-            };
-            let refused = match orders.order(Request::Resume(resume)).await {
-                Ok(Done::Resumed(proto::ResumptionReceipt { successor: Some(scope), .. })) => return Ok(Lifted::Resumed(scope)),
-                Ok(_) => break,
-                Err(refused) => refused,
-            };
-            head = match refused.reason() {
-                Reason::HeadMoved(moved) => match moved.head.as_ref().and_then(cut) {
-                    Some(stands) if stands != head => stands,
-                    _ => break,
-                },
-                Reason::Gone(_) | Reason::WriterEpochStale(_) | Reason::Suspended(_) => return Ok(Lifted::Over),
-                reason => return Err(Refused::open(reason.clone())),
-            };
+            match lifting(head, orders.order(Request::Resume(self.resume(head))).await)? {
+                Lifting::Done(lifted) => return Ok(lifted),
+                Lifting::Follow(stands) => head = stands,
+                Lifting::Unknown => break,
+            }
         }
         Err(Refused::open(unavailable()))
     }
+}
+
+fn head(cut: TerminalCut) -> in_place_w40_step::Head { (cut.position, cut.time_micros) }
+
+/// What the answer to the resume under the head `asked` says.
+fn lifting(asked: TerminalCut, answer: Ordered<Done>) -> Ordered<Lifting> {
+    let refused = match answer {
+        Ok(Done::Resumed(proto::ResumptionReceipt { successor: Some(scope), .. })) => return Ok(Lifting::Done(Lifted::Resumed(scope))),
+        Ok(_) => return Ok(Lifting::Unknown),
+        Err(refused) => refused,
+    };
+    match refused.reason() {
+        Reason::HeadMoved(moved) => Ok(follow(asked, moved.head.as_ref().and_then(cut))),
+        Reason::Gone(_) | Reason::WriterEpochStale(_) | Reason::Suspended(_) => Ok(Lifting::Done(Lifted::Over)),
+        reason => Err(Refused::open(reason.clone())),
+    }
+}
+
+fn follow(asked: TerminalCut, stands: Option<TerminalCut>) -> Lifting {
+    in_place_w40_step::followed(head(asked), stands.map(head))
+        .map_or(Lifting::Unknown, |(position, time_micros)| Lifting::Follow(TerminalCut { position, time_micros }))
 }
 
 fn cut(told: &proto::Cut) -> Option<TerminalCut> {

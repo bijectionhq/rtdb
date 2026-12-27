@@ -78,6 +78,8 @@ mod memory_step;
 mod memory_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_w40_step;
 mod place_census;
 mod purge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -115,6 +117,7 @@ pub(crate) use retention_step::{ExpiryPlan, expiry_plan};
 
 use engine_step::{CountAction, Covered, PriorSight};
 use memory_w29_step::GapTouch;
+use memory_w40_step::Likeness;
 use table_versions::version_change;
 use rtdb_history::certificate::CutEvidence;
 
@@ -693,9 +696,12 @@ impl EventList {
 /// Two lists of the same versions with the same content are equal, shared or not. Shared ones are not read.
 impl PartialEq for EventList {
     fn eq(&self, other: &Self) -> bool {
-        if self.purged != other.purged || self.len() != other.len() { return false; }
-        if let (EventSlots::Many(left), EventSlots::Many(right)) = (&self.slots, &other.slots) && Arc::ptr_eq(left, right) { return true; }
-        self.iter().zip(other).all(|(left, right)| std::ptr::eq(left, right) || left == right)
+        let shared = matches!((&self.slots, &other.slots), (EventSlots::Many(left), EventSlots::Many(right)) if Arc::ptr_eq(left, right));
+        match memory_w40_step::likeness(self.purged == other.purged, self.len(), other.len(), shared) {
+            Likeness::Apart => false,
+            Likeness::Same => true,
+            Likeness::Unsettled => self.iter().zip(other).all(|(left, right)| std::ptr::eq(left, right) || left == right),
+        }
     }
 }
 
@@ -3177,7 +3183,7 @@ impl Table {
     /// Puts `events` in place of the versions that the table holds of the row at `key`, with the entries that find them. The
     /// versions before `first` are the ones that it holds already. False where a version was recorded before.
     fn turn_row(&mut self, key: &[u8], events: EventList, first: usize) -> bool {
-        if first == 0 && let Some(held) = self.rows.get(key).cloned() {
+        if memory_w40_step::starts_over(first) && let Some(held) = self.rows.get(key).cloned() {
             for event in &held {
                 self.version_keys.remove(&event.version);
                 for digest in event.posted() { self.unit_keys.remove(&rtdb_typed::seek::posted_key(&digest, key)); }
@@ -3187,7 +3193,8 @@ impl Table {
         let mut fresh = true;
         for index in first..events.len() {
             let event = &events[index];
-            fresh &= self.version_keys.insert(event.version, (key.to_vec(), index)).is_none();
+            let replaced = self.version_keys.insert(event.version, (key.to_vec(), index)).is_some();
+            fresh = memory_w40_step::stays_fresh(fresh, replaced);
             self.unit_keys.extend(event.posted().map(|digest| rtdb_typed::seek::posted_key(&digest, key)));
         }
         self.rows.insert(key.to_vec(), events);

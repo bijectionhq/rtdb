@@ -15,7 +15,7 @@
 //!
 //! The session lock keeps two processes from one database, and says so at once. Who may write is decided by the head register
 //! of the log alone. A lock that the system lost costs an answer, never a decision.
-use std::{fmt, fs::{self, DirBuilder, File, OpenOptions, TryLockError}, io::{self, Write as _}, path::{Path, PathBuf}, sync::Arc};
+use std::{fmt, fs::{self, DirBuilder, DirEntry, File, OpenOptions, TryLockError}, io::{self, Write as _}, path::{Path, PathBuf}, sync::Arc};
 
 use logkeeper_durable::{Disk, SyncPolicy, sync_directory};
 #[cfg(feature = "sim")]
@@ -24,6 +24,8 @@ use rtdb_effects::journal::Kind;
 
 mod site_step;
 use site_step::Part;
+mod site_w40_step;
+use site_w40_step::{Claiming, Layout, Mark, Opening, Profile, Sighting};
 
 const LOCK: &str = "session.lock";
 const IMAGE_LOCK: &str = "images.lock";
@@ -34,9 +36,6 @@ pub(crate) const IMAGES: &str = "images";
 const STAGED: &str = ".tmp";
 const CACHE_LOCK: &str = "cache.lock";
 pub(crate) const JOURNAL: &str = "journal";
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Profile { Standalone, Family, Installation, Attachment }
 
 impl From<Kind> for Profile {
     fn from(kind: Kind) -> Self {
@@ -143,21 +142,38 @@ impl Site {
     }
 }
 
-/// An unrecognized layout is occupied. No creation can erase it and no opening can serve it.
-enum Layout {
-    Vacant,
-    Creating(Profile),
-    Ready(Profile),
-    Foreign,
-}
-
-fn marker(name: &str) -> Option<Layout> {
+fn marker(name: &str) -> Option<Mark> {
     for profile in [Profile::Standalone, Profile::Family, Profile::Installation, Profile::Attachment] {
         let (creating, ready) = profile.markers();
-        if name == creating { return Some(Layout::Creating(profile)); }
-        if name == ready { return Some(Layout::Ready(profile)); }
+        if name == creating { return Some(Mark::Creating(profile)); }
+        if name == ready { return Some(Mark::Ready(profile)); }
     }
     None
+}
+
+fn directory_named(name: &str) -> Sighting {
+    match name {
+        LOG | IMAGES => Sighting::Standalone,
+        JOURNAL => Sighting::Journal,
+        _ => Sighting::Foreign,
+    }
+}
+
+fn file_named(name: &str) -> Sighting {
+    match name {
+        CACHE_LOCK => Sighting::Shared,
+        LOCK | IMAGE_LOCK => Sighting::Standalone,
+        _ => marker(name).map_or(Sighting::Foreign, Sighting::Marker),
+    }
+}
+
+/// Every file of a site but those in its directories is empty.
+fn sighted(entry: &DirEntry) -> io::Result<Sighting> {
+    let Ok(name) = entry.file_name().into_string() else { return Ok(Sighting::Foreign) };
+    let kind = entry.file_type()?;
+    if kind.is_dir() { return Ok(directory_named(&name)); }
+    if !kind.is_file() || entry.metadata()?.len() != 0 { return Ok(Sighting::Foreign); }
+    Ok(file_named(&name))
 }
 
 fn layout(path: &Path) -> io::Result<Layout> {
@@ -165,39 +181,12 @@ fn layout(path: &Path) -> io::Result<Layout> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Layout::Vacant),
         other => other?,
     };
-    let mut found = Layout::Vacant;
-    let mut standalone = false;
-    let mut journal = false;
+    let mut seen = site_w40_step::nothing_seen();
     for entry in entries {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().into_string() else { return Ok(Layout::Foreign) };
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            match name.as_str() {
-                LOG | IMAGES => standalone = true,
-                JOURNAL => journal = true,
-                _ => return Ok(Layout::Foreign),
-            }
-        } else {
-            if !kind.is_file() || entry.metadata()?.len() != 0 { return Ok(Layout::Foreign); }
-            match name.as_str() {
-                CACHE_LOCK => {}
-                LOCK | IMAGE_LOCK => standalone = true,
-                _ => {
-                    if !matches!(found, Layout::Vacant) { return Ok(Layout::Foreign); }
-                    let Some(state) = marker(&name) else { return Ok(Layout::Foreign) };
-                    found = state;
-                }
-            }
-        }
+        let Some(next) = site_w40_step::observe(seen, sighted(&entry?)?) else { return Ok(Layout::Foreign) };
+        seen = next;
     }
-    let conflicts = match found {
-        Layout::Vacant => standalone || journal,
-        Layout::Creating(Profile::Standalone) | Layout::Ready(Profile::Standalone) => journal,
-        Layout::Creating(_) | Layout::Ready(_) => standalone,
-        Layout::Foreign => true,
-    };
-    Ok(if conflicts { Layout::Foreign } else { found })
+    Ok(site_w40_step::layout_of(seen))
 }
 
 /// Whether a database was published at `path`.
@@ -207,10 +196,10 @@ pub fn present(path: &Path) -> io::Result<bool> {
 }
 
 fn require_ready(path: &Path, profile: Profile) -> io::Result<()> {
-    match layout(path)? {
-        Layout::Ready(owner) if owner == profile => Ok(()),
-        Layout::Ready(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "another storage kind owns this directory")),
-        Layout::Creating(_) | Layout::Vacant | Layout::Foreign => Err(io::ErrorKind::NotFound.into()),
+    match site_w40_step::opening(layout(path)?, profile) {
+        Opening::Serves => Ok(()),
+        Opening::OtherKind => Err(io::Error::new(io::ErrorKind::InvalidData, "another storage kind owns this directory")),
+        Opening::Absent => Err(io::ErrorKind::NotFound.into()),
     }
 }
 
@@ -268,10 +257,10 @@ impl Claim {
             other => io::Error::from(other),
         })?;
         // The pre-lock observation is no authority to remove even an unfinished directory.
-        match layout(&path)? {
-            Layout::Vacant => { private_file().create_new(true).open(path.join(profile.markers().0))?; }
-            Layout::Creating(owner) if owner == profile => {}
-            _ => return Err(io::ErrorKind::AlreadyExists.into()),
+        match site_w40_step::claiming(layout(&path)?, profile) {
+            Claiming::Fresh => { private_file().create_new(true).open(path.join(profile.markers().0))?; }
+            Claiming::Resumes => {}
+            Claiming::Occupied => return Err(io::ErrorKind::AlreadyExists.into()),
         }
         sync_directory(&path, SyncPolicy::Full)?;
         Ok(Self { path, profile, cache })
@@ -285,7 +274,7 @@ impl Claim {
     }
 
     fn finish(&self) -> io::Result<()> {
-        if !matches!(layout(&self.path)?, Layout::Creating(owner) if owner == self.profile) {
+        if !matches!(site_w40_step::claiming(layout(&self.path)?, self.profile), Claiming::Resumes) {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "storage kind changed during creation"));
         }
         let (creating, ready) = self.profile.markers();

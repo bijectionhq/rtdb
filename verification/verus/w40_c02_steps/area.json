@@ -1,0 +1,518 @@
+{
+  "summary": "Pure decisions for the reads of a hosted database, the readings, ranges and pages of a series, the writers of a table and the admission of a reply.",
+  "caller_sources": [
+    "rust/crates/client/src/database.rs",
+    "rust/crates/typed/src/series_query.rs",
+    "rust/crates/typed/src/read/series/range.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/series.rs",
+    "rust/crates/domain/src/typed_tables.rs",
+    "rust/crates/adapter-api/src/typed/read_admission.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::database_w40_step::asks_twice": "rust/crates/client/src/database/database_w40_step.rs",
+    "proof::database_w40_step::judge": "rust/crates/client/src/database/database_w40_step.rs",
+    "proof::database_w40_step::makes_room": "rust/crates/client/src/database/database_w40_step.rs",
+    "proof::series_query_w40_step::takes_span": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_measured": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::follows": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::ends_inside": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_numeric": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::fits": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::distance": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_reading": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+    "proof::range_w40_step::shared_range": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+    "proof::range_w40_step::is_last": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+    "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::series_w40_step::part_of": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::series_w40_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::series_w40_step::taken": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::typed_tables_w40_step::is_engine_only": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+    "proof::typed_tables_w40_step::is_typed": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+    "proof::read_admission_w40_step::is_based": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::covers_cut": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::answers_each": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::goes_on_at": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::may_stop": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::is_unranked": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::is_fragment": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::is_occupied_within": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::laws::idle_feeds_stay_within_their_limit": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::laws::a_reading_has_one_basis": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::laws::a_longer_gap_keeps_every_reading": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::laws::a_positive_count_is_a_natural_one": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::laws::a_page_leaves_a_paged_rest": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::laws::a_value_has_one_page_count": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::laws::a_wider_window_keeps_what_is_shared": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::laws::typed_storage_is_held_back_by_its_schema": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::laws::a_speculative_basis_is_no_durable_one": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::laws::a_cut_has_one_stamp": "verification/verus/w40_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w40_c02_database_asks_twice": {
+      "defect": "Asks twice for a read that records its answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "find": "    exact && !records\n}",
+          "replace": "    exact\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "function": "asks_twice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_database_judge": {
+      "defect": "Takes a handle without an authority for one that can judge.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "find": "    } else if held {\n        Judge::Handle",
+          "replace": "    } else if !held {\n        Judge::Handle"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_database_makes_room": {
+      "defect": "Keeps one idle feed more than the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "find": "    held >= most\n",
+          "replace": "    held > most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "function": "makes_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_takes_span": {
+      "defect": "Admits a negative span.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "        Some(span) => frames && span >= 0,",
+          "replace": "        Some(_) => frames,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "takes_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_is_measured": {
+      "defect": "Admits a fold without a measure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "    count > 0 && count <= most\n",
+          "replace": "    count <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "is_measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_follows": {
+      "defect": "Admits two groups at one instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "        Some(last) => last < at,",
+          "replace": "        Some(last) => last <= at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_ends_inside": {
+      "defect": "Admits a window that ends past the last edge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "    span < edges && start < edges - span\n",
+          "replace": "    span < edges && start <= edges - span\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "ends_inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_is_numeric": {
+      "defect": "Takes an instant for a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "        Cell::Text | Cell::At(_) | Cell::Other => false,",
+          "replace": "        Cell::Text | Cell::At(_) | Cell::Other => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "is_numeric",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_fits": {
+      "defect": "Admits a pane that is answered and counts nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "        Wants::Positive => match cell { Cell::Int(count) => count > 0, _ => false },\n        Wants::Natural => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Exact => match",
+          "replace": "        Wants::Positive => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Natural => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Exact => match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_distance": {
+      "defect": "Says that no time lies between two instants.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "    (to as i128 - from as i128) as u64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_is_reading": {
+      "defect": "Holds a sample forward for the whole gap, its end included.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "find": "            && one < at && distance(one, at) < gap,",
+          "replace": "            && one < at && distance(one, at) <= gap,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "function": "is_reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_range_shared_range": {
+      "defect": "Lets the share of two ranges run on past the end of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+          "find": "    let hi = if one.1 < other.1 { one.1 } else { other.1 };",
+          "replace": "    let hi = other.1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+          "function": "shared_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_range_is_last": {
+      "defect": "Shows an instant that an edit masks.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+          "find": "    hi == end && !masked\n",
+          "replace": "    hi == end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+          "function": "is_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_is_paged": {
+      "defect": "Leaves the last short page of a value out of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "find": "else { pages > 0 && pages - 1 == whole }",
+          "replace": "else { pages == whole }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "function": "is_paged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_part_of": {
+      "defect": "Asks for a full page where fewer bytes are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "find": "    if left < 262_144 { left } else { 262_144 }\n}",
+          "replace": "    262_144\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "function": "part_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_scratch": {
+      "defect": "Funds no memory for a value of several pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "find": "    if length > PAGE { PAGE } else { 0 }\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "function": "scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_taken": {
+      "defect": "Takes nothing of a page that a prefix needs whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "find": "    if page < rest { page } else { rest }\n",
+          "replace": "    if page < rest { 0 } else { rest }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_typed_tables_is_engine_only": {
+      "defect": "Lets a client write a retired schema of the engine.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+          "find": "    (engine && !(own && typed_storage)) || retired\n",
+          "replace": "    engine && !(own && typed_storage)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+          "function": "is_engine_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_typed_tables_is_typed": {
+      "defect": "Lets an untyped write into the schema of the typed engine.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+          "find": "{\n    own || application\n}",
+          "replace": "{\n    application\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+          "function": "is_typed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_read_admission_is_based": {
+      "defect": "Admits a speculative head that comes with evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "        Some(head) => speculative && !evidence && head == position,",
+          "replace": "        Some(head) => speculative && head == position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "function": "is_based",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_read_admission_covers_cut": {
+      "defect": "Admits a dated cut on a page without an order time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "Some(order) => cut <= order, None => false }",
+          "replace": "Some(order) => cut <= order, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "function": "covers_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_read_admission_answers_each": {
+      "defect": "Records an answer that has no witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "    asked == answered && !(record && unwitnessed)\n",
+          "replace": "    asked == answered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "function": "answers_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_read_admission_goes_on_at": {
+      "defect": "Admits a section cursor of another time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "        Some(told) => position != 0 && told == time,",
+          "replace": "        Some(_) => position != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "function": "goes_on_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_read_admission_may_stop": {
+      "defect": "Excuses the record of an answer that is complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "    resumes && !membership && ordered\n",
+          "replace": "    !membership && ordered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "function": "may_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_read_admission_is_unranked": {
+      "defect": "Admits a ranked cursor on rows in key order.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "{\n    !resume && !meta\n}",
+          "replace": "{\n    !meta\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "function": "is_unranked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_read_admission_is_fragment": {
+      "defect": "Admits a fragment that goes on by a cursor of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "    section && !rows && is_unranked(ranked, meta)\n",
+          "replace": "    section && is_unranked(ranked, meta)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "function": "is_fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_read_admission_is_occupied_within": {
+      "defect": "Admits a commit past the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "        Some(at) => after < at && at <= position,",
+          "replace": "        Some(at) => after < at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "function": "is_occupied_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

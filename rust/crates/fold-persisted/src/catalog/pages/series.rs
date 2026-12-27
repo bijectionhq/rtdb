@@ -4,6 +4,9 @@
 use super::{Bytes, PageRef, PageStore, RootImage, ObjectName, Digest, Result, Arc, BTreeMap, corrupt, sha256};
 use sha2::{Digest as _, Sha256};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_w40_step;
+
 pub(super) type Directory = Vec<(Digest, u64, Vec<PageRef>)>;
 
 #[derive(Clone, Debug)]
@@ -33,11 +36,11 @@ impl PartialEq for SeriesPages {
 impl Eq for SeriesPages {}
 
 impl SeriesPages {
-    pub(crate) const WIDTH: usize = 256 << 10;
+    pub(crate) const WIDTH: usize = series_w40_step::PAGE as usize;
     pub(super) fn installed(directory: Directory) -> Result<Self> {
         let mut entries = BTreeMap::new();
         for (id, length, pages) in directory {
-            if length.div_ceil(Self::WIDTH as u64) != pages.len() as u64 { return Err(corrupt("Wrong series page count")); }
+            Self::check_paged(length, &pages)?;
             match pages.as_slice() {
                 [] if id != sha256(&[]) => return Err(corrupt("Wrong empty series value digest")),
                 [only] if only.digest != id => return Err(corrupt("Wrong series page digest")),
@@ -49,6 +52,11 @@ impl SeriesPages {
             entries.insert(id, Segment { length, pages, source: Source::Stored });
         }
         Ok(Self { entries: Arc::new(entries), store: None })
+    }
+
+    fn check_paged(length: u64, pages: &[PageRef]) -> Result<()> {
+        if !series_w40_step::is_paged(length, pages.len() as u64) { return Err(corrupt("Wrong series page count")); }
+        Ok(())
     }
 
     pub(super) fn attach(&mut self, store: &PageStore) {
@@ -75,7 +83,7 @@ impl SeriesPages {
     }
 
     pub(crate) fn load_scratch(length: u64) -> u64 {
-        if length > Self::WIDTH as u64 { Self::WIDTH as u64 } else { 0 }
+        series_w40_step::scratch(length)
     }
 
     pub(crate) fn len(&self) -> usize { self.entries.len() }
@@ -88,24 +96,16 @@ impl SeriesPages {
     pub(crate) async fn load_prefix(
         &self, id: Digest, length: u64, keep: impl FnOnce(&[u8]) -> Result<usize>,
     ) -> Result<Bytes> {
-        let mut source = self;
-        let payload = loop {
-            let segment = source.entries.get(&id).ok_or_else(|| corrupt("Missing series value"))?;
-            if segment.length != length { return Err(corrupt("Wrong series value length")); }
-            match &segment.source {
-                Source::Import(other) => source = other,
-                Source::Prepared(bytes) => break bytes.clone(),
-                Source::Stored => {
-                    let store = source.store.as_ref().ok_or_else(|| corrupt("Detached series value directory"))?;
-                    if length.div_ceil(Self::WIDTH as u64) != segment.pages.len() as u64 {
-                        return Err(corrupt("Wrong series page count"));
-                    }
-                    match segment.pages.as_slice() {
-                        [] => break Bytes::new(),
-                        [page] => break store.fetch(*page).await?,
-                        [first, rest @ ..] => return Self::assemble_prefix(store, id, length, *first, rest, keep).await,
-                    }
-                }
+        let (holder, segment) = self.holder(&id, length)?;
+        let payload = if let Source::Prepared(bytes) = &segment.source {
+            bytes.clone()
+        } else {
+            let store = holder.store.as_ref().ok_or_else(|| corrupt("Detached series value directory"))?;
+            Self::check_paged(length, &segment.pages)?;
+            match segment.pages.as_slice() {
+                [] => Bytes::new(),
+                [page] => store.fetch(*page).await?,
+                [first, rest @ ..] => return Self::assemble_prefix(store, id, length, *first, rest, keep).await,
             }
         };
         if payload.len() as u64 != length || sha256(&payload) != id {
@@ -114,6 +114,17 @@ impl SeriesPages {
         let wanted = keep(&payload)?;
         if wanted > payload.len() { return Err(corrupt("Oversized series prefix")); }
         Ok(payload.slice(..wanted))
+    }
+
+    /// The directory that holds the bytes of a value or stores them, behind every import of it.
+    fn holder(&self, id: &Digest, length: u64) -> Result<(&Self, &Segment)> {
+        let mut holder = self;
+        loop {
+            let segment = holder.entries.get(id).ok_or_else(|| corrupt("Missing series value"))?;
+            if segment.length != length { return Err(corrupt("Wrong series value length")); }
+            let Source::Import(other) = &segment.source else { return Ok((holder, segment)) };
+            holder = other;
+        }
     }
 
     async fn assemble_prefix(
@@ -131,11 +142,11 @@ impl SeriesPages {
         drop(first);
         for &page in rest {
             let part = store.fetch(page).await?;
-            let size = remaining.min(Self::WIDTH as u64);
+            let size = series_w40_step::part_of(remaining);
             if part.len() as u64 != size { return Err(corrupt("Wrong series page length")); }
             remaining -= size;
             hash.update(&part);
-            let take = part.len().min(wanted - out.len());
+            let take = series_w40_step::taken(part.len(), wanted, out.len());
             out.extend_from_slice(&part[..take]);
         }
         if remaining != 0 || Digest::from(hash.finalize()) != id {

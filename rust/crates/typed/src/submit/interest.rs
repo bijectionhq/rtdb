@@ -20,6 +20,8 @@ use crate::model::{MAX_KEY_BYTES, TableName};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interest_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interest_w40_step;
 use interest_step::{Declares, Held};
 
 pub const MAX_PRINCIPAL_INTERESTS: usize = 32;
@@ -52,7 +54,7 @@ impl ChangeInterest {
         places.check().map_err(invalid)?;
         let bounded = match places {
             Selector::Places(places) => places.iter().all(|place| interest_step::names_place(place.len(), MAX_KEY_BYTES)),
-            Selector::Family(family) => family.len() <= MAX_KEY_BYTES,
+            Selector::Family(family) => interest_w40_step::begins_place(family.len(), MAX_KEY_BYTES),
         };
         if bounded { Ok(()) } else { Err(invalid("The place selector exceeds the typed place bounds")) }
     }
@@ -87,7 +89,9 @@ impl InterestEdit {
 
 fn check_address(address: &RowDeadlineAddress) -> Result<()> {
     let key = &address.key;
-    if !valid_role(&address.role) || key.bytes.is_empty() || key.bytes.len() > MAX_ROW_DEADLINE_KEY_BYTES || key.typed_table().is_none() {
+    if !interest_w40_step::names_deadline(
+        valid_role(&address.role), key.bytes.len(), MAX_ROW_DEADLINE_KEY_BYTES, key.typed_table().is_some(),
+    ) {
         return Err(invalid("A change interest needs the address of a row deadline"));
     }
     Ok(())
@@ -177,27 +181,31 @@ impl InterestRegistry {
         let deadline = edit.deadline();
         let slot = decision.slots.entry(deadline.clone()).or_default();
         if slot.edit.is_some() { return Err(invalid("The submission edits the same change interest twice")); }
-        match edit {
-            InterestEdit::Declare(interest) => {
-                let held = self.0.get(deadline).map(|entry| Held { owned: entry.principal == principal, same: entry.interest == *interest });
-                let owned = self.0.values().filter(|entry| entry.principal == principal).count();
-                match interest_step::declares(held, owned, self.0.len(), MAX_PRINCIPAL_INTERESTS, MAX_DATABASE_INTERESTS) {
-                    Declares::New => { self.0.insert(deadline.clone(), DeclaredInterest { principal, interest: interest.clone() }); }
-                    Declares::Again => {}
-                    Declares::NotOwned => return Err(not_owned()),
-                    Declares::Conflict => return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
-                        "The row deadline has a change interest that selects something else")),
-                    Declares::Full => return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "The change interest quota is full")),
-                }
-                slot.edit = Some(SlotChange::Declare);
-            }
-            InterestEdit::Withdraw { .. } => {
-                if self.0.get(deadline).is_some_and(|entry| entry.principal != principal) { return Err(not_owned()); }
-                self.0.remove(deadline);
-                slot.edit = Some(SlotChange::Withdraw);
-            }
-        }
+        slot.edit = Some(match edit {
+            InterestEdit::Declare(interest) => self.declare(principal, deadline, interest)?,
+            InterestEdit::Withdraw { .. } => self.withdraw(principal, deadline)?,
+        });
         Ok(())
+    }
+
+    fn declare(&mut self, principal: Digest, deadline: &RowDeadlineAddress, interest: &ChangeInterest) -> Result<SlotChange> {
+        let held = self.0.get(deadline).map(|entry| Held { owned: entry.principal == principal, same: entry.interest == *interest });
+        let owned = self.0.values().filter(|entry| entry.principal == principal).count();
+        match interest_step::declares(held, owned, self.0.len(), MAX_PRINCIPAL_INTERESTS, MAX_DATABASE_INTERESTS) {
+            Declares::New => { self.0.insert(deadline.clone(), DeclaredInterest { principal, interest: interest.clone() }); }
+            Declares::Again => {}
+            Declares::NotOwned => return Err(not_owned()),
+            Declares::Conflict => return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
+                "The row deadline has a change interest that selects something else")),
+            Declares::Full => return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "The change interest quota is full")),
+        }
+        Ok(SlotChange::Declare)
+    }
+
+    fn withdraw(&mut self, principal: Digest, deadline: &RowDeadlineAddress) -> Result<SlotChange> {
+        if self.0.get(deadline).is_some_and(|entry| entry.principal != principal) { return Err(not_owned()); }
+        self.0.remove(deadline);
+        Ok(SlotChange::Withdraw)
     }
 
     /// Notes the changed rows of a commit, each by its table and storage key. A key without a place, as a row that SQL wrote
@@ -229,7 +237,9 @@ impl InterestRegistry {
     }
 
     fn on<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a DeclaredInterest> {
-        self.0.values().filter(move |entry| entry.interest.table.schema == table.schema && entry.interest.table.name == table.table)
+        self.0.values().filter(move |entry| interest_w40_step::is_on(
+            entry.interest.table.schema == table.schema, entry.interest.table.name == table.table,
+        ))
     }
 }
 
@@ -257,7 +267,7 @@ enum SlotChange {
 impl InterestDecision {
     pub fn at(&self) -> Version { self.at }
 
-    pub fn is_empty(&self) -> bool { self.slots.is_empty() && self.registry.is_none() }
+    pub fn is_empty(&self) -> bool { interest_w40_step::does_nothing(self.slots.is_empty(), self.registry.is_some()) }
 
     pub fn slots(&self) -> impl Iterator<Item = (&RowDeadlineAddress, &InterestSlotEdit)> { self.slots.iter() }
 

@@ -7,9 +7,14 @@ use rtdb_wire::disposal::v1 as disposal;
 
 use super::{
     CreateDatabase, DeleteDatabase, DropCoverage, DropStatement, ErasureProof, FailoverRegion, ForkDatabase, Restored,
-    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Serving, Standing, SuspendDatabase, Suspension, proto,
+    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Serving, Standing, SuspendDatabase, Suspension, TakeOver, proto,
 };
 use crate::answers::malformed;
+
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod messages_w40_step;
+use messages_w40_step as step;
 
 pub(super) fn create(order: &CreateDatabase) -> proto::CreateDatabaseRequest {
     proto::CreateDatabaseRequest {
@@ -97,12 +102,12 @@ fn cut(database: DatabaseId, at: Standing) -> proto::Cut {
 }
 
 pub(super) fn named(database: DatabaseId, name: &str, told: proto::NamedDatabase) -> Result<Serving, Anomaly> {
-    if told.name != name || told.database_id != database.0 { return Err(malformed()); }
+    if !step::is_pair(told.name.as_bytes(), name.as_bytes(), &told.database_id, &database.0) { return Err(malformed()); }
     serving(database, told.scope)
 }
 
 pub(super) fn suspended(order: &SuspendDatabase, told: proto::Suspension) -> Result<Suspension, Anomaly> {
-    if told.retry_key != order.key.as_bytes() { return Err(malformed()); }
+    if !step::is_same(&told.retry_key, order.key.as_bytes()) { return Err(malformed()); }
     Ok(Suspension {
         stopped: serving(order.database, told.scope)?, key: order.key.clone(), fence: standing(order.database, told.fence)?,
     })
@@ -115,7 +120,7 @@ pub(super) fn resumed(database: DatabaseId, told: proto::ResumedDatabase) -> Res
 pub(super) fn restored(order: &RestoreDatabase, told: proto::RestoredDatabase) -> Result<Restored, Anomaly> {
     let kept = told.kept_database_id.map(|id| id.try_into().map(DatabaseId).map_err(|_| malformed())).transpose()?;
     // A head that was to be kept is not discarded without a word, and one that was to be discarded is not kept unnoticed.
-    if told.rewind.is_some() && kept.is_some() != order.keep_undone_as.is_some() { return Err(malformed()); }
+    if !step::accounts_for(told.rewind.is_some(), kept.is_some(), order.keep_undone_as.is_some()) { return Err(malformed()); }
     Ok(Restored {
         serving: serving(order.database, told.scope)?,
         rewind: told.rewind.map(|rewind| Rewind {
@@ -126,24 +131,33 @@ pub(super) fn restored(order: &RestoreDatabase, told: proto::RestoredDatabase) -
 }
 
 pub(super) fn deleted(order: &DeleteDatabase, told: proto::ErasureProof) -> Result<ErasureProof, Anomaly> {
-    if told.name != order.name || told.proof.is_empty() { return Err(malformed()); }
+    if !step::is_proof(told.name.as_bytes(), order.name.as_bytes(), told.proof.len()) { return Err(malformed()); }
     Ok(ErasureProof { record: told.proof, unreadable_by: told.unreadable_by_micros.map(Timestamp) })
 }
 
 /// The certificate that answers this order. Its signature is not checked yet.
 pub(super) fn failed_over(order: &FailoverRegion, told: proto::FailoverRegionReply) -> Result<proto::FailoverCertificate, Anomaly> {
     let Some(proto::failover_region_reply::Outcome::Certificate(told)) = told.outcome else { return Err(malformed()) };
-    let same_loss = told.operation_id == order.loss && told.lost_cell == order.lost_cell.as_str() && told.manifest_digest == order.cut;
-    let same_databases = told.databases.len() == order.databases.len() && order.databases.iter().zip(&told.databases).all(|(named, ended)| {
-        ended.lost_database_id == named.lost.0 && ended.replacement_database_id == named.replacement.0 && ended.outcome.is_some()
-    });
-    if same_loss && same_databases { Ok(told) } else { Err(malformed()) }
+    if !step::ends_each(is_of_loss(order, &told), told.databases.len(), order.databases.len()) { return Err(malformed()); }
+    if !order.databases.iter().zip(&told.databases).all(|(named, ended)| is_end_of(named, ended)) { return Err(malformed()); }
+    Ok(told)
+}
+
+fn is_of_loss(order: &FailoverRegion, told: &proto::FailoverCertificate) -> bool {
+    step::is_pair(&told.operation_id, &order.loss, &told.manifest_digest, &order.cut)
+        && step::is_same(told.lost_cell.as_bytes(), order.lost_cell.as_str().as_bytes())
+}
+
+/// Whether `ended` says how the takeover that the order `named` came out.
+fn is_end_of(named: &TakeOver, ended: &proto::FailedOverDatabase) -> bool {
+    ended.outcome.is_some()
+        && step::is_pair(&ended.lost_database_id, &named.lost.0, &ended.replacement_database_id, &named.replacement.0)
 }
 
 fn serving(database: DatabaseId, told: Option<proto::ServingScope>) -> Result<Serving, Anomaly> {
     let told = told.ok_or_else(malformed)?;
     let scope = told.r#ref.ok_or_else(malformed)?;
-    if scope.database_id != database.0 { return Err(malformed()); }
+    if !step::is_same(&scope.database_id, &database.0) { return Err(malformed()); }
     Ok(Serving {
         database, writer_epoch: scope.writer_epoch,
         pool: PoolName::try_from(told.pool).map_err(|_| malformed())?, cell: CellName::try_from(told.cell).map_err(|_| malformed())?,
@@ -152,7 +166,7 @@ fn serving(database: DatabaseId, told: Option<proto::ServingScope>) -> Result<Se
 
 fn standing(database: DatabaseId, told: Option<proto::Cut>) -> Result<Standing, Anomaly> {
     let told = told.ok_or_else(malformed)?;
-    if told.database_id != database.0 { return Err(malformed()); }
+    if !step::is_same(&told.database_id, &database.0) { return Err(malformed()); }
     Ok(Standing { version: Version(told.position.ok_or_else(malformed)?), time: told.time_micros.map(Timestamp) })
 }
 
@@ -224,7 +238,6 @@ mod tests {
     #[test]
     fn a_failover_certificate_is_about_the_order_and_ends_every_database_of_it() {
         use proto::failed_over_database::{IdSpent, Outcome, Serves};
-        use crate::admin::TakeOver;
         let id = |byte| DatabaseId([byte; 16]);
         let order = FailoverRegion {
             loss: [1; 16], lost_cell: CellName::try_from("lost".to_owned()).unwrap(), cut: [2; 32],

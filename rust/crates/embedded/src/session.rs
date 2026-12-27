@@ -25,6 +25,7 @@ use crate::{EmbeddedDatabase, database, inline::run_inline, upkeep::Upkeep};
 use self::session_step::{Asked, Fault, PageEnd, Start};
 
 mod session_step;
+mod session_w40_step;
 
 /// A [`Standalone`](crate::Standalone) database under one authority, which answers [`Database`]. [`EmbeddedDatabase::bind`] makes the
 /// first handle, and every one that [`EmbeddedDatabase::with_authority`] makes shares the database.
@@ -159,7 +160,7 @@ impl EmbeddedDatabase<Bound> {
         };
         let answered = read.result.answers.into_iter().next().ok_or_else(|| broken("A page of a scan has no answer"))?;
         let Answer::Rows { rows, resume } = answered.answer else { return Err(broken("A page of a scan is not a page of rows")) };
-        if scan.include_system_from != answered.row_system_from.is_some() {
+        if !session_w40_step::answers_times(scan.include_system_from, answered.row_system_from.is_some()) {
             return Err(broken("A page of a scan lacks the commit times of its rows"));
         }
         let batch = answered_batch(&answered.def, &rows, answered.row_system_from.as_deref()).map_err(broken)?;
@@ -296,7 +297,7 @@ fn cut_commit(cursor: ChangeCursor) -> Option<u64> {
 fn join(commits: &mut Vec<ChangeGroup<ChangeEvent>>, groups: Vec<ChangeGroup<ReceiptedChange>>) {
     for ChangeGroup { at, events } in groups {
         let events = events.into_iter().map(|event| ChangeEvent::of_row(event.change, event.replaced));
-        match commits.last_mut().filter(|commit| commit.at == at) {
+        match commits.last_mut().filter(|commit| session_w40_step::continues_commit(Some(commit.at.0), at.0)) {
             Some(commit) => commit.events.extend(events),
             None => commits.push(ChangeGroup { at, events: events.collect() }),
         }

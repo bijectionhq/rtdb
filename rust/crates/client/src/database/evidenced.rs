@@ -17,6 +17,11 @@ use rtdb_wire::grpc::pool::target;
 use prost::Message as _;
 use tonic::Request;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidenced_w40_step;
+
+use evidenced_w40_step::{self as step, Told, Walked};
+
 use super::HostedDatabase;
 use crate::{
     answers::{self, malformed}, credentials,
@@ -38,6 +43,15 @@ pub enum EraseProgress {
 struct Walk {
     restores: Vec<cell::SealedRestore>,
     floor: Option<u64>,
+}
+
+fn told(end: cell::restore_chain_page::End) -> Told {
+    use cell::restore_chain_page::End;
+    match end {
+        End::NextMarker(marker) => Told::Marker(marker),
+        End::Birth(_) => Told::Birth,
+        End::Floor(floor) => Told::Floor(floor.cut.and_then(|cut| cut.position)),
+    }
 }
 
 impl HostedDatabase {
@@ -204,7 +218,8 @@ impl HostedDatabase {
                 cell::heads_reply::Outcome::Read(read) => read,
                 cell::heads_reply::Outcome::Refusal(refusal) => return Err(status::refused(&refusal)),
             };
-            let head = read.heads.pop().filter(|_| read.heads.is_empty()).ok_or_else(malformed)?;
+            if !step::is_single(read.heads.len()) { return Err(malformed()); }
+            let head = read.heads.pop().ok_or_else(malformed)?;
             answers::from_database(self.config.id, &head.database_id)?;
             if let Some(cell::head_evidence::Head::Refusal(refusal)) = &head.head { return Err(status::refused(refusal)); }
             Ok(head)
@@ -213,22 +228,17 @@ impl HostedDatabase {
 
     /// Follows the markers back from the newest one. The marker of each page lies below the last, so the walk ends.
     async fn restores_before(&self, newest: cell::SealedRestore) -> Result<Walk, Anomaly> {
-        use cell::restore_chain_page::End;
         let mut next = newest.opening.as_ref().ok_or_else(malformed)?.previous_marker;
         let mut walk = Walk { restores: vec![newest], floor: None };
         while let Some(from) = next {
             let page = self.restore_page(from).await?;
-            if page.entries.len() > PAGE_RESTORES { return Err(malformed()); }
-            walk.restores.extend(page.entries);
-            next = match page.end.ok_or_else(malformed)? {
-                End::NextMarker(marker) if marker < from => Some(marker),
-                End::NextMarker(_) => return Err(malformed()),
-                End::Birth(_) => None,
-                End::Floor(floor) => {
-                    walk.floor = Some(floor.cut.and_then(|cut| cut.position).ok_or_else(malformed)?);
-                    None
-                }
+            let end = told(page.end.ok_or_else(malformed)?);
+            (next, walk.floor) = match step::walked(from, page.entries.len(), PAGE_RESTORES, end) {
+                Walked::On(marker) => (Some(marker), None),
+                Walked::Ended(floor) => (None, floor),
+                Walked::Broken => return Err(malformed()),
             };
+            walk.restores.extend(page.entries);
         }
         Ok(walk)
     }

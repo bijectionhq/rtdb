@@ -10,6 +10,10 @@ use crate::{
     fault,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod failover_w40_step;
+use failover_w40_step::{End, Layout, fields};
+
 /// The most databases that one order names.
 pub const MAX_FAILOVER_DATABASES: usize = 64;
 
@@ -109,7 +113,7 @@ impl Signable for Failover {
     fn encode_cbor(&self) -> Vec<u8> {
         let mut out = Writer::new();
         let ReaderGrant { fence: WriterFence { loss, generation }, expires_at } = &self.grant;
-        out.array(9)
+        out.array(fields(Layout::Certificate))
             .bytes(loss.operation.as_bytes())
             .str(&loss.source_cell)
             .str(&loss.replacement_cell)
@@ -120,9 +124,9 @@ impl Signable for Failover {
             .i64(expires_at.0)
             .array(self.databases.len() as u64);
         for FailedOver { source, replacement, end } in &self.databases {
-            out.array(3).bytes(source.as_bytes()).bytes(replacement.as_bytes());
+            out.array(fields(Layout::Database)).bytes(source.as_bytes()).bytes(replacement.as_bytes());
             match end {
-                FailoverEnd::Serves(taken) => out.array(5)
+                FailoverEnd::Serves(taken) => out.array(fields(Layout::TakenOver))
                     .u64(taken.covered_position)
                     .u64(taken.covered_version)
                     .bytes(&taken.database_certificate_digest)
@@ -136,7 +140,7 @@ impl Signable for Failover {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Reader::new(bytes);
-        array(&mut input, 9)?;
+        array(&mut input, fields(Layout::Certificate))?;
         let failover = Self {
             grant: ReaderGrant {
                 fence: WriterFence {
@@ -159,19 +163,24 @@ impl Signable for Failover {
 }
 
 fn decode_database(input: &mut Reader<'_>) -> Option<FailedOver> {
-    array(input, 3)?;
+    array(input, fields(Layout::Database))?;
     let (source, replacement) = (uuid(input)?, uuid(input)?);
-    let end = if input.absent()? { FailoverEnd::IdSpent } else {
-        array(input, 5)?;
-        FailoverEnd::Serves(TakenOver {
+    Some(FailedOver { source, replacement, end: decode_end(input)? })
+}
+
+fn decode_end(input: &mut Reader<'_>) -> Option<FailoverEnd> {
+    let absent = input.absent()?;
+    let found = if absent { None } else { input.array() };
+    Some(match failover_w40_step::end_read(absent, found)? {
+        End::IdSpent => FailoverEnd::IdSpent,
+        End::Serves => FailoverEnd::Serves(TakenOver {
             covered_position: input.u64()?,
             covered_version: input.u64()?,
             database_certificate_digest: fixed(input)?,
             replacement_birth_digest: fixed(input)?,
             signature: input.bytes()?.to_vec(),
-        })
-    };
-    Some(FailedOver { source, replacement, end })
+        }),
+    })
 }
 
 #[cfg(test)]

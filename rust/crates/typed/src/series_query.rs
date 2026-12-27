@@ -12,6 +12,9 @@ use crate::{
 use rtdb_budget::admission::Admission;
 
 mod numeric;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_query_w40_step;
+use series_query_w40_step::{Cell, Wants};
 pub use numeric::{
     encode_fields, encode_fields_with_attachment, fields_attachment, replace_fields_attachment,
     encode_frame, encode_frame_with_attachment, frame_attachment, replace_frame_attachment,
@@ -40,6 +43,9 @@ pub struct Reduction {
     pub max_bytes: Option<u64>,
 }
 
+/// The most measures that one fold takes.
+const MAX_MEASURES: usize = 256;
+
 fn panes(edges: &[i64], span: u32) -> Result<Panes> {
     Panes::edges(edges.to_vec())?.rolling(span as usize)
 }
@@ -50,7 +56,7 @@ impl Reduction {
     }
 
     pub fn support(&self) -> Result<(i64, i64)> {
-        if self.max_frame_span.is_some_and(|span| self.input != Input::Frames || span < 0) {
+        if !series_query_w40_step::takes_span(self.max_frame_span, self.input == Input::Frames) {
             return Err(invalid_predicate("Only frame reductions take a nonnegative frame span"));
         }
         if [self.max_records, self.max_samples, self.max_bytes].contains(&Some(0)) {
@@ -58,7 +64,7 @@ impl Reduction {
         }
         match &self.operator {
             Operator::Buckets { edges, span, measures } => {
-                if measures.is_empty() || measures.len() > 256 {
+                if !series_query_w40_step::is_measured(measures.len(), MAX_MEASURES) {
                     return Err(invalid_predicate("A series fold takes one to 256 measures"));
                 }
                 panes(edges, *span)?.range().ok_or_else(|| invalid_predicate("Empty series range"))
@@ -82,28 +88,27 @@ impl Reduction {
     }
 
     pub fn admits(&self, groups: &[Group]) -> bool {
-        let mut previous = None;
         if self.support().is_err() { return false; }
         if let Operator::Resample { instants, .. } = &self.operator && instants.len() != groups.len() { return false; }
-        groups.iter().enumerate().all(|(index, group)| {
-            let [Value::Timestamp(at)] = group.key.as_slice() else { return false };
-            if previous.replace(*at).is_some_and(|last| last >= *at) { return false; }
-            match &self.operator {
-                Operator::Buckets { edges, span, measures } => {
-                    edges.binary_search(at).is_ok_and(|i| i + (*span as usize) < edges.len())
-                        && group.measures.len() == measures.len()
-                        && measures.iter().zip(&group.measures).all(|(measure, cell)| match measure {
-                            SeriesMeasure::Count => matches!(cell, Value::Int64(n) if *n > 0),
-                            SeriesMeasure::Present(_) => matches!(cell, Value::Int64(n) if *n >= 0),
-                            SeriesMeasure::ExactSum(_) | SeriesMeasure::ExactSumSquares(_) =>
-                                matches!(cell, Value::Null | Value::Utf8(_)),
-                            _ => numeric_cell(cell),
-                        })
-                }
-                Operator::Resample { instants, method, max_gap, .. } => instants.get(index) == Some(at)
-                    && admits_reading(*at, *method, *max_gap, &group.measures),
-            }
+        let mut last = None;
+        groups.iter().enumerate().all(|(index, group)| match group.key.as_slice() {
+            [Value::Timestamp(at)] =>
+                series_query_w40_step::follows(last.replace(*at), *at) && self.admits_cells(index, *at, &group.measures),
+            _ => false,
         })
+    }
+
+    /// Whether the group number `index`, which is at `at`, can hold these measures.
+    fn admits_cells(&self, index: usize, at: i64, cells: &[Value]) -> bool {
+        match &self.operator {
+            Operator::Buckets { edges, span, measures } => {
+                edges.binary_search(&at).is_ok_and(|start| series_query_w40_step::ends_inside(start, *span as usize, edges.len()))
+                    && cells.len() == measures.len()
+                    && measures.iter().zip(cells).all(|(measure, cell)| series_query_w40_step::fits(wants(measure), held(cell)))
+            }
+            Operator::Resample { instants, method, max_gap, .. } =>
+                instants.get(index) == Some(&at) && admits_reading(at, *method, *max_gap, cells),
+        }
     }
 
     pub(crate) fn begin<'a>(
@@ -133,25 +138,30 @@ impl Reduction {
     }
 }
 
-fn numeric_cell(value: &Value) -> bool {
-    matches!(value, Value::Null | Value::Int64(_) | Value::Float64(_) | Value::Decimal { .. })
+fn held(value: &Value) -> Cell {
+    match value {
+        Value::Null => Cell::Null,
+        Value::Int64(number) => Cell::Int(*number),
+        Value::Float64(_) => Cell::Float,
+        Value::Decimal { .. } => Cell::Decimal,
+        Value::Utf8(_) => Cell::Text,
+        Value::Timestamp(at) => Cell::At(*at),
+        _ => Cell::Other,
+    }
+}
+
+fn wants(measure: &SeriesMeasure) -> Wants {
+    match measure {
+        SeriesMeasure::Count => Wants::Positive,
+        SeriesMeasure::Present(_) => Wants::Natural,
+        SeriesMeasure::ExactSum(_) | SeriesMeasure::ExactSumSquares(_) => Wants::Exact,
+        _ => Wants::Number,
+    }
 }
 
 fn admits_reading(at: i64, method: Method, gap: i64, cells: &[Value]) -> bool {
     let [value, Value::Int64(basis), before, after] = cells else { return false };
-    if !numeric_cell(value) { return false; }
-    match (*basis, before, after) {
-        (0, Value::Null, Value::Null) => matches!(value, Value::Null),
-        (1, Value::Timestamp(a), Value::Timestamp(b)) => *a == at && *b == at,
-        (2, Value::Timestamp(a), Value::Null) =>
-            method == Method::Previous && *a < at && at.abs_diff(*a) < gap as u64,
-        (3, Value::Null, Value::Timestamp(b)) =>
-            method == Method::Next && at < *b && at.abs_diff(*b) < gap as u64,
-        (4, Value::Timestamp(a), Value::Timestamp(b)) => method == Method::Linear
-            && *a < at && at < *b && a.abs_diff(*b) <= gap as u64
-            && matches!(value, Value::Null | Value::Float64(_)),
-        _ => false,
-    }
+    series_query_w40_step::is_reading(method, at, gap as u64, held(value), *basis, held(before), held(after))
 }
 
 struct Records;

@@ -8,6 +8,11 @@ use rtdb_typed::replication::observation::{
 };
 use sha2::{Digest as _, Sha256};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod closure_w40_step;
+
+use closure_w40_step::{self as step, Follows, PageEnd};
+
 type Issuer = [u8; 16];
 
 /// A suffix of first insertions into append-only issuer sets. This cache
@@ -18,7 +23,7 @@ pub struct Recent(Arc<VecDeque<(Issuer, Digest)>>);
 impl Recent {
     pub fn inserted(&mut self, issuer: Issuer, unit: Digest) {
         let changes = Arc::make_mut(&mut self.0);
-        if changes.len() == CLOSURE_PAGE_UNITS { changes.pop_front(); }
+        if step::evicts(changes.len(), CLOSURE_PAGE_UNITS) { changes.pop_front(); }
         changes.push_back((issuer, unit));
     }
 
@@ -70,22 +75,25 @@ impl Window {
         terminal: bool, units: &BTreeSet<Digest>, closed: BTreeSet<Digest>,
         unchanged: bool,
     ) -> Result<Self, Refusal> {
-        let ordinal = prefix.map_or(0, |p| p.ordinal);
-        if prefix.is_some_and(|p| p.lineage_count.is_some() != lineage_count.is_some()
-                || units.first().is_none_or(|first| *first <= p.through))
-            || units.len() > CLOSURE_PAGE_UNITS || (!terminal && units.len() != CLOSURE_PAGE_UNITS)
-            || !closed.is_subset(units) {
+        let follows = prefix.map(|p| Follows {
+            same_kind: p.lineage_count.is_some() == lineage_count.is_some(),
+            past: units.first().is_some_and(|first| *first > p.through),
+        });
+        if !step::page_stands(follows, units.len(), CLOSURE_PAGE_UNITS, terminal, closed.is_subset(units)) {
             return Err(Refusal::InvalidHistory);
         }
-        let revisit = prefix.is_some_and(|p| p.revisit || !unchanged);
+        let ordinal = step::expected_ordinal(prefix.map(|p| p.ordinal));
+        let revisit = step::revisits(prefix.map(|p| p.revisit), unchanged);
         let prefix = prefix.map(|p| ClosureCursor { revision, lineage_count, revisit, ..p });
-        let end = if !terminal {
-            End::Next(ClosureCursor {
-                ordinal: ordinal.checked_add(1).ok_or(Refusal::TooLarge)?,
+        let end = match step::page_end(terminal, revisit) {
+            PageEnd::Next => End::Next(ClosureCursor {
+                ordinal: step::next_ordinal(ordinal).ok_or(Refusal::TooLarge)?,
                 through: *units.last().ok_or(Refusal::InvalidHistory)?,
                 revision, lineage_count, revisit,
-            })
-        } else if revisit { End::Revisit } else { End::Complete };
+            }),
+            PageEnd::Revisit => End::Revisit,
+            PageEnd::Complete => End::Complete,
+        };
         Ok(Self { prefix, closed, end })
     }
 
@@ -93,7 +101,7 @@ impl Window {
     pub fn observed(
         prefix: Option<ClosureCursor>, page: &ClosurePage, revision: Digest, closed: BTreeSet<Digest>,
     ) -> Result<Self, Refusal> {
-        if page.ordinal != prefix.map_or(0, |p| p.ordinal) { return Err(Refusal::InvalidHistory); }
+        if page.ordinal != step::expected_ordinal(prefix.map(|p| p.ordinal)) { return Err(Refusal::InvalidHistory); }
         page.validate()?;
         Self::new(prefix, revision, None, page.terminal, &page.dependencies, closed,
             prefix.is_none_or(|p| p.revision == revision))
@@ -117,13 +125,12 @@ impl Index {
     /// Missing history always owes another walk.
     fn unchanged(&self, prior: Digest, count: u64, selected: impl Fn(&Digest) -> bool) -> bool {
         if self.revision == prior { return self.count == count; }
-        let Some(mut left) = self.count.checked_sub(count) else { return false };
-        if left == 0 || left > self.recent.0.len() as u64 { return false; }
+        let Some(mut left) = step::owed(self.count, count, self.recent.0.len()) else { return false };
         let mut lineage = self.lineage.clone();
         for (issuer, unit) in self.recent.0.iter().rev() {
-            let Some((_, n)) = lineage.iter_mut().find(|(id, _)| id == issuer) else { continue };
-            if selected(unit) || *n == 0 { return false; }
-            *n -= 1;
+            let Some((_, held)) = lineage.iter_mut().find(|(id, _)| id == issuer) else { continue };
+            let Some(before) = step::undone(selected(unit), *held) else { return false };
+            *held = before;
             left -= 1;
             if left == 0 { return revision(&lineage) == prior; }
         }
@@ -142,7 +149,7 @@ impl Index {
 
     /// The caller authenticates the page including its inventory scope.
     pub fn inventory_page(&self, page: &ClosurePage, prefix: Option<ClosureCursor>) -> Result<Window, Refusal> {
-        if page.ordinal != prefix.map_or(0, |p| p.ordinal) { return Err(Refusal::InvalidHistory); }
+        if page.ordinal != step::expected_ordinal(prefix.map(|p| p.ordinal)) { return Err(Refusal::InvalidHistory); }
         page.validate()?;
         let unchanged = prefix.is_none_or(|p| p.lineage_count.is_some_and(|count|
             self.unchanged(p.revision, count, |id| *id <= p.through && page.basis.scope().contains(id))));
