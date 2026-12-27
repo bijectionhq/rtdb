@@ -4,7 +4,7 @@
     "rust/crates/value/src/key_id.rs",
     "rust/crates/lang/src/functions/session_info.rs",
     "rust/crates/deploy/src/config.rs",
-    "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
+    "rust/crates/lineage/src/lineage/fork_fence/gate.rs",
     "rust/crates/cell/src/lifecycle/seats/restore.rs",
     "rust/crates/typed/src/read.rs"
   ],
@@ -43,18 +43,18 @@
     "proof::config_step::combined": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::short_drain": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::takes_cache": "rust/crates/deploy/src/config/config_step.rs",
-    "proof::gate_step::is_gated": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::stops_all": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::is_owed_end": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::is_due": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::is_unsettled": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::settles_more": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::is_told_now": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::keeps_closures": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::owed_mark": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::is_still_published": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::wakes_recovery": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
-    "proof::gate_step::is_judged": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+    "proof::gate_step::is_gated": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::stops_all": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::is_owed_end": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::is_due": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::is_unsettled": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::settles_more": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::is_told_now": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::keeps_closures": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::owed_mark": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::is_still_published": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::wakes_recovery": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
+    "proof::gate_step::is_judged": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
     "proof::restore_step::source": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::restore_step::is_still_parked": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::restore_step::keeps_fence": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
@@ -552,14 +552,14 @@
       "defect": "the founder of a family is gated",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "    member != family && ancestors != 0",
           "replace": "    member != family || ancestors != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "is_gated",
           "category": "postcondition not satisfied"
         }
@@ -569,14 +569,14 @@
       "defect": "one removed publication gates nothing",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "    draining > 0",
           "replace": "    draining > 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "stops_all",
           "category": "postcondition not satisfied"
         }
@@ -586,14 +586,14 @@
       "defect": "a lease without an answer is never ended",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "        Lease::Standing | Lease::Unanswered => true,\n        Lease::Absent | Lease::Ended => false,",
           "replace": "        Lease::Standing => true,\n        Lease::Unanswered | Lease::Absent | Lease::Ended => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "is_owed_end",
           "category": "postcondition not satisfied"
         }
@@ -603,14 +603,14 @@
       "defect": "a lease ends above an unknown tail",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "is_owed_end(lease) && !unsettled",
           "replace": "is_owed_end(lease)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "is_due",
           "category": "postcondition not satisfied"
         }
@@ -620,14 +620,14 @@
       "defect": "a settled stream has a tail",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "    settled < sent",
           "replace": "    settled <= sent"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "is_unsettled",
           "category": "postcondition not satisfied"
         }
@@ -637,14 +637,14 @@
       "defect": "a repeated acknowledgement wakes everybody",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "    through > settled",
           "replace": "    through >= settled"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "settles_more",
           "category": "postcondition not satisfied"
         }
@@ -654,14 +654,14 @@
       "defect": "an operator is told of one fence again and again",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "    !told && stood >= long",
           "replace": "    stood >= long"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "is_told_now",
           "category": "postcondition not satisfied"
         }
@@ -671,14 +671,14 @@
       "defect": "closures below a moved mark are kept",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "read == mark,",
           "replace": "read <= mark,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "keeps_closures",
           "category": "postcondition not satisfied"
         }
@@ -688,14 +688,14 @@
       "defect": "the wait ends at the lower mark",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "if mark >= published { mark } else { published },\n",
           "replace": "if mark >= published { published } else { mark },\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "owed_mark",
           "category": "postcondition not satisfied"
         }
@@ -705,14 +705,14 @@
       "defect": "a hold passes for the publication",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "    same && !hold",
           "replace": "    same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "is_still_published",
           "category": "postcondition not satisfied"
         }
@@ -722,14 +722,14 @@
       "defect": "a settled stream is recovered",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "    unseen && unsettled",
           "replace": "    unseen"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "wakes_recovery",
           "category": "postcondition not satisfied"
         }
@@ -739,14 +739,14 @@
       "defect": "a late instance is not judged",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "find": "    instances == 0 && decided",
           "replace": "    decided"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/gate/gate_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/gate/gate_step.rs",
           "function": "is_judged",
           "category": "postcondition not satisfied"
         }

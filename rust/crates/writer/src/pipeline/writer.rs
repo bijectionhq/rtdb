@@ -127,7 +127,7 @@ use futures::{FutureExt, future::BoxFuture};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
-use rtdb_lineage::lineage::hold_fence::HoldGate;
+use rtdb_lineage::lineage::fork_fence::FenceGate;
 
 use rtdb_history::{SectionFamily, frame_header::FrameCoordinates};
 use rtdb_log::append_capacity::AppendKind;
@@ -2220,7 +2220,7 @@ struct Dues {
     relief: Option<(ReliefMark, Tick)>,
     ship: Option<OwedShipment>,
     recovery: Option<Tick>,
-    hold: Option<(Arc<HoldGate>, Tick)>,
+    hold: Option<(Arc<FenceGate>, Tick)>,
     expiry: Option<std::time::Duration>,
     seeding: Option<std::time::Duration>,
     reclaim: Option<std::time::Duration>,
@@ -2319,7 +2319,7 @@ fn not_before(due: Tick, retry: Option<Tick>) -> Tick {
 }
 
 /// The family hold that the writer has, and when it ends for want of use.
-async fn hold_due(gate: Option<Arc<HoldGate>>, retry: Option<Tick>) -> Option<(Arc<HoldGate>, Tick)> {
+async fn hold_due(gate: Option<Arc<FenceGate>>, retry: Option<Tick>) -> Option<(Arc<FenceGate>, Tick)> {
     let gate = gate?;
     let idle = gate.idle_deadline().await?;
     Some((gate, not_before(idle, retry)))

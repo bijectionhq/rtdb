@@ -15,7 +15,7 @@ use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_records::records::ForkDisposition;
 use rtdb_value::error::{BusyKind, Kind};
 use rtdb_erasure::progress::EraseProgressRecords;
-use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage_secrets};
+use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage_secrets};
 
 impl Seats {
     /// Arms in this pool what `from`, the certified pool of the node that asks, asks for. `Ok` says that all of it that is
@@ -143,7 +143,7 @@ impl Seats {
             AskedWork::CloseHold => {
                 let store = self.databases.opener().store();
                 let family = lineage_secrets::lineage_of(store.as_ref(), database.0).await?;
-                closes_hold(asker, HoldFence::stands(store.as_ref(), family, database.0).await?)
+                closes_hold(asker, ForkFence::stands(store.as_ref(), family, database.0).await?)
                     .then(|| DatabaseDue::close_holds_of(&self.pool, database, self.node.as_str())).transpose()?
             }
             AskedWork::AfterErase { position, purpose } => self.owed_follow_up(database, position, purpose).await?,

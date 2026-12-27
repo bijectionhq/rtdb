@@ -136,7 +136,7 @@ fn held_event(
     head: &super::super::HeadState, definitions: &RetainedDefinitions, table: &TableRef,
     name: &TableName, event: &rtdb_format::event::EventRef<'_>,
 ) -> Result<adapter::FamilyHoldVersion> {
-    use rtdb_lineage::lineage::hold_fence::fenced;
+    use rtdb_lineage::lineage::fork_fence::fenced;
     use rtdb_value::coord::DatabaseId;
 
     let header = event.header();
@@ -166,7 +166,7 @@ fn append_samples(
     head: &super::super::HeadState, admission: &mut rtdb_catalog::Admission, units: &BTreeSet<Vec<u8>>,
     versions: &mut Vec<adapter::FamilyHoldVersion>,
 ) -> Result<()> {
-    use rtdb_lineage::lineage::hold_fence::fenced;
+    use rtdb_lineage::lineage::fork_fence::fenced;
     use rtdb_value::coord::DatabaseId;
 
     // The fence visits the issuer too. A native sample has no primary

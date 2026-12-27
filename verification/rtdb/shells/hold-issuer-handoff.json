@@ -13,7 +13,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "U7 hold-draining judges every instance its database issued, hold or publication (§2.10-H.19 U7)": "let\\s*slot\\s*=\\s*hold_fence::SlotRecord::current\\(store\\.as_ref\\(\\),\\s*family\\)\\.await\\?;\\s*if\\s*slot\\.instances\\.iter\\(\\)\\.any\\(\\|instance\\|\\s*instance\\.identity\\.issuer\\s*==\\s*db\\.0\\)\\s*\\{\\s*return\\s*Err\\(hold_fence::hold_draining\\(\\)\\);\\s*\\}"
+        "U7 hold-draining judges every instance its database issued, hold or publication (§2.10-H.19 U7)": "let\\s*slot\\s*=\\s*fork_fence::SlotRecord::current\\(store\\.as_ref\\(\\),\\s*family\\)\\.await\\?;\\s*if\\s*slot\\.instances\\.iter\\(\\)\\.any\\(\\|instance\\|\\s*instance\\.identity\\.issuer\\s*==\\s*db\\.0\\)\\s*\\{\\s*return\\s*Err\\(fork_fence::fence_draining\\(\\)\\);\\s*\\}"
       }
     },
     {
@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/fork_fence/gate.rs"
       ],
       "require": {
         "G7 a member gates by its own birth ancestry, never by an instance's recorded member set (§2.10-H.19 G7, G2)": "let mut standing: Vec<FenceInstance> =\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\| self\\.ancestors\\.contains\\(&instance\\.identity\\.issuer\\)\\)\\.cloned\\(\\)\\.collect\\(\\);[\\s\\S]*?self\\.judge_ended\\(&read, state, &mut standing\\)\\.await\\?;\\s*let view = SlotView \\{\\s*gating_gen: slot\\.gating_gen,\\s*applicable: standing\\.into_iter\\(\\)",
@@ -39,7 +39,7 @@
         "rust/crates/lineage/src/lineage.rs"
       ],
       "forbid": {
-        "G7 births are never refused by an instance: the edge a birth opens reads no fence slot (§2.10-H.19 G7)": "SlotRecord::|HoldFence::|FencePhase::"
+        "G7 births are never refused by an instance: the edge a birth opens reads no fence slot (§2.10-H.19 G7)": "SlotRecord::|ForkFence::|FencePhase::"
       }
     }
   ]

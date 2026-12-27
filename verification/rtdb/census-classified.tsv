@@ -10934,7 +10934,7 @@ rust/crates/erase-ledger/src/masking_mark.rs	masking_mark_key	shell	validates do
 rust/crates/erase-ledger/src/masking_mark.rs	missing	shell	formats MASKING_MARK_MISSING Anomaly
 rust/crates/erase-ledger/src/masking_mark.rs	open_masking_mark	shell	exchanges register via verified register_step::opening
 rust/crates/erase-ledger/src/masking_mark.rs	restore	shell	checks database match and unowed status then CAS-writes MarkRegister
-rust/crates/erase-ledger/src/masking_mark.rs	settle_instances	shell	passes the call to HoldFence::release_ended; open callees: release_ended (lineage/src/lineage/hold_fence.rs)
+rust/crates/erase-ledger/src/masking_mark.rs	settle_instances	shell	passes the call to ForkFence::release_ended; open callees: release_ended (lineage/src/lineage/fork_fence.rs)
 rust/crates/erase-ledger/src/masking_mark.rs	skipped	shell	formats ERASE_LEDGER Anomaly for out-of-order advance
 rust/crates/erase-ledger/src/masking_mark.rs	standing	shell	reads register and projects Open or Closed MarkStanding
 rust/crates/erase-ledger/src/masking_mark.rs	unconfigured	shell	formats MASKING_MARK_MISSING Anomaly for unconfigured process
@@ -22436,7 +22436,7 @@ rust/crates/lineage/src/lineage.rs	decode	shell	delegates pure lineage transitio
 rust/crates/lineage/src/lineage.rs	default	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	delete_birth_root	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/lineage/src/lineage.rs	delete_child_entries	shell	two deletes of the child's entries; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/lineage/src/lineage.rs	descendants	shell	passes the call to custody::scope; open callees: scope (lineage/src/lineage/custody.rs)
+rust/crates/lineage/src/lineage.rs	descendants	shell	passes the call to custody::scope; open callees: scope (lineage/src/lineage/fork_retention.rs)
 rust/crates/lineage/src/lineage.rs	disposing_children	shell	passes the call to indexed
 rust/crates/lineage/src/lineage.rs	drop_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	edge_blocks_closed_forks	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
@@ -22523,7 +22523,7 @@ rust/crates/lineage/src/lineage.rs	remove	shell	delegates pure lineage transitio
 rust/crates/lineage/src/lineage.rs	require	shell	passes a database whose register or walk answers for its birth, and else reads its birth record
 rust/crates/lineage/src/lineage.rs	require_birth_open	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	require_birth_record	shell	reads the birth record and the origin of a database and refuses one that is not accounted for
-rust/crates/lineage/src/lineage.rs	require_fork_cut	shell	custody::require_cut decides; open callees: require_cut (lineage/src/lineage/custody.rs)
+rust/crates/lineage/src/lineage.rs	require_fork_cut	shell	custody::require_cut decides; open callees: require_cut (lineage/src/lineage/fork_retention.rs)
 rust/crates/lineage/src/lineage.rs	require_recorded	shell	Descent::require decides over the recorded manifest; open callees: require (this file)
 rust/crates/lineage/src/lineage.rs	root_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	run_child_edit_act	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
@@ -22560,140 +22560,140 @@ rust/crates/lineage/src/lineage/body.rs	read	shell	reconstructs the manifest fro
 rust/crates/lineage/src/lineage/body.rs	time	shell	encodes optional microseconds in the stored time variant
 rust/crates/lineage/src/lineage/body.rs	time_of	shell	decodes the optional stored time
 rust/crates/lineage/src/lineage/body.rs	written	shell	converts manifest fields and delegates validation to the stored body
-rust/crates/lineage/src/lineage/custody.rs	admit	shell	passes the edit to update, which decides; open callees: update (this file)
-rust/crates/lineage/src/lineage/custody.rs	block	shell	builds the ordinal register key
-rust/crates/lineage/src/lineage/custody.rs	charge	shell	yields and replenishes the read allowance at the turn boundary
-rust/crates/lineage/src/lineage/custody.rs	encode	shell	frames the stored page and copies child identities
-rust/crates/lineage/src/lineage/custody.rs	fence	shell	passes the edit to update, which decides; open callees: update (this file)
-rust/crates/lineage/src/lineage/custody.rs	head	shell	builds the parent head register key
-rust/crates/lineage/src/lineage/custody.rs	open	shell	decodes a page and checks its owner and shape before constructing identities
-rust/crates/lineage/src/lineage/custody.rs	predecessor	shell	loads the preceding ordinal and checks its digest, floor and fullness
-rust/crates/lineage/src/lineage/custody.rs	register	shell	passes the edit to update, which decides; open callees: update (this file)
-rust/crates/lineage/src/lineage/custody.rs	require_cut	shell	checks the stored admission floor and reports a retired cut
-rust/crates/lineage/src/lineage/custody.rs	scope	shell	calls bounded discovery with the closure capacity
-rust/crates/lineage/src/lineage/hold_fence.rs	admit	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	advance	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	advance_hold_queue	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	bind	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	check_gating	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	check_non_commit_gating	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	classify	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	close	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	close_ungranted	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	commit_slot_cas	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	current	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	delete_lease	shell	one delete of the lease; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/lineage/src/lineage/hold_fence.rs	drop_issuer_waiters	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	fenced	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	finish_restore_party_edit	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	follow_ticket	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	grant	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	has_published_mark	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	hold	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	hold_busy	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	hold_draining	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	hold_gated	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	hold_units	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	identity	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	instance	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	is_create	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	is_hold	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	is_of_hold	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	is_restore	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	is_sound	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	issuer_ended	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	issuer_hold_instances	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	lease_key	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	left_by	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	meets	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	of_hold	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	open_hold	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	open_hold_queue_or_push	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	open_hold_standing_or_admit	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	open_publication	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	overtake	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	own_wait_version	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	part	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	phase	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	previous_writer	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	publication	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	publish_hold	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	read	shell	reads the record under its key through read_hold_record
-rust/crates/lineage/src/lineage/hold_fence.rs	read_for_update	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	read_hold_record	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	record_cas_conflict	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	release_ended	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	release_published	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	release_restore_party	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	release_spent_lease	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	restore_hold_busy	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	retire_slot	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	retire_slot_leases	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	seal_capture	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	settles	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	slot_key	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	stamp_slot_write	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	stands	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	supersede_own_holds	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	take_restore_party	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	units	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	update	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	write	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	write_hold_record	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence.rs	written_units	shell	thin hold-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to hold_fence_step
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	acknowledge	shell	one publication; gate_step::settles_more decides
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	admits_restore	shell	one refusal under an open instance
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	answered_lease	shell	opens a lease without an answer again
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	check	shell	repeats the renewal until the view is current; its parts decide
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	check_marks	shell	compares each written unit with the closures behind its mark
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	classify	shell	passes the frames on
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	current	shell	compares the age of the view and the state of the lease
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	descendant	shell	builds the gate; gate_step::is_gated decides whether there is one
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	drop	shell	raises the sent extent and the last send
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	flags_publication	shell	reads whether an issuer flagged the member
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	gate_error	shell	maps the turn of an error to its refusal
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	gating	shell	joins the units of the standing fences; gate_step::stops_all decides on removed publications
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	handed_over	shell	puts the holds on the record of their issuer, and reads that record where it takes no more
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	has_unsettled_tail	shell	two reads; gate_step::is_unsettled decides
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	held	shell	one projection of the stand
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	hold_poll	shell	passes the two bounds to next_pause
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	idle_deadline	shell	adds the interval to the last send; gate_step::is_due decides
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	judge_ended	shell	parts the instances by issuer; is_judged decides which issuers are judged
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	judge_instances	shell	joins what each instance and the record still gate
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	judged	shell	drained and gates decide; maps their answer
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	keep_recorded	shell	adds the recorded holds that the slot lost
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	lacks_one_of	shell	compares the identities of two views
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	lease	shell	projects the stand for gate_step
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	long_standing	shell	tells one fence once; gate_step::is_told_now decides
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	open_lease	shell	repeats one conditional write of the lease
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	opening	shell	compares the epochs and counts the sequence of the next lease
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	owed_marks	shell	collects the marks of removed publications; is_still_published and owed_mark decide
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	publish_view	shell	writes the lease where it does not state the generation
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	read_marks	shell	reads each mark in order; keeps_closures decides whether its closures are read again
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	recovery_due	shell	subscribes once to the channel
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	renew_held	shell	reads the slot, then the marks, and stores the view; must_open and wakes_recovery decide
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	replace_lease	shell	one conditional write of the lease
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	seen	shell	keeps the time at which an instance was first seen
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	sent_through	shell	one atomic load
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	still_draining	shell	reads whether an issuer flagged the member; drained decides
-rust/crates/lineage/src/lineage/hold_fence/gate.rs	unsent	shell	forgets the reserved extent
-rust/crates/lineage/src/lineage/lost_holds.rs	decide	shell	releases decides whether a ruling releases; a record that is decided stays, another is marked, emptied and stored under its tag
-rust/crates/lineage/src/lineage/lost_holds.rs	encoded	shell	serialises and frames the record; lost_holds_step::fits decides the size
-rust/crates/lineage/src/lineage/lost_holds.rs	full	shell	names the error of a record that is too long
-rust/crates/lineage/src/lineage/lost_holds.rs	is_over	shell	the verified hold_over decides; open callees: says (this file)
-rust/crates/lineage/src/lineage/lost_holds.rs	kept	shell	filters the holds by is_over; open callees: is_over (this file)
-rust/crates/lineage/src/lineage/lost_holds.rs	leaves_slot	shell	the verified leaves_slot decides; open callees: says (this file)
-rust/crates/lineage/src/lineage/lost_holds.rs	missing	shell	names the error of a missing record
-rust/crates/lineage/src/lineage/lost_holds.rs	of	shell	reads the record and drops its tag; open callees: read (this file)
-rust/crates/lineage/src/lineage/lost_holds.rs	open	shell	creates the first record; one that stands is kept
-rust/crates/lineage/src/lineage/lost_holds.rs	read	shell	reads the record through the store; lost_holds_step::is_foreign decides whether it is of another database
-rust/crates/lineage/src/lineage/lost_holds.rs	record_key	shell	formats the register key of the database
-rust/crates/lineage/src/lineage/lost_holds.rs	says	shell	looks the instance up and copies the two marks
-rust/crates/lineage/src/lineage/lost_holds.rs	seen	shell	reads the tag and then the record; a missing or damaged record is answered as failed and any other error is passed on
-rust/crates/lineage/src/lineage/lost_holds.rs	stored	shell	replaces under the tag or creates, and answers whether the store wrote
-rust/crates/lineage/src/lineage/lost_holds.rs	unstated	shell	the record of a database that said nothing: told, not decided, no holds
-rust/crates/lineage/src/lineage/lost_holds.rs	waiting	shell	counts the distinct requests and the distinct units of the kept holds
-rust/crates/lineage/src/lineage/lost_holds.rs	waits	shell	asks whether a hold is kept; lost_holds_step::waits decides
+rust/crates/lineage/src/lineage/fork_retention.rs	admit	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/lineage/src/lineage/fork_retention.rs	block	shell	builds the ordinal register key
+rust/crates/lineage/src/lineage/fork_retention.rs	charge	shell	yields and replenishes the read allowance at the turn boundary
+rust/crates/lineage/src/lineage/fork_retention.rs	encode	shell	frames the stored page and copies child identities
+rust/crates/lineage/src/lineage/fork_retention.rs	fence	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/lineage/src/lineage/fork_retention.rs	head	shell	builds the parent head register key
+rust/crates/lineage/src/lineage/fork_retention.rs	open	shell	decodes a page and checks its owner and shape before constructing identities
+rust/crates/lineage/src/lineage/fork_retention.rs	predecessor	shell	loads the preceding ordinal and checks its digest, floor and fullness
+rust/crates/lineage/src/lineage/fork_retention.rs	register	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/lineage/src/lineage/fork_retention.rs	require_cut	shell	checks the stored admission floor and reports a retired cut
+rust/crates/lineage/src/lineage/fork_retention.rs	scope	shell	calls bounded discovery with the closure capacity
+rust/crates/lineage/src/lineage/fork_fence.rs	admit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	advance	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	advance_fence_queue	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	bind	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	check_gating	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	check_non_commit_gating	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	classify	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	close	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	close_ungranted	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	commit_slot_cas	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	current	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	delete_lease	shell	one delete of the lease; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/lineage/src/lineage/fork_fence.rs	drop_issuer_waiters	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	fenced	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	finish_restore_party_edit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	follow_ticket	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	grant	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	has_published_mark	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	hold_busy	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	fence_draining	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	hold_gated	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	hold_units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	identity	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	instance	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	is_create	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	is_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	is_of_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	is_restore	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	is_sound	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	issuer_ended	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	issuer_hold_instances	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	lease_key	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	left_by	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	meets	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	of_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	open_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	open_hold_queue_or_push	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	open_hold_standing_or_admit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	open_publication	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	overtake	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	own_wait_version	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	part	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	phase	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	previous_writer	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	publication	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	publish_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	read	shell	reads the record under its key through read_fence_record
+rust/crates/lineage/src/lineage/fork_fence.rs	read_for_update	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	read_fence_record	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	record_cas_conflict	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	release_ended	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	release_published	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	release_restore_party	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	release_spent_lease	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	restore_fence_busy	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	retire_slot	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	retire_slot_leases	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	seal_capture	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	settles	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	slot_key	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	stamp_slot_write	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	stands	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	supersede_own_holds	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	take_restore_party	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	update	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	write	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	write_fence_record	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence.rs	written_units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	acknowledge	shell	one publication; gate_step::settles_more decides
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	admits_restore	shell	one refusal under an open instance
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	answered_lease	shell	opens a lease without an answer again
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	check	shell	repeats the renewal until the view is current; its parts decide
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	check_marks	shell	compares each written unit with the closures behind its mark
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	classify	shell	passes the frames on
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	current	shell	compares the age of the view and the state of the lease
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	descendant	shell	builds the gate; gate_step::is_gated decides whether there is one
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	drop	shell	raises the sent extent and the last send
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	flags_publication	shell	reads whether an issuer flagged the member
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	gate_error	shell	maps the turn of an error to its refusal
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	gating	shell	joins the units of the standing fences; gate_step::stops_all decides on removed publications
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	handed_over	shell	puts the holds on the record of their issuer, and reads that record where it takes no more
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	has_unsettled_tail	shell	two reads; gate_step::is_unsettled decides
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	held	shell	one projection of the stand
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	fence_poll	shell	passes the two bounds to next_pause
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	idle_deadline	shell	adds the interval to the last send; gate_step::is_due decides
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	judge_ended	shell	parts the instances by issuer; is_judged decides which issuers are judged
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	judge_instances	shell	joins what each instance and the record still gate
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	judged	shell	drained and gates decide; maps their answer
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	keep_recorded	shell	adds the recorded holds that the slot lost
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	lacks_one_of	shell	compares the identities of two views
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	lease	shell	projects the stand for gate_step
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	long_standing	shell	tells one fence once; gate_step::is_told_now decides
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	open_lease	shell	repeats one conditional write of the lease
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	opening	shell	compares the epochs and counts the sequence of the next lease
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	owed_marks	shell	collects the marks of removed publications; is_still_published and owed_mark decide
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	publish_view	shell	writes the lease where it does not state the generation
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	read_marks	shell	reads each mark in order; keeps_closures decides whether its closures are read again
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	recovery_due	shell	subscribes once to the channel
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	renew_held	shell	reads the slot, then the marks, and stores the view; must_open and wakes_recovery decide
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	replace_lease	shell	one conditional write of the lease
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	seen	shell	keeps the time at which an instance was first seen
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	sent_through	shell	one atomic load
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	still_draining	shell	reads whether an issuer flagged the member; drained decides
+rust/crates/lineage/src/lineage/fork_fence/gate.rs	unsent	shell	forgets the reserved extent
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	decide	shell	releases decides whether a ruling releases; a record that is decided stays, another is marked, emptied and stored under its tag
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	encoded	shell	serialises and frames the record; unconfirmed_holds_step::fits decides the size
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	full	shell	names the error of a record that is too long
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	is_over	shell	the verified hold_over decides; open callees: says (this file)
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	kept	shell	filters the holds by is_over; open callees: is_over (this file)
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	leaves_slot	shell	the verified leaves_slot decides; open callees: says (this file)
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	missing	shell	names the error of a missing record
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	of	shell	reads the record and drops its tag; open callees: read (this file)
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	open	shell	creates the first record; one that stands is kept
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	read	shell	reads the record through the store; unconfirmed_holds_step::is_foreign decides whether it is of another database
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	record_key	shell	formats the register key of the database
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	says	shell	looks the instance up and copies the two marks
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	seen	shell	reads the tag and then the record; a missing or damaged record is answered as failed and any other error is passed on
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	stored	shell	replaces under the tag or creates, and answers whether the store wrote
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	unstated	shell	the record of a database that said nothing: told, not decided, no holds
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	waiting	shell	counts the distinct requests and the distinct units of the kept holds
+rust/crates/lineage/src/lineage/unconfirmed_holds.rs	waits	shell	asks whether a hold is kept; unconfirmed_holds_step::waits decides
 rust/crates/lineage/src/lineage/lost_mark.rs	incident_key	shell	Builds the register key from the database UUID.
 rust/crates/lineage/src/lineage/lost_mark.rs	of	shell	Reads an incident and checks the stored database against the request.
 rust/crates/lineage/src/lineage/lost_mark.rs	record	shell	Consults the previous unresolved record before writing a reportable incident.
@@ -22732,7 +22732,7 @@ rust/crates/lineage/src/lineage_secrets.rs	forget_birth	shell	releases a descend
 rust/crates/lineage/src/lineage_secrets.rs	found	shell	passes the database to write_birth as its own founder; open callees: write_birth (this file)
 rust/crates/lineage/src/lineage_secrets.rs	founder	shell	resolves the recorded founder and populates the key-home cache
 rust/crates/lineage/src/lineage_secrets.rs	has_birth	shell	maps fresh object presence and missing errors to a boolean
-rust/crates/lineage/src/lineage_secrets.rs	holds	shell	passes the founder to the key home and translates its error; open callees: held (lineage/src/lineage/hold_fence/gate.rs), key_home_error (this file)
+rust/crates/lineage/src/lineage_secrets.rs	holds	shell	passes the founder to the key home and translates its error; open callees: held (lineage/src/lineage/fork_fence/gate.rs), key_home_error (this file)
 rust/crates/lineage/src/lineage_secrets.rs	inherit_birth	shell	records the replacement set and import edge before writing the birth
 rust/crates/lineage/src/lineage_secrets.rs	key_home_error	shell	translates key-home failures into typed storage and lineage anomalies
 rust/crates/lineage/src/lineage_secrets.rs	lineage_of	shell	resolves a recorded founder or returns the unresolved lineage error
@@ -40962,7 +40962,7 @@ rust/crates/writer/src/pipeline/erasure.rs	failed	shell	thin writer erasure orch
 rust/crates/writer/src/pipeline/erasure.rs	finish_ended_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_erases	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_first_failure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
-rust/crates/writer/src/pipeline/erasure.rs	finish_mark_publication	shell	passes the call on with its own arguments; open callees: release_published (lineage/src/lineage/hold_fence.rs)
+rust/crates/writer/src/pipeline/erasure.rs	finish_mark_publication	shell	passes the call on with its own arguments; open callees: release_published (lineage/src/lineage/fork_fence.rs)
 rust/crates/writer/src/pipeline/erasure.rs	finish_owed_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_owed_erasure_once	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_sealed_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step

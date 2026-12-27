@@ -317,7 +317,7 @@ impl Seats {
     /// A database with no birth record has no family, so no slot. The Drop of a quarantined database
     /// skips this check, and its disposal settles the instances before it destroys anything. No instance is ever adopted.
     pub(in crate::lifecycle) async fn require_hold_drained(&self, db: Db) -> Result<()> {
-        use rtdb_lineage::{lineage::hold_fence, lineage_secrets};
+        use rtdb_lineage::{lineage::fork_fence, lineage_secrets};
 
         let store = self.databases.opener().store();
         let family = match lineage_secrets::lineage_of(store.as_ref(), db.0).await {
@@ -325,9 +325,9 @@ impl Seats {
             Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => return Ok(()),
             Err(error) => return Err(error),
         };
-        let slot = hold_fence::SlotRecord::current(store.as_ref(), family).await?;
+        let slot = fork_fence::SlotRecord::current(store.as_ref(), family).await?;
         if slot.instances.iter().any(|instance| instance.identity.issuer == db.0) {
-            return Err(hold_fence::hold_draining());
+            return Err(fork_fence::fence_draining());
         }
         Ok(())
     }

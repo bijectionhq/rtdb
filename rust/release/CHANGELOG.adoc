@@ -146,6 +146,12 @@ A caller that staged a batch only for its size sends it with `Submit`.
 `AdmitPublicationPart`, `Publish`, `PublishPages` and `Abandon` are unchanged, and go once no caller stages.
 A batch at the limit takes about 256 MiB of the node's execution memory while it is decided.
 
+=== A family's erasure fence is stored under new keys
+
+The step is a reset for a cell whose databases have forked, or have placed or lost a retention hold.
+This build does not look at the earlier keys `hold-fence`, `hold-leases` and `lost-holds` below `lineage/`. It stores `fork-fence`, `fence-leases` and `unconfirmed-holds`, and there is no migration.
+The codes `rtdb/hold-issuer-ended`, `rtdb/lost-holds-full` and `rtdb/lost-holds-missing` are `rtdb/fence-issuer-ended`, `rtdb/unconfirmed-holds-full` and `rtdb/unconfirmed-holds-missing`.
+
 === A durable wakeup is no longer called a duty
 
 `rtdb_typed::duty` and `rtdb_adapter_api::typed::duty` are `wakeup`, and `DutyAddress` is `WakeupAddress`.

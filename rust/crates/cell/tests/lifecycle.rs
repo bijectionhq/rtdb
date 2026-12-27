@@ -783,7 +783,7 @@ async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() 
 #[tokio::test]
 async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     use rtdb_format::log_record::scope::{FreezeAttempt};
-    use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage::hold_fence::HoldOpen};
+    use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -793,7 +793,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
     let store = storage.unit_store();
     let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
-    let hold = HoldFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
+    let hold = ForkFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
     let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the instance opens") };
 
     let name = DatabaseName::parse("n").unwrap();
@@ -987,7 +987,7 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
     use rtdb_cell::lifecycle::acts::SealOp;
     use rtdb_cell_records::{records::QuarantineEvidenceRecord, standing::Quarantine};
     use rtdb_format::log_record::scope::FreezeAttempt;
-    use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage::hold_fence::HoldOpen};
+    use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -997,7 +997,7 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
     let store = storage.unit_store();
     let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
-    let hold = HoldFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
+    let hold = ForkFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
     let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the instance opens") };
 
     let Head::Hot { genesis, .. } = head(&x.log, db).await.value else { panic!("a writing database is hot") };
@@ -1014,7 +1014,7 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
     let scope = DropScope::Quarantined { version: quarantined.version.0, evidence_digest };
     let outcome = x.acts.drop_database(db, &DatabaseName::parse("n").unwrap(), record, scope, None).await.expect("no writer can drain it");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
-    assert!(HoldFence::stands(&store, db.0, db.0).await.unwrap(), "the End alone does not release the held units");
+    assert!(ForkFence::stands(&store, db.0, db.0).await.unwrap(), "the End alone does not release the held units");
 }
 
 /// The parent's history is in dispute, so no fork copies it, whatever cut the fork asks for.

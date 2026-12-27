@@ -76,7 +76,7 @@ impl DatabaseSettings {
             buffer_bytes: sizes.buffer_bytes,
             lineage_secrets,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
-            hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
+            hold_lease: rtdb_lineage::lineage::fork_fence::FENCE_LEASE,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound,
             erase_inflight,

@@ -14,16 +14,16 @@
       ],
       "require": {
         "G10 the restore's party is taken by the hold queue's CAS, after the descendant gate admits it (§2.10-H.19 G10, H.1.1)": "if\\s*let\\s*Some\\(gate\\)\\s*=\\s*self\\.seated_hold_gate\\(\\)\\s*\\{\\s*gate\\.admits_restore\\(\\)\\.await\\?;\\s*\\}\\s*let\\s*\\(store,\\s*family,\\s*issuer\\)\\s*=\\s*\\(Arc::clone\\(\\&self\\.store\\),\\s*self\\.family_lineage\\(\\),\\s*self\\.options\\.database\\);",
-        "G10 a restore that waited its bound gives its place up, so it never blocks a hold it does not run beside (§2.10-H.19 G10, U6)": "if\\s*monotonic\\.now\\(\\)\\s*>=\\s*until\\s*\\{\\s*HoldFence::release_restore_party\\(store\\.as_ref\\(\\),\\s*family,\\s*issuer\\)\\.await\\?;\\s*return\\s*Err\\(hold_fence::restore_hold_busy\\(\\)\\);"
+        "G10 a restore that waited its bound gives its place up, so it never blocks a hold it does not run beside (§2.10-H.19 G10, U6)": "if\\s*monotonic\\.now\\(\\)\\s*>=\\s*until\\s*\\{\\s*ForkFence::release_restore_party\\(store\\.as_ref\\(\\),\\s*family,\\s*issuer\\)\\.await\\?;\\s*return\\s*Err\\(fork_fence::restore_fence_busy\\(\\)\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/fork_fence.rs"
       ],
       "require": {
-        "G10 an issuer restore requested during a hold turn waits in the FIFO: it heads the hold queue only while no hold instance stands (§2.10-H.19 G10, U13)": "let\\s*busy\\s*=\\s*match\\s*slot\\.instances\\.iter\\(\\)\\.find\\(\\|instance\\|\\s*instance\\.is_hold\\(\\)\\)\\s*\\{\\s*Some\\(standing\\)\\s*=>\\s*Some\\(RestoreParty::Busy\\s*\\{\\s*issuer:\\s*standing\\.identity\\.issuer\\s*\\}\\),\\s*None\\s*=>\\s*\\{\\s*progressed\\s*=\\s*slot\\.advance_hold_queue\\(now_micros\\(\\),\\s*None\\);\\s*slot\\.hold_queue\\.first\\(\\)\\s*\\.filter\\(\\|head\\|\\s*!head\\.is_restore\\(issuer\\)\\)\\s*\\.map\\(\\|head\\|\\s*RestoreParty::Busy\\s*\\{\\s*issuer:\\s*head\\.issuer\\s*\\}\\)\\s*\\}\\s*\\};",
-        "G10 a restore's party is never dropped by age, only by its issuer's own actor (§2.10-H.19 G10, U6)": "let HoldParty::Create \\{ eligibility, \\.\\. \\} = &mut head\\.party else \\{ return false \\};"
+        "G10 an issuer restore requested during a hold turn waits in the FIFO: it heads the hold queue only while no hold instance stands (§2.10-H.19 G10, U13)": "let\\s*busy\\s*=\\s*match\\s*slot\\.instances\\.iter\\(\\)\\.find\\(\\|instance\\|\\s*instance\\.is_hold\\(\\)\\)\\s*\\{\\s*Some\\(standing\\)\\s*=>\\s*Some\\(RestoreParty::Busy\\s*\\{\\s*issuer:\\s*standing\\.identity\\.issuer\\s*\\}\\),\\s*None\\s*=>\\s*\\{\\s*progressed\\s*=\\s*slot\\.advance_fence_queue\\(now_micros\\(\\),\\s*None\\);\\s*slot\\.fence_queue\\.first\\(\\)\\s*\\.filter\\(\\|head\\|\\s*!head\\.is_restore\\(issuer\\)\\)\\s*\\.map\\(\\|head\\|\\s*RestoreParty::Busy\\s*\\{\\s*issuer:\\s*head\\.issuer\\s*\\}\\)\\s*\\}\\s*\\};",
+        "G10 a restore's party is never dropped by age, only by its issuer's own actor (§2.10-H.19 G10, U6)": "let FenceParty::Create \\{ eligibility, \\.\\. \\} = &mut head\\.party else \\{ return false \\};"
       }
     },
     {

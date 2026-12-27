@@ -22,7 +22,7 @@ use crate::acknowledged::Frame;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_history::LogWork;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
-use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
+use rtdb_lineage::{lineage::fork_fence::GateCheck, lineage::fork_fence::FenceGate};
 use rtdb_value::tighter_limit::tighter_limit;
 
 impl Append {
@@ -96,7 +96,7 @@ pub(in crate::pipeline) struct Authority {
     /// What the seat admits, which stands as long as the seat does.
     pub(super) admission: crate::WriterAdmission,
     pub(super) leave: super::leave::LeaveAsks,
-    pub(super) hold_gate: Option<Arc<HoldGate>>,
+    pub(super) hold_gate: Option<Arc<FenceGate>>,
     pub(super) row_deadline_store: Option<DeadlineStore>,
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
     pub(super) owner_reactions: Option<row_deadlines::OwnerReactions>,
@@ -555,7 +555,7 @@ impl Authority {
     /// A due renewal first drains any sends whose acknowledgements this task is holding.
     pub(in crate::pipeline) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
         let ticket = if let Some(gate) = &self.hold_gate {
-            let gated = match HoldGate::classify(batch.frames.iter().map(|Frame { write, .. }| {
+            let gated = match FenceGate::classify(batch.frames.iter().map(|Frame { write, .. }| {
                 rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
             })) {
                 Ok(gated) => gated,

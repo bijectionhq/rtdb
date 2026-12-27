@@ -16,7 +16,7 @@ use rtdb_log::physical::BoxFuture;
 use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, failed_read::FailedRead, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_lineage::lineage_secrets;
-use rtdb_lineage::lineage::{self, hold_fence::HoldFence, lost_holds::LostHolds, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
+use rtdb_lineage::lineage::{self, fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked}};
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
@@ -200,9 +200,9 @@ pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid,
         Ok(record) => {
             let (holds, units) = record.waiting();
             if !owed_erase_step::holds_pending(holds) { return Ok(()); }
-            UnreadWait::LostHolds { holds, units }
+            UnreadWait::UnconfirmedHolds { holds, units }
         }
-        Err(error) if error.fate().turn() == Turn::Stop => UnreadWait::LostHoldsUnread { code: error.code.name.to_owned() },
+        Err(error) if error.fate().turn() == Turn::Stop => UnreadWait::UnconfirmedHoldsUnread { code: error.code.name.to_owned() },
         Err(error) => return Err(error),
     };
     ErasureIncident::DisposalWaits { database, wait }.raise(storage.incidents());
@@ -213,7 +213,7 @@ pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid,
 /// or the record is missing or can not be read. A database without a birth record has no family whose slot it could stand in.
 pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool> {
     use owed_erase_step::HoldAction;
-    let kept = match LostHolds::of(store, database).await {
+    let kept = match UnconfirmedHolds::of(store, database).await {
         Ok(record) => record.map(|record| record.kept().next().is_some()),
         Err(error) if error.fate().turn() == Turn::Stop => return Ok(true),
         Err(error) => return Err(error),
@@ -223,7 +223,7 @@ pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool
         HoldAction::CheckBirth => lineage_secrets::has_birth(store, database).await,
         HoldAction::CheckSlot => {
             let born = lineage_secrets::has_birth(store, database).await?;
-            let standing = born && HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await?;
+            let standing = born && ForkFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await?;
             Ok(owed_erase_step::slot_wait(born, standing))
         }
     }
@@ -242,7 +242,7 @@ async fn release_decided_holds(records: &CollectionRecords<'_>, database: Uuid) 
 /// Tells an operator of an instance that a database without its masking mark still has in the fence slot of its family.
 async fn tell_standing_instance(storage: &crate::ErasureStorage, database: Uuid, born: bool) -> Result<()> {
     let store = storage.store().as_ref();
-    if born && HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await? {
+    if born && ForkFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await? {
         ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(storage.incidents());
     }
     Ok(())
@@ -271,12 +271,12 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
         MarkStanding::Closed(closed) => closed,
         MarkStanding::Open(_) => {
             if !record_lost_erases(storage, lost).await? { return Ok(()); }
-            LostHolds::open(store, database, !lost.sealed_at_end()).await?;
+            UnconfirmedHolds::open(store, database, !lost.sealed_at_end()).await?;
             marks.close(store, lost).await?
         }
         MarkStanding::Lost => {
             // Its holds have a record too. Otherwise a loss that left none looks like one whose record was lost.
-            LostHolds::open(store, database, !lost.sealed_at_end()).await?;
+            UnconfirmedHolds::open(store, database, !lost.sealed_at_end()).await?;
             tell_standing_instance(storage, database, born).await?;
             return Ok(());
         }

@@ -4,7 +4,7 @@ use rtdb_log::physical::{BoxFuture, Refusal};
 use rtdb_log::{DatabaseLog, KeeperTime, Witnessed, deadline::{CopyBasis, EndedCopies, UnreadHead}};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, HoldRuling, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
-use rtdb_lineage::{lineage::{self, lost_holds::{HoldRelease, LostHolds}, owed_erase::OwedErase}, lineage_secrets};
+use rtdb_lineage::{lineage::{self, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}, owed_erase::OwedErase}, lineage_secrets};
 use rtdb_log::{ended::{EndKind, LogEnded}, unread::{DestroyedStores, NoneDestroyed}};
 use rtdb_value::{error::{Anomaly, Result}, outcome::Turn, timestamp::Timestamp};
 use uuid::Uuid;
@@ -243,7 +243,7 @@ impl Collector {
     /// such a decision, which an operator is told of, or where the record changed meanwhile. The next pass asks again.
     async fn release_holds(&self, inquiry: &UnreadInquiry<'_>) -> Result<bool> {
         let (store, database) = (self.storage.store().as_ref(), inquiry.ended.db());
-        let seen = LostHolds::seen(store, database).await?;
+        let seen = UnconfirmedHolds::seen(store, database).await?;
         if seen.is_final() { return Ok(true); }
         let ruling = disposal_evidence::hold_ruling(store, inquiry).await?;
         let waits = seen.waits();
@@ -253,7 +253,7 @@ impl Collector {
             return Ok(false);
         }
         match release {
-            Some(release) => LostHolds::decide(store, release).await,
+            Some(release) => UnconfirmedHolds::decide(store, release).await,
             None => Ok(true),
         }
     }
@@ -370,7 +370,7 @@ impl Collector {
         // is at or after every acknowledged one. Only where a part of the log is lost for good nobody can say so.
         let store = self.storage.store().as_ref();
         let told = OwedErase::of(store, ended.db()).await?.is_some_and(|record| !record.unreadable.is_empty());
-        LostHolds::open(store, ended.db(), told).await?;
+        UnconfirmedHolds::open(store, ended.db(), told).await?;
         self.storage.told_of_ledger(ended.db(), marks.close(store, ended).await)
     }
 

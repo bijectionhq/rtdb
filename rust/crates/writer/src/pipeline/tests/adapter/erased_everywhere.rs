@@ -62,7 +62,7 @@ const STAYS: [&str; 2] = ["unit address", "claim.unit address"];
 /// Whoever reads the storage can test a guess of the unit's name there (`Open` under `LogicalErasure`). A record that is
 /// repaired leaves this list and that line.
 const GUESSED: [(&str, &str); 3] = [
-    ("the register of a legal hold", "/hold-fence"), ("the custody of a staged payload", "collection/staged-payload/"),
+    ("the register of a legal hold", "/fork-fence"), ("the custody of a staged payload", "collection/staged-payload/"),
     ("a root that owes an erase", OWING_ROOT),
 ];
 const OWING_ROOT: &str = "encoded root that owes an erase";

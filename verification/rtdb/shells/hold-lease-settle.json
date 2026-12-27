@@ -2,29 +2,29 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/fork_fence.rs"
       ],
       "require": {
-        "H.19 U2 the family's retirement deletes the lease version that it read, and only of a stream with a spent id": "let\\s*Some\\(\\(_,\\s*tag\\)\\)\\s*=\\s*HoldLease::read\\(store,\\s*family,\\s*stream\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(true\\)\\s*\\};\\s*if\\s*!lineage\\(store,\\s*stream\\)\\.await\\?\\.is_spent\\(\\)\\s*\\{\\s*return\\s*Ok\\(false\\);\\s*\\}\\s*Ok\\(store\\.delete_tagged\\(\\&lease_key\\(family,\\s*stream\\)\\?,\\s*\\&tag\\)\\.await\\?\\.is_absent\\(\\)\\)",
+        "H.19 U2 the family's retirement deletes the lease version that it read, and only of a stream with a spent id": "let\\s*Some\\(\\(_,\\s*tag\\)\\)\\s*=\\s*FenceLease::read\\(store,\\s*family,\\s*stream\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(true\\)\\s*\\};\\s*if\\s*!lineage\\(store,\\s*stream\\)\\.await\\?\\.is_spent\\(\\)\\s*\\{\\s*return\\s*Ok\\(false\\);\\s*\\}\\s*Ok\\(store\\.delete_tagged\\(\\&lease_key\\(family,\\s*stream\\)\\?,\\s*\\&tag\\)\\.await\\?\\.is_absent\\(\\)\\)",
         "H.19 U2 a lease of a spent stream never holds up the last member's disposal, and every other lease does": "if\\s*!release_spent_lease\\(store,\\s*family,\\s*stream\\)\\.await\\?\\s*\\{\\s*return\\s*Err\\(occupied\\(\\)\\);\\s*\\}",
-        "HG3\u2032 (c) a lease settles an instance it saw at or after the add, through its sent extent (REDESIGNED \u00a72.10-H.19 G1)": "Some\\(HoldLeaseState::Open \\{ fence_seen, sent_through \\}\\) => fence_seen >= instance\\.added_at && through\\.0 >= sent_through\\.0,",
-        "an ended issuer's legal hold is on its record before it leaves the slot, and the same write closes the slot for the issuer": "pub async fn release_ended\\([\\s\\S]*?let recorded = LostHolds::hand_over\\(store, issuer, of_holds\\)\\.await;\\s*let leaves = \\|instance: &FenceInstance\\| !instance\\.is_of_hold\\(\\)\\s*\\|\\| recorded\\.as_ref\\(\\)\\.is_ok_and\\(\\|record\\| record\\.leaves_slot\\(&instance\\.identity\\)\\);[\\s\\S]*?instance\\.identity\\.issuer != issuer \\|\\| !leaves\\(instance\\)\\);[\\s\\S]*?let after = settled\\(before\\.0, slot\\.part\\(issuer\\)\\.stands\\);\\s*if after\\.closed \\{ slot\\.closed\\.insert\\(issuer\\); \\}\\s*let unchanged = before == \\(after, slot\\.instances\\.len\\(\\), slot\\.hold_queue\\.len\\(\\)\\);\\s*Ok\\(if unchanged \\{ SlotEdit::Keep\\(after\\.stands\\) \\} else \\{ SlotEdit::Write\\(after\\.stands\\) \\}\\)[\\s\\S]*?let record = recorded\\?;",
+        "HG3\u2032 (c) a lease settles an instance it saw at or after the add, through its sent extent (REDESIGNED \u00a72.10-H.19 G1)": "Some\\(FenceLeaseState::Open \\{ fence_seen, sent_through \\}\\) => fence_seen >= instance\\.added_at && through\\.0 >= sent_through\\.0,",
+        "an ended issuer's legal hold is on its record before it leaves the slot, and the same write closes the slot for the issuer": "pub async fn release_ended\\([\\s\\S]*?let recorded = UnconfirmedHolds::hand_over\\(store, issuer, of_holds\\)\\.await;\\s*let leaves = \\|instance: &FenceInstance\\| !instance\\.is_of_hold\\(\\)\\s*\\|\\| recorded\\.as_ref\\(\\)\\.is_ok_and\\(\\|record\\| record\\.leaves_slot\\(&instance\\.identity\\)\\);[\\s\\S]*?instance\\.identity\\.issuer != issuer \\|\\| !leaves\\(instance\\)\\);[\\s\\S]*?let after = settled\\(before\\.0, slot\\.part\\(issuer\\)\\.stands\\);\\s*if after\\.closed \\{ slot\\.closed\\.insert\\(issuer\\); \\}\\s*let unchanged = before == \\(after, slot\\.instances\\.len\\(\\), slot\\.fence_queue\\.len\\(\\)\\);\\s*Ok\\(if unchanged \\{ SlotEdit::Keep\\(after\\.stands\\) \\} else \\{ SlotEdit::Write\\(after\\.stands\\) \\}\\)[\\s\\S]*?let record = recorded\\?;",
         "an ended issuer places no hold, no publication and no restore in a slot that is closed for it": "fn admit\\(&self, issuer: Uuid\\) -> Result<\\(\\)> \\{ enters\\(self\\.part\\(issuer\\)\\)\\.map\\(\\|_\\| \\(\\)\\)\\.ok_or_else\\(issuer_ended\\) \\}[\\s\\S]*?pub async fn open_hold\\([\\s\\S]*?SlotRecord::update\\(store, self\\.family, SlotDuty::Admission, \\|slot\\| \\{\\s*slot\\.admit\\(issuer\\)\\?;[\\s\\S]*?pub async fn take_restore_party\\([\\s\\S]*?SlotRecord::update\\(store, family, SlotDuty::Admission, \\|slot\\| \\{\\s*slot\\.admit\\(issuer\\)\\?;[\\s\\S]*?pub async fn open_publication\\([\\s\\S]*?SlotRecord::update\\(store, self\\.family, SlotDuty::Settlement, \\|slot\\| \\{\\s*slot\\.admit\\(identity\\.issuer\\)\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/fork_fence/gate.rs"
       ],
       "require": {
         "HG3 lease ends only after its sent extent settles and no recovery is due (\u00a72.10-H.1.2, H.19 U8)": "if \\*self\\.settled\\.borrow\\(\\) < last \\|\\| \\*self\\.recovery_due\\.borrow\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let ended",
         "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)": "for \\(issuer, published\\) in draining \\{\\s*let mark = read\\.get\\(&issuer\\)\\.copied\\(\\)\\.unwrap_or\\(ReadMark \\{ erase: None, closed: false \\}\\);\\s*let flagged = mark\\.closed && OwedErase::of\\(&self\\.store, issuer\\)\\.await\\?\\.is_some\\(\\);\\s*if !drained\\(mark, published, flagged\\) \\{ waiting\\.insert\\(issuer, published\\); \\}\\s*\\}[\\s\\S]*?state\\.draining = waiting;",
-        "a gate ignores an ended issuer's legal hold only as the record releases it, and gates what the record keeps": "async fn judge_ended\\([\\s\\S]*?LostHolds::hand_over\\(&self\\.store, issuer, own\\.iter\\(\\)\\.filter\\(\\|instance\\| instance\\.is_of_hold\\(\\)\\)\\)\\.await[\\s\\S]*?=> match LostHolds::of\\(&self\\.store, issuer\\)\\.await \\{[\\s\\S]*?if record\\.is_none\\(\\) \\{[\\s\\S]*?HeldUnits::All\\)\\);\\s*\\}[\\s\\S]*?let hold = instance\\.is_of_hold\\(\\)\\.then\\(\\|\\| record\\.as_ref\\(\\)\\.map_or\\(UNREAD, \\|record\\| record\\.says\\(&instance\\.identity\\)\\)\\);\\s*let units = instance\\.hold_units\\(\\);\\s*match gates\\(over, hold, !units\\.is_empty\\(\\)\\) \\{[\\s\\S]*?for hold in record\\.iter\\(\\)\\.flat_map\\(LostHolds::kept\\) \\{[\\s\\S]*?let units = if hold\\.units\\.is_empty\\(\\) \\{ HeldUnits::All \\} else \\{ HeldUnits::Units\\(hold\\.units\\.clone\\(\\)\\) \\};"
+        "a gate ignores an ended issuer's legal hold only as the record releases it, and gates what the record keeps": "async fn judge_ended\\([\\s\\S]*?UnconfirmedHolds::hand_over\\(&self\\.store, issuer, own\\.iter\\(\\)\\.filter\\(\\|instance\\| instance\\.is_of_hold\\(\\)\\)\\)\\.await[\\s\\S]*?=> match UnconfirmedHolds::of\\(&self\\.store, issuer\\)\\.await \\{[\\s\\S]*?if record\\.is_none\\(\\) \\{[\\s\\S]*?HeldUnits::All\\)\\);\\s*\\}[\\s\\S]*?let hold = instance\\.is_of_hold\\(\\)\\.then\\(\\|\\| record\\.as_ref\\(\\)\\.map_or\\(UNREAD, \\|record\\| record\\.says\\(&instance\\.identity\\)\\)\\);\\s*let units = instance\\.hold_units\\(\\);\\s*match gates\\(over, hold, !units\\.is_empty\\(\\)\\) \\{[\\s\\S]*?for hold in record\\.iter\\(\\)\\.flat_map\\(UnconfirmedHolds::kept\\) \\{[\\s\\S]*?let units = if hold\\.units\\.is_empty\\(\\) \\{ HeldUnits::All \\} else \\{ HeldUnits::Units\\(hold\\.units\\.clone\\(\\)\\) \\};"
       }
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/fork_fence.rs"
       ],
       "require": {
         "HG3\u2032 the generation moves only when the instance set changes, and the slot is never deleted (\u00a72.10-H.19.0, G1)": "if after != before \\{\\s*slot\\.gating_gen = rtdb_value::counter::next_u64\\(slot\\.gating_gen, malformed\\)\\?;\\s*for instance in &mut slot\\.instances \\{\\s*if !before\\.contains\\(&instance\\.identity\\) \\{\\s*instance\\.added_at = slot\\.gating_gen;",
@@ -33,10 +33,10 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/fork_fence/gate.rs"
       ],
       "require": {
-        "HG3 a renewal publishes the generation it read whenever it changed (\u00a72.10-H.19 G1)": "HoldLeaseState::Open \\{ fence_seen, \\.\\. \\} if fence_seen == view\\.gating_gen => None,\\s*HoldLeaseState::Open \\{ \\.\\. \\} \\| HoldLeaseState::Opening \\{ \\.\\. \\} => Some\\(HoldLease \\{\\s*state: HoldLeaseState::Open \\{ fence_seen: view\\.gating_gen, sent_through: Lsn\\(self\\.sent_through\\(\\)\\.0\\) \\}",
+        "HG3 a renewal publishes the generation it read whenever it changed (\u00a72.10-H.19 G1)": "FenceLeaseState::Open \\{ fence_seen, \\.\\. \\} if fence_seen == view\\.gating_gen => None,\\s*FenceLeaseState::Open \\{ \\.\\. \\} \\| FenceLeaseState::Opening \\{ \\.\\. \\} => Some\\(FenceLease \\{\\s*state: FenceLeaseState::Open \\{ fence_seen: view\\.gating_gen, sent_through: Lsn\\(self\\.sent_through\\(\\)\\.0\\) \\}",
         "HG5 a member is gated only by instances its strict ancestors issued (\u00a72.10-H.19 G2)": "let mut standing: Vec<FenceInstance> =\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\| self\\.ancestors\\.contains\\(&instance\\.identity\\.issuer\\)\\)\\.cloned\\(\\)\\.collect\\(\\);[\\s\\S]*?self\\.judge_ended\\(&read, state, &mut standing\\)\\.await\\?;\\s*let view = SlotView \\{\\s*gating_gen: slot\\.gating_gen,\\s*applicable: standing\\.into_iter\\(\\)",
         "H.19 U2 a lease opens over a lower epoch in any state and never over a newer tenure": "Some\\(\\(lease, _\\)\\) if lease\\.epoch > self\\.epoch => return Err\\(fenced\\(\\)\\),\\s*Some\\(\\(lease, tag\\)\\) => \\(opening\\(",
         "H.19 U1 a ticket raises the sent extent before its guard is released": "pub struct GateTicket \\{\\s*sent_through: Arc<AtomicU64>,\\s*last_gated: Arc<std::sync::Mutex<Tick>>,\\s*monotonic: Arc<dyn Monotonic>,\\s*last: Option<KeeperLsn>,\\s*_state: OwnedRwLockReadGuard<GateState>,\\s*\\}[\\s\\S]*?impl Drop for GateTicket \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(last\\) = self\\.last \\{\\s*self\\.sent_through\\.fetch_max\\(last\\.0, Ordering::AcqRel\\);"
@@ -55,7 +55,7 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "HG3 the lease is read before the fresh keeper cut (\u00a72.10-H.1.2)": "let lease = HoldLease::read[\\s\\S]*?let fresh = probe\\.cut\\(\\)\\.await"
+        "HG3 the lease is read before the fresh keeper cut (\u00a72.10-H.1.2)": "let lease = FenceLease::read[\\s\\S]*?let fresh = probe\\.cut\\(\\)\\.await"
       }
     },
     {
@@ -64,7 +64,7 @@
       ],
       "require": {
         "only a closed mark, a lost one, or none of an unborn database lets a disposal be admitted": "async fn require_ended_mark\\([\\s\\S]*?DisposalEnd::Unborn => return Ok\\(\\(\\)\\),\\s*DisposalEnd::Dropped \\{ \\.\\. \\} \\| DisposalEnd::UnsealedFork \\{ \\.\\. \\} \\| DisposalEnd::DeclaredLoss => \\{\\}\\s*\\}\\s*if let Some\\(marks\\) = storage\\.masking_marks\\(\\) && !marks\\.is_left_open\\(storage\\.store\\(\\)\\.as_ref\\(\\), database\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?Err\\(kept\\(UnreadWait::MaskingMark\\)\\)",
-        "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed": "pub\\(super\\) async fn settle_lost_issuer\\([\\s\\S]*?MarkStanding::Closed\\(closed\\) => closed,\\s*MarkStanding::Open\\(_\\) => \\{\\s*if !record_lost_erases\\(storage, lost\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*LostHolds::open\\(store, database, !lost\\.sealed_at_end\\(\\)\\)\\.await\\?;\\s*marks\\.close\\(store, lost\\)\\.await\\?\\s*\\}\\s*MarkStanding::Lost => \\{[\\s\\S]*?return Ok\\(\\(\\)\\);\\s*\\}\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*if !born \\{ return Ok\\(\\(\\)\\); \\}\\s*settle_slot\\(storage, database, &closed, lineage_secrets::lineage_of\\(store, database\\)\\.await\\?\\)\\.await"
+        "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed": "pub\\(super\\) async fn settle_lost_issuer\\([\\s\\S]*?MarkStanding::Closed\\(closed\\) => closed,\\s*MarkStanding::Open\\(_\\) => \\{\\s*if !record_lost_erases\\(storage, lost\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*UnconfirmedHolds::open\\(store, database, !lost\\.sealed_at_end\\(\\)\\)\\.await\\?;\\s*marks\\.close\\(store, lost\\)\\.await\\?\\s*\\}\\s*MarkStanding::Lost => \\{[\\s\\S]*?return Ok\\(\\(\\)\\);\\s*\\}\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*if !born \\{ return Ok\\(\\(\\)\\); \\}\\s*settle_slot\\(storage, database, &closed, lineage_secrets::lineage_of\\(store, database\\)\\.await\\?\\)\\.await"
       }
     },
     {
@@ -72,8 +72,8 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "a drop states whether somebody may have been told of a hold before its mark closes": "let told = OwedErase::of\\(store, ended\\.db\\(\\)\\)\\.await\\?\\.is_some_and\\(\\|record\\| !record\\.unreadable\\.is_empty\\(\\)\\);\\s*LostHolds::open\\(store, ended\\.db\\(\\), told\\)\\.await\\?;\\s*self\\.storage\\.told_of_ledger\\(ended\\.db\\(\\), marks\\.close\\(store, ended\\)\\.await\\)",
-        "a pass over a drop releases its holds only on the ruling of its order, read after the record": "let seen = LostHolds::seen\\(store, database\\)\\.await\\?;\\s*if seen\\.is_final\\(\\) \\{ return Ok\\(true\\); \\}\\s*let ruling = disposal_evidence::hold_ruling\\(store, inquiry\\)\\.await\\?;[\\s\\S]*?HoldRelease::decide\\(seen, ruling\\)",
+        "a drop states whether somebody may have been told of a hold before its mark closes": "let told = OwedErase::of\\(store, ended\\.db\\(\\)\\)\\.await\\?\\.is_some_and\\(\\|record\\| !record\\.unreadable\\.is_empty\\(\\)\\);\\s*UnconfirmedHolds::open\\(store, ended\\.db\\(\\), told\\)\\.await\\?;\\s*self\\.storage\\.told_of_ledger\\(ended\\.db\\(\\), marks\\.close\\(store, ended\\)\\.await\\)",
+        "a pass over a drop releases its holds only on the ruling of its order, read after the record": "let seen = UnconfirmedHolds::seen\\(store, database\\)\\.await\\?;\\s*if seen\\.is_final\\(\\) \\{ return Ok\\(true\\); \\}\\s*let ruling = disposal_evidence::hold_ruling\\(store, inquiry\\)\\.await\\?;[\\s\\S]*?HoldRelease::decide\\(seen, ruling\\)",
         "a drop destroys nothing before its holds are released": "let destroys = matches!\\(verdict, DisposalVerdict::Gone\\(_\\) \\| DisposalVerdict::Retire\\(_\\) \\| DisposalVerdict::Sweep\\);\\s*(?://[^\\n]*\\s*)*if destroys && inquiry\\.mark\\.is_some\\(\\) && !self\\.release_holds\\(&inquiry\\)\\.await\\? \\{\\s*return reclamation\\.disposal_progress\\(database\\)\\.await;\\s*\\}[\\s\\S]*?reclamation\\.record_disposal\\(",
         "a hold that was handed over late asks for the decision too": "Err\\(error\\) if error\\.fate\\(\\)\\.turn\\(\\) != Turn::Stop => return Err\\(error\\),\\s*Ok\\(_\\) \\| Err\\(_\\) => \\{ self\\.release_holds\\(&inquiry\\)\\.await\\?; \\}"
       }
@@ -84,7 +84,7 @@
       ],
       "require": {
         "the custodian's decision is recorded before the holds of the lost database are released": "self\\.replace_loss_holds\\(&held, &tag, next\\)\\.await\\?;\\s*self\\.release_lost_holds\\(named\\.database\\)\\.await\\?;",
-        "a lost database's holds are released only on the decision that is recorded about its loss": "let seen = LostHolds::seen\\(self\\.store, database\\)\\.await\\?;\\s*let ruling = match self\\.loss_holds\\(database\\)\\.await\\? \\{\\s*Some\\(record\\) if record\\.decided\\(\\) => HoldRuling::Decided \\{ current: true \\},\\s*_ => HoldRuling::Unknown,\\s*\\};\\s*let Some\\(release\\) = HoldRelease::decide\\(seen, ruling\\)"
+        "a lost database's holds are released only on the decision that is recorded about its loss": "let seen = UnconfirmedHolds::seen\\(self\\.store, database\\)\\.await\\?;\\s*let ruling = match self\\.loss_holds\\(database\\)\\.await\\? \\{\\s*Some\\(record\\) if record\\.decided\\(\\) => HoldRuling::Decided \\{ current: true \\},\\s*_ => HoldRuling::Unknown,\\s*\\};\\s*let Some\\(release\\) = HoldRelease::decide\\(seen, ruling\\)"
       }
     },
     {
@@ -92,12 +92,12 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "the ruling of a drop is current only where no later hold is possible": "Some\\(\\(_, later\\)\\) => hold_fence::HoldRuling::Decided \\{ current: later != LaterHolds::Possible \\},\\s*None => hold_fence::HoldRuling::Unknown,"
+        "the ruling of a drop is current only where no later hold is possible": "Some\\(\\(_, later\\)\\) => fork_fence::HoldRuling::Decided \\{ current: later != LaterHolds::Possible \\},\\s*None => fork_fence::HoldRuling::Unknown,"
       }
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/lost_holds.rs"
+        "rust/crates/lineage/src/lineage/unconfirmed_holds.rs"
       ],
       "require": {
         "a decision is written only over the version it was judged on": "let SeenHolds \\{ mut record, tag, failed: _ \\} = release\\.seen;[\\s\\S]*?record\\.stored\\(store, tag\\.as_ref\\(\\)\\)\\.await"

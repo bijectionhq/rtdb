@@ -11350,6 +11350,13 @@
    "FaultKind::plain-commitment",
    "FaultKind::regressed",
    "FaultKind::unrecordable-decision",
+   "FenceEligibility::ExpiresAt",
+   "FenceEligibility::Unobserved",
+   "FenceLeaseState::Ended",
+   "FenceLeaseState::Open",
+   "FenceLeaseState::Opening",
+   "FenceParty::Create",
+   "FenceParty::Restore",
    "FencePhase::Arming",
    "FencePhase::Captured",
    "FencePhase::Capturing",
@@ -11520,13 +11527,6 @@
    "HoldDecision::no_installation",
    "HoldDecision::none_stands",
    "HoldDecision::released",
-   "HoldEligibility::ExpiresAt",
-   "HoldEligibility::Unobserved",
-   "HoldLeaseState::Ended",
-   "HoldLeaseState::Open",
-   "HoldLeaseState::Opening",
-   "HoldParty::Create",
-   "HoldParty::Restore",
    "HostRule::any",
    "HostRule::exact",
    "HostRule::suffix",
@@ -19773,6 +19773,18 @@
     "serde.variant ReaderScope::Unrestricted"
    ],
    "reason": "A read takes a filter of opaque scopes, so its type is ScopeFilter. The variants and their fields are unchanged, and serde writes no type name, so no stored or sent byte changes."
+  },
+  {
+   "names": [
+    "serde.variant HoldEligibility::ExpiresAt",
+    "serde.variant HoldEligibility::Unobserved",
+    "serde.variant HoldLeaseState::Ended",
+    "serde.variant HoldLeaseState::Open",
+    "serde.variant HoldLeaseState::Opening",
+    "serde.variant HoldParty::Create",
+    "serde.variant HoldParty::Restore"
+   ],
+   "reason": "rtdb-lineage names its fence slot and stream leases for forks and scope erasure. The records moved to lineage/<family>/fork-fence and lineage/<family>/fence-leases/<stream>, and no reader of the old keys is left."
   }
  ]
 }

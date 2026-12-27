@@ -40,8 +40,8 @@ fn no_hold_ends_before_it_is_on_record(closed: bool, hold: HoldRecord) {
     if !closed || !hold.handed { assert(!over && !leaves); }
 }
 
-/// GATE-5: a hold that a caller may have been told of gates until the custodian decided, in the slot or out of it.
-fn a_hold_that_somebody_was_told_of_waits_for_the_custodian(closed: bool, hold: HoldRecord)
+/// GATE-5: a hold that a caller may have been told of gates until the retention authority decided, in the slot or out of it.
+fn a_hold_that_somebody_was_told_of_waits_for_the_authority(closed: bool, hold: HoldRecord)
     requires hold.told, !hold.decided,
 {
     let over = hold_over(closed, hold);
@@ -76,7 +76,7 @@ fn a_drained_instance_gates_no_more_than_its_hold(hold: Option<HoldRecord>)
     assert((hold matches Some(hold) ==> hold.decided) ==> gated is Nothing);
 }
 
-/// GATE-9: a hold that a caller may have been told of stops to gate only by a decision of the custodian that no later hold makes
+/// GATE-9: a hold that a caller may have been told of stops to gate only by a decision of the retention authority that no later hold makes
 /// out of date, or because its database never took a write. Nothing that a pass concludes from anything else releases it.
 fn a_told_hold_is_released_only_by_a_current_decision(drained: bool, hold: HoldRecord, ruling: HoldRuling, named: bool)
     requires hold.told, !hold.decided,

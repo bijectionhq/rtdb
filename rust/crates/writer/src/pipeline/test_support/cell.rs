@@ -321,7 +321,7 @@ impl Cell {
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: crate::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-            hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
+            hold_lease: rtdb_lineage::lineage::fork_fence::FENCE_LEASE,
         };
         let (marks, marks_space) = Marks::opened();
         let keys = Arc::new(LocalKeyService::new(rtdb_effects::system::entropy()));

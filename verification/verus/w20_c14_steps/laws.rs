@@ -1,6 +1,6 @@
 //! Composition laws for bounded reads, row decoding and custody.
 
-use crate::{custody_step, fsst_step, read_tiers_step, row_step, server_step, stream, yaml_step};
+use crate::{fork_retention_step, fsst_step, read_tiers_step, row_step, server_step, stream, yaml_step};
 use vstd::prelude::*;
 
 verus! {
@@ -101,14 +101,14 @@ proof fn a_complete_preface_never_needs_a_deadline(needed: usize, arrived: usize
 }
 
 proof fn empty_custody_is_a_fenced_head(ordinal: u64, floor: u64, limit: usize, zero: bool)
-    requires custody_step::valid(ordinal, floor, 0, limit, zero),
-    ensures ordinal == 0, zero, !custody_step::admitted(0, floor), custody_step::admitted(floor, floor),
+    requires fork_retention_step::valid(ordinal, floor, 0, limit, zero),
+    ensures ordinal == 0, zero, !fork_retention_step::admitted(0, floor), fork_retention_step::admitted(floor, floor),
 {
 }
 
 proof fn advancing_a_fence_never_restores_a_retired_cut(old_floor: u64, new_floor: u64, cut: u64)
-    requires old_floor <= new_floor, !custody_step::admitted(cut, old_floor),
-    ensures !custody_step::admitted(cut, new_floor),
+    requires old_floor <= new_floor, !fork_retention_step::admitted(cut, old_floor),
+    ensures !fork_retention_step::admitted(cut, new_floor),
 {
 }
 

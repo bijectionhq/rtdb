@@ -9608,16 +9608,16 @@ async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
 async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_value::error::{BusyKind, Kind};
-    use rtdb_lineage::{lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState};
+    use rtdb_lineage::{lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut root, epoch) = writer_with_history(&cell).await;
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let (mut lease, tag) = HoldLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
+    let (mut lease, tag) = FenceLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
     let head = child.state().head;
-    lease.state = HoldLeaseState::Open { fence_seen: 0, sent_through: rtdb_value::coord::Lsn(head.0 + 1) };
+    lease.state = FenceLeaseState::Open { fence_seen: 0, sent_through: rtdb_value::coord::Lsn(head.0 + 1) };
     let tag = lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
 
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
@@ -9625,7 +9625,7 @@ async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed
     assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
     assert!(rtdb_erase_ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap().is_empty());
     assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
-    lease.state = HoldLeaseState::Ended { last: rtdb_value::coord::Lsn(head.0) };
+    lease.state = FenceLeaseState::Ended { last: rtdb_value::coord::Lsn(head.0) };
     assert!(lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().is_some());
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
@@ -9638,7 +9638,7 @@ async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed
 async fn a_stalled_descendant_lease_asks_for_a_takeover_and_never_settles_by_age() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_value::error::{BusyKind, Kind};
-    use rtdb_lineage::{lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState};
+    use rtdb_lineage::{lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -9647,8 +9647,8 @@ async fn a_stalled_descendant_lease_asks_for_a_takeover_and_never_settles_by_age
     root.options.due_reporter = Some(dues.clone());
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let (mut lease, tag) = HoldLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
-    lease.state = HoldLeaseState::Open { fence_seen: 0, sent_through: rtdb_value::coord::Lsn(child.state().head.0 + 1) };
+    let (mut lease, tag) = FenceLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
+    lease.state = FenceLeaseState::Open { fence_seen: 0, sent_through: rtdb_value::coord::Lsn(child.state().head.0 + 1) };
     lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
 
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
@@ -10765,7 +10765,7 @@ async fn legal_hold_sources(root: &WriterCore) -> Vec<Value> {
 #[tokio::test(start_paused = true)]
 async fn an_n1_hold_erase_publishes_through_its_own_instance() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_lineage::lineage::hold_fence::SlotRecord;
+    use rtdb_lineage::lineage::fork_fence::SlotRecord;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -10790,7 +10790,7 @@ async fn an_n1_hold_erase_publishes_through_its_own_instance() {
 #[tokio::test(start_paused = true)]
 async fn a_writer_that_dies_between_the_publication_of_its_hold_and_the_ledger_entry_is_finished_by_the_next() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_lineage::lineage::hold_fence::{FencePhase, SlotRecord};
+    use rtdb_lineage::lineage::fork_fence::{FencePhase, SlotRecord};
     use rtdb_value::{error::BusyKind, key_id::KeyId};
 
     let cell = Cell::new();
@@ -10836,7 +10836,7 @@ async fn a_writer_that_dies_between_the_publication_of_its_hold_and_the_ledger_e
 /// The erase is stored when its apply fails, so the answer may not name another refusal, and the family stays gated.
 #[tokio::test]
 async fn a_hold_erase_that_landed_and_could_not_be_applied_is_answered_as_unknown_and_keeps_its_instance() {
-    use rtdb_lineage::lineage::hold_fence::{FencePhase, SlotRecord};
+    use rtdb_lineage::lineage::fork_fence::{FencePhase, SlotRecord};
     use rtdb_value::error::{Anomaly, Code, FaultKind};
 
     let cell = Cell::new();
@@ -10860,7 +10860,7 @@ async fn a_hold_erase_that_landed_and_could_not_be_applied_is_answered_as_unknow
 async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_format::log_record::scope::{FreezeAttempt};
-    use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage::hold_fence::HoldOpen};
+    use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen};
     use rtdb_value::{error::{BusyKind, Kind}, key_id::KeyId};
 
     let cell = Cell::new();
@@ -10869,7 +10869,7 @@ async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let (mut grandchild, grandchild_epoch) = forked_writer(&cell, &mut child, OTHER, ForkFrom::Head).await;
     let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: child_epoch, h: 0 };
-    let fence = HoldFence::hold(DATABASE, CHILD, [4; 32], attempt, [(b"legal-hold".to_vec(), [KeyId::of(UNIT).0].into())].into());
+    let fence = ForkFence::hold(DATABASE, CHILD, [4; 32], attempt, [(b"legal-hold".to_vec(), [KeyId::of(UNIT).0].into())].into());
     let HoldOpen::Opened(_) = fence.open_hold(cell.store.as_ref(), Vec::new(), None, None, || 0).await.unwrap() else { panic!("the slot is empty") };
     tokio::time::sleep(child.options().hold_lease).await;
 
@@ -11215,7 +11215,7 @@ async fn no_client_names_the_mark_of_a_preparation() {
 #[tokio::test]
 async fn a_legal_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_stored() {
     use crate::due::{DueKey, HoldFenceClose, ScopeJobDue};
-    use rtdb_lineage::lineage::hold_fence::SlotRecord;
+    use rtdb_lineage::lineage::fork_fence::SlotRecord;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -11250,7 +11250,7 @@ async fn a_legal_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_store
 async fn an_open_legal_hold_instance_gates_descendant_writes_and_never_refuses_a_birth() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::put_birth_root};
     use rtdb_format::log_record::scope::{FreezeAttempt};
-    use rtdb_lineage::lineage::hold_fence::HoldFence;
+    use rtdb_lineage::lineage::fork_fence::ForkFence;
     use rtdb_value::{error::{BusyKind, Kind}, key_id::KeyId};
 
     let cell = Cell::new();
@@ -11260,7 +11260,7 @@ async fn an_open_legal_hold_instance_gates_descendant_writes_and_never_refuses_a
     let point = root.forks().fork_root(OTHER, ForkFrom::Head).await.unwrap();
     let birth = root.forks().shared_birth(OTHER, &point, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch, h: 0 };
-    let fence = HoldFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(b"legal-hold".to_vec(), [KeyId::of(UNIT).0].into())].into());
+    let fence = ForkFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(b"legal-hold".to_vec(), [KeyId::of(UNIT).0].into())].into());
     fence.open_hold(cell.store.as_ref(), Vec::new(), None, None, || 0).await.unwrap();
 
     let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);

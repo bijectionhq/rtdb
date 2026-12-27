@@ -30,7 +30,7 @@ mod mark_step;
 mod decision;
 #[path = "../../../rust/crates/erase-ledger/src/masking_mark/register_step.rs"]
 mod register_step;
-#[path = "../../../rust/crates/lineage/src/lineage/hold_fence/drain_step.rs"]
+#[path = "../../../rust/crates/lineage/src/lineage/fork_fence/drain_step.rs"]
 mod drain_step;
 
 mod laws;

@@ -5,12 +5,12 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree under it (§2.10-H.16.1)": "Ask::Settle \\{ at \\} => self\\.settle_publication\\(at\\)[\\s\\S]*?let mut fence = HoldFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(self\\.database\\.store\\.as_ref\\(\\), Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*Ok\\(fence\\)"
+        "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree under it (§2.10-H.16.1)": "Ask::Settle \\{ at \\} => self\\.settle_publication\\(at\\)[\\s\\S]*?let mut fence = ForkFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(self\\.database\\.store\\.as_ref\\(\\), Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*Ok\\(fence\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/fork_fence.rs"
       ],
       "require": {
         "H.18 a publication is added beside any instance; holds stay mutually exclusive (REDESIGNED \u00a72.10-H.19 U6: a standing hold answers Busy, never an instance beside it)": "if let Some\\(standing\\) = slot\\.instances\\.iter\\(\\)\\.find\\(\\|instance\\| instance\\.is_hold\\(\\)\\) \\{[\\s\\S]*?return Ok\\(if superseded \\{ SlotEdit::Write\\(busy\\) \\} else \\{ SlotEdit::Keep\\(busy\\) \\}\\);\\s*\\}",
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/fork_fence/gate.rs"
       ],
       "require": {
         "H.16.1 a Publishing instance gates every unit": "HeldUnits::All \\| HeldUnits::AllFor\\(_\\) => gating\\.all = true,"

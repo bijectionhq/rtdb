@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-/// Somebody may have been told of a hold, and the custodian did not decide yet.
+/// Somebody may have been told of a hold, and the retention authority did not decide yet.
 pub(super) open spec fn undecided(told: bool, decided: bool) -> bool { told && !decided }
 }
 

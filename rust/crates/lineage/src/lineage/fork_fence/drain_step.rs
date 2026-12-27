@@ -3,8 +3,8 @@
 //! The instance goes after the mark of the issuer covers the erase, or after the issuer ended without publishing it. A gate
 //! that opened before it knows which of the two holds would let a write past an erase.
 //!
-//! And when the instance of a legal hold ends whose issuer ended: never before it is on record, and where somebody may have been
-//! told that the hold was placed, not before the custodian decided. That holds for a hold whose erase was already committed too
+//! And when the instance of a retention hold ends whose issuer ended: never before it is on record, and where somebody may have been
+//! told that the hold was placed, not before the retention authority decided. That holds for a hold whose erase was already committed too
 //! ([`gates`]). Its settlement closes the slot for the ended database, so no hold is placed after it ([`enters`]). Verus area `closed_mark_gate`.
 
 #![allow(unexpected_cfgs)]
@@ -36,7 +36,7 @@ pub(crate) fn drained(read: ReadMark, published: u64, flagged: bool) -> bool {
     join::reaches(read.erase, Some(published)) || (read.closed && flagged)
 }
 
-/// What the stored record of an ended issuer says about one instance of a legal hold.
+/// What the stored record of an ended issuer says about one instance of a retention hold.
 #[derive(Clone, Copy)]
 pub struct HoldRecord {
     /// Whether the caller of a hold may have been told that it was placed.
@@ -53,7 +53,7 @@ pub struct HoldRecord {
 ))]
 pub fn leaves_slot(closed: bool, hold: HoldRecord) -> bool { closed && hold.handed }
 
-/// Whether the hold gates nobody any more: it is on record, and either nobody was told of it or the custodian decided.
+/// Whether the hold gates nobody any more: it is on record, and either nobody was told of it or the retention authority decided.
 #[cfg_attr(verus_keep_ghost, verus_spec(over => ensures
     over ==> closed && hold.handed,
     over && hold.told ==> hold.decided,
@@ -89,14 +89,14 @@ pub(crate) fn enters(part: SlotPart) -> Option<SlotPart> {
 ))]
 pub(crate) fn settled(part: SlotPart, stays: bool) -> SlotPart { SlotPart { stands: part.stands && stays, closed: true } }
 
-/// What is known of the custodian's decision about the legal holds that one ended database left.
+/// What is known of the retention authority's decision about the retention holds that one ended database left.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum HoldRuling {
     /// Nobody decided about this database, or nothing says so for certain.
     Unknown,
-    /// The custodian decided about this database. `current` where no hold can have been placed after what the decision saw.
+    /// The retention authority decided about this database. `current` where no hold can have been placed after what the decision saw.
     Decided { current: bool },
     /// The database never opened for writes, so it acknowledged no hold.
     NeverOpened,
@@ -120,13 +120,13 @@ pub fn releases(ruling: HoldRuling) -> bool {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Gates {
     Everything,
-    /// The units of the legal hold that opened the instance.
+    /// The units of the retention hold that opened the instance.
     HeldUnits,
     Nothing,
 }
 
 /// What an instance gates whose issuer's mark is closed. `drained` says that no publication of it is waited for any more, and
-/// `hold` what is on record about it, if a legal hold opened it. `named` says that the units of the hold are known. While they
+/// `hold` what is on record about it, if a retention hold opened it. `named` says that the units of the hold are known. While they
 /// are not, every unit counts as held.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !drained ==> out is Everything,

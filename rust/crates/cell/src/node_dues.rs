@@ -1894,7 +1894,7 @@ mod tests {
         use crate::test_support::hosted_cell::HostedCell;
         use rtdb_format::log_record::scope::FreezeAttempt;
         use rtdb_store::register::NodeId;
-        use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage::hold_fence::HoldOpen, lineage::hold_fence::SlotRecord};
+        use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage::fork_fence::HoldOpen, lineage::fork_fence::SlotRecord};
         use rtdb_value::{error::BusyKind, timestamp::Timestamp};
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -1912,7 +1912,7 @@ mod tests {
         let (_, rtdb_value::coord::WriterEpoch(epoch)) = logs.observer(issuer).head_with_epoch().await.unwrap();
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch, h: 0 };
         let held = [(b"hold".to_vec(), BTreeSet::from([[7; 32]]))].into();
-        let fence = HoldFence::hold(issuer, issuer, [2; 32], attempt, held);
+        let fence = ForkFence::hold(issuer, issuer, [2; 32], attempt, held);
         let store = cell.store().as_ref();
         let HoldOpen::Opened(standing) = fence.open_hold(store, Vec::new(), None, None, || 10).await.unwrap() else {
             panic!("the issuer opens a hold in the empty family slot");

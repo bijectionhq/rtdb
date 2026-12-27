@@ -169,7 +169,7 @@ pub async fn region_destruction(store: &UnitStore, lost: &ReplacedRegion) -> Res
 }
 
 /// Records `statement` for good, for a loss that the family of `database` was imported from, once this node checked its
-/// signature. The first statement about a loss stands, and a repeat returns it. A statement carries the decision about legal
+/// signature. The first statement about a loss stands, and a repeat returns it. A statement carries the decision about retention
 /// holds, so without a decision there is none, and nothing but this statement waits for it.
 pub async fn record_region_destruction(
     store: &UnitStore, database: Uuid, statement: SignedDestroyedRegion, recorded_at: Timestamp,
@@ -315,7 +315,7 @@ async fn write_family(store: &UnitStore, database: Uuid, birth: FamilyBirth) -> 
 pub async fn forget_birth(store: &UnitStore, database: Uuid) -> Result<()> {
     if let Some(birth) = read_birth(store, database).await? && step::release_lease(database.as_u128(), birth.founder().as_u128()) {
         let founder = birth.founder();
-        super::lineage::hold_fence::delete_lease(store, founder, database).await?;
+        super::lineage::fork_fence::delete_lease(store, founder, database).await?;
     }
     rtdb_unit_store::passthrough::delete_missing_ok(store, &record_key(database)?).await
 }
@@ -371,9 +371,9 @@ impl KeyHomeLineageSecrets {
     pub async fn destroy_last_member(&self, condemned: CondemnedFamily) -> Result<()> {
         let [database, founder] = [condemned.last(), condemned.founder()].map(|id| id.uuid());
         if step::release_lease(database.as_u128(), founder.as_u128()) {
-            super::lineage::hold_fence::delete_lease(self.0.store.as_ref(), founder, database).await?;
+            super::lineage::fork_fence::delete_lease(self.0.store.as_ref(), founder, database).await?;
         }
-        super::lineage::hold_fence::retire_slot(self.0.store.as_ref(), founder, self.destroy(founder)).await
+        super::lineage::fork_fence::retire_slot(self.0.store.as_ref(), founder, self.destroy(founder)).await
     }
 
     /// Holds a recovered fork family's lineage key in this domain's key home, wrapped under its own KMS, so that a
@@ -531,26 +531,26 @@ mod tests {
 
     #[tokio::test]
     async fn a_lease_stored_after_the_birth_record_went_does_not_keep_the_family_secret() {
-        use crate::lineage::{hold_fence::{HoldLease, HoldLeaseState}, spend};
+        use crate::lineage::{fork_fence::{FenceLease, FenceLeaseState}, spend};
         let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         write_birth(&store, ROOT, ROOT).await.unwrap();
         write_birth(&store, CHILD, ROOT).await.unwrap();
         let secrets = secrets(Arc::clone(&store)).await;
         secret(&secrets, ROOT).await.unwrap();
-        let state = HoldLeaseState::Opening { sent_through: rtdb_value::coord::Lsn(0) };
-        let lease = HoldLease { epoch: 1, seq: 1, state };
+        let state = FenceLeaseState::Opening { sent_through: rtdb_value::coord::Lsn(0) };
+        let lease = FenceLease { epoch: 1, seq: 1, state };
         lease.write(&store, ROOT, CHILD, None).await.unwrap().unwrap();
 
         assert!(spend(&store, CHILD).await.unwrap());
         forget_birth(&store, CHILD).await.unwrap();
-        assert!(HoldLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
+        assert!(FenceLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
         lease.write(&store, ROOT, CHILD, None).await.unwrap().unwrap();
 
         let root = rtdb_value::coord::DatabaseId::from_uuid(ROOT);
         let condemned = CondemnedFamily::decide(root, rtdb_reclaim::FamilyEvidence::FoundedHere).unwrap();
         secrets.destroy_last_member(condemned).await.unwrap();
         assert!(secrets.database_destroyed(ROOT).await.unwrap());
-        assert!(HoldLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
+        assert!(FenceLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
     }
 
     #[test]

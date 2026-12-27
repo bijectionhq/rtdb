@@ -1,9 +1,9 @@
-//! The fence instances of legal holds that an ended database left, and whether the custodian of the holds has decided.
+//! The fence instances of retention holds that an ended database left, and whether the retention authority has decided.
 //!
-//! The record lives at `lineage/<ended>/lost-holds` and outlives the database: no sweep removes it. It is written before the
+//! The record lives at `lineage/<ended>/unconfirmed-holds` and outlives the database: no sweep removes it. It is written before the
 //! masking mark of the database closes, so whoever reads a closed mark finds here whether somebody may have been told that a hold
-//! was placed ([`LostHolds::told`]). An instance is added here first, and only then ignored by a gate or taken out of the
-//! family's slot. Until the decision its units stay gated from here ([`LostHolds::kept`]), while the slot is free for the
+//! was placed ([`UnconfirmedHolds::told`]). An instance is added here first, and only then ignored by a gate or taken out of the
+//! family's slot. Until the decision its units stay gated from here ([`UnconfirmedHolds::kept`]), while the slot is free for the
 //! other holds of the family.
 //!
 //! Each closed mark has a record, so one that is missing was lost. A missing record says that somebody may have been told, and so
@@ -12,21 +12,21 @@
 
 use rtdb_value::outcome::Turn;
 
-use super::{*, hold_fence::{FenceIdentity, FenceInstance, FencePhase, HoldRecord, HoldRuling, hold_over, leaves_slot, releases}, unread::read_record};
+use super::{*, fork_fence::{FenceIdentity, FenceInstance, FencePhase, HoldRecord, HoldRuling, hold_over, leaves_slot, releases}, unread::read_record};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod lost_holds_step;
+mod unconfirmed_holds_step;
 
 const RECORD_FORMAT: u8 = 1;
 
 /// The largest record. A unit takes about 120 bytes, so this holds about 280,000. One more instance is refused with
-/// [`LOST_HOLDS_FULL`](crate::errors::LOST_HOLDS_FULL) and stays in the slot.
-pub const MAX_LOST_HOLDS_BYTES: usize = 32 * 1024 * 1024;
+/// [`UNCONFIRMED_HOLDS_FULL`](crate::errors::UNCONFIRMED_HOLDS_FULL) and stays in the slot.
+pub const MAX_UNCONFIRMED_HOLDS_BYTES: usize = 32 * 1024 * 1024;
 
 /// One instance that a hold of the ended database left.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct LostHold {
+pub struct UnconfirmedHold {
     pub identity: FenceIdentity,
     /// The digests of the held units, as the erase ledger has them. They go when the hold waits for no decision any more. A hold
     /// that waits and names none gates every unit.
@@ -37,20 +37,20 @@ pub struct LostHold {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct LostHolds {
+pub struct UnconfirmedHolds {
     pub database: Uuid,
     /// Whether the caller of a hold may have got a yes, or no answer, for a commit that is lost. False only where the End of the
     /// log proves that nobody did. Each instance in `holds` was then dropped, and its entry is what says so.
     pub told: bool,
-    /// Whether the custodian of the legal holds decided about this end.
+    /// Whether the retention authority decided about this end.
     pub decided: bool,
-    pub holds: Vec<LostHold>,
+    pub holds: Vec<UnconfirmedHold>,
 }
 
 /// The record of one ended database as one read found it, also where it is missing or damaged.
 pub struct SeenHolds {
     /// Where the stored one is missing or damaged, this says that somebody may have been told and that nobody decided.
-    record: LostHolds,
+    record: UnconfirmedHolds,
     failed: bool,
     tag: Option<Tag>,
 }
@@ -60,20 +60,20 @@ impl SeenHolds {
     pub fn is_final(&self) -> bool { self.record.is_final() }
 
     /// Whether a hold that it names waits for a decision, or nobody knows which ones it named.
-    pub fn waits(&self) -> bool { lost_holds_step::waits(self.failed, self.record.kept().next().is_some()) }
+    pub fn waits(&self) -> bool { unconfirmed_holds_step::waits(self.failed, self.record.kept().next().is_some()) }
 }
 
-/// The custodian's decision about the legal holds of one ended database, bound to the version of the record that was read
+/// The retention authority's decision about the retention holds of one ended database, bound to the version of the record that was read
 /// before the decision was judged. Only [`Self::decide`] makes one, and it serves once.
 ///
 /// ```compile_fail,E0451
-/// fn forged(seen: rtdb_lineage::lineage::lost_holds::SeenHolds) -> rtdb_lineage::lineage::lost_holds::HoldRelease {
-///     rtdb_lineage::lineage::lost_holds::HoldRelease { seen }
+/// fn forged(seen: rtdb_lineage::lineage::unconfirmed_holds::SeenHolds) -> rtdb_lineage::lineage::unconfirmed_holds::HoldRelease {
+///     rtdb_lineage::lineage::unconfirmed_holds::HoldRelease { seen }
 /// }
 /// ```
 ///
 /// ```compile_fail,E0382
-/// use rtdb_lineage::lineage::lost_holds::HoldRelease;
+/// use rtdb_lineage::lineage::unconfirmed_holds::HoldRelease;
 /// fn twice(release: HoldRelease) -> (HoldRelease, HoldRelease) { (release, release) }
 /// ```
 #[must_use]
@@ -85,32 +85,32 @@ impl HoldRelease {
 }
 
 fn record_key(database: Uuid) -> Result<ObjectKey> {
-    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/lost-holds", database.simple()))?.key().clone())
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/unconfirmed-holds", database.simple()))?.key().clone())
 }
 
 fn missing(database: Uuid) -> Anomaly {
-    Anomaly::from_code(crate::errors::LOST_HOLDS_MISSING, format!(
-        "The record of the legal holds that {database} left is gone. Nobody knows which units it named until the custodian decides"))
+    Anomaly::from_code(crate::errors::UNCONFIRMED_HOLDS_MISSING, format!(
+        "The record of the retention holds that {database} left is gone. Nobody knows which units it named until the retention authority decides"))
 }
 
 fn full(database: Uuid) -> Anomaly {
-    Anomaly::from_code(crate::errors::LOST_HOLDS_FULL, format!(
-        "The record of the legal holds that {database} left would pass {MAX_LOST_HOLDS_BYTES} bytes. The instance stays in the fence slot of its family"))
+    Anomaly::from_code(crate::errors::UNCONFIRMED_HOLDS_FULL, format!(
+        "The record of the retention holds that {database} left would pass {MAX_UNCONFIRMED_HOLDS_BYTES} bytes. The instance stays in the fence slot of its family"))
 }
 
-impl LostHolds {
+impl UnconfirmedHolds {
     fn unstated(database: Uuid) -> Self { Self { database, told: true, decided: false, holds: Vec::new() } }
 
     fn encoded(&self) -> Result<Bytes> {
         let bytes = framed(RECORD_FORMAT, &serde_json::to_vec(self).map_err(|_| malformed())?);
-        if !lost_holds_step::fits(bytes.len(), MAX_LOST_HOLDS_BYTES) { return Err(full(self.database)); }
+        if !unconfirmed_holds_step::fits(bytes.len(), MAX_UNCONFIRMED_HOLDS_BYTES) { return Err(full(self.database)); }
         Ok(bytes)
     }
 
     async fn read(store: &UnitStore, database: Uuid) -> Result<Option<(Self, Tag)>> {
         let read = read_record::<Self>(store, &record_key(database)?, RECORD_FORMAT).await?;
         let recorded = read.as_ref().map(|(record, _)| record.database.as_u128());
-        if lost_holds_step::is_foreign(recorded, database.as_u128()) { return Err(malformed()); }
+        if unconfirmed_holds_step::is_foreign(recorded, database.as_u128()) { return Err(malformed()); }
         Ok(read)
     }
 
@@ -128,7 +128,7 @@ impl LostHolds {
 
     /// Adds each of `instances` that the record lacks, and answers the record as it is stored then. The caller read the
     /// masking mark of `database` closed, so a missing record is refused with
-    /// [`LOST_HOLDS_MISSING`](crate::errors::LOST_HOLDS_MISSING).
+    /// [`UNCONFIRMED_HOLDS_MISSING`](crate::errors::UNCONFIRMED_HOLDS_MISSING).
     pub async fn hand_over<'a>(
         store: &UnitStore, database: Uuid, instances: impl Iterator<Item = &'a FenceInstance> + Clone,
     ) -> Result<Self> {
@@ -140,13 +140,13 @@ impl LostHolds {
             let before = record.holds.len();
             for instance in instances.clone() {
                 if record.holds.iter().any(|hold| hold.identity == instance.identity) { continue; }
-                record.holds.push(LostHold {
+                record.holds.push(UnconfirmedHold {
                     identity: instance.identity,
                     units: if waits { instance.hold_units() } else { BTreeSet::new() },
                     published: match instance.phase { FencePhase::Publishing { mark } => Some(mark), _ => None },
                 });
             }
-            if !lost_holds_step::grew(before, record.holds.len()) || record.stored(store, Some(&tag)).await? { return Ok(record); }
+            if !unconfirmed_holds_step::grew(before, record.holds.len()) || record.stored(store, Some(&tag)).await? { return Ok(record); }
         }
     }
 
@@ -162,7 +162,7 @@ impl LostHolds {
         })
     }
 
-    /// Records that the custodian decided, which releases every hold of the database. One that is handed over later is released
+    /// Records that the retention authority decided, which releases every hold of the database. One that is handed over later is released
     /// too: its instance was not in the slot when the database ended, so its writer had committed nothing and told nobody. The
     /// digests of the units go in the same step, because nothing asks for them any more. It writes over a record that can not
     /// be read, because the decision is about whatever that one named.
@@ -177,7 +177,7 @@ impl LostHolds {
     }
 
     #[cfg(test)]
-    pub(super) async fn decided_by_the_custodian(store: &UnitStore, database: Uuid) {
+    pub(super) async fn decided_by_the_authority(store: &UnitStore, database: Uuid) {
         let seen = Self::seen(store, database).await.unwrap();
         let release = HoldRelease::decide(seen, HoldRuling::Decided { current: true }).unwrap();
         assert!(Self::decide(store, release).await.unwrap());
@@ -203,10 +203,10 @@ impl LostHolds {
     /// Whether the instance gates nobody any more, where the issuer's mark is closed.
     pub fn is_over(&self, identity: &FenceIdentity) -> bool { hold_over(true, self.says(identity)) }
 
-    /// The holds whose units stay gated until the custodian decides.
-    pub fn kept(&self) -> impl Iterator<Item = &LostHold> { self.holds.iter().filter(|hold| !self.is_over(&hold.identity)) }
+    /// The holds whose units stay gated until the retention authority decides.
+    pub fn kept(&self) -> impl Iterator<Item = &UnconfirmedHold> { self.holds.iter().filter(|hold| !self.is_over(&hold.identity)) }
 
-    /// How many holds wait for the custodian, and on how many units. An attempt that was repeated counts as one hold.
+    /// How many holds wait for the retention authority, and on how many units. An attempt that was repeated counts as one hold.
     pub fn waiting(&self) -> (usize, usize) {
         let holds: BTreeSet<_> = self.kept().map(|hold| hold.identity.request_id).collect();
         let units: BTreeSet<_> = self.kept().flat_map(|hold| &hold.units).collect();
@@ -214,13 +214,13 @@ impl LostHolds {
     }
 
     /// Whether no hold of the ended database, handed over or still to come, waits for a decision.
-    pub fn is_final(&self) -> bool { lost_holds_step::is_final(self.told, self.decided) }
+    pub fn is_final(&self) -> bool { unconfirmed_holds_step::is_final(self.told, self.decided) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::hold_fence::{HoldFence, HoldOpen, SlotRecord};
+    use super::super::fork_fence::{ForkFence, HoldOpen, SlotRecord};
     use rtdb_format::log_record::scope::FreezeAttempt;
     use rtdb_value::coord::HOME_OWNER;
 
@@ -229,7 +229,7 @@ mod tests {
 
     async fn placed(store: &UnitStore) -> FenceIdentity {
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
-        let hold = HoldFence::hold(LOST, LOST, [2; 32], attempt, BTreeSet::from([(b"case".to_vec(), BTreeSet::from([UNIT]))]));
+        let hold = ForkFence::hold(LOST, LOST, [2; 32], attempt, BTreeSet::from([(b"case".to_vec(), BTreeSet::from([UNIT]))]));
         let HoldOpen::Opened(instance) = hold.open_hold(store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("it opens") };
         instance.identity
     }
@@ -240,18 +240,18 @@ mod tests {
         assert!(matches!(store.replace(&key, &tag, framed(RECORD_FORMAT, b"{")).await.unwrap(), ReplaceOutcome::Replaced(_)));
     }
 
-    /// Unrun. The answer may have reached the caller, so the units stay named until the custodian decides, and the slot is free.
+    /// Unrun. The answer may have reached the caller, so the units stay named until the retention authority decides, and the slot is free.
     #[tokio::test]
     async fn a_hold_that_somebody_may_have_been_told_of_is_kept_until_the_decision_and_leaves_the_slot() {
         let store = rtdb_unit_store::memory::units();
         let identity = placed(&store).await;
-        LostHolds::open(&store, LOST, true).await.unwrap();
-        let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
+        UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
+        let record = ForkFence::release_ended(&store, LOST, LOST).await.unwrap();
         assert!(SlotRecord::current(&store, LOST).await.unwrap().instances.is_empty());
         assert_eq!(record.kept().map(|hold| hold.units.clone()).collect::<Vec<_>>(), [BTreeSet::from([UNIT])]);
 
-        LostHolds::decided_by_the_custodian(&store, LOST).await;
-        let record = LostHolds::of(&store, LOST).await.unwrap().unwrap();
+        UnconfirmedHolds::decided_by_the_authority(&store, LOST).await;
+        let record = UnconfirmedHolds::of(&store, LOST).await.unwrap().unwrap();
         assert!(record.is_over(&identity) && record.kept().next().is_none());
         assert_eq!(record.holds.len(), 1, "the record still says which hold it was");
     }
@@ -260,10 +260,10 @@ mod tests {
     #[tokio::test]
     async fn a_hold_that_nobody_was_told_of_is_dropped_with_an_entry() {
         let store = rtdb_unit_store::memory::units();
-        LostHolds::open(&store, LOST, false).await.unwrap();
-        LostHolds::open(&store, LOST, true).await.unwrap();
+        UnconfirmedHolds::open(&store, LOST, false).await.unwrap();
+        UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
         let identity = placed(&store).await;
-        let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
+        let record = ForkFence::release_ended(&store, LOST, LOST).await.unwrap();
         assert!(!record.told, "the first statement stands");
         assert!(record.is_over(&identity) && record.kept().next().is_none());
         assert_eq!(record.holds.iter().map(|hold| hold.identity).collect::<Vec<_>>(), [identity]);
@@ -274,24 +274,24 @@ mod tests {
     async fn a_missing_or_damaged_record_counts_as_told_until_the_decision() {
         let store = rtdb_unit_store::memory::units();
         let first = placed(&store).await;
-        let refused = HoldFence::release_ended(&store, LOST, LOST).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::LOST_HOLDS_MISSING);
+        let refused = ForkFence::release_ended(&store, LOST, LOST).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::UNCONFIRMED_HOLDS_MISSING);
         assert_eq!(SlotRecord::current(&store, LOST).await.unwrap().instances.len(), 1, "the hold stays in the slot");
-        LostHolds::open(&store, LOST, true).await.unwrap();
-        let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
+        UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
+        let record = ForkFence::release_ended(&store, LOST, LOST).await.unwrap();
         assert!(record.kept().any(|hold| hold.identity == first));
 
         let store = rtdb_unit_store::memory::units();
-        LostHolds::open(&store, LOST, true).await.unwrap();
+        UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
         let second = placed(&store).await;
         stored_as_garbage(&store).await;
-        HoldFence::publication(LOST, LOST, 9).open_publication(&store, Vec::new()).await.unwrap();
-        HoldFence::release_ended(&store, LOST, LOST).await.unwrap_err();
+        ForkFence::publication(LOST, LOST, 9).open_publication(&store, Vec::new()).await.unwrap();
+        ForkFence::release_ended(&store, LOST, LOST).await.unwrap_err();
         let standing = SlotRecord::current(&store, LOST).await.unwrap().instances;
         assert_eq!(standing.iter().map(|instance| instance.identity).collect::<Vec<_>>(), [second], "only the publication of an erase goes");
 
-        LostHolds::decided_by_the_custodian(&store, LOST).await;
-        let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
+        UnconfirmedHolds::decided_by_the_authority(&store, LOST).await;
+        let record = ForkFence::release_ended(&store, LOST, LOST).await.unwrap();
         assert!(record.is_over(&second) && SlotRecord::current(&store, LOST).await.unwrap().instances.is_empty());
     }
 
@@ -300,27 +300,27 @@ mod tests {
     #[tokio::test]
     async fn a_told_hold_leaves_the_record_only_by_a_current_decision_on_what_it_names() {
         let store = rtdb_unit_store::memory::units();
-        LostHolds::open(&store, LOST, true).await.unwrap();
+        UnconfirmedHolds::open(&store, LOST, true).await.unwrap();
         for ruling in [HoldRuling::Unknown, HoldRuling::Decided { current: false }] {
-            assert!(HoldRelease::decide(LostHolds::seen(&store, LOST).await.unwrap(), ruling).is_none());
+            assert!(HoldRelease::decide(UnconfirmedHolds::seen(&store, LOST).await.unwrap(), ruling).is_none());
         }
-        let stale = HoldRelease::decide(LostHolds::seen(&store, LOST).await.unwrap(), HoldRuling::Decided { current: true }).unwrap();
+        let stale = HoldRelease::decide(UnconfirmedHolds::seen(&store, LOST).await.unwrap(), HoldRuling::Decided { current: true }).unwrap();
         placed(&store).await;
-        HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
-        assert!(!LostHolds::decide(&store, stale).await.unwrap());
-        let record = LostHolds::of(&store, LOST).await.unwrap().unwrap();
+        ForkFence::release_ended(&store, LOST, LOST).await.unwrap();
+        assert!(!UnconfirmedHolds::decide(&store, stale).await.unwrap());
+        let record = UnconfirmedHolds::of(&store, LOST).await.unwrap().unwrap();
         assert!(!record.decided && record.waiting() == (1, 1));
     }
 
     /// Unrun. The largest record that fits is taken, and the instance that passes the limit is refused by name.
     #[test]
     fn a_record_past_its_limit_is_refused_by_name() {
-        let mut record = LostHolds::unstated(LOST);
+        let mut record = UnconfirmedHolds::unstated(LOST);
         let identity = FenceIdentity { issuer: LOST, request_id: [2; 32], attempt: FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 }, instance: [3; 16] };
         let units = |many: u32| (0..many).map(|unit| { let mut digest = [255; 32]; digest[..4].copy_from_slice(&unit.to_be_bytes()); digest }).collect();
-        record.holds.push(LostHold { identity, units: units(1_000), published: None });
+        record.holds.push(UnconfirmedHold { identity, units: units(1_000), published: None });
         assert!(record.encoded().is_ok());
         record.holds[0].units = units(300_000);
-        assert_eq!(record.encoded().unwrap_err().code, crate::errors::LOST_HOLDS_FULL);
+        assert_eq!(record.encoded().unwrap_err().code, crate::errors::UNCONFIRMED_HOLDS_FULL);
     }
 }

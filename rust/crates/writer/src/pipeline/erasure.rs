@@ -4,7 +4,7 @@ use bijection_effects::Tick;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_erase_ledger::{erase_ledger::ErasureReader, masking_mark::decision::{self, ToldThrough}};
-use rtdb_lineage::lineage::hold_fence::HoldFence;
+use rtdb_lineage::lineage::fork_fence::ForkFence;
 use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -84,16 +84,16 @@ struct Publisher<'a> {
     wakes: bool,
 }
 
-fn done(step: Result<()>) -> Told<HoldFence, Anomaly> {
+fn done(step: Result<()>) -> Told<ForkFence, Anomaly> {
     step.map_or_else(Told::Failed, |()| Told::Done)
 }
 
 trait IntoSettled {
-    fn into_settled(self) -> Told<HoldFence, Anomaly>;
+    fn into_settled(self) -> Told<ForkFence, Anomaly>;
 }
 
-impl IntoSettled for Result<HoldFence> {
-    fn into_settled(self) -> Told<HoldFence, Anomaly> {
+impl IntoSettled for Result<ForkFence> {
+    fn into_settled(self) -> Told<ForkFence, Anomaly> {
         self.map_or_else(Told::Failed, Told::Settled)
     }
 }
@@ -128,7 +128,7 @@ fn untold(refusal: Refusal<Anomaly>) -> Anomaly {
     match refusal {
         Refusal::Unpublished(error) | Refusal::Publishing(error) => error,
         // H.19 U5: a publication is never removed unpublished.
-        Refusal::Behind => rtdb_lineage::lineage::hold_fence::fenced(),
+        Refusal::Behind => rtdb_lineage::lineage::fork_fence::fenced(),
         Refusal::Stray => Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "A step of an erase's publication answered another one"),
     }
 }
@@ -1004,7 +1004,7 @@ impl ErasureView<'_> {
                     None => Ok(()),
                 }),
                 Ask::Mark { at } => self.publish_mask(publisher.ledger, at).await.map_or_else(Told::Failed, Told::Marked),
-                Ask::Close(fence) => done(HoldFence::close(&fence, self.database.store.as_ref()).await),
+                Ask::Close(fence) => done(ForkFence::close(&fence, self.database.store.as_ref()).await),
             })
         })).await;
         end
@@ -1020,9 +1020,9 @@ impl ErasureView<'_> {
         Ok(())
     }
 
-    async fn settle_publication(&self, position: u64) -> Result<HoldFence> {
+    async fn settle_publication(&self, position: u64) -> Result<ForkFence> {
         let issuer = self.database.options.database;
-        let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
+        let mut fence = ForkFence::publication(self.database.family_lineage(), issuer, position);
         let instance = fence.open_publication(self.database.store.as_ref(), Vec::new()).await?;
         self.database.family_capture().settle_subtree(issuer, &instance).await?;
         Ok(fence)
@@ -1079,7 +1079,7 @@ impl ErasureView<'_> {
 
     /// Recovery releases the publications whose marks already landed (acc6f0928c's rule, kept).
     pub async fn finish_mark_publication(&self, through: u64) -> Result<()> {
-        HoldFence::release_published(
+        ForkFence::release_published(
             self.database.store.as_ref(), self.database.family_lineage(), self.database.options.database, through,
         ).await
     }

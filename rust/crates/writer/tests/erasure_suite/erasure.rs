@@ -4558,10 +4558,10 @@ async fn a_childs_history_built_before_an_erase(barrier: Option<Arc<super::cell_
     child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
     child.retained_root(None).await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        use rtdb_lineage::{lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState};
+        use rtdb_lineage::{lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState};
         loop {
-            let held = HoldLease::read(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
-            if held.is_none_or(|(lease, _)| matches!(lease.state, HoldLeaseState::Ended { .. })) {
+            let held = FenceLease::read(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+            if held.is_none_or(|(lease, _)| matches!(lease.state, FenceLeaseState::Ended { .. })) {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -4787,7 +4787,7 @@ async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruli
     use rtdb_erasure::{DropOrder, OrderedHolds};
     use rtdb_format::log_record::scope::FreezeAttempt;
     use rtdb_lineage::lineage::{
-        hold_fence::{HoldFence, HoldOpen}, lost_holds::LostHolds, owed_erase::OwedErase, unread::{UnreadableProof, UnreadableRange},
+        fork_fence::{ForkFence, HoldOpen}, unconfirmed_holds::UnconfirmedHolds, owed_erase::OwedErase, unread::{UnreadableProof, UnreadableRange},
     };
 
     let cell = Cell::new();
@@ -4801,7 +4801,7 @@ async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruli
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked).await.unwrap();
     let attempt = FreezeAttempt { coordinator: rtdb_value::coord::HOME_OWNER, epoch: 1, h: 0 };
-    let hold = HoldFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(vec![1], [[7; 32]].into())].into());
+    let hold = ForkFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(vec![1], [[7; 32]].into())].into());
     assert!(matches!(hold.open_hold(store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)));
     let ended = cell.end(DATABASE).await;
     let end = ended.end().0;
@@ -4824,8 +4824,8 @@ async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruli
     for pass in 0..2 {
         let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await.unwrap_err();
         assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage", "pass {pass}");
-        assert!(!HoldFence::stands(store, DATABASE, DATABASE).await.unwrap(), "the slot is free for the family");
-        let record = LostHolds::of(store, DATABASE).await.unwrap().unwrap();
+        assert!(!ForkFence::stands(store, DATABASE, DATABASE).await.unwrap(), "the slot is free for the family");
+        let record = UnconfirmedHolds::of(store, DATABASE).await.unwrap().unwrap();
         assert!(record.told && !record.decided);
         assert_eq!(record.waiting(), (1, 1), "pass {pass}");
         assert!(!cell.storage.disposed(DATABASE).await.unwrap());
@@ -4836,7 +4836,7 @@ async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruli
         ..DropOrder::unknown()
     };
     collector.dispose_ordered(&cell.key_retirement, &log, ended, ruled).await.unwrap();
-    assert!(LostHolds::of(store, DATABASE).await.unwrap().is_none_or(|record| record.kept().next().is_none()));
+    assert!(UnconfirmedHolds::of(store, DATABASE).await.unwrap().is_none_or(|record| record.kept().next().is_none()));
 }
 
 /// An archive manifest that seals the inclusive generation ranges `packs`.

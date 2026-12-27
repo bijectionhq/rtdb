@@ -19,7 +19,7 @@ pub mod vector_declaration;
 pub mod payload_custody;
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive/stored.rs"]
 pub mod seal_index;
-#[path = "../../../rust/crates/lineage/src/lineage/custody/stored.rs"]
+#[path = "../../../rust/crates/lineage/src/lineage/fork_retention/stored.rs"]
 pub mod edge_page;
 #[path = "../../../rust/crates/lineage/src/lineage/stored.rs"]
 pub mod birth_root;

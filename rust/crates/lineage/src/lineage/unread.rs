@@ -56,7 +56,7 @@ pub struct DisposedUnread {
     pub not_asked: Vec<(u64, u64)>,
     /// The parts of `uncertified` that are proven lost for good. The parts in neither list opened, or were never this log's.
     pub unreadable: Vec<UnreadableRange>,
-    /// The decision about legal holds that the drop's order carried.
+    /// The decision about retention holds that the drop's order carried.
     pub holds: String,
     /// The last erase the database published to its relatives. Its mark is closed, so no later one can follow.
     pub erased_through: Option<u64>,

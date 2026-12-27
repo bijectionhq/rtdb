@@ -6,7 +6,7 @@
     "rust/crates/host/src/config/yaml.rs",
     "rust/crates/typed/src/count_contributors/row.rs",
     "rust/crates/grpc/src/server.rs",
-    "rust/crates/lineage/src/lineage/custody.rs"
+    "rust/crates/lineage/src/lineage/fork_retention.rs"
   ],
   "flags": [
     "--edition",
@@ -64,14 +64,14 @@
     "proof::server_step::needs_timer": "rust/crates/grpc/src/server_step.rs",
     "proof::server_step::advance": "rust/crates/grpc/src/server_step.rs",
     "proof::server_step::timed_out": "rust/crates/grpc/src/server_step.rs",
-    "proof::custody_step::first_page": "rust/crates/lineage/src/lineage/custody_step.rs",
-    "proof::custody_step::can_be_empty": "rust/crates/lineage/src/lineage/custody_step.rs",
-    "proof::custody_step::within_capacity": "rust/crates/lineage/src/lineage/custody_step.rs",
-    "proof::custody_step::valid_children": "rust/crates/lineage/src/lineage/custody_step.rs",
-    "proof::custody_step::valid_link": "rust/crates/lineage/src/lineage/custody_step.rs",
-    "proof::custody_step::page_shape": "rust/crates/lineage/src/lineage/custody_step.rs",
-    "proof::custody_step::accept_page": "rust/crates/lineage/src/lineage/custody_step.rs",
-    "proof::custody_step::allows_cut": "rust/crates/lineage/src/lineage/custody_step.rs",
+    "proof::fork_retention_step::first_page": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
+    "proof::fork_retention_step::can_be_empty": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
+    "proof::fork_retention_step::within_capacity": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
+    "proof::fork_retention_step::valid_children": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
+    "proof::fork_retention_step::valid_link": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
+    "proof::fork_retention_step::page_shape": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
+    "proof::fork_retention_step::accept_page": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
+    "proof::fork_retention_step::allows_cut": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
     "proof::laws::comparing_a_sampled_prefix_never_exceeds_either_bound": "verification/verus/w20_c14_steps/laws.rs",
     "proof::laws::a_peer_chunk_consumes_only_the_outstanding_span": "verification/verus/w20_c14_steps/laws.rs",
     "proof::laws::a_peer_fill_saves_the_charge_without_losing_the_object": "verification/verus/w20_c14_steps/laws.rs",
@@ -725,14 +725,14 @@
       "defect": "Treats the first successor as the root page.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "find": "    ordinal == 0\n",
           "replace": "    ordinal <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "function": "first_page",
           "category": "postcondition not satisfied"
         }
@@ -742,14 +742,14 @@
       "defect": "Accepts an empty initial page without a fence.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "find": "    first_page(ordinal) && floor != 0\n",
           "replace": "    first_page(ordinal)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "function": "can_be_empty",
           "category": "postcondition not satisfied"
         }
@@ -759,14 +759,14 @@
       "defect": "Refuses a full custody page.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "find": "    children <= limit\n",
           "replace": "    children < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "function": "within_capacity",
           "category": "postcondition not satisfied"
         }
@@ -776,14 +776,14 @@
       "defect": "Allows empty successors.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "find": "    within_capacity(children, limit) && (children > 0 || can_be_empty(ordinal, floor))\n",
           "replace": "    within_capacity(children, limit)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "function": "valid_children",
           "category": "postcondition not satisfied"
         }
@@ -793,14 +793,14 @@
       "defect": "Reverses the predecessor sentinel rule.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "find": "    first_page(ordinal) == zero_digest\n",
           "replace": "    first_page(ordinal) != zero_digest\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "function": "valid_link",
           "category": "postcondition not satisfied"
         }
@@ -810,14 +810,14 @@
       "defect": "Skips the predecessor link check.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "find": "    valid_children(ordinal, floor, children, limit) && valid_link(ordinal, zero_digest)\n",
           "replace": "    valid_children(ordinal, floor, children, limit)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "function": "page_shape",
           "category": "postcondition not satisfied"
         }
@@ -827,14 +827,14 @@
       "defect": "Accepts a page from a different parent.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "find": "    shape && expected == origin\n",
           "replace": "    shape\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "function": "accept_page",
           "category": "postcondition not satisfied"
         }
@@ -844,14 +844,14 @@
       "defect": "Rejects a fork exactly at the fence.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "find": "    version >= floor\n",
           "replace": "    version > floor\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/custody_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_retention_step.rs",
           "function": "allows_cut",
           "category": "postcondition not satisfied"
         }

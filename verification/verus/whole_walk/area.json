@@ -18,7 +18,7 @@
     "rust/crates/erasure/src/passes/reach.rs",
     "rust/crates/gcs/src/blob_store.rs",
     "rust/crates/lineage/src/lineage.rs",
-    "rust/crates/lineage/src/lineage/hold_fence.rs",
+    "rust/crates/lineage/src/lineage/fork_fence.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/reclaim-ledger/src/collection/late_writes.rs",
     "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",

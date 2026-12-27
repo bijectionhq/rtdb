@@ -36,7 +36,7 @@ These read a reply by it:
 
 - `session/src/connection/write_retry.rs`, the retry of a SQL write under its key.
 - `cell/src/control/act_sends.rs`, the sends of one lifecycle act to the nodes of a pool.
-- `lineage/src/lineage/hold_fence/gate.rs` `gate_error`, the refusal of an append whose renewal failed.
+- `lineage/src/lineage/fork_fence/gate.rs` `gate_error`, the refusal of an append whose renewal failed.
 - `adapter-server/src/admin/cell_operator.rs` `edit_refusal`, the effect of a refused operator edit.
 
 These do not, each for its reason:

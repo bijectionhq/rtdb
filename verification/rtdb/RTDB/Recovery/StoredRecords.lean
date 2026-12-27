@@ -573,7 +573,7 @@ def indexMagic : List Byte := [82, 84, 68, 66, 45, 83, 69, 65, 76, 45, 73, 78, 6
 
 def index : Codec Index := (((word 8).pair pack.many).behind indexMagic).along Index.fields
 
-/-- `lineage/custody/stored.rs`, behind its format. -/
+/-- `lineage/fork_retention/stored.rs`, behind its format. -/
 structure Page where
   parent : List Byte
   ordinal : Nat

@@ -1,11 +1,11 @@
 //! A fork family's one fence slot and each descendant stream's hold lease (§2.10-H, H.18, H.19.0).
 //!
-//! The slot holds every active legal-hold capture and mask publication of the family as a set of instances, changed
+//! The slot holds every active retention-hold capture and mask publication of the family as a set of instances, changed
 //! only by one CAS on the whole record. It is keyed by the family lineage, whatever member issues (H.17), and is never
 //! deleted while the lineage exists, so its `gating_gen` is monotonic for the family's life (H.19.0).
 
 use rtdb_value::coord::HOME_OWNER;
-use super::{*, lost_holds::LostHolds};
+use super::{*, unconfirmed_holds::UnconfirmedHolds};
 use rtdb_format::log_record::scope::{FreezeAttempt, SLOT_WINDOW_MAX, TURN_CAP};
 use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_value::coord::{Lsn, Version};
@@ -15,24 +15,24 @@ use rtdb_value::error::{BusyKind, Kind};
 mod drain_step;
 mod gate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod hold_fence_step;
+mod fork_fence_step;
 use drain_step::{SlotPart, enters, settled};
 pub use drain_step::{HoldRecord, HoldRuling, ReadMark, hold_over, leaves_slot, releases};
-pub use gate::{Closes, GateCheck, GateTicket, HoldGate, HoldMarks, HOLD_LEASE, hold_poll};
-use hold_fence_step::{
+pub use gate::{Closes, GateCheck, GateTicket, FenceGate, FenceMarks, FENCE_LEASE, fence_poll};
+use fork_fence_step::{
     AdvancePhaseAction, CasRetryAction, HeldUnitsKind, QueueBusyAction, RestoreEditAction,
 };
 
 const SLOT_FORMAT: u8 = 7;
 const LEASE_FORMAT: u8 = 2;
 /// H.19 U6's TURN_CAP plus X8.
-const HOLD_HEAD_GRACE_MICROS: i64 = {
+const FENCE_HEAD_GRACE_MICROS: i64 = {
     let micros = TURN_CAP.saturating_add(SLOT_WINDOW_MAX).as_micros();
     assert!(micros <= i64::MAX as u128);
     micros as i64
 };
 
-/// The request of an instance that publishes an erase without a legal hold.
+/// The request of an instance that publishes an erase without a retention hold.
 const NO_REQUEST: [u8; 32] = [0; 32];
 
 /// One fence instance, unique for ever: its nonce is drawn at each create and compared in full everywhere (H.12, H.17).
@@ -67,7 +67,7 @@ pub enum HeldUnits {
 }
 
 impl HeldUnits {
-    /// The units of the legal hold that opened the instance.
+    /// The units of the retention hold that opened the instance.
     fn of_hold(&self) -> Option<&BTreeSet<[u8; 32]>> {
         match self {
             Self::Units(units) | Self::AllFor(units) => Some(units),
@@ -99,13 +99,13 @@ impl FencePhase {
 impl FenceInstance {
     pub fn is_hold(&self) -> bool { self.phase.is_hold() }
 
-    /// Whether a legal hold opened this instance, also where it has become the publication of its erase since
-    /// ([`HoldFence::publish_hold`]). The publication of any other erase names no request.
+    /// Whether a retention hold opened this instance, also where it has become the publication of its erase since
+    /// ([`ForkFence::publish_hold`]). The publication of any other erase names no request.
     pub fn is_of_hold(&self) -> bool {
-        hold_fence_step::instance_is_of_hold(self.is_hold(), self.identity.request_id != NO_REQUEST)
+        fork_fence_step::instance_is_of_hold(self.is_hold(), self.identity.request_id != NO_REQUEST)
     }
 
-    /// The units of the legal hold that opened it. Empty where nobody can say which they are.
+    /// The units of the retention hold that opened it. Empty where nobody can say which they are.
     pub fn hold_units(&self) -> BTreeSet<[u8; 32]> { self.held.of_hold().cloned().unwrap_or_default() }
 
     /// Whether the units fit the phase. The publication of a hold names the units of the hold.
@@ -115,42 +115,42 @@ impl FenceInstance {
             HeldUnits::All => (HeldUnitsKind::All, false),
             HeldUnits::AllFor(units) => (HeldUnitsKind::AllFor, !units.is_empty()),
         };
-        hold_fence_step::instance_units_sound(kind, self.phase.is_hold(), self.is_of_hold(), nonempty)
+        fork_fence_step::instance_units_sound(kind, self.phase.is_hold(), self.is_of_hold(), nonempty)
     }
 }
 
 /// One queue entry for an ordinary hold or an issuer's restore party (H.19 U6, G10).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HoldWaiter {
+struct FenceWaiter {
     issuer: Uuid,
-    party: HoldParty,
+    party: FenceParty,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-enum HoldParty {
-    Create { request_id: [u8; 32], eligibility: HoldEligibility },
+enum FenceParty {
+    Create { request_id: [u8; 32], eligibility: FenceEligibility },
     Restore,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-enum HoldEligibility {
+enum FenceEligibility {
     Unobserved,
     ExpiresAt(i64),
 }
 
-impl HoldWaiter {
+impl FenceWaiter {
     fn is_create(&self, issuer: Uuid, request: [u8; 32]) -> bool {
         let (is_create, same_request) = match &self.party {
-            HoldParty::Create { request_id, .. } => (true, *request_id == request),
-            HoldParty::Restore => (false, false),
+            FenceParty::Create { request_id, .. } => (true, *request_id == request),
+            FenceParty::Restore => (false, false),
         };
-        hold_fence_step::waiter_create_matches(self.issuer == issuer, is_create, same_request)
+        fork_fence_step::waiter_create_matches(self.issuer == issuer, is_create, same_request)
     }
 
     fn is_restore(&self, issuer: Uuid) -> bool {
-        hold_fence_step::waiter_restore_matches(self.issuer == issuer, self.party == HoldParty::Restore)
+        fork_fence_step::waiter_restore_matches(self.issuer == issuer, self.party == FenceParty::Restore)
     }
 }
 
@@ -171,7 +171,7 @@ pub struct SlotRecord {
     /// +1 only when the set of instances changes (H.19.0).
     pub gating_gen: u64,
     pub instances: Vec<FenceInstance>,
-    hold_queue: Vec<HoldWaiter>,
+    fence_queue: Vec<FenceWaiter>,
     /// The ended databases of the family whose instances were settled. None of them adds anything any more, however late its writer
     /// wakes. An id stays for as long as the slot does, because nothing bounds how long a process can stall.
     closed: BTreeSet<Uuid>,
@@ -186,7 +186,7 @@ enum SlotEdit<T> {
 }
 
 enum SlotDuty {
-    /// Admission may refuse a caller before it takes custody.
+    /// Admission may refuse a caller before it takes ownership.
     Admission,
     /// Finish an already-owned transition, including release and close.
     Settlement,
@@ -194,7 +194,7 @@ enum SlotDuty {
 
 impl SlotRecord {
     pub async fn read(store: &UnitStore, family: Uuid) -> Result<Option<(Self, Tag)>> {
-        let read = read_hold_record::<Self>(store, &slot_key(family)?, SLOT_FORMAT, "A family fence slot").await?;
+        let read = read_fence_record::<Self>(store, &slot_key(family)?, SLOT_FORMAT, "A family fence slot").await?;
         if read.as_ref().is_some_and(|(slot, _)| !slot.is_sound()) { return Err(malformed()); }
         Ok(read)
     }
@@ -224,22 +224,22 @@ impl SlotRecord {
     /// One demand observes or expires one blocking ordinary head in the slot version it read.
     /// The caller commits this edit by CAS with admission. A new read after a lost CAS re-evaluates
     /// the head from scratch, and restore parties never acquire deadlines.
-    fn advance_hold_queue(&mut self, now_micros: i64, claimant: Option<(Uuid, [u8; 32])>) -> bool {
-        let Some(head) = self.hold_queue.first_mut() else { return false };
+    fn advance_fence_queue(&mut self, now_micros: i64, claimant: Option<(Uuid, [u8; 32])>) -> bool {
+        let Some(head) = self.fence_queue.first_mut() else { return false };
         if claimant.is_some_and(|(issuer, request)| head.is_create(issuer, request)) {
             return false;
         }
-        let HoldParty::Create { eligibility, .. } = &mut head.party else { return false };
+        let FenceParty::Create { eligibility, .. } = &mut head.party else { return false };
         match *eligibility {
-            HoldEligibility::Unobserved => {
-                *eligibility = HoldEligibility::ExpiresAt(now_micros.saturating_add(HOLD_HEAD_GRACE_MICROS));
+            FenceEligibility::Unobserved => {
+                *eligibility = FenceEligibility::ExpiresAt(now_micros.saturating_add(FENCE_HEAD_GRACE_MICROS));
                 true
             }
-            HoldEligibility::ExpiresAt(deadline) if now_micros >= deadline => {
-                self.hold_queue.remove(0);
+            FenceEligibility::ExpiresAt(deadline) if now_micros >= deadline => {
+                self.fence_queue.remove(0);
                 true
             }
-            HoldEligibility::ExpiresAt(_) => false,
+            FenceEligibility::ExpiresAt(_) => false,
         }
     }
 
@@ -269,11 +269,11 @@ impl SlotRecord {
         if rtdb_effects::buggify!("lineage::race_slot_cas") {
             rtdb_effects::yield_now().await;
         }
-        Ok(write_hold_record(store, key, tag, SLOT_FORMAT, slot).await?.is_some())
+        Ok(write_fence_record(store, key, tag, SLOT_FORMAT, slot).await?.is_some())
     }
 
     fn record_cas_conflict(duty: &SlotDuty, budget: &mut usize) -> Result<()> {
-        match hold_fence_step::cas_conflict_step(matches!(duty, SlotDuty::Admission), *budget) {
+        match fork_fence_step::cas_conflict_step(matches!(duty, SlotDuty::Admission), *budget) {
             CasRetryAction::RetryUnlimited => Ok(()),
             CasRetryAction::RetryRemaining(next) => { *budget = next; Ok(()) }
             CasRetryAction::Contended => Err(Anomaly::from_code(
@@ -313,15 +313,15 @@ impl SlotRecord {
 /// One stream's lease: one object per stream, replaced by CAS (H.1.2, H.8, H.19 G1).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct HoldLease {
+pub struct FenceLease {
     pub epoch: u64,
     pub seq: u64,
-    pub state: HoldLeaseState,
+    pub state: FenceLeaseState,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub enum HoldLeaseState {
+pub enum FenceLeaseState {
     /// Announced before the writer reads the slot; no gated append is sent while a lease is `Opening` (H.8).
     Opening { sent_through: Lsn },
     /// `fence_seen` is the slot's `gating_gen` as the writer read it, 0 with no record (H.19 G1).
@@ -329,16 +329,16 @@ pub enum HoldLeaseState {
     Ended { last: Lsn },
 }
 
-impl HoldLease {
+impl FenceLease {
     pub async fn read(store: &UnitStore, family: Uuid, stream: Uuid) -> Result<Option<(Self, Tag)>> {
-        read_hold_record(store, &lease_key(family, stream)?, LEASE_FORMAT, "A stream hold lease").await
+        read_fence_record(store, &lease_key(family, stream)?, LEASE_FORMAT, "A stream hold lease").await
     }
 
     pub async fn write(&self, store: &UnitStore, family: Uuid, stream: Uuid, expected: Option<&Tag>) -> Result<Option<Tag>> {
         if rtdb_effects::buggify!("lineage::race_lease_write") {
             rtdb_effects::yield_now().await;
         }
-        write_hold_record(store, &lease_key(family, stream)?, expected, LEASE_FORMAT, self).await
+        write_fence_record(store, &lease_key(family, stream)?, expected, LEASE_FORMAT, self).await
     }
 
     /// HG3′ (a)–(c) for `instance`, still present, at a fresh keeper cut `through` (H.19 G1). (d) is the caller's: it
@@ -346,23 +346,23 @@ impl HoldLease {
     pub fn settles(lease: Option<&Self>, instance: &FenceInstance, through: logkeeper_contract::Lsn) -> bool {
         match lease.map(|lease| lease.state) {
             None => true,
-            Some(HoldLeaseState::Opening { .. }) => false,
-            Some(HoldLeaseState::Open { fence_seen, sent_through }) => fence_seen >= instance.added_at && through.0 >= sent_through.0,
-            Some(HoldLeaseState::Ended { last }) => hold_fence_step::lease_ended_settles(through.0, last.0),
+            Some(FenceLeaseState::Opening { .. }) => false,
+            Some(FenceLeaseState::Open { fence_seen, sent_through }) => fence_seen >= instance.added_at && through.0 >= sent_through.0,
+            Some(FenceLeaseState::Ended { last }) => fork_fence_step::lease_ended_settles(through.0, last.0),
         }
     }
 }
 
 fn slot_key(family: Uuid) -> Result<ObjectKey> {
-    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/hold-fence", family.simple()))?.key().clone())
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/fork-fence", family.simple()))?.key().clone())
 }
 
 fn lease_key(family: Uuid, stream: Uuid) -> Result<ObjectKey> {
-    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/hold-leases/{}", family.simple(), stream.simple()))?
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/fence-leases/{}", family.simple(), stream.simple()))?
         .key().clone())
 }
 
-async fn read_hold_record<T: serde::de::DeserializeOwned>(
+async fn read_fence_record<T: serde::de::DeserializeOwned>(
     store: &UnitStore, key: &ObjectKey, format: u8, name: &str,
 ) -> Result<Option<(T, Tag)>> {
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
@@ -370,7 +370,7 @@ async fn read_hold_record<T: serde::de::DeserializeOwned>(
     Ok(Some((serde_json::from_slice(body).map_err(|_| malformed())?, tag)))
 }
 
-async fn write_hold_record(
+async fn write_fence_record(
     store: &UnitStore, key: &ObjectKey, expected: Option<&Tag>, format: u8, record: &impl Serialize,
 ) -> Result<Option<Tag>> {
     let bytes = framed(format, &serde_json::to_vec(record).map_err(|_| malformed())?);
@@ -397,14 +397,14 @@ pub enum HoldOpen {
     /// Another request's hold stands, or heads the queue. `foreign` when its issuer is another database: this request is
     /// then queued, and the foreign issuer's own due is what removes a stale instance (H.19 U6, U7).
     Busy { issuer: Uuid, foreign: bool },
-    /// The slot changed after the version this fence was timed over ([`HoldFence::timed_over`]), so the timer that ends the
+    /// The slot changed after the version this fence was timed over ([`ForkFence::timed_over`]), so the timer that ends the
     /// fence may be spent. Nothing was written, and the request can come again.
     Overtaken,
 }
 
 /// The eraser's handle on its own instance of the family slot.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HoldFence {
+pub struct ForkFence {
     family: Uuid,
     issuer: Uuid,
     request_id: [u8; 32],
@@ -415,8 +415,8 @@ pub struct HoldFence {
     timed_over: Option<u64>,
 }
 
-impl HoldFence {
-    /// A legal-hold capture of `captures` (hold id, subject digests) by `issuer`, with a fresh instance nonce (H.12).
+impl ForkFence {
+    /// A retention-hold capture of `captures` (hold id, subject digests) by `issuer`, with a fresh instance nonce (H.12).
     pub fn hold(
         family: Uuid, issuer: Uuid, request_id: [u8; 32], attempt: FreezeAttempt,
         captures: BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>,
@@ -481,14 +481,14 @@ impl HoldFence {
     fn supersede_own_holds(slot: &mut SlotRecord, issuer: Uuid, request: [u8; 32]) -> bool {
         let before = slot.instances.len();
         slot.instances.retain(|instance| !(instance.identity.issuer == issuer && instance.identity.request_id == request));
-        hold_fence_step::slot_retain_changed(before, slot.instances.len())
+        fork_fence_step::slot_retain_changed(before, slot.instances.len())
     }
 
     /// Adds this hold instance in `Arming`, before any lease is read (H.8), by one CAS on the slot (H.2.2, H.19 U6):
     /// - the same request's instance below `Granted` is superseded (its later CAS to `Granted` fails, H.2.3);
     /// - the same request's `Granted { v }`, or the `Publishing` instance that replaced it, answers [`HoldOpen::Wait`];
     /// - another hold answers [`HoldOpen::Busy`]: hold instances of one family stay mutually exclusive (H.18), and a hold of
-    ///   another issuer enqueues this request once in `hold_queue`, with no `gating_gen` change;
+    ///   another issuer enqueues this request once in `fence_queue`, with no `gating_gen` change;
     /// - with no hold standing, the create is admitted only while the queue is empty or headed by this request.
     ///
     /// Publications never stand in the way. A database that ended is refused once its slot is closed ([`Self::release_ended`]).
@@ -524,15 +524,15 @@ impl HoldFence {
         now_micros: &impl Fn() -> i64, superseded: bool,
     ) -> Result<SlotEdit<Option<HoldOpen>>> {
         let (issuer, request) = (identity.issuer, identity.request_id);
-        let queued = slot.hold_queue.iter().any(|waiter| waiter.is_create(issuer, request));
-        let waiter = HoldWaiter {
-            issuer, party: HoldParty::Create { request_id: request, eligibility: HoldEligibility::Unobserved },
+        let queued = slot.fence_queue.iter().any(|waiter| waiter.is_create(issuer, request));
+        let waiter = FenceWaiter {
+            issuer, party: FenceParty::Create { request_id: request, eligibility: FenceEligibility::Unobserved },
         };
         if let Some(standing) = slot.instances.iter().find(|instance| instance.is_hold()) {
             let foreign = standing.identity.issuer != issuer;
             let busy = Some(HoldOpen::Busy { issuer: standing.identity.issuer, foreign });
             if foreign && !queued {
-                slot.hold_queue.push(waiter);
+                slot.fence_queue.push(waiter);
                 return Ok(SlotEdit::Write(busy));
             }
             return Ok(if superseded { SlotEdit::Write(busy) } else { SlotEdit::Keep(busy) });
@@ -544,21 +544,21 @@ impl HoldFence {
     fn open_hold_queue_or_push(
         &self, slot: &mut SlotRecord, identity: FenceIdentity, subtree: &[Uuid],
         coordinator: Option<(u32, u64)>, ticket: Option<(u64, u64)>,
-        now_micros: &impl Fn() -> i64, superseded: bool, queued: bool, waiter: HoldWaiter,
+        now_micros: &impl Fn() -> i64, superseded: bool, queued: bool, waiter: FenceWaiter,
     ) -> Result<SlotEdit<Option<HoldOpen>>> {
         let (issuer, request) = (identity.issuer, identity.request_id);
-        let changed = slot.advance_hold_queue(now_micros(), Some((issuer, request))) || superseded;
-        if let Some(head) = slot.hold_queue.first()
+        let changed = slot.advance_fence_queue(now_micros(), Some((issuer, request))) || superseded;
+        if let Some(head) = slot.fence_queue.first()
             && !head.is_create(issuer, request)
         {
             let busy = Some(HoldOpen::Busy { issuer: head.issuer, foreign: head.issuer != issuer });
-            return Ok(match hold_fence_step::queue_head_busy_action(queued, changed) {
-                QueueBusyAction::PushAndWrite => { slot.hold_queue.push(waiter); SlotEdit::Write(busy) }
+            return Ok(match fork_fence_step::queue_head_busy_action(queued, changed) {
+                QueueBusyAction::PushAndWrite => { slot.fence_queue.push(waiter); SlotEdit::Write(busy) }
                 QueueBusyAction::WriteOnly => SlotEdit::Write(busy),
                 QueueBusyAction::KeepOnly => SlotEdit::Keep(busy),
             });
         }
-        if !slot.hold_queue.is_empty() { slot.hold_queue.remove(0); }
+        if !slot.fence_queue.is_empty() { slot.fence_queue.remove(0); }
         slot.instances.push(FenceInstance {
             identity, added_at: 0, phase: FencePhase::Arming, held: self.held.clone(),
             subtree: subtree.to_vec(), coordinator, ticket,
@@ -603,7 +603,7 @@ impl HoldFence {
             let before = slot.instances.len();
             slot.instances.retain(|instance| !(instance.identity == identity
                 && matches!(instance.phase, FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured)));
-            Ok(if hold_fence_step::slot_retain_changed(before, slot.instances.len()) { SlotEdit::Write(()) } else { SlotEdit::Keep(()) })
+            Ok(if fork_fence_step::slot_retain_changed(before, slot.instances.len()) { SlotEdit::Write(()) } else { SlotEdit::Keep(()) })
         }).await?;
         Ok(())
     }
@@ -645,22 +645,22 @@ impl HoldFence {
     }
 
     fn finish_restore_party_edit(
-        slot: &mut SlotRecord, busy: Option<RestoreParty>, queued: bool, progressed: bool, waiter: HoldWaiter,
+        slot: &mut SlotRecord, busy: Option<RestoreParty>, queued: bool, progressed: bool, waiter: FenceWaiter,
     ) -> SlotEdit<RestoreParty> {
         let answer = match busy { Some(party) => party, None => RestoreParty::Taken };
-        match hold_fence_step::restore_party_edit_action(queued, progressed) {
+        match fork_fence_step::restore_party_edit_action(queued, progressed) {
             RestoreEditAction::Keep => SlotEdit::Keep(answer),
             RestoreEditAction::Write => SlotEdit::Write(answer),
             RestoreEditAction::PushAndWrite => {
-                slot.hold_queue.push(waiter);
+                slot.fence_queue.push(waiter);
                 SlotEdit::Write(answer)
             }
         }
     }
 
     /// A restore or rewind at `issuer` takes the virtual party `HOLD(lineage)` (§2.10-H.19 G10, U13): by one CAS it heads the
-    /// family's hold queue while no hold instance stands, and stays its head until [`HoldFence::release_restore_party`]. A hold
-    /// create is admitted only while the queue is empty or headed by itself ([`HoldFence::open_hold`]), so no hold snapshots while
+    /// family's hold queue while no hold instance stands, and stays its head until [`ForkFence::release_restore_party`]. A hold
+    /// create is admitted only while the queue is empty or headed by itself ([`ForkFence::open_hold`]), so no hold snapshots while
     /// the restore runs, and no restore lands between a standing hold's snapshot and its decision. Otherwise it is queued once,
     /// FIFO with other issuers' holds (U6), and answers [`RestoreParty::Busy`]. Publications never stand in its way.
     pub async fn take_restore_party(
@@ -668,14 +668,14 @@ impl HoldFence {
     ) -> Result<RestoreParty> {
         let (party, _) = SlotRecord::update(store, family, SlotDuty::Admission, |slot| {
             slot.admit(issuer)?;
-            let queued = slot.hold_queue.iter().any(|waiter| waiter.is_restore(issuer));
-            let waiter = HoldWaiter { issuer, party: HoldParty::Restore };
+            let queued = slot.fence_queue.iter().any(|waiter| waiter.is_restore(issuer));
+            let waiter = FenceWaiter { issuer, party: FenceParty::Restore };
             let mut progressed = false;
             let busy = match slot.instances.iter().find(|instance| instance.is_hold()) {
                 Some(standing) => Some(RestoreParty::Busy { issuer: standing.identity.issuer }),
                 None => {
-                    progressed = slot.advance_hold_queue(now_micros(), None);
-                    slot.hold_queue.first()
+                    progressed = slot.advance_fence_queue(now_micros(), None);
+                    slot.fence_queue.first()
                         .filter(|head| !head.is_restore(issuer))
                         .map(|head| RestoreParty::Busy { issuer: head.issuer })
                 }
@@ -690,9 +690,9 @@ impl HoldFence {
     /// issuer runs beside that actor.
     pub async fn release_restore_party(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<()> {
         SlotRecord::update(store, family, SlotDuty::Settlement, |slot| {
-            let before = slot.hold_queue.len();
-            slot.hold_queue.retain(|waiter| !waiter.is_restore(issuer));
-            Ok(if hold_fence_step::slot_retain_changed(before, slot.hold_queue.len()) { SlotEdit::Write(()) } else { SlotEdit::Keep(()) })
+            let before = slot.fence_queue.len();
+            slot.fence_queue.retain(|waiter| !waiter.is_restore(issuer));
+            Ok(if fork_fence_step::slot_retain_changed(before, slot.fence_queue.len()) { SlotEdit::Write(()) } else { SlotEdit::Keep(()) })
         }).await?;
         Ok(())
     }
@@ -737,7 +737,7 @@ impl HoldFence {
             let found = slot.instances.iter_mut().find(|instance| instance.identity == identity);
             let already = found.as_ref().is_some_and(|instance| instance.phase == to);
             let admits = found.as_ref().is_some_and(|instance| from(&instance.phase));
-            match (hold_fence_step::advance_phase_action(found.is_some(), already, admits), found) {
+            match (fork_fence_step::advance_phase_action(found.is_some(), already, admits), found) {
                 (AdvancePhaseAction::AlreadyTarget, _) => Ok(SlotEdit::Keep(true)),
                 (AdvancePhaseAction::Transition, Some(instance)) => {
                     instance.phase = to;
@@ -766,7 +766,7 @@ impl HoldFence {
         SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
             let before = slot.instances.len();
             slot.instances.retain(|instance| instance.identity != identity);
-            Ok(if hold_fence_step::slot_retain_changed(before, slot.instances.len()) { SlotEdit::Write(()) } else { SlotEdit::Keep(()) })
+            Ok(if fork_fence_step::slot_retain_changed(before, slot.instances.len()) { SlotEdit::Write(()) } else { SlotEdit::Keep(()) })
         }).await?;
         Ok(())
     }
@@ -793,9 +793,9 @@ impl HoldFence {
                     FencePhase::Publishing { mark } => (true, mark),
                     _ => (false, 0),
                 };
-                !hold_fence_step::publication_mark_settled(instance.identity.issuer == issuer, is_pub, mark, through)
+                !fork_fence_step::publication_mark_settled(instance.identity.issuer == issuer, is_pub, mark, through)
             });
-            Ok(if hold_fence_step::slot_retain_changed(before, slot.instances.len()) { SlotEdit::Write(()) } else { SlotEdit::Keep(()) })
+            Ok(if fork_fence_step::slot_retain_changed(before, slot.instances.len()) { SlotEdit::Write(()) } else { SlotEdit::Keep(()) })
         }).await?;
         Ok(())
     }
@@ -810,30 +810,30 @@ impl HoldFence {
     }
 
     fn drop_issuer_waiters(slot: &mut SlotRecord, issuer: Uuid) {
-        slot.hold_queue.retain(|waiter| waiter.issuer != issuer);
+        slot.fence_queue.retain(|waiter| waiter.issuer != issuer);
     }
 
     /// Removes every instance and queue entry of `issuer`, whose log has ended by a drop or a loss and whose masking mark is
-    /// closed, and answers what is on record about its legal holds. The erase ledger's `ClosedMark` is the one caller: the End
+    /// closed, and answers what is on record about its retention holds. The erase ledger's `ClosedMark` is the one caller: the End
     /// alone proves nothing, because a delayed publisher can still raise an open mark. Another issuer's entries are never touched.
     ///
-    /// An instance of a legal hold is on that record before it goes ([`LostHolds::hand_over`]). While the record can not be
+    /// An instance of a retention hold is on that record before it goes ([`UnconfirmedHolds::hand_over`]). While the record can not be
     /// written, that instance stays and only the rest goes. The same write closes the slot for `issuer`, also where nothing is
     /// found, so a writer of it that wakes later places nothing: what it added before is seen here, and the rest is refused.
-    pub async fn release_ended(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<LostHolds> {
+    pub async fn release_ended(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<UnconfirmedHolds> {
         loop {
             let slot = SlotRecord::current(store, family).await?;
             let of_holds = Self::issuer_hold_instances(&slot, issuer);
-            let recorded = LostHolds::hand_over(store, issuer, of_holds).await;
+            let recorded = UnconfirmedHolds::hand_over(store, issuer, of_holds).await;
             let leaves = |instance: &FenceInstance| !instance.is_of_hold()
                 || recorded.as_ref().is_ok_and(|record| record.leaves_slot(&instance.identity));
             let (left, _) = SlotRecord::update(store, family, SlotDuty::Settlement, |slot| {
-                let before = (slot.part(issuer), slot.instances.len(), slot.hold_queue.len());
+                let before = (slot.part(issuer), slot.instances.len(), slot.fence_queue.len());
                 slot.instances.retain(|instance| instance.identity.issuer != issuer || !leaves(instance));
                 Self::drop_issuer_waiters(slot, issuer);
                 let after = settled(before.0, slot.part(issuer).stands);
                 if after.closed { slot.closed.insert(issuer); }
-                let unchanged = before == (after, slot.instances.len(), slot.hold_queue.len());
+                let unchanged = before == (after, slot.instances.len(), slot.fence_queue.len());
                 Ok(if unchanged { SlotEdit::Keep(after.stands) } else { SlotEdit::Write(after.stands) })
             }).await?;
             let record = recorded?;
@@ -846,29 +846,29 @@ impl HoldFence {
 pub fn fenced() -> Anomaly {
     Anomaly::from_code(
         Kind::Busy(BusyKind::ErasureFenced).code(),
-        "A family legal-hold fence blocks the operation",
+        "A family retention-hold fence blocks the operation",
     )
 }
 
 /// A hold, a publication or a restore of a database that ended. Nothing of it was placed, and no retry changes that.
 fn issuer_ended() -> Anomaly {
-    Anomaly::from_code(crate::errors::HOLD_ISSUER_ENDED, "Not placed: the database has ended")
+    Anomaly::from_code(crate::errors::FENCE_ISSUER_ENDED, "Not placed: the database has ended")
 }
 
 /// An End of a database refused while the family slot holds an instance it issued (§2.10-H.19 U7, `hold-draining`): retryable,
 /// once its instances are removed.
-pub fn hold_draining() -> Anomaly {
+pub fn fence_draining() -> Anomaly {
     Anomaly::from_code(
         Kind::Busy(BusyKind::ErasureFenced).code(),
-        "hold-draining: the database's legal-hold or publication instance still stands; its End waits for it",
+        "hold-draining: the database's retention-hold or publication instance still stands; its End waits for it",
     )
 }
 
 /// A restore at an issuer waited a turn for `HOLD(lineage)` (§2.10-H.19 G10): retryable.
-pub fn restore_hold_busy() -> Anomaly {
+pub fn restore_fence_busy() -> Anomaly {
     Anomaly::from_code(
         Kind::Busy(BusyKind::ErasureFenced).code(),
-        "A restore at a legal-hold issuer waits for the family's hold to be decided",
+        "A restore at a retention-hold issuer waits for the family's hold to be decided",
     )
 }
 
@@ -876,13 +876,13 @@ pub fn restore_hold_busy() -> Anomaly {
 pub fn hold_busy() -> Anomaly {
     Anomaly::from_code(
         Kind::Busy(BusyKind::ErasureFenced).code(),
-        "Another legal hold of the family is capturing",
+        "Another retention hold of the family is capturing",
     )
 }
 
 /// The writes a gated frame can expose or mask.
 #[derive(Default)]
-pub struct HoldWrites {
+pub struct FencedWrites {
     pub units: BTreeSet<[u8; 32]>,
     pub masked: BTreeSet<[u8; 32]>,
     pub touches_all: bool,
@@ -890,8 +890,8 @@ pub struct HoldWrites {
 
 /// The unit-store gate consumes these classes without knowing transaction types.
 pub enum GatedFrame {
-    Transaction(HoldWrites),
-    Commit(HoldWrites),
+    Transaction(FencedWrites),
+    Commit(FencedWrites),
     Restore,
 }
 
@@ -916,9 +916,9 @@ pub struct Gating {
 }
 
 impl Gating {
-    pub fn is_open(&self) -> bool { hold_fence_step::gating_is_open(self.all, self.units.is_empty()) }
+    pub fn is_open(&self) -> bool { fork_fence_step::gating_is_open(self.all, self.units.is_empty()) }
 
-    fn meets(&self, writes: &HoldWrites) -> bool {
+    fn meets(&self, writes: &FencedWrites) -> bool {
         self.all || writes.touches_all || !writes.units.is_disjoint(&self.units) || !writes.masked.is_disjoint(&self.units)
     }
 }
@@ -971,7 +971,7 @@ impl GatedFrames {
 
 fn hold_gated() -> Anomaly {
     Anomaly::from_code(crate::errors::HOLD_GATED,
-        "A family legal-hold fence blocks the transaction's commit")
+        "A family retention-hold fence blocks the transaction's commit")
 }
 
 /// Deletes a disposed stream's lease alongside its other lineage records.
@@ -983,7 +983,7 @@ pub async fn delete_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> Resu
 /// The lease is read first and only that version is deleted. A spent id is permanent and its stream sends nothing any more,
 /// so no order of the writes lets this take the lease of a stream that may still send.
 async fn release_spent_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> Result<bool> {
-    let Some((_, tag)) = HoldLease::read(store, family, stream).await? else { return Ok(true) };
+    let Some((_, tag)) = FenceLease::read(store, family, stream).await? else { return Ok(true) };
     if !lineage(store, stream).await?.is_spent() { return Ok(false); }
     Ok(store.delete_tagged(&lease_key(family, stream)?, &tag).await?.is_absent())
 }
@@ -1013,13 +1013,13 @@ pub(crate) async fn retire_slot(
     store: &UnitStore, family: Uuid, destroy: impl std::future::Future<Output = Result<()>>,
 ) -> Result<()> {
     let slot = SlotRecord::read(store, family).await?;
-    let leases = Passthrough::register_entry(Register::Lineage, &format!("{}/hold-leases", family.simple()))?;
+    let leases = Passthrough::register_entry(Register::Lineage, &format!("{}/fence-leases", family.simple()))?;
     let occupied = || Anomaly::from_code(Kind::Busy(BusyKind::ErasureFenced).code(),
         "The family fence cannot retire while an instance, waiter or lease remains");
-    let blocked = hold_fence_step::slot_retire_blocked(
+    let blocked = fork_fence_step::slot_retire_blocked(
         slot.is_some(),
         slot.as_ref().is_some_and(|(s, _)| !s.instances.is_empty()),
-        slot.as_ref().is_some_and(|(s, _)| !s.hold_queue.is_empty()),
+        slot.as_ref().is_some_and(|(s, _)| !s.fence_queue.is_empty()),
     );
     if blocked {
         return Err(occupied());
@@ -1038,7 +1038,7 @@ mod tests {
     use super::*;
 
     fn instance(added_at: u64) -> FenceInstance {
-        let fence = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 }, BTreeSet::new());
+        let fence = ForkFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 }, BTreeSet::new());
         FenceInstance {
             identity: fence.bind(rtdb_effects::system::entropy().as_ref()).unwrap(), added_at, phase: FencePhase::Arming, held: HeldUnits::Units(BTreeSet::new()),
             subtree: Vec::new(), coordinator: None, ticket: None,
@@ -1067,8 +1067,8 @@ mod tests {
         let family = Uuid::from_u128(1);
         let stream = Uuid::from_u128(2);
         let key = slot_key(family).unwrap();
-        let mut slot = SlotRecord { version: 3, gating_gen: 1, instances: vec![instance(1)], hold_queue: Vec::new(), closed: BTreeSet::from([stream]) };
-        let tag = write_hold_record(&store, &key, None, SLOT_FORMAT, &slot).await.unwrap().unwrap();
+        let mut slot = SlotRecord { version: 3, gating_gen: 1, instances: vec![instance(1)], fence_queue: Vec::new(), closed: BTreeSet::from([stream]) };
+        let tag = write_fence_record(&store, &key, None, SLOT_FORMAT, &slot).await.unwrap().unwrap();
         let refuse = async || {
             let destroy = async { panic!("a family with outstanding hold work cannot be destroyed") };
             assert!(retire_slot(&store, family, destroy).await.unwrap_err().is(&Kind::Busy(BusyKind::ErasureFenced)));
@@ -1076,13 +1076,13 @@ mod tests {
         refuse().await;
 
         slot.instances.clear();
-        slot.hold_queue.push(HoldWaiter { issuer: family, party: HoldParty::Restore });
-        let tag = write_hold_record(&store, &key, Some(&tag), SLOT_FORMAT, &slot).await.unwrap().unwrap();
+        slot.fence_queue.push(FenceWaiter { issuer: family, party: FenceParty::Restore });
+        let tag = write_fence_record(&store, &key, Some(&tag), SLOT_FORMAT, &slot).await.unwrap().unwrap();
         refuse().await;
 
-        slot.hold_queue.clear();
-        write_hold_record(&store, &key, Some(&tag), SLOT_FORMAT, &slot).await.unwrap().unwrap();
-        HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Ended { last: Lsn(0) } }
+        slot.fence_queue.clear();
+        write_fence_record(&store, &key, Some(&tag), SLOT_FORMAT, &slot).await.unwrap().unwrap();
+        FenceLease { epoch: 1, seq: 1, state: FenceLeaseState::Ended { last: Lsn(0) } }
             .write(&store, family, stream, None).await.unwrap().unwrap();
         refuse().await;
 
@@ -1096,7 +1096,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let family = Uuid::from_u128(1);
         let stream = Uuid::from_u128(2);
-        let late = HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Opening { sent_through: Lsn(0) } };
+        let late = FenceLease { epoch: 1, seq: 1, state: FenceLeaseState::Opening { sent_through: Lsn(0) } };
         late.write(&store, family, stream, None).await.unwrap().unwrap();
         let live = async { panic!("a stream whose id is not spent still holds the family") };
         assert!(retire_slot(&store, family, live).await.unwrap_err().is(&Kind::Busy(BusyKind::ErasureFenced)));
@@ -1105,7 +1105,7 @@ mod tests {
         let mut destroyed = false;
         retire_slot(&store, family, async { destroyed = true; Ok(()) }).await.unwrap();
         assert!(destroyed);
-        assert!(HoldLease::read(&store, family, stream).await.unwrap().is_none());
+        assert!(FenceLease::read(&store, family, stream).await.unwrap().is_none());
     }
 
     #[test]
@@ -1113,14 +1113,14 @@ mod tests {
         let held = [7; 32];
         let other = [8; 32];
         let gating = Gating { all: false, units: [held].into() };
-        let writes = |unit| HoldWrites { units: [unit].into(), ..Default::default() };
+        let writes = |unit| FencedWrites { units: [unit].into(), ..Default::default() };
         let check = |frame, gating: &Gating| GatedFrames { frames: vec![(0, frame)] }.check_gating(gating);
         assert!(check(GatedFrame::Transaction(writes(other)), &gating).is_ok());
         assert!(check(GatedFrame::Commit(writes(other)), &gating).is_ok());
         assert_eq!(check(GatedFrame::Transaction(writes(held)), &gating).unwrap_err().code, fenced().code);
         assert_eq!(check(GatedFrame::Commit(writes(held)), &gating).unwrap_err().code, crate::errors::HOLD_GATED);
         assert_eq!(check(GatedFrame::Restore, &gating).unwrap_err().code, fenced().code);
-        assert_eq!(check(GatedFrame::Transaction(HoldWrites { touches_all: true, ..Default::default() }), &gating).unwrap_err().code, fenced().code);
+        assert_eq!(check(GatedFrame::Transaction(FencedWrites { touches_all: true, ..Default::default() }), &gating).unwrap_err().code, fenced().code);
         let publishing = Gating { all: true, units: BTreeSet::new() };
         assert_eq!(check(GatedFrame::Transaction(writes(other)), &publishing).unwrap_err().code, fenced().code);
         assert_eq!(check(GatedFrame::Commit(writes(other)), &publishing).unwrap_err().code, crate::errors::HOLD_GATED);
@@ -1130,13 +1130,13 @@ mod tests {
     #[test]
     fn hold_lease_round_trips_the_opening_boundary_and_generation() {
         for state in [
-            HoldLeaseState::Opening { sent_through: Lsn(13) },
-            HoldLeaseState::Open { fence_seen: 9, sent_through: Lsn(17) },
-            HoldLeaseState::Ended { last: Lsn(19) },
+            FenceLeaseState::Opening { sent_through: Lsn(13) },
+            FenceLeaseState::Open { fence_seen: 9, sent_through: Lsn(17) },
+            FenceLeaseState::Ended { last: Lsn(19) },
         ] {
-            let lease = HoldLease { epoch: 4, seq: 3, state };
+            let lease = FenceLease { epoch: 4, seq: 3, state };
             let encoded = serde_json::to_vec(&lease).unwrap();
-            assert_eq!(serde_json::from_slice::<HoldLease>(&encoded).unwrap(), lease);
+            assert_eq!(serde_json::from_slice::<FenceLease>(&encoded).unwrap(), lease);
         }
     }
 
@@ -1144,15 +1144,15 @@ mod tests {
     fn a_lease_settles_an_instance_it_saw_at_or_after_the_add() {
         let added = instance(5);
         let through = logkeeper_contract::Lsn(4);
-        let open = |fence_seen, sent_through| HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Open { fence_seen, sent_through: Lsn(sent_through) } };
-        assert!(HoldLease::settles(None, &added, through));
-        assert!(HoldLease::settles(Some(&open(5, 4)), &added, through));
-        assert!(HoldLease::settles(Some(&open(8, 4)), &added, through), "slot churn after the add never resets a settle");
-        assert!(!HoldLease::settles(Some(&open(4, 4)), &added, through), "an instance added after g is not settled by g");
-        assert!(!HoldLease::settles(Some(&open(5, 5)), &added, through));
-        assert!(!HoldLease::settles(Some(&HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Opening { sent_through: Lsn(0) } }), &added, through));
-        assert!(HoldLease::settles(Some(&HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Ended { last: Lsn(4) } }), &added, through));
-        assert!(!HoldLease::settles(Some(&HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Ended { last: Lsn(5) } }), &added, through));
+        let open = |fence_seen, sent_through| FenceLease { epoch: 1, seq: 1, state: FenceLeaseState::Open { fence_seen, sent_through: Lsn(sent_through) } };
+        assert!(FenceLease::settles(None, &added, through));
+        assert!(FenceLease::settles(Some(&open(5, 4)), &added, through));
+        assert!(FenceLease::settles(Some(&open(8, 4)), &added, through), "slot churn after the add never resets a settle");
+        assert!(!FenceLease::settles(Some(&open(4, 4)), &added, through), "an instance added after g is not settled by g");
+        assert!(!FenceLease::settles(Some(&open(5, 5)), &added, through));
+        assert!(!FenceLease::settles(Some(&FenceLease { epoch: 1, seq: 1, state: FenceLeaseState::Opening { sent_through: Lsn(0) } }), &added, through));
+        assert!(FenceLease::settles(Some(&FenceLease { epoch: 1, seq: 1, state: FenceLeaseState::Ended { last: Lsn(4) } }), &added, through));
+        assert!(!FenceLease::settles(Some(&FenceLease { epoch: 1, seq: 1, state: FenceLeaseState::Ended { last: Lsn(5) } }), &added, through));
     }
 
     #[tokio::test]
@@ -1161,13 +1161,13 @@ mod tests {
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         let version = SlotRecord::current(&store, family).await.unwrap().version;
-        let stalled = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new()).timed_over(version);
-        HoldFence::overtake(&store, family).await.unwrap();
+        let stalled = ForkFence::hold(family, family, [2; 32], attempt, BTreeSet::new()).timed_over(version);
+        ForkFence::overtake(&store, family).await.unwrap();
         assert_eq!(stalled.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Overtaken);
         let slot = SlotRecord::current(&store, family).await.unwrap();
         assert!(slot.instances.is_empty());
         assert_eq!(slot.gating_gen, 0, "a firing that finds nothing gates nobody");
-        let again = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new()).timed_over(slot.version);
+        let again = ForkFence::hold(family, family, [2; 32], attempt, BTreeSet::new()).timed_over(slot.version);
         assert!(matches!(again.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)));
         assert!(matches!(again.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)), "its own fence stands");
     }
@@ -1179,18 +1179,18 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let (ended, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
-        let hold = |issuer, version| HoldFence::hold(ended, issuer, [2; 32], attempt, BTreeSet::new()).timed_over(version);
-        LostHolds::open(&store, ended, false).await.unwrap();
-        HoldFence::release_ended(&store, ended, ended).await.unwrap();
+        let hold = |issuer, version| ForkFence::hold(ended, issuer, [2; 32], attempt, BTreeSet::new()).timed_over(version);
+        UnconfirmedHolds::open(&store, ended, false).await.unwrap();
+        ForkFence::release_ended(&store, ended, ended).await.unwrap();
         let settled = SlotRecord::current(&store, ended).await.unwrap();
         assert!(settled.instances.is_empty());
         let refused = hold(ended, settled.version).open_hold(&store, Vec::new(), None, None, || 0).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::HOLD_ISSUER_ENDED);
-        let refused = HoldFence::take_restore_party(&store, ended, ended, || 0).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::HOLD_ISSUER_ENDED);
-        let refused = HoldFence::publication(ended, ended, 7).open_publication(&store, Vec::new()).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::HOLD_ISSUER_ENDED);
-        HoldFence::release_ended(&store, ended, ended).await.unwrap();
+        assert_eq!(refused.code, crate::errors::FENCE_ISSUER_ENDED);
+        let refused = ForkFence::take_restore_party(&store, ended, ended, || 0).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::FENCE_ISSUER_ENDED);
+        let refused = ForkFence::publication(ended, ended, 7).open_publication(&store, Vec::new()).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::FENCE_ISSUER_ENDED);
+        ForkFence::release_ended(&store, ended, ended).await.unwrap();
         assert_eq!(SlotRecord::current(&store, ended).await.unwrap(), settled, "a second settlement has nothing to write");
         assert!(matches!(
             hold(other, settled.version).open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_),
@@ -1202,28 +1202,28 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
-        let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
+        let hold = ForkFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
         let HoldOpen::Opened(held) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("opened") };
         assert_eq!(held.added_at, 1);
-        let mut publication = HoldFence::publication(family, family, 9);
+        let mut publication = ForkFence::publication(family, family, 9);
         let published = publication.open_publication(&store, Vec::new()).await.unwrap();
         assert_eq!(published.added_at, 2, "a publication is added beside a standing hold (H.18)");
-        let other = HoldFence::hold(family, Uuid::from_u128(2), [3; 32], attempt, BTreeSet::new());
+        let other = ForkFence::hold(family, Uuid::from_u128(2), [3; 32], attempt, BTreeSet::new());
         assert_eq!(other.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Busy { issuer: family, foreign: true });
         let queued = SlotRecord::current(&store, family).await.unwrap();
-        assert_eq!((queued.hold_queue.len(), queued.gating_gen), (1, 2), "a foreign waiter is queued once, with no gating change (H.19 U6)");
+        assert_eq!((queued.fence_queue.len(), queued.gating_gen), (1, 2), "a foreign waiter is queued once, with no gating change (H.19 U6)");
         assert!(hold.advance(&store, |phase| *phase == FencePhase::Arming, FencePhase::Capturing).await.unwrap());
         hold.seal_capture(&store).await.unwrap();
         let slot = SlotRecord::current(&store, family).await.unwrap();
         assert_eq!((slot.gating_gen, slot.version), (2, 5), "phase moves change the version, never the generation (H.19 G1)");
-        let mut resumed = HoldFence::publication(family, family, 9);
+        let mut resumed = ForkFence::publication(family, family, 9);
         assert_eq!(resumed.open_publication(&store, Vec::new()).await.unwrap().identity, published.identity);
-        HoldFence::release_published(&store, family, family, 9).await.unwrap();
+        ForkFence::release_published(&store, family, family, 9).await.unwrap();
         hold.close(&store).await.unwrap();
         let slot = SlotRecord::current(&store, family).await.unwrap();
         assert!(slot.instances.is_empty());
         assert_eq!(slot.gating_gen, 4, "the record stays, and its generation only grows (H.19.0)");
-        let reopened = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
+        let reopened = ForkFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
         assert_eq!(reopened.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Busy { issuer: Uuid::from_u128(2), foreign: true },
             "the queue's head goes first (H.19 U6)");
         let HoldOpen::Opened(first) = other.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the head opens") };
@@ -1238,20 +1238,20 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: 1, epoch: 1, h: 0 };
-        let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
+        let hold = ForkFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
         let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 1)), || 0).await.unwrap() else { panic!() };
-        assert_eq!(HoldFence::take_restore_party(&store, family, family, || 0).await.unwrap(), RestoreParty::Busy { issuer: family },
+        assert_eq!(ForkFence::take_restore_party(&store, family, family, || 0).await.unwrap(), RestoreParty::Busy { issuer: family },
             "an issuer restore requested during a hold turn waits in the FIFO");
         hold.close_ungranted(&store).await.unwrap();
-        assert_eq!(HoldFence::take_restore_party(&store, family, family, || 0).await.unwrap(), RestoreParty::Taken);
-        let next = HoldFence::hold(family, family, [3; 32], attempt, BTreeSet::new());
+        assert_eq!(ForkFence::take_restore_party(&store, family, family, || 0).await.unwrap(), RestoreParty::Taken);
+        let next = ForkFence::hold(family, family, [3; 32], attempt, BTreeSet::new());
         assert_eq!(next.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 2)), || 0).await.unwrap(),
             HoldOpen::Busy { issuer: family, foreign: false }, "no hold snapshots while the restore runs");
         assert_eq!(
             next.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 2)), || i64::MAX).await.unwrap(),
             HoldOpen::Busy { issuer: family, foreign: false },
         );
-        HoldFence::release_restore_party(&store, family, family).await.unwrap();
+        ForkFence::release_restore_party(&store, family, family).await.unwrap();
         let HoldOpen::Opened(_) = next.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 2)), || 0).await.unwrap() else {
             panic!("the queued hold opens once the restore released")
         };
@@ -1266,9 +1266,9 @@ mod tests {
             let abandoned_issuer = Uuid::from_u128(3);
             let coordinator = placed.then_some((1, 1));
             let ticket = placed.then_some((1, 1));
-            let hold = HoldFence::hold(family, family, [1; 32], attempt, BTreeSet::new());
-            let abandoned = HoldFence::hold(family, abandoned_issuer, [2; 32], attempt, BTreeSet::new());
-            let next = HoldFence::hold(family, Uuid::from_u128(4), [3; 32], attempt, BTreeSet::new());
+            let hold = ForkFence::hold(family, family, [1; 32], attempt, BTreeSet::new());
+            let abandoned = ForkFence::hold(family, abandoned_issuer, [2; 32], attempt, BTreeSet::new());
+            let next = ForkFence::hold(family, Uuid::from_u128(4), [3; 32], attempt, BTreeSet::new());
             assert!(matches!(
                 hold.open_hold(&store, Vec::new(), coordinator, ticket, || 0).await.unwrap(),
                 HoldOpen::Opened(_),
@@ -1282,18 +1282,18 @@ mod tests {
                 HoldOpen::Busy { issuer: family, foreign: true },
             );
             hold.close_ungranted(&store).await.unwrap();
-            for now in [2, HOLD_HEAD_GRACE_MICROS + 1] {
+            for now in [2, FENCE_HEAD_GRACE_MICROS + 1] {
                 assert_eq!(
                     next.open_hold(&store, Vec::new(), coordinator, ticket, || now).await.unwrap(),
                     HoldOpen::Busy { issuer: abandoned_issuer, foreign: true },
                 );
             }
             assert!(matches!(
-                next.open_hold(&store, Vec::new(), coordinator, ticket, || HOLD_HEAD_GRACE_MICROS + 2).await.unwrap(),
+                next.open_hold(&store, Vec::new(), coordinator, ticket, || FENCE_HEAD_GRACE_MICROS + 2).await.unwrap(),
                 HoldOpen::Opened(_),
             ));
             let slot = SlotRecord::current(&store, family).await.unwrap();
-            assert!(slot.hold_queue.is_empty());
+            assert!(slot.fence_queue.is_empty());
             assert_eq!(slot.gating_gen, 3);
         }
     }
@@ -1305,12 +1305,12 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: 1, epoch: 1, h: 0 };
-        let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
+        let hold = ForkFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
         let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), Some((1, 1)), Some((1, 1)), || 0).await.unwrap() else { panic!() };
         assert!(hold.follow_ticket(&store, (2, 7)).await.unwrap(), "a home failover's new ticket is recorded (H.15.4)");
         assert_eq!(hold.grant(&store, Version(9)).await.unwrap_err().code, fenced().code, "only a Captured instance is granted");
         hold.seal_capture(&store).await.unwrap();
-        let superseded = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
+        let superseded = ForkFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
         let HoldOpen::Opened(_) = superseded.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("same request supersedes") };
         assert_eq!(hold.grant(&store, Version(9)).await.unwrap_err().code, fenced().code, "the superseded attempt's CAS fails (H.2.3)");
         superseded.seal_capture(&store).await.unwrap();
@@ -1320,7 +1320,7 @@ mod tests {
         let slot = SlotRecord::current(&store, family).await.unwrap();
         assert_eq!(slot.instance(&superseded.identity().unwrap()).unwrap().phase, FencePhase::Granted { v: Version(9) },
             "a non-grant close never removes Granted{{v}} (HC2)");
-        let retry = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
+        let retry = ForkFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
         assert_eq!(retry.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Wait { v: Version(9) });
         let before = slot.gating_gen;
         assert!(superseded.publish_hold(&store, |phase| *phase == FencePhase::Granted { v: Version(9) }, 9).await.unwrap());
@@ -1337,8 +1337,8 @@ mod tests {
     #[test]
     fn instances_differ_by_nonce_even_for_one_request_and_attempt() {
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
-        let first = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], attempt, BTreeSet::new());
-        let second = HoldFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], attempt, BTreeSet::new());
+        let first = ForkFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], attempt, BTreeSet::new());
+        let second = ForkFence::hold(Uuid::nil(), Uuid::nil(), [2; 32], attempt, BTreeSet::new());
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
         let runtime = DeterministicEffects::new(Seed(5), FaultPlan::empty()).unwrap();
         let effects = runtime.effects();

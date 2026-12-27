@@ -5,7 +5,7 @@
 //! (`submission.rs`) without owning WAL framing, claims, or quorum durability.
 
 use super::*;
-use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
+use rtdb_lineage::{lineage::fork_fence::FencePhase, lineage::fork_fence::ForkFence};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision_step;
@@ -1730,7 +1730,7 @@ impl WriterCore {
     }
 
     /// Recovers the writer behind a hold erase that failed, and publishes what of it landed. False where no prefix is left.
-    async fn recover_failed_hold(&mut self, fence: &HoldFence) -> Result<bool> {
+    async fn recover_failed_hold(&mut self, fence: &ForkFence) -> Result<bool> {
         self.writes().recover_writer().await.map_err(interrupted)?;
         let Some(prefix) = self.seat.phase.prefix() else { return Ok(false) };
         // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
@@ -1792,7 +1792,7 @@ impl WriterCore {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         premises: rtdb_tx::adapter::FreshPremises<'_>,
-        hold: Option<&HoldFence>,
+        hold: Option<&ForkFence>,
         firing: Option<&rtdb_tx::transact::FiringRefusal>,
     ) -> Result<SerialReceipt> {
         let scope = order.authority();

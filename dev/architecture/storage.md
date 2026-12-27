@@ -653,7 +653,7 @@ An attempt that looked just before the ID was spent can still be named before th
 
 Control arms a timer before it makes that reservation (`ImportedHistory::reserve`). It fires after the images have ended. If the import wrote nothing else by then, the timer spends the id, and the disposal gives the route up.
 Before the storage plane bears the replacement, `KeyHomeLineageSecrets::adopt` wraps the key under this Cell's own KMS in its key home (a retry finds the same key; another key or a retired family is refused), and `inherit_birth` records the region the family was taken from, then lists the replacement in the founder's permanent register, then records it as a member of the family whose founder was never born here.
-That replacement is a root of the family in this domain (`family_root`), so disposing the last such root destroys the adopted key and its hold-fence slot like any founder's, and erasure reaches every keyring of the family here.
+That replacement is a root of the family in this domain (`family_root`), so disposing the last such root destroys the adopted key and its fork-fence slot like any founder's, and erasure reaches every keyring of the family here.
 After the storage plane bears the replacement, `ImportedHistory` requires its lineage to be the certified founder's, held in this Cell's key home; no source bucket key generation or credential reaches the replacement.
 `admit` records the replacement as succeeding its source (`NamedRecord::succeeds`), so it inherits its family founder as a loss successor does.
 The founder's stale-work authority lived in the lost Cell's Control registers.

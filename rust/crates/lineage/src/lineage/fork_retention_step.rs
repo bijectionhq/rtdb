@@ -1,4 +1,4 @@
-//! Page shape, predecessor linkage and admission at the custody floor.
+//! Page shape, predecessor linkage and admission at the retention floor.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

@@ -32,8 +32,8 @@ mod body;
 mod chain;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod child_edit_run;
-mod custody;
-pub mod hold_fence;
+mod fork_retention;
+pub mod fork_fence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -41,7 +41,7 @@ mod lineage_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod membership;
 mod stored;
-pub mod lost_holds;
+pub mod unconfirmed_holds;
 pub mod lost_mark;
 pub mod split_history;
 pub mod owed_erase;
@@ -885,7 +885,7 @@ pub async fn disposing_children(store: &UnitStore, parent: Uuid) -> Result<BTree
 
 /// Keeps the child visible to floor readers before its live child edge is unlinked.
 pub async fn hold_disposing_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
-    custody::register(store, parent, child).await?;
+    fork_retention::register(store, parent, child).await?;
     child_entry(parent, DISPOSING_CHILDREN, child)?.write(store, framed(FORMAT, &[])).await?;
     Ok(())
 }
@@ -1355,12 +1355,12 @@ pub async fn require_birth_open(store: &UnitStore, child: Uuid, parent: Option<U
 }
 
 /// Refuse a stale selection before writing birth secrets or catalog references.
-/// Only the eventual custody CAS acquires the child.
+/// Only the eventual retention CAS acquires the child.
 pub async fn require_fork_cut(store: &UnitStore, parent: Uuid, version: u64) -> Result<()> {
-    custody::require_cut(store, parent, version).await
+    fork_retention::require_cut(store, parent, version).await
 }
 
-/// Filtered projection acquires physical custody before the first child file.
+/// Filtered projection retains the child before the first child file.
 /// Neither a failed upload nor an absent birth object releases that obligation.
 /// The birth record of the child goes before it. An attempt that stops here is then seen to have begun, so its timer ends the id
 /// and its disposal knows the family. Without that the permanent register would list a database that is never born and never
@@ -1369,13 +1369,13 @@ pub async fn acquire_filtered_copy(store: &UnitStore, parent: Uuid, child: Uuid,
     if child == parent { return Err(parent_conflict()); }
     require_birth_open(store, child, Some(parent)).await?;
     super::lineage_secrets::write_birth(store, child, parent).await?;
-    custody::admit(store, parent, child, version).await
+    fork_retention::admit(store, parent, child, version).await
 }
 
 /// Close old cuts in the same permanent register that acquires each child.
 /// A lost response can be retried without lowering any floor.
 pub async fn fence_forks(store: &UnitStore, parent: Uuid, floor: u64) -> Result<()> {
-    custody::fence(store, parent, floor).await
+    fork_retention::fence(store, parent, floor).await
 }
 
 /// Publishes the child's birth before making it visible in the parent's child index.
@@ -1693,7 +1693,7 @@ async fn start_child_link(store: &UnitStore, mut current: Lineage, parent: Uuid,
         let started = begin_child_edit(store, &mut current, child, change, present)?.ok_or_else(unlinked)?;
         // Register before promising a helpable link. A refused cut must
         // never leave an edit that every future helper would have to refuse.
-        custody::admit(store, parent, child, born.source_through).await?;
+        fork_retention::admit(store, parent, child, born.source_through).await?;
         Some(started)
     };
     Ok(match started {
@@ -1848,7 +1848,7 @@ async fn child_link_act(
         (Act::Joins | Act::JoinsStill, ChildChange::Link(born)) =>
             Told::Joins(born.database == parent && lineage(store, child).await?.joins(born)),
         (Act::Enter, ChildChange::Link(born)) => {
-            // The link already acquired permanent custody before its manifest CAS.
+            // The link already recorded the permanent retention before its manifest CAS.
             if born.birth == Birth::DeclaredLoss {
                 child_entry(parent, LOSSES, child)?.write(store, framed(FORMAT, b"")).await?;
             }
@@ -1916,13 +1916,13 @@ pub async fn exists(store: &UnitStore, database: Uuid) -> Result<bool> {
 
 /// The writer and worker both need every historical route, even through a removed parent.
 pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>> {
-    custody::scope(store, database).await
+    fork_retention::scope(store, database).await
 }
 
 /// Lists `database`, imported from a lost region, in the permanent register of `founder`, which was never born in this
 /// storage domain. No fork of the founder happens here, so the register holds the imports of its family and nothing else.
 pub(crate) async fn enter_import(store: &UnitStore, founder: Uuid, database: Uuid) -> Result<()> {
-    custody::register(store, founder, database).await
+    fork_retention::register(store, founder, database).await
 }
 
 /// The retained route to the actual catalog source, nearest loss first.
@@ -2624,14 +2624,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn custody_collapses_aliases_cycles_and_repeated_registrations() {
+    async fn retention_collapses_aliases_cycles_and_repeated_registrations() {
         let store = rtdb_unit_store::memory::units();
         let [root, a, b, c] = [4, 1, 2, 3].map(Uuid::from_u128);
         for (parent, child) in [(root, b), (root, a), (root, b), (a, b), (b, a), (b, root)] {
-            custody::register(&store, parent, child).await.unwrap();
+            fork_retention::register(&store, parent, child).await.unwrap();
         }
         let sealed = descendants(&store, root).await.unwrap();
-        custody::register(&store, a, c).await.unwrap();
+        fork_retention::register(&store, a, c).await.unwrap();
         assert_eq!(descendants(&store, root).await.unwrap(), [a, b, c]);
         assert_eq!(sealed, [a, b]);
     }
@@ -2663,14 +2663,14 @@ mod tests {
         remove(&store, child).await.unwrap();
         release_disposing_child(&store, issuer, child).await.unwrap();
         assert_eq!(descendants(&store, issuer).await.unwrap(), [child]);
-        custody::register(&store, issuer, child).await.unwrap();
+        fork_retention::register(&store, issuer, child).await.unwrap();
         assert_eq!(descendants(&store, issuer).await.unwrap(), [child]);
         assert!(children(&store, issuer).await.unwrap().is_empty());
 
-        // The spent id joins no other parent. The routes custody recorded of it stay.
+        // The spent id joins no other parent. The routes the retention register recorded of it stay.
         assert_eq!(record_child(&store, other, child, FORK, None, BornOn::default()).await.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
         for (parent, member) in [(other, child), (child, later)] {
-            custody::register(&store, parent, member).await.unwrap();
+            fork_retention::register(&store, parent, member).await.unwrap();
         }
         for root in [issuer, other] {
             assert_eq!(descendants(&store, root).await.unwrap(), [child, later]);
@@ -2698,23 +2698,23 @@ mod tests {
 
     /// Unrun. The permanent register lists the child from here on, so its timer must see that the birth began.
     #[tokio::test]
-    async fn a_filtered_copy_is_seen_to_have_begun_before_its_custody_stands() {
+    async fn a_filtered_copy_is_seen_to_have_begun_before_its_retention_stands() {
         use super::super::lineage_secrets;
 
         let store = rtdb_unit_store::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         acquire_filtered_copy(&store, parent, child, 7).await.unwrap_err();
-        assert!(custody::scope(&store, parent).await.unwrap().is_empty(), "no custody without the family of the child");
+        assert!(fork_retention::scope(&store, parent).await.unwrap().is_empty(), "no retention without the family of the child");
         lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
         acquire_filtered_copy(&store, parent, child, 7).await.unwrap();
-        assert_eq!(custody::scope(&store, parent).await.unwrap(), [child]);
+        assert_eq!(fork_retention::scope(&store, parent).await.unwrap(), [child]);
         assert_eq!(lineage_secrets::lineage_of(&store, child).await.unwrap(), parent);
     }
 
     /// Leaves `parent` as a crash does right after the promise to link `child`.
     async fn stop_after_promising(store: &UnitStore, parent: Uuid, child: Uuid) {
         let born = Parent { database: parent, birth: FORK, source_through: 7, t_birth_hi: None, born_on: BornOn::default() };
-        custody::admit(store, parent, child, 7).await.unwrap();
+        fork_retention::admit(store, parent, child, 7).await.unwrap();
         edit(store, parent, |manifest| {
             manifest.live_children += 1;
             manifest.child_edit = Some(ChildEdit { id: Uuid::from_u128(4), child, change: ChildChange::Link(born) });
@@ -2890,7 +2890,7 @@ mod tests {
             manifest.born_of = Some(born);
             Ok(true)
         }).await.unwrap();
-        custody::admit(&store, parent, first, 7).await.unwrap();
+        fork_retention::admit(&store, parent, first, 7).await.unwrap();
         edit(&store, parent, |manifest| {
             manifest.live_children = 1;
             manifest.child_edit = Some(ChildEdit { id: Uuid::from_u128(4), child: first, change: ChildChange::Link(born) });

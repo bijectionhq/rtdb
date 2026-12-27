@@ -152,7 +152,11 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    RTDB keeps a declared selector that arms a deadline in the matching commit.
    Lanes, layouts, repartition and debt go to Bijection, with the three lookup calls.
    This is the largest step: `reaction` stands on 2,557 lines of the storage crates.
-5. **Retention holds in place of legal holds.**
+5. **Retention holds in place of legal holds (built in `rtdb-lineage`, unverified).**
+   In `rtdb-lineage` a retention hold is a set of opaque unit digests that the family's `ForkFence` keeps from erasure.
+   `fork_retention` records which children keep a parent's files, and `unconfirmed_holds` what an ended database left undecided.
+   The crate names no custody and no legal process, and `kernel_vocabulary.py` holds it to that.
+   The conflict `HoldGated`, the due job `HoldFenceClose` and the calls `ReadLossHolds` and `DecideLossHolds` still have their names, because they are on the wire or in another crate's records.
    `sys.held` keeps the images that an erase must pass over, under an opaque hold id.
    The identifiers `legal_hold` follow once the work on opaque scopes in `rtdb-value` and `rtdb-database` has landed, because they share those files.
 6. **System tables in place of register reads**, and the forms of Submit joined into Commit.

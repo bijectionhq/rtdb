@@ -9,7 +9,7 @@
     "rust/crates/columnar/src/values_funded.rs",
     "rust/crates/typed/src/read/series/range.rs",
     "rust/crates/cell/src/lifecycle/acts.rs",
-    "rust/crates/lineage/src/lineage/lost_holds.rs"
+    "rust/crates/lineage/src/lineage/unconfirmed_holds.rs"
   ],
   "flags": [
     "--edition",
@@ -56,11 +56,11 @@
     "proof::range_step::asks_units": "rust/crates/typed/src/read/series/range/range_step.rs",
     "proof::acts_step::settles_first": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
     "proof::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
-    "proof::lost_holds_step::is_final": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
-    "proof::lost_holds_step::waits": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
-    "proof::lost_holds_step::fits": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
-    "proof::lost_holds_step::is_foreign": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
-    "proof::lost_holds_step::grew": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs"
+    "proof::unconfirmed_holds_step::is_final": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+    "proof::unconfirmed_holds_step::waits": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+    "proof::unconfirmed_holds_step::fits": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+    "proof::unconfirmed_holds_step::is_foreign": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
+    "proof::unconfirmed_holds_step::grew": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs"
   },
   "controls": {
     "the_mask_disappears_for_an_absent_list": {
@@ -672,14 +672,14 @@
       "defect": "A record on which nobody was told waits for a decision.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "find": "    !told || decided\n",
           "replace": "    decided\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "function": "is_final",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +689,14 @@
       "defect": "A record that could not be read waits for nobody.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "find": "    failed || keeps\n",
           "replace": "    keeps\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "function": "waits",
           "category": "postcondition not satisfied"
         }
@@ -706,14 +706,14 @@
       "defect": "A record of the largest size is refused.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "find": "    bytes <= most\n",
           "replace": "    bytes < most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -723,14 +723,14 @@
       "defect": "A missing record counts as damaged.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "find": "recorded != asked, None => false }",
           "replace": "recorded != asked, None => true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "function": "is_foreign",
           "category": "postcondition not satisfied"
         }
@@ -740,14 +740,14 @@
       "defect": "A hand-over that added nothing is stored.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "find": "    now > before\n",
           "replace": "    now >= before\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/lost_holds/lost_holds_step.rs",
+          "file": "rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
           "function": "grew",
           "category": "postcondition not satisfied"
         }

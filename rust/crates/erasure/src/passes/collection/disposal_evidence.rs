@@ -4,7 +4,7 @@ use super::{Reclamation, coverage::StoredGenerations, lineage};
 use crate::passes::collector::{RuledDrop, RuledDrops};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
-use rtdb_lineage::{lineage::{hold_fence::{self, HoldFence}, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, lineage_secrets};
+use rtdb_lineage::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, lineage_secrets};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
@@ -75,9 +75,9 @@ pub enum UnreadWait {
     /// Nobody decided whether a legal hold protects what is left of this declared loss.
     LossHolds { successor: Uuid, end_version: rtdb_value::coord::Version, since_micros: i64 },
     /// The ended database left `holds` legal holds on `units` units, and somebody may have been told that they were placed.
-    LostHolds { holds: usize, units: usize },
+    UnconfirmedHolds { holds: usize, units: usize },
     /// The record of the legal holds that the ended database left can not be read, or takes no more, with `code`.
-    LostHoldsUnread { code: String },
+    UnconfirmedHoldsUnread { code: String },
     /// The ended database left legal holds that no clear and current decision covers.
     HoldRelease,
     /// Nobody can read where the successor of this declared loss starts: reading its End fails with `code`, or no
@@ -145,12 +145,12 @@ impl std::fmt::Display for UnreadWait {
                         loss, or once every keeper of the segment says that it stores nothing or is recorded as destroyed, and no such \
                         object is left. If the record says that nothing was left, an object came after that, and only a decision ends \
                         its wait."),
-            Self::LostHolds { holds, units } => write!(f, "The ended database left {holds} legal holds on {units} units, and a caller may have been told \
+            Self::UnconfirmedHolds { holds, units } => write!(f, "The ended database left {holds} legal holds on {units} units, and a caller may have been told \
                         that they were placed. Until somebody decides, its successor and every fork of it refuse each write to one of these \
                         units (`rtdb.error/busy-erasure-fenced` or `rtdb/hold-gated`) and each restore. Every other write goes on. Only the custodian of the \
                         legal holds can end this: for a declared loss with `decide_loss_holds`, for a drop with the hold decision in its order. \
-                        The record `lineage/<database>/lost-holds` names the units by their digests."),
-            Self::LostHoldsUnread { code } => write!(f, "The record `lineage/<database>/lost-holds` of the legal holds that the ended database left failed ({code}). \
+                        The record `lineage/<database>/unconfirmed-holds` names the units by their digests."),
+            Self::UnconfirmedHoldsUnread { code } => write!(f, "The record `lineage/<database>/unconfirmed-holds` of the legal holds that the ended database left failed ({code}). \
                         An outage explains one such pass. While it fails, nobody knows which units the record named. So the successor of the \
                         database and every fork of it refuse each write (`rtdb.error/busy-erasure-fenced`), and a hold of the database that still \
                         stands in the family's fence slot stops every other hold and restore of the family. A person puts the object back from a version of the bucket, or the custodian of the legal holds \
@@ -447,17 +447,17 @@ async fn ordered_holds<'a>(store: &UnitStore, inquiry: &'a UnreadInquiry<'_>) ->
 
 /// What the custodian's decision says about the holds that the ended database left. The incident of an admitted disposal keeps
 /// the answer after the records are gone that it was judged on.
-pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadInquiry<'_>) -> Result<hold_fence::HoldRuling> {
+pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadInquiry<'_>) -> Result<fork_fence::HoldRuling> {
     let database = inquiry.ended.db();
-    if inquiry.ended.kind() != EndKind::Dropped { return Ok(hold_fence::HoldRuling::NeverOpened); }
+    if inquiry.ended.kind() != EndKind::Dropped { return Ok(fork_fence::HoldRuling::NeverOpened); }
     if CollectionRecords::new(store).disposal_admitted(database).await?
         && step::of_end(DisposedUnread::of(store, database).await?.map(|record| record.end), inquiry.ended.end().0)
     {
-        return Ok(hold_fence::HoldRuling::Decided { current: true });
+        return Ok(fork_fence::HoldRuling::Decided { current: true });
     }
     Ok(match ordered_holds(store, inquiry).await {
-        Some((_, later)) => hold_fence::HoldRuling::Decided { current: later != LaterHolds::Possible },
-        None => hold_fence::HoldRuling::Unknown,
+        Some((_, later)) => fork_fence::HoldRuling::Decided { current: later != LaterHolds::Possible },
+        None => fork_fence::HoldRuling::Unknown,
     })
 }
 
@@ -562,7 +562,7 @@ impl Reader<'_, '_> {
             matches!(admission, DisposalAdmission::Retired(RecordedEnding::DeclaredLoss) | DisposalAdmission::Tombstoned(RecordedEnding::DeclaredLoss)));
         let store = self.reclamation.storage.store().as_ref();
         if lost || !lineage_secrets::has_birth(store, database).await? { return Ok(false); }
-        HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await
+        ForkFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await
     }
 }
 

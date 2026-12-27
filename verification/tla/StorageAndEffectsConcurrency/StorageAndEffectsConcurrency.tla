@@ -1,14 +1,14 @@
 -------------------- MODULE StorageAndEffectsConcurrency --------------------
 \* Persisted root-fetch/prefetch lookahead, disk/peer read-tier cache lifecycle,
 \* blob IO-region cancellation & drain, blocking scratch offload/drop, lineage
-\* hold-fence gate renewal & unanswered-end recovery, fork-upload staging drain,
+\* fork-fence gate renewal & unanswered-end recovery, fork-upload staging drain,
 \* erase/reclaim ledger collection, and deterministic act/cancellation/span
 \* recording protocol for:
 \* rust/crates/fold-persisted (catalog/pages/read.rs, durable_roots/fetch.rs,
 \*   persisted/page_reader.rs, persisted/timeseries_store.rs,
 \*   persisted/visible.rs, read.rs),
 \* rust/crates/read-tiers (disk_cache.rs, peer_cache.rs),
-\* rust/crates/lineage (lineage/hold_fence/gate.rs),
+\* rust/crates/lineage (lineage/fork_fence/gate.rs),
 \* rust/crates/blob (io_region.rs, spaces.rs),
 \* rust/crates/effects (act.rs, cancel.rs, deterministic.rs),
 \* rust/crates/scratch (lib.rs),
@@ -26,7 +26,7 @@ VARIABLES
   prefetchInFlight, \* Bounded lookahead page prefetches / root fetches in flight.
   cacheState,       \* Disk/read-tier cache writer state: "running", "stopping", "stopped".
   stagedWrites,     \* Buffered disk-cache or fork-upload staging writes.
-  gateState,        \* Lineage hold-fence gate state: "open", "renewing", "ending", "ended".
+  gateState,        \* Lineage fork-fence gate state: "open", "renewing", "ending", "ended".
   gateUnanswered    \* Whether an idle-end request went unanswered and blocks admission.
 
 vars == <<regionState, ioActive, prefetchInFlight, cacheState, stagedWrites, gateState, gateUnanswered>>
@@ -185,7 +185,7 @@ StoppedCacheEmpty ==
 UnansweredEndBlocksRenew ==
   gateUnanswered => gateState = "ending"
 
-\* Liveness: draining regions, stopping caches, and ending hold-fence gates settle.
+\* Liveness: draining regions, stopping caches, and ending fork-fence gates settle.
 RegionDrainCompletes ==
   (regionState = "draining") ~> (regionState = "drained")
 

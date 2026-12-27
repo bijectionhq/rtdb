@@ -14,7 +14,7 @@ use rtdb_fold_persisted::history::{StagingRootEdit, held_copies_step::HeldCopies
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_value::walks;
 
-use rtdb_lineage::{lineage::hold_fence::FrameClass, lineage::hold_fence::GatedFrame, lineage::hold_fence::HoldWrites};
+use rtdb_lineage::{lineage::fork_fence::FrameClass, lineage::fork_fence::GatedFrame, lineage::fork_fence::FencedWrites};
 
 pub struct HoldFrame<'a>(pub FrameStream, pub &'a Record, pub &'a HistoryEntry, pub &'a dyn RecordFacts);
 
@@ -29,7 +29,7 @@ impl FrameClass for HoldFrame<'_> {
             return Ok(Some(GatedFrame::Restore));
         }
         if let RecordProjection::Commit { transactions, .. } = projection {
-            let mut written = HoldWrites::default();
+            let mut written = FencedWrites::default();
             for transaction in &transactions {
                 let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(transaction.as_ref())?;
                 let holds = transaction_holds(&tx);
@@ -44,15 +44,15 @@ impl FrameClass for HoldFrame<'_> {
     }
 }
 
-fn transaction_holds(tx: &crate::transact::ResolvedTransact) -> HoldWrites {
+fn transaction_holds(tx: &crate::transact::ResolvedTransact) -> FencedWrites {
     let mut holds = hold_writes(tx.effects());
     holds.units.extend(tx.metadata().instant_units().map(|unit| rtdb_value::key_id::KeyId::of(unit).0));
     holds
 }
 
 /// The exact known units and the conservative fence match of an erase without a family binding.
-pub fn hold_writes(effects: &[Effect]) -> HoldWrites {
-    let mut written = HoldWrites::default();
+pub fn hold_writes(effects: &[Effect]) -> FencedWrites {
+    let mut written = FencedWrites::default();
     written.units.extend(written_units(effects));
     let mut mask = HoldMask::Clean;
     for effect in effects {

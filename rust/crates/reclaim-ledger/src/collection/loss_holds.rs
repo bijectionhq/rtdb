@@ -23,7 +23,7 @@ use bytes::Bytes;
 use logkeeper_contract::Refusal;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_history::frame_header::FrameCoordinates;
-use rtdb_lineage::lineage::{hold_fence::HoldRuling, lost_holds::{HoldRelease, LostHolds}};
+use rtdb_lineage::lineage::{fork_fence::HoldRuling, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}};
 use rtdb_log::lost_end::LostEnd;
 use rtdb_unit_store::{passthrough::Passthrough, publication::{claims::Claimant, ending::{self, EndMark}}};
 use rtdb_value::coord::Version;
@@ -236,7 +236,7 @@ impl LossHolds {
     /// Whether nothing waits any more: the segments of the lost log may go. The objects outside it ask [`LossRemains`].
     pub fn settled(&self) -> bool { loss_step::settled(self.recorded().stage) }
 
-    /// Whether the custodian decided. Only that releases a hold that the lost database left ([`LostHolds`]).
+    /// Whether the custodian decided. Only that releases a hold that the lost database left ([`UnconfirmedHolds`]).
     pub fn decided(&self) -> bool { loss_step::decided(self.recorded().stage) }
 
     fn recorded(&self) -> Recorded {
@@ -414,13 +414,13 @@ impl CollectionRecords<'_> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            let seen = LostHolds::seen(self.store, database).await?;
+            let seen = UnconfirmedHolds::seen(self.store, database).await?;
             let ruling = match self.loss_holds(database).await? {
                 Some(record) if record.decided() => HoldRuling::Decided { current: true },
                 _ => HoldRuling::Unknown,
             };
             let Some(release) = HoldRelease::decide(seen, ruling) else { return Ok(()) };
-            if LostHolds::decide(self.store, release).await? { return Ok(()); }
+            if UnconfirmedHolds::decide(self.store, release).await? { return Ok(()); }
         }
     }
 

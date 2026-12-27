@@ -2,14 +2,14 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/lineage/src/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/fork_fence.rs"
       ],
       "require": {
         "G3 a hold becomes its publication by its full identity, never by v alone (\u00a72.10-H.19 G3, G4)": "let identity = self\\.identity\\(\\)\\?;[\\s\\S]*?let\\s*Some\\(at\\)\\s*=\\s*slot\\.instances\\.iter\\(\\)\\.position\\(\\|instance\\|\\s*instance\\.identity\\s*==\\s*identity\\s*\\&\\&\\s*from\\(\\&instance\\.phase\\)\\)\\s*else\\s*\\{",
-        "U6 a hold of another issuer queues the request once, with no gating change (\u00a72.10-H.19 U6)": "if\\s*foreign\\s*\\&\\&\\s*!queued\\s*\\{\\s*slot\\.hold_queue\\.push\\(waiter\\);",
-        "U6 a create is admitted only while the queue is empty or headed by this request (\u00a72.10-H.19 U6)": "if\\s*let\\s*Some\\(head\\)\\s*=\\s*slot\\.hold_queue\\.first\\(\\)\\s*&&\\s*!head\\.is_create\\(issuer,\\s*request\\)",
-        "U6 a queue head that did not create within TURN_CAP + X8 of its first sight is removed (\u00a72.10-H.19 U6)": "let HoldParty::Create \\{ eligibility, \\.\\. \\} = &mut head\\.party else \\{ return false \\};\\s*match \\*eligibility \\{\\s*HoldEligibility::Unobserved => \\{\\s*\\*eligibility = HoldEligibility::ExpiresAt\\(now_micros\\.saturating_add\\(HOLD_HEAD_GRACE_MICROS\\)\\);\\s*true\\s*\\}\\s*HoldEligibility::ExpiresAt\\(deadline\\) if now_micros >= deadline => \\{\\s*self\\.hold_queue\\.remove\\(0\\);",
-        "ordinary queue progress is part of the slot CAS for a hold create": "let \\(open, slot\\) = SlotRecord::update\\(store, self\\.family, SlotDuty::Admission, \\|slot\\| \\{[\\s\\S]*?slot\\.advance_hold_queue\\(now_micros\\(\\), Some\\(\\(issuer, request\\)\\)\\)"
+        "U6 a hold of another issuer queues the request once, with no gating change (\u00a72.10-H.19 U6)": "if\\s*foreign\\s*\\&\\&\\s*!queued\\s*\\{\\s*slot\\.fence_queue\\.push\\(waiter\\);",
+        "U6 a create is admitted only while the queue is empty or headed by this request (\u00a72.10-H.19 U6)": "if\\s*let\\s*Some\\(head\\)\\s*=\\s*slot\\.fence_queue\\.first\\(\\)\\s*&&\\s*!head\\.is_create\\(issuer,\\s*request\\)",
+        "U6 a queue head that did not create within TURN_CAP + X8 of its first sight is removed (\u00a72.10-H.19 U6)": "let FenceParty::Create \\{ eligibility, \\.\\. \\} = &mut head\\.party else \\{ return false \\};\\s*match \\*eligibility \\{\\s*FenceEligibility::Unobserved => \\{\\s*\\*eligibility = FenceEligibility::ExpiresAt\\(now_micros\\.saturating_add\\(FENCE_HEAD_GRACE_MICROS\\)\\);\\s*true\\s*\\}\\s*FenceEligibility::ExpiresAt\\(deadline\\) if now_micros >= deadline => \\{\\s*self\\.fence_queue\\.remove\\(0\\);",
+        "ordinary queue progress is part of the slot CAS for a hold create": "let \\(open, slot\\) = SlotRecord::update\\(store, self\\.family, SlotDuty::Admission, \\|slot\\| \\{[\\s\\S]*?slot\\.advance_fence_queue\\(now_micros\\(\\), Some\\(\\(issuer, request\\)\\)\\)"
       }
     }
   ]

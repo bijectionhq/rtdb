@@ -1,6 +1,6 @@
 //! Masking marks track acknowledged erase positions per database.
 
-use rtdb_lineage::lineage::{hold_fence::HoldFence, lost_holds::LostHolds};
+use rtdb_lineage::lineage::{fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds};
 use rtdb_log::{ended::LogEnded, lost_end::LostEnd, terminal_register::{cas, component, place, read}};
 use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, Db, Exchanged, Expected, RegisterStore, Ruling, Tag, Tagged, unsettled};
 use rtdb_value::error::{Anomaly, Result};
@@ -257,9 +257,9 @@ impl ClosedMark {
     /// one at or below this mark has landed, and one above it never can. Whoever closed the mark flagged each living relative
     /// with such an erase first. The instance of a legal hold is put on the record of the ended database before it goes, which
     /// keeps its units gated until the custodian decides, and that record is the answer
-    /// ([`HoldFence::release_ended`]). The holds on rows and the one that keeps what is left of a lost log are not changed here.
-    pub async fn settle_instances(&self, store: &UnitStore, family: Uuid) -> Result<LostHolds> {
-        HoldFence::release_ended(store, family, self.database).await
+    /// ([`ForkFence::release_ended`]). The holds on rows and the one that keeps what is left of a lost log are not changed here.
+    pub async fn settle_instances(&self, store: &UnitStore, family: Uuid) -> Result<UnconfirmedHolds> {
+        ForkFence::release_ended(store, family, self.database).await
     }
 }
 

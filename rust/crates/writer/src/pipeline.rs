@@ -268,7 +268,7 @@ struct Speculation {
     idle_since: bijection_effects::Tick,
     /// When the keepers last answered an append of this writer, or when it was seated.
     answered: bijection_effects::Tick,
-    hold_gate: Option<Arc<rtdb_lineage::lineage::hold_fence::HoldGate>>,
+    hold_gate: Option<Arc<rtdb_lineage::lineage::fork_fence::FenceGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
     /// Grants one version and time per transaction.

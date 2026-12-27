@@ -140,7 +140,7 @@ pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, commi
 /// segment. An attempt whose mark another act released meets it at its next step and is refused: nothing was restored.
 mod attempt {
     use super::*;
-    use rtdb_lineage::lineage::hold_fence::{GateTicket, HoldGate};
+    use rtdb_lineage::lineage::fork_fence::{GateTicket, FenceGate};
     use rtdb_log::RestoreFence;
     use rtdb_log::scoped_head::{RestoreClaim, RestoreEnd};
     use rtdb_log::segment_log::SealedRecord;
@@ -162,7 +162,7 @@ mod attempt {
         /// The segment of an earlier writer of this attempt holds the record.
         Recorded { closed: ClosedSegment, prepared: T },
         /// Send `record` at `at` to the segment this attempt reserved, once `gate` admits a rewind.
-        Append { at: Lsn, record: SealedRecord, gate: Option<Arc<HoldGate>>, prepared: T },
+        Append { at: Lsn, record: SealedRecord, gate: Option<Arc<FenceGate>>, prepared: T },
     }
 
     /// How the work before an append ended. Only [`RestoreAttempt::finish`] reads it.
@@ -251,7 +251,7 @@ mod attempt {
         /// The record an earlier writer of this attempt committed. An empty segment is gated again before it is replaced
         /// (§2.10-H.19 G11 step 4), and a refusal there ends the attempt as any other does.
         pub(in crate::pipeline) async fn recover(
-            &self, at: Lsn, gate: Option<&HoldGate>,
+            &self, at: Lsn, gate: Option<&FenceGate>,
         ) -> Result<Option<(ClosedSegment, logkeeper_contract::AcceptedPage)>> {
             let Stage::Resumed(segment) = &self.stage else { return Ok(None) };
             if segment.genesis.base != at { return Err(invalid_restore()); }
@@ -302,7 +302,7 @@ mod attempt {
         }
 
         async fn end<T>(
-            self, work: Work<Landed, Anomaly>, sending: Option<(Lsn, SealedRecord, Option<Arc<HoldGate>>)>, prepared: Option<T>,
+            self, work: Work<Landed, Anomaly>, sending: Option<(Lsn, SealedRecord, Option<Arc<FenceGate>>)>, prepared: Option<T>,
         ) -> Result<Option<(Landed, T)>> {
             let known = self.known();
             let segment = OnceLock::new();
@@ -330,7 +330,7 @@ mod attempt {
         }
 
         /// Hands the record to the writer. An error means that nothing was sent.
-        async fn start_append(&self, at: Lsn, record: SealedRecord, gate: Option<&HoldGate>) -> Result<Started> {
+        async fn start_append(&self, at: Lsn, record: SealedRecord, gate: Option<&FenceGate>) -> Result<Started> {
             let Stage::Reserved { writer, .. } = &self.stage else { return Err(invalid_restore()) };
             // A parked predecessor alone cannot settle a rewind that has already started: the gate is checked on the new
             // stand, after the seal (§2.10-H.19 G11 step 1). A refused rewind leaves its segment fenced empty, and the register
@@ -377,7 +377,7 @@ mod attempt {
         attempt: &'r RestoreAttempt<'a>,
         /// The segment that the fence closes.
         segment: &'r OnceLock<SegmentRef>,
-        sending: Option<(Lsn, SealedRecord, Option<Arc<HoldGate>>)>,
+        sending: Option<(Lsn, SealedRecord, Option<Arc<FenceGate>>)>,
         started: Option<(Lsn, Started)>,
         fence: Option<RestoreFence<'r>>,
     }
@@ -2480,7 +2480,7 @@ fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, b
 /// The step of a restore that is prepared at `at`: an earlier writer's record is taken, else the pending one is sent.
 fn handed<T>(
     recovered: Option<(attempt::ClosedSegment, logkeeper_contract::AcceptedPage)>, pending: Option<rtdb_log::segment_log::SealedRecord>,
-    at: Lsn, gate: Option<Arc<rtdb_lineage::lineage::hold_fence::HoldGate>>, prepared: T,
+    at: Lsn, gate: Option<Arc<rtdb_lineage::lineage::fork_fence::FenceGate>>, prepared: T,
 ) -> Result<RestoreStep<T>> {
     match (restore_step::hand(recovered.is_some(), pending.is_some()), recovered, pending) {
         (Hand::Take, Some((closed, _)), _) => Ok(RestoreStep::Recorded { closed, prepared }),
@@ -3384,18 +3384,18 @@ mod tests {
 /// A rewind's frame, a G3 restore record: it touches every unit (§2.10-H.1.1).
 struct Rewind;
 
-impl rtdb_lineage::lineage::hold_fence::FrameClass for Rewind {
-    fn gated(&self) -> Result<Option<rtdb_lineage::lineage::hold_fence::GatedFrame>> {
-        Ok(Some(rtdb_lineage::lineage::hold_fence::GatedFrame::Restore))
+impl rtdb_lineage::lineage::fork_fence::FrameClass for Rewind {
+    fn gated(&self) -> Result<Option<rtdb_lineage::lineage::fork_fence::GatedFrame>> {
+        Ok(Some(rtdb_lineage::lineage::fork_fence::GatedFrame::Restore))
     }
 }
 
 /// The gate ticket of a rewind sent at `at`: refused `ErasureFenced` while any instance applies to this member.
 async fn rewind_ticket(
-    gate: &rtdb_lineage::lineage::hold_fence::HoldGate, at: Lsn,
-) -> Result<rtdb_lineage::lineage::hold_fence::GateTicket> {
-    use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
-    match gate.check(&HoldGate::classify([Rewind])?, |_, _| None, at).await? {
+    gate: &rtdb_lineage::lineage::fork_fence::FenceGate, at: Lsn,
+) -> Result<rtdb_lineage::lineage::fork_fence::GateTicket> {
+    use rtdb_lineage::{lineage::fork_fence::GateCheck, lineage::fork_fence::FenceGate};
+    match gate.check(&FenceGate::classify([Rewind])?, |_, _| None, at).await? {
         GateCheck::Admitted(ticket) => Ok(ticket),
         // A rewind is a gated restore record, so without a ticket it is not sent.
         GateCheck::Exempt => Err(invalid_restore()),

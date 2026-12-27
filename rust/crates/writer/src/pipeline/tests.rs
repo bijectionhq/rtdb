@@ -5235,11 +5235,11 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
 /// successor writes. The hold on the lost log stays where it was.
 #[tokio::test]
 async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_publication() {
-    use rtdb_lineage::{errors::HOLD_ISSUER_ENDED, lineage::{hold_fence::HoldFence, owed_erase::OwedErase}};
+    use rtdb_lineage::{errors::FENCE_ISSUER_ENDED, lineage::{fork_fence::ForkFence, owed_erase::OwedErase}};
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let store = cell.store.as_ref();
-    HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
+    ForkFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
     let mut early = cell.writer(CHILD, 1).await;
     assert_eq!(early.writes().transact(&put(3, 3, "too early")).await.unwrap_err().code, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code());
     drop(early);
@@ -5251,11 +5251,11 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
             reclamation.release_lost(witness).await.unwrap_err(),
             LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { successor: CHILD }),
         );
-        assert!(!HoldFence::stands(store, DATABASE, DATABASE).await.unwrap(), "the slot waits for no root of the successor");
+        assert!(!ForkFence::stands(store, DATABASE, DATABASE).await.unwrap(), "the slot waits for no root of the successor");
         assert!(OwedErase::of(store, DATABASE).await.unwrap().is_some_and(|owed| owed.relatives.contains(&CHILD)));
         // A delayed writer of the lost database adds nothing any more.
-        let late = HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap_err();
-        assert_eq!(late.code, HOLD_ISSUER_ENDED);
+        let late = ForkFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap_err();
+        assert_eq!(late.code, FENCE_ISSUER_ENDED);
     }
     reclamation.release_lost(witness).await.unwrap_err();
 
@@ -5270,47 +5270,47 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
 #[tokio::test]
 async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_waits_for_the_custodian() {
     use rtdb_format::log_record::scope::FreezeAttempt;
-    use rtdb_lineage::{errors::HOLD_ISSUER_ENDED, lineage::{hold_fence::{HoldFence, HoldOpen, HoldRuling}, lost_holds::{HoldRelease, LostHolds}}};
+    use rtdb_lineage::{errors::FENCE_ISSUER_ENDED, lineage::{fork_fence::{ForkFence, HoldOpen, HoldRuling}, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}}};
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let store = cell.store.as_ref();
     let open = async |issuer: Uuid, request: u8, unit: u8| {
         let attempt = FreezeAttempt { coordinator: rtdb_value::coord::HOME_OWNER, epoch: 1, h: 0 };
         let captures = BTreeSet::from([(vec![request], BTreeSet::from([[unit; 32]]))]);
-        HoldFence::hold(DATABASE, issuer, [request; 32], attempt, captures).open_hold(store, Vec::new(), None, None, || 0).await
+        ForkFence::hold(DATABASE, issuer, [request; 32], attempt, captures).open_hold(store, Vec::new(), None, None, || 0).await
     };
     assert!(matches!(open(DATABASE, 1, 7).await.unwrap(), HoldOpen::Opened(_)));
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     reclamation.settle_lost_issuer(witness).await.unwrap();
-    assert!(!HoldFence::stands(store, DATABASE, DATABASE).await.unwrap());
+    assert!(!ForkFence::stands(store, DATABASE, DATABASE).await.unwrap());
 
-    assert_eq!(open(DATABASE, 2, 8).await.unwrap_err().code, HOLD_ISSUER_ENDED);
+    assert_eq!(open(DATABASE, 2, 8).await.unwrap_err().code, FENCE_ISSUER_ENDED);
     assert!(matches!(open(CHILD, 3, 9).await.unwrap(), HoldOpen::Opened(_)));
 
-    let record = LostHolds::of(store, DATABASE).await.unwrap().unwrap();
+    let record = UnconfirmedHolds::of(store, DATABASE).await.unwrap().unwrap();
     assert_eq!((record.told, record.holds.len()), (!witness.sealed_at_end(), 1));
     assert_eq!(record.kept().count(), if record.told { 1 } else { 0 });
-    let seen = LostHolds::seen(store, DATABASE).await.unwrap();
+    let seen = UnconfirmedHolds::seen(store, DATABASE).await.unwrap();
     let release = HoldRelease::decide(seen, HoldRuling::Decided { current: true }).unwrap();
-    assert!(LostHolds::decide(store, release).await.unwrap());
-    assert_eq!(LostHolds::of(store, DATABASE).await.unwrap().unwrap().kept().count(), 0);
+    assert!(UnconfirmedHolds::decide(store, release).await.unwrap());
+    assert_eq!(UnconfirmedHolds::of(store, DATABASE).await.unwrap().unwrap().kept().count(), 0);
 }
 
 /// Unrun. A pass that stops at the flag, at the mark or at the slot leaves the instance, and the next one goes on from what
 /// is stored.
 #[tokio::test]
 async fn a_pass_that_stops_while_it_frees_the_slot_of_a_lost_database_is_continued() {
-    use rtdb_lineage::lineage::{hold_fence::HoldFence, owed_erase::OwedErase};
+    use rtdb_lineage::lineage::{fork_fence::ForkFence, owed_erase::OwedErase};
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let store = cell.store.as_ref();
-    HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
+    ForkFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     let pass = async || {
         Reclamation::over(&cell.faulted_passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).settle_lost_issuer(witness).await
     };
-    let stands = async || HoldFence::stands(store, DATABASE, DATABASE).await.unwrap();
+    let stands = async || ForkFence::stands(store, DATABASE, DATABASE).await.unwrap();
 
     cell.faults.fail_next_write("/owed-erase");
     assert!(pass().await.is_err() && stands().await);
@@ -5318,7 +5318,7 @@ async fn a_pass_that_stops_while_it_frees_the_slot_of_a_lost_database_is_continu
     cell.marks.failing.store(true, Ordering::SeqCst);
     assert!(pass().await.is_err() && stands().await, "the flags stand and the mark is open");
     cell.marks.failing.store(false, Ordering::SeqCst);
-    cell.faults.fail_next_write("/hold-fence");
+    cell.faults.fail_next_write("/fork-fence");
     assert!(pass().await.is_err() && stands().await, "the mark is closed and the instance stands");
     pass().await.unwrap();
     assert!(!stands().await);

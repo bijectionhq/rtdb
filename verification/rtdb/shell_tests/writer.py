@@ -469,8 +469,8 @@ class WriterShellTests(ShellCase):
             ('hold-stream-takeover', "G6 a lease of the head's tenure that outlived HOLD_ARM_WAIT asks the pool for a successor seat (\u00a72.10-H.19 G6)",
              'reporter.arm_hold_takeover(log.database(), asker).await?;', ('let _ = reporter;',)),
             ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
-             'HoldLease::settles(lease.as_ref(), instance, through),',
-             ('taken_over || HoldLease::settles(lease.as_ref(), instance, through),',)),
+             'FenceLease::settles(lease.as_ref(), instance, through),',
+             ('taken_over || FenceLease::settles(lease.as_ref(), instance, through),',)),
             ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
              'CutPair::Cold(image.cut.through.0, through.0)', ('CutPair::Cold(through.0, through.0)',)),
             ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
@@ -783,8 +783,8 @@ class WriterShellTests(ShellCase):
              '.filter(|head| !head.is_restore(issuer))',
              ('.filter(|_| false)',)),
             ('hold-undone-everywhere', "G10 a restore's party is never dropped by age, only by its issuer's own actor (§2.10-H.19 G10, U6)",
-             'let HoldParty::Create { eligibility, .. } = &mut head.party else { return false };',
-             ('let HoldParty::Create { eligibility, .. } = &mut head.party else { self.hold_queue.remove(0); return true };',)),
+             'let FenceParty::Create { eligibility, .. } = &mut head.party else { return false };',
+             ('let FenceParty::Create { eligibility, .. } = &mut head.party else { self.fence_queue.remove(0); return true };',)),
             ('hold-undone-everywhere', 'G10 an awake restore at an issuer holds HOLD(lineage) from before its first read to after its last write (§2.10-H.19 G10, U13)',
              "let party = self.database.take_restore_hold_party().await?;\n        let restored = self.restore_under_party(time).await;",
              ("\n        let restored = self.restore_under_party(time).await;",)),
@@ -795,8 +795,8 @@ class WriterShellTests(ShellCase):
              '            gate.admits_restore().await?;\n        }\n        let (store, family, issuer)',
              ('        }\n        let (store, family, issuer)',)),
             ('hold-undone-everywhere', 'G10 a restore that waited its bound gives its place up, so it never blocks a hold it does not run beside (§2.10-H.19 G10, U6)',
-             '                HoldFence::release_restore_party(store.as_ref(), family, issuer).await?;\n                return Err(hold_fence::restore_hold_busy());',
-             ('                return Err(hold_fence::restore_hold_busy());',)),
+             '                ForkFence::release_restore_party(store.as_ref(), family, issuer).await?;\n                return Err(fork_fence::restore_fence_busy());',
+             ('                return Err(fork_fence::restore_fence_busy());',)),
             ('hold-issuer-handoff', 'U7 End refused while an instance its database issued stands; a loss is exempt, and a quarantined drop leaves the instance to its disposal (§2.10-H.19 U7, HC7)',
              'SealOp::End { expected_version, decision } => {\n                self.seats.require_hold_drained(db).await?;',
              ('SealOp::End { expected_version, decision } => {',)),
@@ -824,7 +824,7 @@ class WriterShellTests(ShellCase):
         for shell, law, original, mutants in (
             ('hold-issuer-handoff', 'G7 births are never refused by an instance: the edge a birth opens reads no fence slot (§2.10-H.19 G7)',
              "lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner, loss });",
-             (("if hold_fence::SlotRecord::default().instances.iter().any(|i| i.phase == hold_fence::FencePhase::Captured) { return Err(unlinked()); }\n"
+             (("if fork_fence::SlotRecord::default().instances.iter().any(|i| i.phase == fork_fence::FencePhase::Captured) { return Err(unlinked()); }\n"
                "        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner, loss });"),)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
@@ -833,8 +833,8 @@ class WriterShellTests(ShellCase):
         """\u00a72.10-H-h (H.15.1, H.15.10, H.19 U1, U3, U8, U12, G11): the H.19 shells H-h binds to landed code reject their mutants."""
         for shell, law, original, mutants in (
             ('hold-lease-unknown-tail', 'H.15.1 publishing a lease never waits on the stream: it records the sent extent every released ticket raised (\u00a72.10-H.15.1)',
-             'HoldLeaseState::Open { fence_seen: view.gating_gen, sent_through: Lsn(self.sent_through().0) }',
-             ('HoldLeaseState::Open { fence_seen: view.gating_gen, sent_through: Lsn(*self.settled.borrow()) }',)),
+             'FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: Lsn(self.sent_through().0) }',
+             ('FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: Lsn(*self.settled.borrow()) }',)),
             # lower sent_through without recovery
             ('hold-lease-unknown-tail', 'H.15.1 the sent extent only rises with released tickets; only recovery republishes it at the recovered end (\u00a72.10-H.15.1, H.19 U1)',
              'self.sent_through.fetch_max(last.0, Ordering::AcqRel);',
@@ -883,7 +883,7 @@ class WriterShellTests(ShellCase):
              'SettledStream::PrivateRewind { base } => self.read_restore_base(log.database(), &base).await,',
              # settle at base's head cut; wait for exposure
              ('SettledStream::PrivateRewind { base } => { let through = base.recorded(); self.read_settled_member(log, family, base, 0, through).await }',
-              'SettledStream::PrivateRewind { .. } => Err(hold_fence::fenced()),')),
+              'SettledStream::PrivateRewind { .. } => Err(fork_fence::fenced()),')),
             ('hold-private-rewind', "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (\u00a72.10-H.19 G11 step 3)",
              "RegisteredRetainedRoot::parked(self.store.as_ref(), member, &image).await?;",
              ("",)),
@@ -1705,7 +1705,7 @@ class WriterShellTests(ShellCase):
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;\n                }\n                self.refresh_ledgers_now().await",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;"),
             ("each step of a mask publication does what its run asks (HG6: the check of the tenure, the mark, and the removal of the Publishing instance)",
-             "Ask::Close(fence) => done(HoldFence::close(&fence, self.database.store.as_ref()).await),", "Ask::Close(_) => Told::Done,"),
+             "Ask::Close(fence) => done(ForkFence::close(&fence, self.database.store.as_ref()).await),", "Ask::Close(_) => Told::Done,"),
             ("each step of a mask publication does what its run asks (HG6: the check of the tenure, the mark, and the removal of the Publishing instance)",
              "Some(hot) => hot.require_standing().await,", "Some(_) => Ok(()),"),
             ("the mask publishes exactly the folded notice for this position",

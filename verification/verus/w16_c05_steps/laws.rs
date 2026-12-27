@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::{lost_holds_step, range_step, values_funded_step};
+use crate::{unconfirmed_holds_step, range_step, values_funded_step};
 use vstd::prelude::*;
 
 verus! {
@@ -69,9 +69,9 @@ proof fn a_split_gives_each_instant_once(lo: i64, hi: i64, end: i64, right: i64,
 /// A record on which nobody was told never waits for a decision, and a decision ends every wait.
 proof fn a_decision_ends_the_wait(told: bool, decided: bool)
     ensures
-        !lost_holds_step::undecided(false, decided),
-        !lost_holds_step::undecided(told, true),
-        lost_holds_step::undecided(told, decided) ==> told,
+        !unconfirmed_holds_step::undecided(false, decided),
+        !unconfirmed_holds_step::undecided(told, true),
+        unconfirmed_holds_step::undecided(told, decided) ==> told,
 {
 }
 

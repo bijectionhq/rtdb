@@ -1,5 +1,5 @@
 //! Pure fence-instance soundness, CAS retry budget, phase transition, queue admission,
-//! gating, and lease-settlement state machines carved from `lineage::hold_fence`.
+//! gating, and lease-settlement state machines carved from `lineage::fork_fence`.
 //!
 //! `verification/verus/w9_cilq_steps` mounts this file and `rust/crates/lineage` verifies it in place.
 
@@ -28,7 +28,7 @@ pub enum CasRetryAction {
     Contended,
 }
 
-/// Slot edit action when `HoldFence::take_restore_party` updates the hold queue.
+/// Slot edit action when `ForkFence::take_restore_party` updates the hold queue.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -38,7 +38,7 @@ pub enum RestoreEditAction {
     PushAndWrite,
 }
 
-/// Phase-advance decision for `HoldFence::advance`.
+/// Phase-advance decision for `ForkFence::advance`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -59,7 +59,7 @@ pub enum QueueBusyAction {
     KeepOnly,
 }
 
-/// Whether an instance belongs to a legal hold (either still holding or publishing a hold's erase).
+/// Whether an instance belongs to a retention hold (either still holding or publishing a hold's erase).
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
         ok == (is_hold_phase || has_request_id),
@@ -137,7 +137,7 @@ pub fn lease_ended_settles(through: u64, last: u64) -> bool {
     through >= last
 }
 
-/// Selects the slot edit for `HoldFence::take_restore_party` from queue membership and queue progress.
+/// Selects the slot edit for `ForkFence::take_restore_party` from queue membership and queue progress.
 #[cfg_attr(verus_keep_ghost, verus_spec(action =>
     ensures
         !queued ==> (action is PushAndWrite),
@@ -154,7 +154,7 @@ pub fn restore_party_edit_action(queued: bool, progressed: bool) -> RestoreEditA
     }
 }
 
-/// Selects the slot edit when `open_hold` is blocked by another waiter at the head of `hold_queue`.
+/// Selects the slot edit when `open_hold` is blocked by another waiter at the head of `fence_queue`.
 #[cfg_attr(verus_keep_ghost, verus_spec(action =>
     ensures
         !queued ==> (action is PushAndWrite),
@@ -171,7 +171,7 @@ pub fn queue_head_busy_action(queued: bool, changed: bool) -> QueueBusyAction {
     }
 }
 
-/// Decides how `HoldFence::advance` transitions a standing instance.
+/// Decides how `ForkFence::advance` transitions a standing instance.
 #[cfg_attr(verus_keep_ghost, verus_spec(action =>
     ensures
         !found ==> (action is NotFound),

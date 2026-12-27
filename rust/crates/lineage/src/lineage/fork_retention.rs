@@ -2,9 +2,9 @@
 //! Only a full page can become a predecessor, so racing rollovers publish
 //! identical bytes at the same ordinal, even if neither helper wins the CAS.
 
-#[path = "custody_step.rs"]
+#[path = "fork_retention_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod custody_step;
+mod fork_retention_step;
 
 use std::collections::BTreeMap;
 
@@ -51,15 +51,15 @@ impl Page {
     fn open(parent: Uuid, bytes: &[u8]) -> Result<Self> {
         let body = unframed(bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A historical edge page")?;
         let stored::Page { parent: origin, ordinal, previous, floor, children } = read_image(body).map_err(|_| malformed())?;
-        let shape = custody_step::page_shape(ordinal, floor, children.len(), CHILD_PAGE_SIZE, previous == [0; 32]);
-        if !custody_step::accept_page(parent.as_u128(), u128::from_be_bytes(origin), shape) {
+        let shape = fork_retention_step::page_shape(ordinal, floor, children.len(), CHILD_PAGE_SIZE, previous == [0; 32]);
+        if !fork_retention_step::accept_page(parent.as_u128(), u128::from_be_bytes(origin), shape) {
             return Err(malformed());
         }
         Ok(Self { floor, ordinal, previous, children: children.into_iter().map(Uuid::from_bytes).collect() })
     }
 
     fn require_cut(&self, version: u64) -> Result<()> {
-        if !custody_step::allows_cut(version, self.floor) {
+        if !fork_retention_step::allows_cut(version, self.floor) {
             return Err(Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired).code(),
                 "The fork cut is below the family's admission floor"));
         }
@@ -209,7 +209,7 @@ async fn bounded_scope(store: &UnitStore, root: Uuid, capacity: usize) -> Result
         charge(&mut remaining).await;
         if store.get_tagged(head(parent)?.key()).await?.map(|(_, tag)| tag) != generation {
             return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
-                "The historical custody inventory changed during traversal"));
+                "The fork retention inventory changed during traversal"));
         }
         if parent != root { result.push(parent); }
     }

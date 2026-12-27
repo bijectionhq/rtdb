@@ -1,10 +1,10 @@
 {
-  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag. And when the instance of an ended issuer's legal hold ends: it is on the issuer's record before it leaves the slot or a gate ignores it, and where a caller may have been told of the hold, a gate waits for the custodian's decision. It gates its units until then, also where its erase was committed and lost, and every unit where nobody knows its units. A told hold is released only by a clear decision that no later hold makes out of date. The settlement of an ended issuer closes the slot for it, so a hold is either there to be settled or refused.",
+  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag. And when the instance of an ended issuer's retention hold ends: it is on the issuer's record before it leaves the slot or a gate ignores it, and where a caller may have been told of the hold, a gate waits for the retention authority's decision. It gates its units until then, also where its erase was committed and lost, and every unit where nobody knows its units. A told hold is released only by a clear decision that no later hold makes out of date. The settlement of an ended issuer closes the slot for it, so a hold is either there to be settled or refused.",
   "caller_sources": [
-    "rust/crates/lineage/src/lineage/hold_fence.rs",
-    "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
+    "rust/crates/lineage/src/lineage/fork_fence.rs",
+    "rust/crates/lineage/src/lineage/fork_fence/gate.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs",
-    "rust/crates/lineage/src/lineage/lost_holds.rs",
+    "rust/crates/lineage/src/lineage/unconfirmed_holds.rs",
     "rust/crates/erasure/src/passes/collector.rs",
     "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",
     "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
@@ -19,24 +19,24 @@
     "laws"
   ],
   "required_functions": {
-    "proof::drain_step::drained": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::drain_step::drained": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
     "proof::register_step::advancing": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
     "proof::register_step::closing": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
     "proof::laws::an_opened_gate_misses_no_later_raise": "verification/verus/closed_mark_gate/laws.rs",
     "proof::laws::an_open_mark_keeps_the_gate_closed": "verification/verus/closed_mark_gate/laws.rs",
     "proof::laws::a_close_alone_opens_no_gate": "verification/verus/closed_mark_gate/laws.rs",
-    "proof::drain_step::leaves_slot": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
-    "proof::drain_step::hold_over": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::drain_step::leaves_slot": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
+    "proof::drain_step::hold_over": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
     "proof::laws::no_hold_ends_before_it_is_on_record": "verification/verus/closed_mark_gate/laws.rs",
-    "proof::laws::a_hold_that_somebody_was_told_of_waits_for_the_custodian": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::laws::a_hold_that_somebody_was_told_of_waits_for_the_authority": "verification/verus/closed_mark_gate/laws.rs",
     "proof::laws::a_decision_or_a_clean_end_frees_the_family": "verification/verus/closed_mark_gate/laws.rs",
-    "proof::drain_step::gates": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::drain_step::gates": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
     "proof::laws::a_told_hold_gates_from_the_loss_to_the_decision": "verification/verus/closed_mark_gate/laws.rs",
     "proof::laws::a_drained_instance_gates_no_more_than_its_hold": "verification/verus/closed_mark_gate/laws.rs",
-    "proof::drain_step::releases": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::drain_step::releases": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
     "proof::laws::a_told_hold_is_released_only_by_a_current_decision": "verification/verus/closed_mark_gate/laws.rs",
-    "proof::drain_step::enters": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
-    "proof::drain_step::settled": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::drain_step::enters": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
+    "proof::drain_step::settled": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
     "proof::laws::no_hold_is_placed_after_the_closing": "verification/verus/closed_mark_gate/laws.rs",
     "proof::laws::a_hold_placed_before_the_closing_is_seen": "verification/verus/closed_mark_gate/laws.rs"
   },
@@ -45,14 +45,14 @@
       "defect": "A closed mark ends the wait although nobody told the member of the erase.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "|| (read.closed && flagged)",
           "replace": "|| read.closed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "drained",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "The wait ends while the mark is open, so a writer that still runs can publish the erase later.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "|| (read.closed && flagged)",
           "replace": "|| flagged"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "drained",
           "category": "postcondition not satisfied"
         }
@@ -96,7 +96,7 @@
       "defect": "The contract lets a gate open at a closed mark without a flag.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "==> read.closed && flagged,",
           "replace": "==> read.closed,"
         }
@@ -115,34 +115,34 @@
       ]
     },
     "a_hold_leaves_the_slot_unrecorded": {
-      "defect": "An instance of a legal hold leaves the slot although the record does not have it, so nobody ever decides about it.",
+      "defect": "An instance of a retention hold leaves the slot although the record does not have it, so nobody ever decides about it.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "-> bool { closed && hold.handed }",
           "replace": "-> bool { closed }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "leaves_slot",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "a_told_hold_ends_without_a_decision": {
-      "defect": "A gate ignores a legal hold as soon as it is on record, although its caller may have been told that it was placed.",
+      "defect": "A gate ignores a retention hold as soon as it is on record, although its caller may have been told that it was placed.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "leaves_slot(closed, hold) && (!hold.told || hold.decided) }",
           "replace": "leaves_slot(closed, hold) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "hold_over",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "A hold that nobody was told of waits for a decision that nobody has a reason to take.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "leaves_slot(closed, hold) && (!hold.told || hold.decided) }",
           "replace": "leaves_slot(closed, hold) && hold.decided }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "hold_over",
           "category": "postcondition not satisfied"
         }
@@ -169,36 +169,36 @@
       "defect": "The contract lets a gate ignore a hold that somebody may have been told of.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "    over && hold.told ==> hold.decided,\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "gates",
           "category": "postcondition not satisfied"
         },
         {
           "file": "verification/verus/closed_mark_gate/laws.rs",
-          "function": "a_hold_that_somebody_was_told_of_waits_for_the_custodian",
+          "function": "a_hold_that_somebody_was_told_of_waits_for_the_authority",
           "category": "assertion failed"
         }
       ]
     },
     "a_published_hold_counts_as_over": {
-      "defect": "A gate drops the publication of a hold's erase as soon as nobody waits for it, although the custodian did not decide about the hold.",
+      "defect": "A gate drops the publication of a hold's erase as soon as nobody waits for it, although the retention authority did not decide about the hold.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else if named { Gates::HeldUnits } else { Gates::Everything },",
           "replace": "Some(_) => Gates::Nothing,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "gates",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "A hold whose units nobody knows gates only the units that are named, so none.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else if named { Gates::HeldUnits } else { Gates::Everything },",
           "replace": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else { Gates::HeldUnits },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "gates",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "A hold whose units are known stops every write of the family until the decision.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else if named { Gates::HeldUnits } else { Gates::Everything },",
           "replace": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else { Gates::Everything },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "gates",
           "category": "postcondition not satisfied"
         }
@@ -242,7 +242,7 @@
       "defect": "The contract lets a gate ignore a hold that somebody may have been told of.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "    hold matches Some(hold) && hold.told && !hold.decided ==> !(out is Nothing),\n",
           "replace": ""
         }
@@ -264,14 +264,14 @@
       "defect": "A disposal pass releases told holds although nothing is known of a decision, as one did when an instance stood in the slot.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "HoldRuling::Unknown => false,",
           "replace": "HoldRuling::Unknown => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "releases",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "A decision releases a hold that was placed after what the decision saw.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "HoldRuling::Decided { current } => current,",
           "replace": "HoldRuling::Decided { current: _ } => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "releases",
           "category": "postcondition not satisfied"
         }
@@ -298,7 +298,7 @@
       "defect": "The contract does not say when a ruling releases.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "    out <==> ruling is NeverOpened || ruling == (HoldRuling::Decided { current: true }),",
           "replace": "    ruling is NeverOpened ==> out,"
         }
@@ -315,14 +315,14 @@
       "defect": "The settlement empties the slot and does not close it, so a writer that wakes later places a hold that no pass settles.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "SlotPart { stands: part.stands && stays, closed: true }",
           "replace": "SlotPart { stands: part.stands && stays, closed: part.closed }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +332,14 @@
       "defect": "A hold of the ended database enters a closed slot.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "if part.closed { None } else",
           "replace": "if part.closed && part.stands { None } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "function": "enters",
           "category": "postcondition not satisfied"
         }
@@ -349,7 +349,7 @@
       "defect": "The contract of the settlement does not say that the slot is closed.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "file": "rust/crates/lineage/src/lineage/fork_fence/drain_step.rs",
           "find": "    after.closed,\n    after.stands <==>",
           "replace": "    after.stands <==>"
         }
