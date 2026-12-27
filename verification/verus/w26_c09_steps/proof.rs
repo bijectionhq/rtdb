@@ -4,7 +4,7 @@
 mod decision_step;
 #[path = "../../../rust/crates/ipc/src/errors_step.rs"]
 mod errors_step;
-#[path = "../../../rust/crates/effects/src/plaintext_hold_step.rs"]
+#[path = "../../../rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs"]
 mod plaintext_hold_step;
 #[path = "../../../rust/crates/text/src/score/counts.rs"]
 mod counts;

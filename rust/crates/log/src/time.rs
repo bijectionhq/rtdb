@@ -149,7 +149,7 @@ pub use deadline::WitnessedDeadline;
 pub(crate) const KEY_COPY_HOLD: Duration = logkeeper_contract::L_KEY.saturating_add(logkeeper_contract::KEY_WATCH);
 // The rate margin of a cached lease is below one second (`key_lease_wait`).
 const _: () = {
-    use rtdb_effects::plaintext_hold::{PlaintextPlace, fits};
+    use rtdb_reclaim::plaintext_hold::{PlaintextPlace, fits};
     let margined = KEY_COPY_HOLD.saturating_add(Duration::from_secs(1));
     assert!(fits(margined, PlaintextPlace::SegmentKey) && fits(margined, PlaintextPlace::LeasedUnit));
 };

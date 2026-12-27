@@ -11389,3 +11389,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   The new checks expose TLS through cell records and Tokio through SQL indexes. Both need dependency cuts at their owners.
 - **R3 persisted-name gate (2026-12-27, unverified).** Schema evolution checks both the decoder and the extracted frame identity check.
   Owes Rust frame and admission tests and review of retired persisted names with their format owners.
+
+- **refactor(reclaim): own plaintext limits and date replica reads at the replica (unverified)**
+  Owes replica suspension, hold expiry and limit tests, host-effects mutation checks, and plaintext hold proof and crate graph validation.

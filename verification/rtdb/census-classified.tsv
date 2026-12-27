@@ -11634,13 +11634,13 @@ rust/crates/effects/src/manual.rs	at_micros	shell	the fixed clock wraps the supp
 rust/crates/effects/src/manual.rs	now	shell	the shared wall clock wraps one sequentially consistent microsecond load
 rust/crates/effects/src/panics.rs	constant_panic_text	shell	plaintext-egress binds the only input to panic_text to the static string downcast of the original payload
 rust/crates/effects/src/panics.rs	withhold_panic_values	shell	installs the stderr hook and asks constant_panic_text which payload text may be printed
-rust/crates/effects/src/plaintext_hold.rs	fits	shell	passes the full nanosecond period and place to fits_nanos
-rust/crates/effects/src/plaintext_hold.rs	holds	shell	passes the stored hold and supplied clock to within
-rust/crates/effects/src/plaintext_hold.rs	new	shell	requires owner_fits on the full hold and wait in nanoseconds before storing the start and hold
-rust/crates/effects/src/plaintext_hold.rs	next_look	shell	looks_at_end decides between the end of the hold and the periodic look
-rust/crates/effects/src/plaintext_hold.rs	over	shell	waits until holds says no, and next_look says until when
-rust/crates/effects/src/plaintext_hold.rs	saw	shell	redates decides from the ticks and the suspend counts of both reads
-rust/crates/effects/src/plaintext_hold.rs	within	shell	samples suspend-inclusive elapsed time and passes both durations to within_micros
+rust/crates/reclaim/src/plaintext_hold.rs	fits	shell	passes the full nanosecond period and place to fits_nanos
+rust/crates/reclaim/src/plaintext_hold.rs	holds	shell	passes the stored hold and supplied clock to within
+rust/crates/reclaim/src/plaintext_hold.rs	new	shell	requires owner_fits on the full hold and wait in nanoseconds before storing the start and hold
+rust/crates/reclaim/src/plaintext_hold.rs	next_look	shell	looks_at_end decides between the end of the hold and the periodic look
+rust/crates/reclaim/src/plaintext_hold.rs	over	shell	waits until holds says no, and next_look says until when
+rust/crates/reclaim/src/plaintext_hold.rs	saw	shell	redates decides from the ticks and the suspend counts of both reads
+rust/crates/reclaim/src/plaintext_hold.rs	within	shell	samples suspend-inclusive elapsed time and passes both durations to within_micros
 rust/crates/effects/src/recent_counts.rs	default	shell	recent-counts checks the two constructors install only zero totals and empty maps in every slot
 rust/crates/effects/src/recent_counts.rs	observe	shell	recent-counts binds the complete live bucket total to contribute, folds each retained key with add and passes the count-then-key ordering to retain_ranked
 rust/crates/effects/src/recent_counts.rs	record	shell	recent-counts binds the slot, reset and total to advance, gives victim the ordered entries and hit verdict at capacity, and adds demand only to the incoming key

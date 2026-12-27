@@ -35677,7 +35677,7 @@
         "deterministic"
       ],
       "in_part": [
-        "rust/crates/effects/src/plaintext_hold.rs"
+        "rust/crates/reclaim/src/plaintext_hold.rs"
       ],
       "left_out": {
         "rust/crates/effects/src/actor/contract.rs": 2,
@@ -35752,14 +35752,14 @@
         "rtdb_journal::journal_step::is_root": "rust/crates/journal/src/journal_step.rs",
         "rtdb_journal::journal_step::names_write": "rust/crates/journal/src/journal_step.rs",
         "rtdb_journal::journal_step::next_decision": "rust/crates/journal/src/journal_step.rs",
-        "rtdb_effects::plaintext_hold::fits_nanos": "rust/crates/effects/src/plaintext_hold.rs",
-        "rtdb_effects::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
-        "rtdb_effects::plaintext_hold::owner_fits": "rust/crates/effects/src/plaintext_hold.rs",
-        "rtdb_effects::plaintext_hold::plaintext_hold_step::counted_after": "rust/crates/effects/src/plaintext_hold_step.rs",
-        "rtdb_effects::plaintext_hold::plaintext_hold_step::looks_at_end": "rust/crates/effects/src/plaintext_hold_step.rs",
-        "rtdb_effects::plaintext_hold::plaintext_hold_step::redates": "rust/crates/effects/src/plaintext_hold_step.rs",
-        "rtdb_effects::plaintext_hold::still_held": "rust/crates/effects/src/plaintext_hold.rs",
-        "rtdb_effects::plaintext_hold::within_micros": "rust/crates/effects/src/plaintext_hold.rs",
+        "rtdb_reclaim::plaintext_hold::fits_nanos": "rust/crates/reclaim/src/plaintext_hold.rs",
+        "rtdb_reclaim::plaintext_hold::longest_hold_seconds": "rust/crates/reclaim/src/plaintext_hold.rs",
+        "rtdb_reclaim::plaintext_hold::owner_fits": "rust/crates/reclaim/src/plaintext_hold.rs",
+        "rtdb_database::replica::last_seen::plaintext_hold_step::counted_after": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
+        "rtdb_database::replica::last_seen::plaintext_hold_step::looks_at_end": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
+        "rtdb_database::replica::last_seen::plaintext_hold_step::redates": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
+        "rtdb_reclaim::plaintext_hold::still_held": "rust/crates/reclaim/src/plaintext_hold.rs",
+        "rtdb_reclaim::plaintext_hold::within_micros": "rust/crates/reclaim/src/plaintext_hold.rs",
         "rtdb_effects::plan::driver::drive": "rust/crates/effects/src/plan/driver.rs",
         "rtdb_effects::plan::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs",
         "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs",
@@ -35809,8 +35809,8 @@
           "replace": "keys > KEYS"
         },
         "a_hold_loses_its_last_nanosecond": {
-          "function": "rtdb_effects::plaintext_hold::fits_nanos",
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "rtdb_reclaim::plaintext_hold::fits_nanos",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "period_ns <= (longest_hold_seconds(place) as u128)",
           "replace": "period_ns < (longest_hold_seconds(place) as u128)"
         },
@@ -35905,20 +35905,20 @@
           "replace": "bytes[6] = (bytes[6] & 0x0f) | 0x40; bytes[7] = 0;"
         },
         "a_wide_age_wraps_to_zero": {
-          "function": "rtdb_effects::plaintext_hold::within_micros",
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "rtdb_reclaim::plaintext_hold::within_micros",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "let age = if age_us > u64::MAX as u128 { u64::MAX }",
           "replace": "let age = if age_us > u64::MAX as u128 { 0u64 }"
         },
         "a_writer_keeps_its_rows_for_a_day": {
-          "function": "rtdb_effects::plaintext_hold::longest_hold_seconds",
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "rtdb_reclaim::plaintext_hold::longest_hold_seconds",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n#[cfg_attr",
           "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n#[cfg_attr"
         },
         "an_owner_keeps_its_rows_at_the_end": {
-          "function": "rtdb_effects::plaintext_hold::still_held",
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "rtdb_reclaim::plaintext_hold::still_held",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us < hold_us",
           "replace": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us <= hold_us"
         },
@@ -35971,8 +35971,8 @@
           "replace": "Some(demand)"
         },
         "the_hold_excludes_the_next_look": {
-          "function": "rtdb_effects::plaintext_hold::owner_fits",
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "rtdb_reclaim::plaintext_hold::owner_fits",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "Some(period) => fits_nanos(period, place)",
           "replace": "Some(_) => fits_nanos(hold_ns, place)"
         },
@@ -36145,20 +36145,20 @@
           "replace": "seconds as u128 * 1_000"
         },
         "w26_c09_hold_counted_after": {
-          "function": "rtdb_effects::plaintext_hold::plaintext_hold_step::counted_after",
-          "file": "rust/crates/effects/src/plaintext_hold_step.rs",
+          "function": "rtdb_database::replica::last_seen::plaintext_hold_step::counted_after",
+          "file": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
           "find": "Some(held) => started > held,",
           "replace": "Some(held) => started >= held,"
         },
         "w26_c09_hold_looks_at_end": {
-          "function": "rtdb_effects::plaintext_hold::plaintext_hold_step::looks_at_end",
-          "file": "rust/crates/effects/src/plaintext_hold_step.rs",
+          "function": "rtdb_database::replica::last_seen::plaintext_hold_step::looks_at_end",
+          "file": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
           "find": "Ordering::Equal | Ordering::Less => true,",
           "replace": "Ordering::Equal | Ordering::Less => false,"
         },
         "w26_c09_hold_redates": {
-          "function": "rtdb_effects::plaintext_hold::plaintext_hold_step::redates",
-          "file": "rust/crates/effects/src/plaintext_hold_step.rs",
+          "function": "rtdb_database::replica::last_seen::plaintext_hold_step::redates",
+          "file": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
           "find": "Ordering::Equal => counted_after(started, held),",
           "replace": "Ordering::Equal => false,"
         },

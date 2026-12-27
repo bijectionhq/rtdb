@@ -1459,9 +1459,9 @@ const SEAT_UNREAD_FOR: Duration = Duration::from_secs(600);
 /// How often the node looks for such a writer.
 pub(super) const UNREAD_SEATS_EVERY: Duration = Duration::from_secs(5);
 // Between two looks, and behind one act that has the seat's turn.
-const _: () = assert!(rtdb_effects::plaintext_hold::fits(
+const _: () = assert!(rtdb_reclaim::plaintext_hold::fits(
     SEAT_UNREAD_FOR.saturating_add(UNREAD_SEATS_EVERY).saturating_add(rtdb_cell_records::timing::ACT_TIMEOUT),
-    rtdb_effects::plaintext_hold::PlaintextPlace::WriterRows,
+    rtdb_reclaim::plaintext_hold::PlaintextPlace::WriterRows,
 ));
 
 fn nanos(duration: Duration) -> i64 { residency_step::clamp_nonnegative_i64(duration.as_nanos()) }

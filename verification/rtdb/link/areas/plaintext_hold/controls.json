@@ -1,42 +1,42 @@
 [
   {
     "name": "a_wait_goes_uncharged",
-    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "file": "rust/crates/reclaim/src/plaintext_hold.rs",
     "find": "period_fits_spec(hold_ns + look_ns, place)",
     "replace": "period_fits_spec(hold_ns, place)",
     "theorem": "link_owner_fits_spec"
   },
   {
     "name": "a_saturated_age_renews_the_hold",
-    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "file": "rust/crates/reclaim/src/plaintext_hold.rs",
     "find": "age_us < hold_us && age_us < 18446744073709551615",
     "replace": "age_us < hold_us && age_us <= 18446744073709551615",
     "theorem": "link_wide_held_spec"
   },
   {
     "name": "a_period_is_compared_in_microseconds",
-    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "file": "rust/crates/reclaim/src/plaintext_hold.rs",
     "find": "period_ns <= hold_seconds(place) * 1000000000",
     "replace": "period_ns <= hold_seconds(place) * 1000000",
     "theorem": "link_period_fits_spec"
   },
   {
     "name": "writer_rows_held_longer",
-    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "file": "rust/crates/reclaim/src/plaintext_hold.rs",
     "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n/// Whether an owner",
     "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n/// Whether an owner",
     "theorem": "link_hold_seconds"
   },
   {
     "name": "segment_key_held_a_day",
-    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "file": "rust/crates/reclaim/src/plaintext_hold.rs",
     "find": "        PlaintextPlace::SegmentKey => 36,",
     "replace": "        PlaintextPlace::SegmentKey => 86550,",
     "theorem": "link_hold_seconds"
   },
   {
     "name": "rows_kept_at_the_end_of_their_hold",
-    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "file": "rust/crates/reclaim/src/plaintext_hold.rs",
     "find": "pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {\n    age_us < hold_us",
     "replace": "pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {\n    age_us <= hold_us",
     "theorem": "link_still_held_spec",

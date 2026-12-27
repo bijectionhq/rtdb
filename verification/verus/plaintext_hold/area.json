@@ -10,11 +10,11 @@
     "laws"
   ],
   "required_functions": {
-    "proof::plaintext_hold::fits_nanos": "rust/crates/effects/src/plaintext_hold.rs",
-    "proof::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
-    "proof::plaintext_hold::owner_fits": "rust/crates/effects/src/plaintext_hold.rs",
-    "proof::plaintext_hold::within_micros": "rust/crates/effects/src/plaintext_hold.rs",
-    "proof::plaintext_hold::still_held": "rust/crates/effects/src/plaintext_hold.rs",
+    "proof::plaintext_hold::fits_nanos": "rust/crates/reclaim/src/plaintext_hold.rs",
+    "proof::plaintext_hold::longest_hold_seconds": "rust/crates/reclaim/src/plaintext_hold.rs",
+    "proof::plaintext_hold::owner_fits": "rust/crates/reclaim/src/plaintext_hold.rs",
+    "proof::plaintext_hold::within_micros": "rust/crates/reclaim/src/plaintext_hold.rs",
+    "proof::plaintext_hold::still_held": "rust/crates/reclaim/src/plaintext_hold.rs",
     "proof::laws::a_copy_is_gone_after_the_window_and_its_hold": "verification/verus/plaintext_hold/laws.rs",
     "proof::laws::no_place_holds_past_the_published_number": "verification/verus/plaintext_hold/laws.rs"
   },
@@ -23,14 +23,14 @@
       "defect": "The owner's admission forgets the wait until its next check.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "Some(period) => fits_nanos(period, place)",
           "replace": "Some(_) => fits_nanos(hold_ns, place)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "function": "owner_fits",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "An unrepresentable combined duration is accepted as if it fit the table.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "Some(period) => fits_nanos(period, place),\n        None => false,",
           "replace": "Some(period) => fits_nanos(period, place),\n        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "function": "owner_fits",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "A suspended owner casts a wide elapsed time to a young age.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "let age = if age_us > u64::MAX as u128 { u64::MAX }",
           "replace": "let age = if age_us > u64::MAX as u128 { 0u64 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "function": "within_micros",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "An owner cannot use the exact published period.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "period_ns <= (longest_hold_seconds(place) as u128)",
           "replace": "period_ns < (longest_hold_seconds(place) as u128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "function": "fits_nanos",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "An owner still keeps its rows when their hold is over.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us < hold_us",
           "replace": "const fn still_held(age_us: u64, hold_us: u64) -> bool {\n    age_us <= hold_us"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "function": "still_held",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
       "defect": "The shipped table gives a writer a day.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n#[cfg_attr",
           "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n#[cfg_attr"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "function": "longest_hold_seconds",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "The shipped table gives a segment key more than its specification.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "find": "PlaintextPlace::LeasedUnit | PlaintextPlace::SegmentKey => 36,",
           "replace": "PlaintextPlace::LeasedUnit | PlaintextPlace::SegmentKey => 90,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "file": "rust/crates/reclaim/src/plaintext_hold.rs",
           "function": "longest_hold_seconds",
           "category": "postcondition not satisfied"
         }

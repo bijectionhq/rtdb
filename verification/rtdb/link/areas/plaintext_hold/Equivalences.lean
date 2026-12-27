@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Erase.PlaintextPlaces
 
-/-! How long a place in a running process keeps a copy. `effects/src/plaintext_hold.rs` `hold_seconds`, the contract of
+/-! How long a place in a running process keeps a copy. `reclaim/src/plaintext_hold.rs` `hold_seconds`, the contract of
 `longest_hold_seconds` in Verus area `plaintext_hold`, is Lean `RTDB.Erase.PlaintextPlaces.seconds`. Each shipped place is
 one Lean place, and `every_bound_is_shipped` says that Lean gives no other place a bound. -/
 

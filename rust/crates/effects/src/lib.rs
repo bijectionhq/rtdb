@@ -32,7 +32,6 @@ pub mod entropy;
 pub mod manual;
 pub mod panics;
 pub mod plan;
-pub mod plaintext_hold;
 pub mod recent_counts;
 pub mod relay;
 pub mod system;

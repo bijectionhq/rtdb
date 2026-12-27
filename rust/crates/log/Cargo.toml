@@ -21,6 +21,7 @@ verus = ["logkeeper-effects/verus", "logkeeper-contract/verus", "logkeeper-law/v
 
 [dependencies]
 rtdb-cell-evidence.workspace = true
+rtdb-reclaim.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 serde.workspace = true
