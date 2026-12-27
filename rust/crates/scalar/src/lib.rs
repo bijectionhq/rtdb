@@ -58,6 +58,7 @@ pub mod nearest_integer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod native_order;
 pub mod ordered_hex;
+pub mod scalar_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod scalar_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

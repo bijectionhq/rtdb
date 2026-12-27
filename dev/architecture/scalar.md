@@ -13,7 +13,38 @@ A consumer that needs only these primitives, such as Bijection's `crates/value`,
 | Bytes of numbers | `big_endian`, `signed_bytes`, `varint`, `decimal20`, `ordered_hex`, `word_bits` |
 | Order of values | `truth`, `native_order`, `key_order`, `scalar_order`, `float_bits`, `float_order`, `decimal_order`, `float_as_decimal`, `extremum` |
 | Exact arithmetic | `division`, `nearest_integer`, `whole_part`, `whole_float`, `tens`, `limbs`, `sum_total` |
+| Keys of scalars | `scalar_key` |
 | Text and hashes | `float_text`, `utf8`, `murmur3` |
+
+## The key of a scalar
+
+`scalar_key` gives every scalar one key, and the byte order of the keys is the order of the scalars.
+A key is a tag and a payload, and no key begins another, so keys can stand one after the other in a compound key.
+
+| Kind | Tag | Payload |
+| --- | --- | --- |
+| Boolean | 3 | `00` or `01` |
+| Integer | 4 | 8 bytes, big-endian, the sign bit flipped |
+| Float | 5 | 8 bytes, the word of `float_bits::key`, big-endian |
+| Decimal | 6 | sign, place of the leading digit, digits in pairs, `00`; all after the sign complemented for a negative number |
+| Date | 7 | days, 4 bytes, the sign bit flipped |
+| Instant | 8 | microseconds, 8 bytes, the sign bit flipped |
+| Text | 9 | UTF-8 with `00` written `00 ff`, ended by `00 01` |
+| Bytes | 10 | the same as text |
+| Duration | 14 | `00`, then nanoseconds, 16 bytes, the sign bit flipped |
+
+Tags 1, 2 and 11 to 13 are left to the crate that composes keys: an absent field, a null, references and containers.
+A duration in months or days has no fixed length and so no order, and `scalar_key` gives it no key.
+
+Floats sort as `totalOrder` does, with all NaNs as one value after positive infinity.
+That NaN has the word `ff` eight times, and reads back as `0x7ff8_0000_0000_0000`.
+Negative zero is before positive zero, and the two are different scalars.
+
+The forms `1`, `1.0` and `1.00` of a decimal are one scalar with one key, which reads back in the form of `decimal_order::reduced`.
+
+Reading is strict: it takes only the bytes that writing gives.
+The module has unit tests of its order and of reading back, and no Verus contract yet.
+RTDB's own stored keys, in `key_order` and `ordered_hex`, do not use it.
 
 ## What may enter
 

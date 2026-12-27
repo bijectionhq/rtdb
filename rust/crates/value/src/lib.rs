@@ -15,7 +15,7 @@ pub const MAX_ANSWER_ROWS: u32 = 4096;
 pub use rtdb_scalar::{
     big_endian, byte_difference, byte_order_keys, comparison, decimal20, decimal_order, division, extremum,
     float_as_decimal, float_bits, float_order, float_text, key_bounds, key_order, lex, lex_native, limbs, lookup,
-    murmur3, native_order, nearest_integer, scalar_order, signed_bytes, sum_total, tens, text_lookup, text_order,
+    murmur3, native_order, nearest_integer, scalar_key, scalar_order, signed_bytes, sum_total, tens, text_lookup, text_order,
     truth, utf8, varint, whole_part, word_bits,
 };
 #[cfg(feature = "arrow")]
