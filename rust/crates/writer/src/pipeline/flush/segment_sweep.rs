@@ -564,3 +564,78 @@ mod tests {
         assert_eq!(looks, LONGEST_WALK + 1);
     }
 }
+
+pub(super) enum WalkAction {
+    Look,
+    Journal(Span),
+    Settle(Span),
+    Descend,
+    Tiled(Span),
+    Clear(Span),
+}
+
+pub(super) enum JournalAction {
+    List,
+    Key(Span),
+    Describe(Span, JournalledDrop),
+    Send(Span),
+    Follow(Span),
+}
+
+pub(super) enum SweepWork {
+    Walk(WalkAction),
+    Journal(JournalAction),
+    Tail,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match ask {
+        Ask::Look => SweepWork::Walk(WalkAction::Look),
+        Ask::Journal(span) => SweepWork::Walk(WalkAction::Journal(span)),
+        Ask::Settle(span) => SweepWork::Walk(WalkAction::Settle(span)),
+        Ask::Descend(_) => SweepWork::Walk(WalkAction::Descend),
+        Ask::Tiled(span) => SweepWork::Walk(WalkAction::Tiled(span)),
+        Ask::Clear(span) => SweepWork::Walk(WalkAction::Clear(span)),
+        Ask::List => SweepWork::Journal(JournalAction::List),
+        Ask::Key(span) => SweepWork::Journal(JournalAction::Key(span)),
+        Ask::Describe(span, how) => SweepWork::Journal(JournalAction::Describe(span, how)),
+        Ask::Send(span) => SweepWork::Journal(JournalAction::Send(span)),
+        Ask::Follow(span) => SweepWork::Journal(JournalAction::Follow(span)),
+        Ask::Tail => SweepWork::Tail,
+    },
+))]
+pub(super) fn sweep_work(ask: Ask) -> SweepWork {
+    use SweepWork as Work;
+
+    match ask {
+        Ask::Look => Work::Walk(WalkAction::Look),
+        Ask::Journal(span) => Work::Walk(WalkAction::Journal(span)),
+        Ask::Settle(span) => Work::Walk(WalkAction::Settle(span)),
+        Ask::Descend(_) => Work::Walk(WalkAction::Descend),
+        Ask::Tiled(span) => Work::Walk(WalkAction::Tiled(span)),
+        Ask::Clear(span) => Work::Walk(WalkAction::Clear(span)),
+        Ask::List => Work::Journal(JournalAction::List),
+        Ask::Key(span) => Work::Journal(JournalAction::Key(span)),
+        Ask::Describe(span, how) => Work::Journal(JournalAction::Describe(span, how)),
+        Ask::Send(span) => Work::Journal(JournalAction::Send(span)),
+        Ask::Follow(span) => Work::Journal(JournalAction::Follow(span)),
+        Ask::Tail => Work::Tail,
+    }
+}
+
+/// A successful read establishes ownership only for this database and the exact segment and base.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match observed {
+        Some((segment, same_database, base)) =>
+            if segment == span.segment && same_database && base == span.base { Description::Own } else { Description::Absent },
+        None => Description::Absent,
+    },
+))]
+pub(super) fn observed_description(span: Span, observed: Option<(u128, bool, u64)>) -> Description {
+    match observed {
+        Some((segment, same_database, base)) => {
+            if describes(span, segment, same_database, base) { Description::Own } else { Description::Absent }
+        }
+        None => Description::Absent,
+    }
+}

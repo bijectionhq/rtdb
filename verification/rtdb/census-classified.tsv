@@ -42409,8 +42409,13 @@ rust/crates/writer/src/pipeline/flush.rs	accept_job	shell	thin async I/O orchest
 rust/crates/writer/src/pipeline/flush.rs	advance_history_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_restorable_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	anchored_chain	shell	chain_start decides; builds the chain or the refusal
+rust/crates/writer/src/pipeline/flush.rs	answer	shell	Dispatches derived_work and sweep_work to the corresponding publication, walk, journal or tail I/O port.
 rust/crates/writer/src/pipeline/flush.rs	answer_drain	shell	dispatches the requested drain_run action and returns its observation to the plan
+rust/crates/writer/src/pipeline/flush.rs	answer_journal	shell	Lists rows and forwards the journal operation to the key, description, drop and tombstone ports, reporting confirmed drops.
+rust/crates/writer/src/pipeline/flush.rs	answer_plan	shell	Refreshes publication order, resolves owed erasure and forwards the plan position to judge and check as selected by derived_work.
+rust/crates/writer/src/pipeline/flush.rs	answer_publication	shell	Issues the requested lease, tail claim, ledger read or append and returns its observation to DerivedRun.
 rust/crates/writer/src/pipeline/flush.rs	answer_root	shell	root_run decides each step; calls the one that is asked for
+rust/crates/writer/src/pipeline/flush.rs	answer_walk	shell	Performs the walk read, journal write, settlement, descent, predecessor tile query or clearance prescribed by SegmentSweep.
 rust/crates/writer/src/pipeline/flush.rs	append	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	append_root	shell	thin shell; delegates decision to verified root_run
 rust/crates/writer/src/pipeline/flush.rs	append_tables	shell	thin async I/O orchestration shell
@@ -42456,12 +42461,14 @@ rust/crates/writer/src/pipeline/flush.rs	cut_standing	shell	plan_step::commit_cu
 rust/crates/writer/src/pipeline/flush.rs	cut_upload	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	derived_refusal	shell	Translates each derived_run refusal to its typed anomaly.
 rust/crates/writer/src/pipeline/flush.rs	descend	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/flush.rs	describe_drop	shell	Reads the requested description, propagates evidence failures and reports transient unavailability separately from observed_description.
 rust/crates/writer/src/pipeline/flush.rs	drain_publication	shell	publishes the catalog for Catch or the current root for Found and Publish, returning the position only for Publish
 rust/crates/writer/src/pipeline/flush.rs	drain_refusal	shell	maps each drain_run refusal to its writer anomaly
 rust/crates/writer/src/pipeline/flush.rs	drop_covered_segments	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	drop_inherited_sketches	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	drop_prepared_segments	shell	Passes a permanent journal anomaly and the fresh sweep result to sweep_result for precedence.
 rust/crates/writer/src/pipeline/flush.rs	drop_seated_segments	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	drop_tail	shell	Executes the covered tail drop through the ledger with retained evidence before puncturing records.
 rust/crates/writer/src/pipeline/flush.rs	due	shell	thin shell; verified plan_step::flush_due_now, has_live_work decides
 rust/crates/writer/src/pipeline/flush.rs	epoch	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	erase_basis	shell	reads the newest erase of the table of a derived record
@@ -42794,6 +42801,7 @@ rust/crates/writer/src/pipeline/restore.rs	answer	shell	one act for each request
 rust/crates/writer/src/pipeline/restore.rs	archive_work	shell	Reads, stores or publishes the exact seal pack for the segment and restore position selected by show_work.
 rust/crates/writer/src/pipeline/restore.rs	arm_restored_expiry	shell	seeds the expiry index and arms the conversions and the first expiry that it owes
 rust/crates/writer/src/pipeline/restore.rs	arm_restored_index_stages	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	arm_restored_maintenance	shell	Forwards the restore timers selected by succession::timers to the due reporter using the masked head at the restored cut and standing_index_stages.
 rust/crates/writer/src/pipeline/restore.rs	assign_restore_commit	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	at_restore_head	shell	thin shell; delegates decision to verified order_step
 rust/crates/writer/src/pipeline/restore.rs	awake_sections	shell	encodes the sections of the record in their fixed order

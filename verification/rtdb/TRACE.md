@@ -1030,7 +1030,7 @@ The table says what is registered. A run record says what passed.
 | [`demand_run`](../verus/demand_run/area.json) | 9 | 9 | `rust/crates/reclaim-ledger/src/collection/demand_run.rs` |
 | [`departure`](../verus/departure/area.json) | 1 | 2 | `rust/crates/cell-registers/src/departure.rs` |
 | [`der_form`](../verus/der_form/area.json) | 20 | 12 | `rust/crates/crypto/src/der_step.rs` |
-| [`derived_run`](../verus/derived_run/area.json) | 5 | 15 | `rust/crates/writer/src/pipeline/flush/derived_run.rs` |
+| [`derived_run`](../verus/derived_run/area.json) | 6 | 16 | `rust/crates/writer/src/pipeline/flush/derived_run.rs` |
 | [`derived_step`](../verus/derived_step/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/derived_step.rs` |
 | [`desk_caller`](../verus/desk_caller/area.json) | 4 | 3 | `rust/crates/cell/src/lifecycle/caller_step.rs` |
 | [`directory_page`](../verus/directory_page/area.json) | 19 | 16 | `rust/crates/adapter-services/src/cell/heads/route/page_step.rs` |
@@ -1718,7 +1718,7 @@ The table says what is registered. A run record says what passed.
 | [`segment_boundary`](../verus/segment_boundary/area.json) | 141 | 151 | `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/persisted/basis_head.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/log/src/seat/selection.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/tx-contract/src/receipt_status/status.rs`, `rust/crates/tx/src/replay/cut.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/error/diagnostics.rs`, `rust/crates/value/src/outcome.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/writer/src/pipeline/refresh.rs`, `rust/crates/writer/src/pipeline/writer/append/stamped.rs`, `rust/crates/writer/src/pipeline/writer/inquiry.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs`, `rust/crates/writer/src/speculation/durable.rs` |
 | [`segment_chunks`](../verus/segment_chunks/area.json) | 40 | 24 | `rust/crates/format/src/segment_bitmap/chunks.rs`, `rust/crates/format/src/segment_bitmap/wire.rs` |
 | [`segment_steps`](../verus/segment_steps/area.json) | 3 | 2 | `rust/crates/tx/src/transact/candidate/segment_steps.rs` |
-| [`segment_sweep`](../verus/segment_sweep/area.json) | 15 | 26 | `rust/crates/writer/src/pipeline/flush/segment_sweep.rs` |
+| [`segment_sweep`](../verus/segment_sweep/area.json) | 17 | 28 | `rust/crates/writer/src/pipeline/flush/segment_sweep.rs` |
 | [`segment_walk`](../verus/segment_walk/area.json) | 4 | 4 | `rust/crates/log/src/database_scope/walk_step.rs` |
 | [`selection_step`](../verus/selection_step/area.json) | 1 | 3 | `rust/crates/plan/src/selection_step.rs` |
 | [`send_drop_run`](../verus/send_drop_run/area.json) | 11 | 14 | `rust/crates/reclaim-ledger/src/collection/send_drop_run.rs` |

@@ -15,7 +15,8 @@
     "proof::derived_run::DerivedRun::step": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
     "proof::derived_run::only_a_publishable_job_is_appended": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
     "proof::derived_run::the_ledgers_are_read_last": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
-    "proof::laws::a_published_job_was_publishable": "verification/verus/derived_run/laws.rs"
+    "proof::laws::a_published_job_was_publishable": "verification/verus/derived_run/laws.rs",
+    "proof::derived_run::derived_work": "rust/crates/writer/src/pipeline/flush/derived_run.rs"
   },
   "controls": {
     "the_first_step_waits_for_another_answer": {
@@ -280,6 +281,23 @@
           "file": "verification/verus/derived_run/laws.rs",
           "function": "a_published_job_was_publishable",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "writer_derived_work": {
+      "defect": "Append in place of the last ledger check.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "=> Work::Publish(PublishAction::Ledgers),\n        Ask::Append { .. } => Work::Publish(PublishAction::Append),",
+          "replace": " => Work::Publish(PublishAction::Append),\n        Ask::Append { .. } => Work::Publish(PublishAction::Append),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "derived_work",
+          "category": "postcondition not satisfied"
         }
       ]
     }

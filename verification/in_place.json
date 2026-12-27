@@ -117095,6 +117095,7 @@
         "rtdb_writer::pipeline::flush::commit_step::table_step": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
         "rtdb_writer::pipeline::flush::derived_run::DerivedRun::step": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
         "rtdb_writer::pipeline::flush::derived_run::begin": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+        "rtdb_writer::pipeline::flush::derived_run::derived_work": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
         "rtdb_writer::pipeline::flush::derived_run::only_a_publishable_job_is_appended": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
         "rtdb_writer::pipeline::flush::derived_run::the_ledgers_are_read_last": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
         "rtdb_writer::pipeline::flush::derived_step::derived_step": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
@@ -117182,8 +117183,10 @@
         "rtdb_writer::pipeline::flush::segment_sweep::goes_on": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
         "rtdb_writer::pipeline::flush::segment_sweep::in_order": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
         "rtdb_writer::pipeline::flush::segment_sweep::next_owed": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+        "rtdb_writer::pipeline::flush::segment_sweep::observed_description": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
         "rtdb_writer::pipeline::flush::segment_sweep::only_a_purged_segment_clears_what_is_below": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
         "rtdb_writer::pipeline::flush::segment_sweep::rests_on": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+        "rtdb_writer::pipeline::flush::segment_sweep::sweep_work": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
         "rtdb_writer::pipeline::flush::segment_sweep::the_tail_goes_last": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
         "rtdb_writer::pipeline::flush::segment_sweep::the_walk_forgets_no_segment": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
         "rtdb_writer::pipeline::flush::turn_step::flushes_spent": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
@@ -121434,6 +121437,13 @@
           "find": "    deadlines && in_flight\n}",
           "replace": "    deadlines || in_flight\n}"
         },
+        "writer_derived_work": {
+          "function": "rtdb_writer::pipeline::flush::derived_run::derived_work",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "=> Work::Publish(PublishAction::Ledgers),\n        Ask::Append { .. } => Work::Publish(PublishAction::Append),",
+          "replace": " => Work::Publish(PublishAction::Append),\n        Ask::Append { .. } => Work::Publish(PublishAction::Append),",
+          "defect": "Append in place of the last ledger check."
+        },
         "writer_drop_precedes": {
           "function": "rtdb_writer::pipeline::pipeline_step::drop_precedes",
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -121592,6 +121602,13 @@
           "file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
           "find": "    if slots < 1 { 1 } else { slots }\n}",
           "replace": "    slots\n}"
+        },
+        "writer_observed_description": {
+          "function": "rtdb_writer::pipeline::flush::segment_sweep::observed_description",
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "if describes(span, segment, same_database, base)",
+          "replace": "if describes(span, segment, true, base)",
+          "defect": "Accept a description naming a different database."
         },
         "writer_oversized_copies_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::oversized_copies",
@@ -121843,6 +121860,13 @@
           "find": "(Some(error), Err(_)) => Err(error),",
           "replace": "(Some(error), _) => Err(error),",
           "defect": "Fail a successful sweep because of an earlier journal error."
+        },
+        "writer_sweep_work": {
+          "function": "rtdb_writer::pipeline::flush::segment_sweep::sweep_work",
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "=> Work::Journal(JournalAction::Follow(span)),",
+          "replace": "=> Work::Journal(JournalAction::Send(span)),",
+          "defect": "Send a drop when the journal only asks to follow the key."
         },
         "writer_wait_for_copies_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::wait_for_copies",

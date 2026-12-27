@@ -880,8 +880,8 @@ class WriterShellTests(ShellCase):
               "                self.writer.database.erasure_work().require_family_resolved()?;\n")),
             # The separating history: the resolution moves the log, and the record is judged where it does not go.
             ('k12-refreeze-after-clear', "a derived file is published only after the member's resolution, and a job that met one is planned again",
-             "Ask::Confirm { .. } => Told::Placed(self.writer.database.flush_read().publication_order()?.1.0),",
-             ("Ask::Confirm { at } => Told::Placed(at),",)),
+             "PlanRead::Confirm => Told::Placed(self.writer.database.flush_read().publication_order()?.1.0),",
+             ("PlanRead::Confirm => Told::Placed(0),",)),
             # The separating history: a merge drops a version under an erase below no mark, and a follower counts its retraction.
             ('k12-refreeze-after-clear', "a derived file is published only after the member's resolution, and a job that met one is planned again",
              "                self.writer.database.erasure_work().finish_owed_erasure().await?;\n",

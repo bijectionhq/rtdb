@@ -27,7 +27,7 @@ use self::root_place::Placed;
 use self::root_run::{Ask, Named, Refusal, RootRun, Told};
 use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs, parks_as_it_is};
 use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, owed_outside, withheld};
-use self::segment_sweep::{Below, Pass, Rest, Row, Span, describes, goes_on, rests_on};
+use self::segment_sweep::{Below, Pass, Rest, Row, Span, goes_on, rests_on};
 use self::idle_root::{IdleRoot, NewestRoot, first_root_due, idle_root, leaves_tail, may_cut_catalog};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
@@ -2539,41 +2539,55 @@ struct DerivedPort<'a, 'w> {
 
 impl DerivedPort<'_, '_> {
     async fn answer(&mut self, ask: derived_run::Ask) -> Result<derived_run::Told<Decision, Anomaly>> {
-        use derived_run::{Ask, Told};
-        Ok(match ask {
-            Ask::Place => {
+        use derived_run::DerivedWork;
+        match derived_run::derived_work(ask) {
+            DerivedWork::Plan(read) => self.answer_plan(read).await,
+            DerivedWork::Publish(action) => self.answer_publication(action).await,
+        }
+    }
+
+    async fn answer_plan(&mut self, read: derived_run::PlanRead) -> Result<derived_run::Told<Decision, Anomaly>> {
+        use derived_run::{PlanRead, Told};
+        Ok(match read {
+            PlanRead::Place => {
                 self.writer.database.refresh().await?;
                 let (writer_epoch, successor) = self.writer.database.flush_read().publication_order()?;
                 self.epoch = Some(writer_epoch);
                 Told::Placed(successor.0)
             }
-            Ask::Resolve { .. } => {
+            PlanRead::Resolve => {
                 // A job applies its own database's ledger whole, so the mark has to reach the newest erase before its files do.
                 self.writer.database.erasure_work().finish_owed_erasure().await?;
                 self.writer.database.erasure_work().hold_family_closure().await?;
                 self.writer.database.erasure_work().require_family_resolved()?;
                 Told::Done
             }
-            Ask::Confirm { .. } => Told::Placed(self.writer.database.flush_read().publication_order()?.1.0),
-            Ask::Judge { at } => self.judge(at)?,
-            Ask::Check { at } => Told::Stored(self.check(at)?),
-            Ask::Lateness => {
+            PlanRead::Confirm => Told::Placed(self.writer.database.flush_read().publication_order()?.1.0),
+            PlanRead::Judge { at } => self.judge(at)?,
+            PlanRead::Check { at } => Told::Stored(self.check(at)?),
+        })
+    }
+
+    async fn answer_publication(&mut self, action: derived_run::PublishAction) -> Result<derived_run::Told<Decision, Anomaly>> {
+        use derived_run::{PublishAction, Told};
+        Ok(match action {
+            PublishAction::Lateness => {
                 let expires = self.judged()?.upload_expires;
                 Told::Outlasts(self.writer.database.flush_read().has_upload_lease_margin(expires).await?)
             }
             // Once the tail has the claim it protects the objects, even if the final ledger read stalls.
-            Ask::Claim { at } => {
+            PublishAction::Claim { at } => {
                 let database = &*self.writer.database;
                 CollectionRecords::new(database.store.as_ref())
                     .claim_log_tail(database.options.database, Lsn(at), &self.judged()?.keys).await?;
                 Told::Done
             }
-            Ask::Lease { .. } => Told::Outlasts(self.lease().await?),
-            Ask::Ledgers { .. } => {
+            PublishAction::Lease => Told::Outlasts(self.lease().await?),
+            PublishAction::Ledgers => {
                 let descent = self.writer.database.require_prefix()?.transactions.head().meta.descent();
                 Told::Overtaken(self.writer.database.ledger_overtaken(descent, &self.judged()?.planned).await?)
             }
-            Ask::Append { .. } => {
+            PublishAction::Append => {
                 self.append().await?;
                 Told::Done
             }
@@ -2730,36 +2744,52 @@ type SweepAnswer = std::result::Result<
 
 impl SweepPort<'_> {
     async fn answer(&mut self, ask: segment_sweep::Ask) -> SweepAnswer {
-        use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
-        use logkeeper_contract::Refusal;
-        use segment_sweep::{Ask, Description, Told};
-        let (database, log, records) = (self.database, self.log, self.records);
+        use segment_sweep::SweepWork;
+        match segment_sweep::sweep_work(ask) {
+            SweepWork::Walk(action) => self.answer_walk(action).await,
+            SweepWork::Journal(action) => self.answer_journal(action).await,
+            SweepWork::Tail => self.drop_tail().await,
+        }
+    }
+
+    async fn answer_walk(&mut self, action: segment_sweep::WalkAction) -> SweepAnswer {
+        use rtdb_log::segment_log::DropCoveredError;
+        use segment_sweep::{Told, WalkAction};
+        let (log, records) = (self.log, self.records);
         let uuid = |segment: u128| uuid::Uuid::from_u128(segment);
-        Ok(match ask {
-            Ask::Look => Told::Below(self.look().await.map_err(DropCoveredError::Evidence)?),
-            Ask::Journal(span) => {
+        Ok(match action {
+            WalkAction::Look => Told::Below(self.look().await.map_err(DropCoveredError::Evidence)?),
+            WalkAction::Journal(span) => {
                 records.record_outstanding_segment_drop(log.database(), uuid(span.segment), self.walk.found()?)
                     .await.map_err(DropCoveredError::Evidence)?;
                 Told::Done
             }
-            Ask::Settle(span) => {
+            WalkAction::Settle(span) => {
                 // A home that doesn't confirm the tombstone yet leaves the row to a later pass.
                 records.settle_observed_tombstone(log, logkeeper_contract::SegmentId(span.segment), self.walk.found()?)
                     .await.map_err(DropCoveredError::Evidence)?;
                 Told::Done
             }
-            Ask::Descend(_) => {
+            WalkAction::Descend => {
                 self.walk.descend();
                 Told::Done
             }
-            Ask::Tiled(span) => {
+            WalkAction::Tiled(span) => {
                 let retirements = records.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
                 Told::Tiled(rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
                     &retirements, uuid(span.segment), span.base, span.end,
                 ))
             }
-            Ask::Clear(span) => Told::Cleared(self.clear(span).await.map_err(DropCoveredError::Evidence)?),
-            Ask::List => {
+            WalkAction::Clear(span) => Told::Cleared(self.clear(span).await.map_err(DropCoveredError::Evidence)?),
+        })
+    }
+
+    async fn answer_journal(&mut self, action: segment_sweep::JournalAction) -> SweepAnswer {
+        use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
+        use segment_sweep::{JournalAction, Told};
+        let (log, records) = (self.log, self.records);
+        Ok(match action {
+            JournalAction::List => {
                 let outstanding = records.outstanding_segment_drops(log.database()).await.map_err(DropCoveredError::Evidence)?;
                 self.extents = outstanding.iter().map(|(segment, record)| (segment.as_u128(), record.extent)).collect();
                 Told::Rows(outstanding.iter().map(|(segment, record)| Row {
@@ -2768,55 +2798,64 @@ impl SweepPort<'_> {
                     in_tail: self.stand.tail.iter().any(|held| held.id.0 == segment.as_u128()),
                 }).collect())
             }
-            Ask::Key(span) => self.key(span).await?,
-            Ask::Describe(span, how) => {
-                let id = logkeeper_contract::SegmentId(span.segment);
-                let described = match how {
-                    JournalledDrop::Checkpoint =>
-                        self.descriptions.checkpoint(log, self.coverage, self.unheld).await,
-                    JournalledDrop::Recorded => self.descriptions.recorded(log, id, Lsn(span.base), Lsn(span.end), self.unheld).await,
-                    JournalledDrop::Walked | JournalledDrop::Follow | JournalledDrop::Stop => Ok(self.described.take()),
-                };
-                // Only an answer says that nobody describes the segment. Its key may be destroyed since, and the run follows it.
-                self.described = match described {
-                    Ok(described) => described,
-                    Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => None,
-                    Err(error @ (Refusal::Unreachable | Refusal::Busy | Refusal::KeyUnavailable)) => {
-                        tracing::warn!(database = %log.database(), segment = %span.segment, code = %rtdb_log::log_error(error).code.name,
-                            "The segment description is unavailable. A later pass will retry it");
-                        return Ok(Told::Described(Description::Unread));
-                    }
-                    Err(error) => return Err(DropCoveredError::Evidence(rtdb_log::log_error(error))),
-                };
-                let own = self.described.as_ref().is_some_and(|described| {
-                    describes(span, described.id.0, rtdb_log::log_address::names(&described.genesis.log_ref, &log.db), described.genesis.base.0)
-                });
-                Told::Described(if own { Description::Own } else { Description::Absent })
-            }
-            Ask::Send(span) => Told::Went(self.send(span).await? == DropDisposition::Dropped),
-            Ask::Follow(span) => {
+            JournalAction::Key(span) => self.key(span).await?,
+            JournalAction::Describe(span, how) => self.describe_drop(span, how).await?,
+            JournalAction::Send(span) => Told::Went(self.send(span).await? == DropDisposition::Dropped),
+            JournalAction::Follow(span) => {
                 let extent = self.extents.get(&span.segment).copied().ok_or_else(misplaced_step)?;
                 let followed = records.reconcile_segment_drop_if_tombstoned(log, logkeeper_contract::SegmentId(span.segment), extent)
                     .await.map_err(DropCoveredError::Evidence)?;
                 Told::Went(followed == DropDisposition::Dropped)
             }
-            Ask::Tail => {
-                let (coverage, basis, writer_epoch, ledger) = (self.coverage, self.basis, self.writer_epoch, records);
-                let unheld = self.unheld;
-                let dropped = match self.through {
-                    Some(through) => database.db_log.drop_covered(coverage, through, |segment, end| async move {
-                        ledger.drop_journalled_segment(log, &segment, end, basis, unheld, || async {
-                            let writes = database.write_view();
-                            writes.keep_segment_evidence(writer_epoch, log, &segment, end).await?;
-                            writes.puncture_segment_records(log, &segment, end, basis, unheld).await
-                        }).await
-                    }).await,
-                    None => Ok(()),
-                };
-                dropped?;
-                Told::Done
-            }
         })
+    }
+
+    async fn describe_drop(&mut self, span: Span, how: JournalledDrop) -> SweepAnswer {
+        use logkeeper_contract::Refusal;
+        use rtdb_log::segment_log::DropCoveredError;
+        use segment_sweep::{Description, Told};
+        let log = self.log;
+        let id = logkeeper_contract::SegmentId(span.segment);
+        let described = match how {
+            JournalledDrop::Checkpoint =>
+                self.descriptions.checkpoint(log, self.coverage, self.unheld).await,
+            JournalledDrop::Recorded => self.descriptions.recorded(log, id, Lsn(span.base), Lsn(span.end), self.unheld).await,
+            JournalledDrop::Walked | JournalledDrop::Follow | JournalledDrop::Stop => Ok(self.described.take()),
+        };
+        // Only an answer says that nobody describes the segment. Its key may be destroyed since, and the run follows it.
+        self.described = match described {
+            Ok(described) => described,
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => None,
+            Err(error @ (Refusal::Unreachable | Refusal::Busy | Refusal::KeyUnavailable)) => {
+                tracing::warn!(database = %log.database(), segment = %span.segment, code = %rtdb_log::log_error(error).code.name,
+                    "The segment description is unavailable. A later pass will retry it");
+                return Ok(Told::Described(Description::Unread));
+            }
+            Err(error) => return Err(DropCoveredError::Evidence(rtdb_log::log_error(error))),
+        };
+        let observed = self.described.as_ref().map(|described| (
+            described.id.0, rtdb_log::log_address::names(&described.genesis.log_ref, &log.db), described.genesis.base.0,
+        ));
+        Ok(Told::Described(segment_sweep::observed_description(span, observed)))
+    }
+
+    async fn drop_tail(&mut self) -> SweepAnswer {
+        use segment_sweep::Told;
+        let (database, log, records) = (self.database, self.log, self.records);
+        let (coverage, basis, writer_epoch, ledger) = (self.coverage, self.basis, self.writer_epoch, records);
+        let unheld = self.unheld;
+        let dropped = match self.through {
+            Some(through) => database.db_log.drop_covered(coverage, through, |segment, end| async move {
+                ledger.drop_journalled_segment(log, &segment, end, basis, unheld, || async {
+                    let writes = database.write_view();
+                    writes.keep_segment_evidence(writer_epoch, log, &segment, end).await?;
+                    writes.puncture_segment_records(log, &segment, end, basis, unheld).await
+                }).await
+            }).await,
+            None => Ok(()),
+        };
+        dropped?;
+        Ok(Told::Done)
     }
 
     async fn look(&mut self) -> Result<Below> {

@@ -250,3 +250,55 @@ impl<A, E> Plan<Ask, Told<A, E>, End<A, E>> for DerivedRun<A> {
         }
     }
 }
+
+pub(super) enum PlanRead {
+    Place,
+    Resolve,
+    Confirm,
+    Judge { at: u64 },
+    Check { at: u64 },
+}
+
+pub(super) enum PublishAction {
+    Lateness,
+    Claim { at: u64 },
+    Lease,
+    Ledgers,
+    Append,
+}
+
+pub(super) enum DerivedWork {
+    Plan(PlanRead),
+    Publish(PublishAction),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match ask {
+        Ask::Place => DerivedWork::Plan(PlanRead::Place),
+        Ask::Resolve { .. } => DerivedWork::Plan(PlanRead::Resolve),
+        Ask::Confirm { .. } => DerivedWork::Plan(PlanRead::Confirm),
+        Ask::Judge { at } => DerivedWork::Plan(PlanRead::Judge { at }),
+        Ask::Check { at } => DerivedWork::Plan(PlanRead::Check { at }),
+        Ask::Lateness => DerivedWork::Publish(PublishAction::Lateness),
+        Ask::Claim { at } => DerivedWork::Publish(PublishAction::Claim { at }),
+        Ask::Lease { .. } => DerivedWork::Publish(PublishAction::Lease),
+        Ask::Ledgers { .. } => DerivedWork::Publish(PublishAction::Ledgers),
+        Ask::Append { .. } => DerivedWork::Publish(PublishAction::Append),
+    },
+))]
+pub(super) fn derived_work(ask: Ask) -> DerivedWork {
+    use DerivedWork as Work;
+
+    match ask {
+        Ask::Place => Work::Plan(PlanRead::Place),
+        Ask::Resolve { .. } => Work::Plan(PlanRead::Resolve),
+        Ask::Confirm { .. } => Work::Plan(PlanRead::Confirm),
+        Ask::Judge { at } => Work::Plan(PlanRead::Judge { at }),
+        Ask::Check { at } => Work::Plan(PlanRead::Check { at }),
+        Ask::Lateness => Work::Publish(PublishAction::Lateness),
+        Ask::Claim { at } => Work::Publish(PublishAction::Claim { at }),
+        Ask::Lease { .. } => Work::Publish(PublishAction::Lease),
+        Ask::Ledgers { .. } => Work::Publish(PublishAction::Ledgers),
+        Ask::Append { .. } => Work::Publish(PublishAction::Append),
+    }
+}

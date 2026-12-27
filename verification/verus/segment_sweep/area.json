@@ -29,7 +29,9 @@
     "proof::segment_sweep::only_a_purged_segment_clears_what_is_below": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
     "proof::laws::a_whole_pass_leaves_nothing_owed": "verification/verus/segment_sweep/laws.rs",
     "proof::laws::a_pass_sends_no_drop_of_a_needed_record": "verification/verus/segment_sweep/laws.rs",
-    "proof::laws::an_unregistered_root_lets_nothing_go": "verification/verus/segment_sweep/laws.rs"
+    "proof::laws::an_unregistered_root_lets_nothing_go": "verification/verus/segment_sweep/laws.rs",
+    "proof::segment_sweep::sweep_work": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::observed_description": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs"
   },
   "controls": {
     "a_stuck_segment_is_passed": {
@@ -500,6 +502,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
           "function": "a_failed_read_is_not_an_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_sweep_work": {
+      "defect": "Send a drop when the journal only asks to follow the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "=> Work::Journal(JournalAction::Follow(span)),",
+          "replace": "=> Work::Journal(JournalAction::Send(span)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "sweep_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_observed_description": {
+      "defect": "Accept a description naming a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "if describes(span, segment, same_database, base)",
+          "replace": "if describes(span, segment, true, base)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "observed_description",
           "category": "postcondition not satisfied"
         }
       ]
