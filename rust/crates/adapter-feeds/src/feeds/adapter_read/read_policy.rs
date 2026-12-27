@@ -108,6 +108,7 @@ fn the_redeemed_query_supplies_the_tables_and_the_recording() {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum SliceAction { Skip, Return, Lookahead }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
