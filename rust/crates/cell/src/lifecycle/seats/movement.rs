@@ -473,6 +473,22 @@ impl Seats {
         })
     }
 
+    async fn read_retiring_move(
+        &self, guard: &MoveGuard<'_>, destination: &DatabaseLog,
+    ) -> Result<retire_run::Told<SelectingHead, ReleasedHead, Anomaly>> {
+        use retire_run::Told;
+        guard.check().await?;
+        let adopted = destination.observe_head().await.map_err(log_error)?;
+        if !destination.holds_pool(&adopted.head) { return Err(log_error(Refusal::Busy)); }
+        Ok(match MoveFence::open(destination, &adopted).await? {
+            None => Told::Unselected,
+            Some((fence, step)) => {
+                fence.require_order(guard.source(), guard.destination(), guard.authority())?;
+                Told::Selected { step, head: SelectingHead { adopted, fence } }
+            }
+        })
+    }
+
     /// Carries out one act of the last step of a Move. An error says nothing of whether a release landed.
     async fn retire_act(
         &self, guard: &MoveGuard<'_>, destination: &DatabaseLog, act: retire_run::Act<SelectingHead, ReleasedHead>,
@@ -480,18 +496,7 @@ impl Seats {
         use retire_run::{Act, Told};
 
         Ok(match act {
-            Act::Read => {
-                guard.check().await?;
-                let adopted = destination.observe_head().await.map_err(log_error)?;
-                if !destination.holds_pool(&adopted.head) { return Err(log_error(Refusal::Busy)); }
-                match MoveFence::open(destination, &adopted).await? {
-                    None => Told::Unselected,
-                    Some((fence, step)) => {
-                        fence.require_order(guard.source(), guard.destination(), guard.authority())?;
-                        Told::Selected { step, head: SelectingHead { adopted, fence } }
-                    }
-                }
-            }
+            Act::Read => self.read_retiring_move(guard, destination).await?,
             Act::Clear(SelectingHead { adopted, fence }) => {
                 let id = fence.id()?;
                 // Another finisher can take the move off the head at any time, and then the source's copies belong to a later stay of
@@ -502,13 +507,7 @@ impl Seats {
                     &self.registers, &self.cell, &selected,
                 ).await?;
                 let version = next_u64(adopted.head.version.0, || log_error(Refusal::Exhausted))?;
-                let mut standing = fence.standing.step(rtdb_cell_registers::standing::StandingEvent::PoolMove { next_head_version: version })
-                    .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
-                // Only an attach moves a prepared fork, and its route stands by now. No other write passes the Move, so this
-                // one publishes the fork.
-                if matches!(guard.authority(), rtdb_cell_registers::records::MoveAuthority::PreparedFork(_)) {
-                    standing = standing.bound();
-                }
+                let standing = Self::moved_standing(guard, fence, version)?;
                 selected.check().await?;
                 Told::Cleared(ReleasedHead { standing: standing.encode()?, adopted, id })
             }
@@ -520,16 +519,28 @@ impl Seats {
                 }
             }
             // Another control can end the same move between the read and the release.
-            Act::Look => {
-                let id = crate::lifecycle::move_fence::move_id(guard.database(), guard.authority())?;
-                let gone = if let Ok(now) = destination.observe_head().await {
-                    destination.move_control(&now.head).await.is_ok_and(|held| held.is_none_or(|(held, _)| held != id))
-                } else {
-                    false
-                };
-                Told::Seen { gone }
-            }
+            Act::Look => Told::Seen { gone: Self::retiring_move_gone(guard, destination).await? },
         })
+    }
+
+    fn moved_standing(guard: &MoveGuard<'_>, fence: MoveFence, version: u64) -> Result<Standing> {
+        let mut standing = fence.standing.step(rtdb_cell_registers::standing::StandingEvent::PoolMove { next_head_version: version })
+            .map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
+        // Only an attach moves a prepared fork, and its route stands by now. No other write passes the Move, so this
+        // one publishes the fork.
+        if matches!(guard.authority(), rtdb_cell_registers::records::MoveAuthority::PreparedFork(_)) {
+            standing = standing.bound();
+        }
+        Ok(standing)
+    }
+
+    async fn retiring_move_gone(guard: &MoveGuard<'_>, destination: &DatabaseLog) -> Result<bool> {
+        let id = crate::lifecycle::move_fence::move_id(guard.database(), guard.authority())?;
+        let selected = match destination.observe_head().await {
+            Ok(now) => destination.move_control(&now.head).await.ok().map(|held| held.map(|(held, _)| held == id)),
+            Err(_) => None,
+        };
+        Ok(movement_step::move_gone(selected))
     }
 }
 

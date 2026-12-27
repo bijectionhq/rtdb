@@ -135,3 +135,14 @@ pub(crate) fn seal_evidence(cut: u64, observed: u64, digest: Option<bool>) -> (b
 pub(crate) fn deadline_roots<T>(open: Option<T>) -> Result<T, ()> {
     match open { Some(roots) => Ok(roots), None => Err(()) }
 }
+
+/// A failed observation proves nothing. An empty slot or a different move proves release.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (selected == Some(None) || selected == Some(Some(false))),
+))]
+pub(crate) fn move_gone(selected: Option<Option<bool>>) -> bool {
+    match selected {
+        Some(None) | Some(Some(false)) => true,
+        None | Some(Some(true)) => false,
+    }
+}

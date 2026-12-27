@@ -62,6 +62,24 @@ impl CutView {
     /// The floor in force and family masks read after the seat replayed (CV1, CV5, N12-03a).
     pub fn admission(&self) -> &ReadAdmission { &self.admission }
 
+    async fn head_for_basis(
+        &self, basis: Option<rtdb_value::coord::Cut>,
+    ) -> Result<(rtdb_adapter_feeds::read_capture::UnopenedHead, rtdb_attachment::read_selector::ReadSelector)> {
+        let handle = self.handle();
+        // Retired before ahead: a cut below the floor in force refuses `cut-retired` even when it is also above the
+        // view's head (`select`, `F > h`), so the floor is checked before the head admits the cut.
+        if let Some(cut) = basis {
+            self.admission().require_cut(cut.position())?;
+        }
+        Ok(match basis {
+            Some(cut) => (
+                handle.admitted_head(cut.position(), handle.monotonic().now()).await?,
+                rtdb_attachment::read_selector::ReadSelector::exact(cut),
+            ),
+            None => (handle.applied_head().await?, rtdb_attachment::read_selector::ReadSelector::latest()),
+        })
+    }
+
     /// Serves the view as a hosted read-only database under `memory`, with the permit the caller holds until its reply
     /// is delivered.
     pub fn into_hosted(self, memory: Arc<MemoryBudget>) -> (HostedDatabase, ViewPermit) {
@@ -178,18 +196,7 @@ impl CutViews {
         basis.map_or(Ok(()), |cut| rtdb_fold_persisted::history::require_database(db_id.0, cut))?;
         let view = self.open_cut_view(db_id, HeadSelector::Latest).await?;
         let handle = view.handle();
-        // Retired before ahead: a cut below the floor in force refuses `cut-retired` even when it is also above the
-        // view's head (`select`, `F > h`), so the floor is checked before the head admits the cut.
-        if let Some(cut) = basis {
-            view.admission().require_cut(cut.position())?;
-        }
-        let (head, selector) = match basis {
-            Some(cut) => (
-                handle.admitted_head(cut.position(), handle.monotonic().now()).await?,
-                rtdb_attachment::read_selector::ReadSelector::exact(cut),
-            ),
-            None => (handle.applied_head().await?, rtdb_attachment::read_selector::ReadSelector::latest()),
-        };
+        let (head, selector) = view.head_for_basis(basis).await?;
         let masked = view.admission().mask(&head);
         let inflight = InflightBasis::of(&masked);
         let isolated = handle.files().isolated_for_analytics(self.cache_bytes);
@@ -200,7 +207,7 @@ impl CutViews {
                 let read_cut = admitted.cut();
                 let timed_cut = TimedCut {
                     basis: read_cut.basis,
-                    system_time: read_cut.recorded_time.unwrap_or(masked.cut().system_time),
+                    system_time: cut_views_step::basis_time(read_cut.recorded_time, masked.cut().system_time),
                 };
                 StatelessAnalyticalReader::open_at_cut(
                     masked,

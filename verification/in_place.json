@@ -12087,6 +12087,7 @@
         "rtdb_cell::control::store_admission::store_admission_step::same_edit": "rust/crates/cell/src/control/store_admission_step.rs",
         "rtdb_cell::control::store_admission::store_admission_step::unwitnessed": "rust/crates/cell/src/control/store_admission_step.rs",
         "rtdb_cell::cut_views::cut_views_step::acquired": "rust/crates/cell/src/cut_views_step.rs",
+        "rtdb_cell::cut_views::cut_views_step::basis_time": "rust/crates/cell/src/cut_views_step.rs",
         "rtdb_cell::cut_views::cut_views_step::cache_bytes": "rust/crates/cell/src/cut_views_step.rs",
         "rtdb_cell::cut_views::cut_views_step::cache_minimum": "rust/crates/cell/src/cut_views_step.rs",
         "rtdb_cell::cut_views::cut_views_step::limits": "rust/crates/cell/src/cut_views_step.rs",
@@ -12810,6 +12811,7 @@
         "rtdb_cell::lifecycle::seats::movement::movement_step::deadline_roots": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::exact_version": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::matching_control": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+        "rtdb_cell::lifecycle::seats::movement::movement_step::move_gone": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::same_digest": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::seal_evidence": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::sealed_cut": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
@@ -13629,6 +13631,12 @@
           "find": "pub(super) fn attach_birth(source: bool, feed: bool) -> bool {\n    source && feed\n}",
           "replace": "pub(super) fn attach_birth(source: bool, feed: bool) -> bool {\n    feed\n}"
         },
+        "cell_basis_time": {
+          "function": "rtdb_cell::cut_views::cut_views_step::basis_time",
+          "file": "rust/crates/cell/src/cut_views_step.rs",
+          "find": "        Some(at) => at,",
+          "replace": "        Some(at) => head,"
+        },
         "cell_birth_attempt": {
           "function": "rtdb_cell::lifecycle::desk::admission::admission_step::birth_attempt",
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
@@ -13862,6 +13870,12 @@
           "file": "rust/crates/cell/src/residency/held_step.rs",
           "find": "Some(false) | None => Self::Stale,",
           "replace": "Some(false) => Self::Stale, None => Self::Serves,"
+        },
+        "cell_move_gone": {
+          "function": "rtdb_cell::lifecycle::seats::movement::movement_step::move_gone",
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "        Some(None) | Some(Some(false)) => true,",
+          "replace": "        Some(None) | Some(Some(false)) => false,"
         },
         "cell_owns_reservation": {
           "function": "rtdb_cell::lifecycle::desk::operations::operations_step::owns_reservation",

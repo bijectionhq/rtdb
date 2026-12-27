@@ -6170,8 +6170,10 @@ rust/crates/cell/src/control/revocation_carry.rs	run_revocation_carry	shell	Buil
 rust/crates/cell/src/control/store_admission.rs	keeper_witness	shell	Probes the bounded pool window under the clock policy and widens a believed covering witness to hold_until.
 rust/crates/cell/src/control/store_admission.rs	set_store_admission	shell	Returns the recorded edit unless needs_round requests settlement and reports a conflict when same_edit fails.
 rust/crates/cell/src/control/store_admission.rs	store_admission	shell	passes the call to read_store_admission
+rust/crates/cell/src/cut_views.rs	head_for_basis	shell	Checks the active floor before requesting an admitted exact head or the latest applied head and pairs it with the matching selector.
 rust/crates/cell/src/cut_views.rs	into_hosted	shell	Wraps the read handle with its budget and returns the held permit alongside it.
 rust/crates/cell/src/cut_views.rs	live_seat	shell	Passes the checked reader and its scope through cut_views_step::live_seat.
+rust/crates/cell/src/cut_views.rs	open_at_basis	shell	Checks database identity, captures the masked head under the view permit and opens the scoped reader with basis_time for exact reads.
 rust/crates/cell/src/damaged_receipts.rs	remedy	shell	Supplies the anomaly kind and operator text for the recovery and deletion choices.
 rust/crates/cell/src/damaged_receipts.rs	tell	shell	Formats and records one incident at each reported receipt index.
 rust/crates/cell/src/databases.rs	catalog_name	shell	Appends each verified catalog digit pair in UUID byte order.
@@ -7614,12 +7616,16 @@ rust/crates/cell/src/lifecycle/seats/movement.rs	landing	shell	Reads the selecte
 rust/crates/cell/src/lifecycle/seats/movement.rs	leave_act	shell	carries out one act of leave_run, which orders them
 rust/crates/cell/src/lifecycle/seats/movement.rs	leave_refusal	shell	maps each end of leave_run without a fence to its typed anomaly
 rust/crates/cell/src/lifecycle/seats/movement.rs	move_membership	shell	Performs guarded source and destination reads and adoption effects
+rust/crates/cell/src/lifecycle/seats/movement.rs	moved_standing	shell	Applies the PoolMove standing transition and binds the prepared fork on publication.
 rust/crates/cell/src/lifecycle/seats/movement.rs	place_of	shell	movement_w41_step::found_at decides; names the place for leave_run
 rust/crates/cell/src/lifecycle/seats/movement.rs	prepare_pool_move	shell	drives leave_run over the guarded source log
 rust/crates/cell/src/lifecycle/seats/movement.rs	prove_adoption	shell	Performs guarded source and destination reads and adoption effects
 rust/crates/cell/src/lifecycle/seats/movement.rs	read_leaving	shell	reads the fence that the head selects and has it compared with the order
+rust/crates/cell/src/lifecycle/seats/movement.rs	read_retiring_move	shell	Checks the move guard and destination pool, opens the selected fence and validates its recorded order.
 rust/crates/cell/src/lifecycle/seats/movement.rs	require_hold_drained	shell	Reads the issuer slot and refuses outstanding hold instances
+rust/crates/cell/src/lifecycle/seats/movement.rs	retire_act	shell	Carries out retire_run requests, retiring deadline copies and rechecking the selection before attempting release.
 rust/crates/cell/src/lifecycle/seats/movement.rs	retire_moved_dues	shell	Drives the guarded leave and retirement protocols and translates their answers
+rust/crates/cell/src/lifecycle/seats/movement.rs	retiring_move_gone	shell	Projects head and control read failures to unknown and passes the observed move identity to move_gone.
 rust/crates/cell/src/lifecycle/seats/movement.rs	selected_control	shell	Reads the selected Move control and adapts keeper settlement to movement_step
 rust/crates/cell/src/lifecycle/seats/movement.rs	serving_tenure	shell	reads the held seat and the head and asks movement_w29_step::tenure_stands
 rust/crates/cell/src/lifecycle/seats/movement.rs	settle_leaving	shell	settles what a stopped writer left pending and compares the head that it left

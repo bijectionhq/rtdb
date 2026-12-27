@@ -76,3 +76,16 @@ pub(crate) fn observed<H>(head: H) -> Option<H> {
 pub(crate) fn live_seat<W, S>(seat: W, scope: S) -> (W, Option<S>) {
     (seat, Some(scope))
 }
+
+/// A recorded timestamp takes precedence even when it predates the masked head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        recorded matches Some(at) ==> out == at,
+        recorded is None ==> out == head,
+))]
+pub(crate) fn basis_time<T>(recorded: Option<T>, head: T) -> T {
+    match recorded {
+        Some(at) => at,
+        None => head,
+    }
+}

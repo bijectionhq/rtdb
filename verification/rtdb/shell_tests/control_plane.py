@@ -2233,7 +2233,7 @@ class ControlPlaneShellTests(ShellCase):
              "Told::Selected { step, head: SelectingHead { adopted, fence } }",
              ("Told::Selected { step: MoveStep::Adopted, head: SelectingHead { adopted, fence } }",)),
             ("a source is marked only once no head selects its move",
-             "held.is_none_or(|(held, _)| held != id)", ("true",)),
+             "held.map(|(held, _)| held == id)", ("Some(false)",)),
             ("a head that selects a move answers no refusal of it",
              "        log.require_not_moving(&observed.head).await.map_err(log_error)?;\n"
              "        if !log.holds_pool(&observed.head) {\n"
