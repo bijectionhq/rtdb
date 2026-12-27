@@ -7,15 +7,11 @@ use logkeeper_contract::{Digest32, EvidenceVerifier, FenceCertificate, LogId, Lo
 use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
 
-use super::{RecoveryHistory, ship_step::{self, CHUNK_RECORDS, Supply, may_ship}};
+use super::{RecoveryHistory, ship_step::{self, CHUNK_RECORDS, RETIRE_CHUNKS, RETIRE_RECORDS, Supply, may_ship}};
 
 // Only this publication certifies that Logkeeper also checked every plain
 // commitment. Keep the same object names so retirement fences every writer.
 const SEGMENT_TAG: &[u8] = b"rtdb/recovery-segment/v2\0";
-
-/// Bound both the slots and the number of simultaneous provider calls per segment.
-const RETIRE_CHUNKS: u64 = 64;
-const RETIRE_RECORDS: u64 = RETIRE_CHUNKS * CHUNK_RECORDS;
 
 /// A passive shipper over verified ciphertext and the cell's recovery history bucket.
 #[derive(Clone)]
@@ -153,7 +149,7 @@ impl SegmentKeys {
     }
 
     fn retired_prefix(&self, base: Lsn, end: Lsn, window: u64) -> rtdb_blob::error::Result<ObjectKey> {
-        let through = base.0 + ((window + 1) * RETIRE_RECORDS - 1);
+        let through = ship_step::retired_through(base.0, window);
         ObjectKey::new(format!("{}/retired/{:016x}-{:016x}/{through:016x}", self.0, base.0, end.0))
     }
 

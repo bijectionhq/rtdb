@@ -117,14 +117,14 @@ impl FoldedWitness {
         faulty: usize,
         bounds: ClockBounds,
     ) -> Self {
-        let floor = if bounds.is_valid() { bounds } else { ClockBounds::DEFAULT };
+        let floor = signed_time_step::clock_floor(bounds.is_valid(), bounds, ClockBounds::DEFAULT);
         let per_answer: Vec<(i64, ClockBounds)> = stamps
             .stamps
             .iter()
             .map(|stamp| (stamp.at_us, stamp.clock_bounds))
             .collect();
-        let (safe_lo, effective) = logkeeper_contract::quorum_offline_lower_with_floor(&per_answer, faulty, floor)
-            .map(|bound| (bound.as_micros(), bound.clock_bounds()))
+        let (lower, effective) = logkeeper_contract::quorum_offline_lower_with_floor(&per_answer, faulty, floor)
+            .map(|bound| (Some(bound.as_micros()), bound.clock_bounds()))
             .unwrap_or_else(|_| {
                 let effective = stamps
                     .clock_bounds()
@@ -132,8 +132,9 @@ impl FoldedWitness {
                     .unwrap_or(floor);
                 // A failed widening (e.g. i64 underflow) cannot justify
                 // advancing a deadline. Never substitute a raw clock reading.
-                (i64::MIN, effective)
+                (None, effective)
             });
+        let safe_lo = signed_time_step::lower_or_min(lower);
         // Offline envelope of samples only. It cannot date the WAL sync. A sample whose signed bounds are not valid bounds
         // nothing. No verified stamp carries such bounds.
         let safe_hi = per_answer

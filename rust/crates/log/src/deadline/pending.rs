@@ -108,3 +108,17 @@ pub fn stands(end: Option<(u64, bool)>) -> Stands {
         Some((at, lost)) => if lost { Stands::Gone } else { Stands::Frozen(at) },
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if count == 1 { record } else { root }),
+))]
+pub(super) fn reserved_commitment<T>(count: usize, record: T, root: T) -> T {
+    if count == 1 { record } else { root }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match end { Some(limit) => last <= limit, None => true },
+))]
+pub(super) fn within_end(last: u64, end: Option<u64>) -> bool {
+    match end { Some(limit) => last <= limit, None => true }
+}

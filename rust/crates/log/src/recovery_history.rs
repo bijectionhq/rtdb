@@ -115,7 +115,13 @@ impl RecoveryHistory {
 
 /// A later refusal still names its cause even when an earlier conditional put may have landed.
 fn register_error(key: &ObjectKey, error: RegisterError, uncertain: bool) -> Error {
-    let cause = match error {
+    let unknown = ship_step::prior_unknown(uncertain, matches!(&error, RegisterError::Ambiguous));
+    let cause = register_cause(error).with_context("key", serde_json::Value::String(key.to_string()));
+    Error::Anomaly(if unknown { cause.with_prior_use_unknown() } else { cause })
+}
+
+fn register_cause(error: RegisterError) -> Anomaly {
+    match error {
         RegisterError::Denied { operation, object } => crate::storage_denied(operation, object),
         RegisterError::Refused { code, detail } => crate::refusal::judge_anomaly(&code, detail),
         RegisterError::Failed(detail) => Anomaly::from_code(crate::errors::REFUSED_FAULT, detail),
@@ -124,9 +130,8 @@ fn register_error(key: &ObjectKey, error: RegisterError, uncertain: bool) -> Err
         ),
         RegisterError::Lost => Anomaly::from_code(crate::errors::REFUSED_CONFLICT, "The recovery object changed"),
         RegisterError::Busy => Anomaly::from_code(crate::errors::REFUSED_BUSY, "The recovery store is busy"),
-        RegisterError::Ambiguous => Anomaly::from_code(crate::errors::LOG_UNKNOWN, "The recovery write did not settle").with_prior_use_unknown(),
-    }.with_context("key", serde_json::Value::String(key.to_string()));
-    Error::Anomaly(if uncertain { cause.with_prior_use_unknown() } else { cause })
+        RegisterError::Ambiguous => Anomaly::from_code(crate::errors::LOG_UNKNOWN, "The recovery write did not settle"),
+    }
 }
 
 #[cfg(test)]

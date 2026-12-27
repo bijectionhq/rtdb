@@ -10988,6 +10988,17 @@ rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an a
 rust/crates/domain/src/cell.rs	unit_prefix	shell	the prefix of Home or the number of the cell (shells/home-unit-prefix.json)
 rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the account grammar, unmodified text and ACCOUNT_ID refusal
 rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
+rust/crates/log/src/deadline.rs	decided_row_deadline_roots	shell	Resolves the history holder, reads its sealed reservation and applies pending::after_read to the authenticated commitment.
+rust/crates/log/src/deadline.rs	read_reserved_batch	shell	Reads a plain batch and translates classify_read_refusal outcomes into retry, loss or retained evidence.
+rust/crates/log/src/deadline.rs	reserved_seal	shell	Verifies the genesis and batch seal and passes the checked end and group to pending::within_end and reserved_commitment.
+rust/crates/log/src/recovery_history.rs	register_cause	shell	Maps register error variants to the corresponding storage, judge or recovery anomaly.
+rust/crates/log/src/recovery_history.rs	register_error	shell	Binds the recovery key and carries ship_step::prior_unknown into the anomaly diagnostics.
+rust/crates/log/src/recovery_history/segments.rs	retired_prefix	shell	Formats a segment retirement key with the inclusive window end from ship_step::retired_through.
+rust/crates/log/src/restorable_floor.rs	attempt_floor	shell	Returns the existing head, sends an annex update or propagates a refusal according to raise::judge.
+rust/crates/log/src/restorable_floor.rs	floor_evidence	shell	Projects version, writer epoch, seal and image evidence for raise::same_authority and direct_park.
+rust/crates/log/src/restorable_floor.rs	install_restorable_floor_over	shell	Reobserves a competing head and returns or sends the floor selected by raise::judge and reached.
+rust/crates/log/src/restorable_floor.rs	write_floor	shell	Stages the floor and archive boundary in an opened annex after raise::held_by and resends it.
+rust/crates/log/src/signed_time.rs	from_stamps_with_bounds	shell	Collects signed bounds for the keeper quorum and folds witness_step::raised above the authenticated lower_or_min floor.
 rust/crates/query/src/claim.rs	default	shell	constructs an empty bounded footprint under the transaction mutex
 rust/crates/query/src/claim.rs	record	shell	applies the merge plan under the footprint lock and normalizes the selected regions
 rust/crates/query/src/claim.rs	record_database	shell	installs the database-wide footprint under the transaction lock

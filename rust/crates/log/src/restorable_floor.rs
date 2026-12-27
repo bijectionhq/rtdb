@@ -158,43 +158,8 @@ impl DatabaseLog {
             observed.require_source(&self.db, self.scoped_heads().map(std::sync::Arc::as_ref))?;
             let head = observed.head.clone();
             self.require_not_moving(&head).await?;
-            // A new writer can admit pins. A proposal from the previous
-            // writer's fold must be recomputed under that writer's authority.
-            let authority = if self.scoped_heads().is_some() {
-                raise::Authority::Scoped { checked_epoch: epoch.0, writer_epoch: observed.writer_epoch.0 }
-            } else {
-                raise::Authority::Unscoped {
-                    checked_version: original.version.0, version: head.version.0, annex_only: head.differs_only_by_annex(&original),
-                }
-            };
-            let image_through = match &head.value {
-                Head::Sealed { cut, .. } => Some(cut.through.0),
-                Head::Open { .. } | Head::Ended { .. } => None,
-            };
-            let found = raise::Found {
-                floor: RestorableFloor::from_head(&head)?.position,
-                ended: matches!(head.value, Head::Ended { .. }),
-                same_authority: raise::same_authority(authority),
-                directly_parked: raise::direct_park(
-                    matches!(original.value, Head::Open { .. }), image_through, original.version.0, observed.last_seal.0,
-                ),
-                image_through,
-            };
-            match raise::judge(found, floor.position, at.0) {
-                raise::Raise::Reached => return Ok(head),
-                raise::Raise::Ended => return Err(Refusal::Ended { current: Box::new(head) }.into()),
-                raise::Raise::Moved => return Err(Refusal::HeadMoved { current: Box::new(head) }.into()),
-                raise::Raise::Uncovered => return Err(Refusal::InvalidBasis.into()),
-                raise::Raise::Open => {}
-            }
-            let mut open = self.open_annex(head).await?;
-            let annex = open.value_mut();
-            if raise::held_by(annex.row_deadline_append.map(|append| append.at().0), at.0) {
-                return Err(Refusal::Busy.into());
-            }
-            annex.floor = floor;
-            annex.floor_lsn = archive_boundary;
-            match self.resend_annex(sends, open).await? {
+            let found = self.floor_evidence(&original, &observed, epoch.0)?;
+            match self.attempt_floor(sends, head, found, floor, at, archive_boundary).await? {
                 Some(committed) if raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position) => return Ok(committed),
                 Some(_) => return Err(Refusal::Corrupted.into()),
                 // A read-back of a committed raise is sufficient to retire its prefix.
@@ -202,6 +167,61 @@ impl DatabaseLog {
             }
         }
         Err(Refusal::Busy.into())
+    }
+
+    fn floor_evidence(
+        &self, original: &Versioned<Head>, observed: &HeadObservation, epoch: u64,
+    ) -> WriteResult<raise::Found> {
+        let head = &observed.head;
+        // A new writer can admit pins. A proposal from the previous
+        // writer's fold must be recomputed under that writer's authority.
+        let authority = if self.scoped_heads().is_some() {
+            raise::Authority::Scoped { checked_epoch: epoch, writer_epoch: observed.writer_epoch.0 }
+        } else {
+            raise::Authority::Unscoped {
+                checked_version: original.version.0, version: head.version.0, annex_only: head.differs_only_by_annex(original),
+            }
+        };
+        let image_through = match &head.value {
+            Head::Sealed { cut, .. } => Some(cut.through.0),
+            Head::Open { .. } | Head::Ended { .. } => None,
+        };
+        let found = raise::Found {
+            floor: RestorableFloor::from_head(head)?.position,
+            ended: matches!(head.value, Head::Ended { .. }),
+            same_authority: raise::same_authority(authority),
+            directly_parked: raise::direct_park(
+                matches!(original.value, Head::Open { .. }), image_through, original.version.0, observed.last_seal.0,
+            ),
+            image_through,
+        };
+        Ok(found)
+    }
+
+    async fn attempt_floor(
+        &self, sends: &mut SealSends, head: Versioned<Head>, found: raise::Found, floor: RestorableFloor, at: Lsn,
+        archive_boundary: Option<Lsn>,
+    ) -> WriteResult<Option<Versioned<Head>>> {
+        match raise::judge(found, floor.position, at.0) {
+            raise::Raise::Reached => Ok(Some(head)),
+            raise::Raise::Ended => Err(Refusal::Ended { current: Box::new(head) }.into()),
+            raise::Raise::Moved => Err(Refusal::HeadMoved { current: Box::new(head) }.into()),
+            raise::Raise::Uncovered => Err(Refusal::InvalidBasis.into()),
+            raise::Raise::Open => self.write_floor(sends, head, floor, at, archive_boundary).await,
+        }
+    }
+
+    async fn write_floor(
+        &self, sends: &mut SealSends, head: Versioned<Head>, floor: RestorableFloor, at: Lsn, archive_boundary: Option<Lsn>,
+    ) -> WriteResult<Option<Versioned<Head>>> {
+        let mut open = self.open_annex(head).await?;
+        let annex = open.value_mut();
+        if raise::held_by(annex.row_deadline_append.map(|append| append.at().0), at.0) {
+            return Err(Refusal::Busy.into());
+        }
+        annex.floor = floor;
+        annex.floor_lsn = archive_boundary;
+        self.resend_annex(sends, open).await
     }
 }
 

@@ -1183,8 +1183,8 @@ class LogShellTests(ShellCase):
         retry = "a raise retries only under the same authority or direct park"
         committed = "a failed or unfinished raise cannot supply a new cut"
         for law, original, replacement in (
-            (retry, "checked_epoch: epoch.0,", "checked_epoch: observed.writer_epoch.0,"),
-            (retry, "annex_only: head.differs_only_by_annex(&original)", "annex_only: true"),
+            (retry, "checked_epoch: epoch,", "checked_epoch: observed.writer_epoch.0,"),
+            (retry, "annex_only: head.differs_only_by_annex(original)", "annex_only: true"),
             (retry, "original.version.0, observed.last_seal.0,", "original.version.0, head.version.0,"),
             (committed, "Some(committed) if raise::reached(RestorableFloor::from_head(&committed)?.position, floor.position)",
              "Some(committed)"),

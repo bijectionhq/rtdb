@@ -98,3 +98,17 @@ pub(super) fn has_pending(count: usize) -> bool {
 pub(super) fn has_carry_targets(throughs: usize) -> bool {
     throughs > 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if valid { bounds } else { default }),
+))]
+pub(super) fn clock_floor<T>(valid: bool, bounds: T, default: T) -> T {
+    if valid { bounds } else { default }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match authenticated { Some(at) => at, None => i64::MIN },
+))]
+pub(super) fn lower_or_min(authenticated: Option<i64>) -> i64 {
+    match authenticated { Some(at) => at, None => i64::MIN }
+}

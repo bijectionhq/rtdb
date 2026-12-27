@@ -14,6 +14,12 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const CHUNK_RECORDS: u64 = 16;
 
+/// Bound both the slots and the number of simultaneous provider calls per segment.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const RETIRE_CHUNKS: u64 = 64;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const RETIRE_RECORDS: u64 = RETIRE_CHUNKS * CHUNK_RECORDS;
+
 /// Both genesis and record lengths occupy one unsigned word in the stored object.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> bytes <= u32::MAX,
@@ -200,4 +206,19 @@ mod tests {
             assert_eq!(wire_length(longer), None);
         }
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (uncertain || ambiguous),
+))]
+pub(super) fn prior_unknown(uncertain: bool, ambiguous: bool) -> bool {
+    uncertain || ambiguous
+}
+
+/// The inclusive last position of the named full window, widened before arithmetic.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out + 1 == base + (window + 1) * 1024,
+))]
+pub(super) fn retired_through(base: u64, window: u64) -> u128 {
+    base as u128 + (window as u128 + 1) * RETIRE_RECORDS as u128 - 1
 }

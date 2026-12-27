@@ -75377,7 +75377,13 @@
         "rtdb_log::wall_gap::wall_gap_step::least_passed": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
         "rtdb_log::wall_gap::wall_gap_step::most_passed": "rust/crates/log/src/wall_gap/wall_gap_step.rs",
         "rtdb_log::writer_seal::codec::decode": "rust/crates/log/src/writer_seal/codec.rs",
-        "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
+        "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs",
+        "rtdb_log::recovery_history::ship_step::prior_unknown": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::retired_through": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::signed_time::signed_time_step::lower_or_min": "rust/crates/log/src/signed_time/signed_time_step.rs",
+        "rtdb_log::deadline::pending::within_end": "rust/crates/log/src/deadline/pending.rs",
+        "rtdb_log::signed_time::signed_time_step::clock_floor": "rust/crates/log/src/signed_time/signed_time_step.rs",
+        "rtdb_log::deadline::pending::reserved_commitment": "rust/crates/log/src/deadline/pending.rs"
       },
       "controls": {
         "a_move_allows_an_unfenced_write": {
@@ -78709,6 +78715,42 @@
           "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
           "find": "    Some(keeper)\n}",
           "replace": "    Some(0)\n}"
+        },
+        "recovery_loses_prior_write_doubt": {
+          "function": "rtdb_log::recovery_history::ship_step::prior_unknown",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "uncertain || ambiguous\n}",
+          "replace": "uncertain && ambiguous\n}"
+        },
+        "retired_marker_includes_next_window": {
+          "function": "rtdb_log::recovery_history::ship_step::retired_through",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "base as u128 + (window as u128 + 1) * RETIRE_RECORDS as u128 - 1\n}",
+          "replace": "base as u128 + (window as u128 + 1) * RETIRE_RECORDS as u128\n}"
+        },
+        "signed_clock_uses_invalid_floor": {
+          "function": "rtdb_log::signed_time::signed_time_step::clock_floor",
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "if valid { bounds } else { default }\n}",
+          "replace": "if valid { default } else { bounds }\n}"
+        },
+        "signed_clock_invents_epoch_on_failure": {
+          "function": "rtdb_log::signed_time::signed_time_step::lower_or_min",
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "match authenticated { Some(at) => at, None => i64::MIN }\n}",
+          "replace": "match authenticated { Some(at) => at, None => 0 }\n}"
+        },
+        "deadline_compares_group_to_singleton": {
+          "function": "rtdb_log::deadline::pending::reserved_commitment",
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "if count == 1 { record } else { root }\n}",
+          "replace": "if count == 1 { root } else { record }\n}"
+        },
+        "deadline_rejects_last_sealed_position": {
+          "function": "rtdb_log::deadline::pending::within_end",
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "match end { Some(limit) => last <= limit, None => true }\n}",
+          "replace": "match end { Some(limit) => last < limit, None => true }\n}"
         }
       }
     },

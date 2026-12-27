@@ -396,10 +396,21 @@ pub(crate) async fn decided_row_deadline_roots(
         crate::HistoryHolding::Released(_) => return Err(Refusal::Busy),
         crate::HistoryHolding::Lost(loss) => return Err(loss.into_refusal()),
     };
-    let batch = match segments.plain_batch(&segment, append.at).await {
+    let batch = read_reserved_batch(segments, &segment, append.at, segment_end).await?;
+    let (last, commitment) = reserved_seal(&segment, segment_end, &batch, append.at, replication)?;
+    Ok(match pending::after_read(append.at.0, last.0, commitment == append.commitment) {
+        pending::Roots::Reserved => append.next,
+        pending::Roots::Current => annex.row_deadlines,
+    })
+}
+
+async fn read_reserved_batch(
+    segments: &dyn SegmentReads, segment: &logkeeper_contract::SegmentRef, at: Lsn, segment_end: Option<Lsn>,
+) -> ReadResult<logkeeper_contract::PlainBatch> {
+    let batch = match segments.plain_batch(segment, at).await {
         Ok(batch) => batch,
         Err(refusal) => match crate::database_scope::classify_read_refusal::<logkeeper_contract::PlainBatch>(
-            segments, &segment, append.at, segment_end, refusal.clone(),
+            segments, segment, at, segment_end, refusal.clone(),
         ).await? {
             crate::HistoryRead::Held(batch) => batch,
             crate::HistoryRead::Uncommitted => return Err(match refusal {
@@ -410,22 +421,25 @@ pub(crate) async fn decided_row_deadline_roots(
             crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),
         },
     };
+    Ok(batch)
+}
+
+fn reserved_seal(
+    segment: &logkeeper_contract::SegmentRef, segment_end: Option<Lsn>, batch: &logkeeper_contract::PlainBatch,
+    at: Lsn, replication: logkeeper_contract::Replication,
+) -> ReadResult<(Lsn, logkeeper_contract::Digest32)> {
     // PlainBatch::new checked the complete ordered vector against this
     // seal. A path built from that same vector adds no evidence. Authenticate
     // the seal independently, including for alternate SegmentReads providers.
     let seal = batch.seal();
-    let commit = batch.commit(append.at).ok_or(Refusal::Corrupted)?;
+    let commit = batch.commit(at).ok_or(Refusal::Corrupted)?;
     if !segment.genesis.well_formed_with_replication(replication)
-        || segment_end.is_some_and(|end| seal.last > end)
+        || !pending::within_end(seal.last.0, segment_end.map(|end| end.0))
         || VerifiedSeal::verify(&segment.genesis, &seal).is_err()
     {
         return Err(Refusal::Corrupted);
     }
-    let commitment = if batch.commits().len() == 1 { commit } else { seal.plain_root };
-    Ok(match pending::after_read(append.at.0, seal.last.0, commitment == append.commitment) {
-        pending::Roots::Reserved => append.next,
-        pending::Roots::Current => annex.row_deadlines,
-    })
+    Ok((seal.last, pending::reserved_commitment(batch.commits().len(), commit, seal.plain_root)))
 }
 
 /// The roots a declared loss leaves, decided without the segment it gives up. An append above the durable point is lost.
