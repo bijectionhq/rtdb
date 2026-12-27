@@ -78,8 +78,8 @@
     "proof::page_metadata_step::crosses_zone": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
     "proof::page_metadata_step::needs_zone_room": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
     "proof::page_metadata_step::rounded_up": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
-    "proof::page_metadata_step::labels_cover": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
-    "proof::page_metadata_step::may_hold_label": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::digest_element": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
+    "proof::page_metadata_step::unit_probe": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
     "proof::page_metadata_step::may_be_root": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
     "proof::page_metadata_step::holds_nothing": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
     "proof::page_metadata_step::widened": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
@@ -1126,36 +1126,36 @@
         }
       ]
     },
-    "w17_c04_page_metadata_labels_cover": {
-      "defect": "Skips a page with rows that have no label.",
+    "w17_c04_page_metadata_digest_element": {
+      "defect": "Computes unit digests for nonbinary elements.",
       "mutate": [
         {
           "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
-          "find": "{ of_place && labelled && !uncovered }",
-          "replace": "{ let _ = uncovered; of_place && labelled }"
+          "find": "{ units && binary }",
+          "replace": "{ units }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
-          "function": "labels_cover",
+          "function": "digest_element",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w17_c04_page_metadata_may_hold_label": {
-      "defect": "Skips a page that may hold the label.",
+    "w17_c04_page_metadata_unit_probe": {
+      "defect": "Applies a unit digest to the wrong column and discards it for the unit column.",
       "mutate": [
         {
           "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
-          "find": "{ length > 0 && shared != 0 }",
-          "replace": "{ length > 0 && shared == 0 }"
+          "find": "if units { digest } else { None }",
+          "replace": "if units { None } else { digest }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/query-scan/src/page_metadata/page_metadata_step.rs",
-          "function": "may_hold_label",
+          "function": "unit_probe",
           "category": "postcondition not satisfied"
         }
       ]

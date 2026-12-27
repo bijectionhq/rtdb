@@ -105,14 +105,17 @@ pub(super) fn needs_zone_room(dates: bool, crosses: bool, utc: bool) -> bool { d
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !legacy || !dates || !before_epoch))]
 pub(super) fn rounded_up(legacy: bool, dates: bool, before_epoch: bool) -> bool { legacy && dates && before_epoch }
 
-/// Whether the labels of a zone map speak of every row of its page: the column is the one that they are of, the page has them,
-/// and no row lacks one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !of_place || !labelled || uncovered))]
-pub(super) fn labels_cover(of_place: bool, labelled: bool, uncovered: bool) -> bool { of_place && labelled && !uncovered }
+/// Only binary elements of the erasure-unit column supply unit digests.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !units || !binary))]
+pub(super) fn digest_element(units: bool, binary: bool) -> bool { units && binary }
 
-/// Whether a page may hold a label whose bits the zone map has `shared`. Nobody reads a row by an empty label.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> length == 0 || shared == 0))]
-pub(super) fn may_hold_label(length: usize, shared: u64) -> bool { length > 0 && shared != 0 }
+/// A digest for another column cannot exclude a page using the erasure-unit summary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures units ==> out == digest, !units ==> out is None,
+))]
+pub(super) fn unit_probe<T>(units: bool, digest: Option<T>) -> Option<T> {
+    if units { digest } else { None }
+}
 
 /// Whether a summary may be of the column of a table, and not of a part of its value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> root == Some(false)))]

@@ -221,7 +221,7 @@ impl PageTest {
                 column: column.to_owned(),
                 bytes: bytes.to_vec(),
                 positions: BloomFilter::byte_value_positions(item, seed)?,
-                unit_digest: (is_units && matches!(item, Value::Binary(_))).then(|| KeyId::of(bytes).0),
+                unit_digest: page_metadata_step::digest_element(is_units, matches!(item, Value::Binary(_))).then(|| KeyId::of(bytes).0),
             }));
         }
         Ok(all(tests))
@@ -323,10 +323,10 @@ impl ColumnTest {
 
     fn meets_zone_map(&self, zm: &PageZoneMap, salt: &[u8; 32]) -> bool {
         match self {
-            Self::ListElementByteEq { column, unit_digest: Some(digest), .. } if column == COL_UNITS => {
-                zm.may_contain_any_erasure_unit(salt, &[*digest])
-            }
-            Self::Numeric { .. } | Self::ByteRange { .. } | Self::ByteEq { .. } | Self::ListElementByteEq { .. }
+            Self::ListElementByteEq { column, unit_digest, .. } =>
+                page_metadata_step::unit_probe(column == COL_UNITS, unit_digest.as_ref())
+                    .is_none_or(|digest| zm.may_contain_any_erasure_unit(salt, std::slice::from_ref(digest))),
+            Self::Numeric { .. } | Self::ByteRange { .. } | Self::ByteEq { .. }
                 | Self::Presence { .. } | Self::Missing { .. } => true,
         }
     }
@@ -976,7 +976,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn place_in_range_and_units_predicates_prune_leaf_statistics_and_zone_maps_soundly() {
+    async fn leaf_statistics_prune_tenants_and_units_but_zone_maps_only_prune_units() {
         use std::collections::BTreeSet;
         use rtdb_format::{
             batch::build_event_batch,
@@ -1060,7 +1060,6 @@ mod tests {
             assert!(matches!(test, PageTest::Always));
         }
 
-        // 1. `_key_prefix IN (b"place-b", b"place-c")` prunes page A, keeps page B (both LeafStatistics and PageZoneMap).
         let in_scan = make_scan(vec![Expr::In {
             expr: Box::new(place_col.expression()),
             values: vec![Expr::Literal(Value::Binary(b"place-b".to_vec())), Expr::Literal(Value::Binary(b"place-c".to_vec()))],
@@ -1069,10 +1068,9 @@ mod tests {
         let in_test = PageTest::for_scan(&in_scan, seed, ZoneId::utc(), eval_const).await.unwrap();
         assert!(!in_test.matches(&leaves[0]).unwrap());
         assert!(in_test.matches(&leaves[1]).unwrap());
-        assert!(!in_test.matches_zone_map(&zm_a, &salt));
+        assert!(in_test.matches_zone_map(&zm_a, &salt));
         assert!(in_test.matches_zone_map(&zm_b, &salt));
 
-        // 2. `_key_prefix > b"place-a"` prunes page A, keeps page B.
         let gt_scan = make_scan(vec![Expr::Binary {
             op: BinaryOp::Gt,
             left: Box::new(place_col.expression()),
@@ -1081,8 +1079,9 @@ mod tests {
         let gt_test = PageTest::for_scan(&gt_scan, seed, ZoneId::utc(), eval_const).await.unwrap();
         assert!(!gt_test.matches(&leaves[0]).unwrap());
         assert!(gt_test.matches(&leaves[1]).unwrap());
+        assert!(gt_test.matches_zone_map(&zm_a, &salt));
+        assert!(gt_test.matches_zone_map(&zm_b, &salt));
 
-        // 3. `_units = [b"unit-2", b"unit-3"]` prunes page A via ListElementByteEq + PageZoneMap, keeps page B.
         let units_scan = make_scan(vec![Expr::Binary {
             op: BinaryOp::Eq,
             left: Box::new(units_col.expression()),

@@ -27846,21 +27846,20 @@ rust/crates/query-scan/src/page_metadata.rs	column	shell	the name in each kind o
 rust/crates/query-scan/src/page_metadata.rs	compares_constants	shell	whether each operand of a comparison is a constant
 rust/crates/query-scan/src/page_metadata.rs	comparison	shell	hands a relation and a value to the builder of their kind
 rust/crates/query-scan/src/page_metadata.rs	constant	shell	evaluates a comparison of constants for `leaves_rows`
-rust/crates/query-scan/src/page_metadata.rs	elements	shell	the test of each item of a list
+rust/crates/query-scan/src/page_metadata.rs	elements	shell	builds byte tests for list elements and asks digest_element which elements supply erasure-unit digests
 rust/crates/query-scan/src/page_metadata.rs	equal	shell	the test of the summary that a value has
 rust/crates/query-scan/src/page_metadata.rs	for_scan	shell	builds the test of each predicate of a scan
 rust/crates/query-scan/src/page_metadata.rs	for_visibility	shell	the test for any of the allowed labels
 rust/crates/query-scan/src/page_metadata.rs	is_byte_backed	shell	names the kinds that are stored as bytes
 rust/crates/query-scan/src/page_metadata.rs	is_constant	shell	names the two kinds of constant expressions
 rust/crates/query-scan/src/page_metadata.rs	is_ordering	shell	names the five comparisons that a summary tests
-rust/crates/query-scan/src/page_metadata.rs	labels_cover	shell	hands the flags of a zone map to its rule
 rust/crates/query-scan/src/page_metadata.rs	matches	shell	asks `may_match` of the statistics of a page
 rust/crates/query-scan/src/page_metadata.rs	matches_zone_map	shell	asks `may_match` of the zone map of a page
 rust/crates/query-scan/src/page_metadata.rs	may_hold_bytes	shell	hands the bounds and the filter of a column to their rules
 rust/crates/query-scan/src/page_metadata.rs	may_hold_ordered	shell	hands the bounds of a column to `byte_bounds_admit`
 rust/crates/query-scan/src/page_metadata.rs	may_satisfy_not_null	shell	reads the one summary of the required column for `holds_nothing`
 rust/crates/query-scan/src/page_metadata.rs	meets	shell	asks the summary that belongs to each kind of test
-rust/crates/query-scan/src/page_metadata.rs	meets_zone_map	shell	asks the labels or the units of a zone map; `may_hold_label` judges the bits
+rust/crates/query-scan/src/page_metadata.rs	meets_zone_map	shell	asks the zone map about the digest selected by unit_probe and retains pages for all other tests
 rust/crates/query-scan/src/page_metadata.rs	member	shell	evaluates each value of a list and joins their tests
 rust/crates/query-scan/src/page_metadata.rs	meta_double	shell	the double of a number, or else of a time
 rust/crates/query-scan/src/page_metadata.rs	missing	shell	the test of `IS NULL` where `counts_nulls` admits the column
