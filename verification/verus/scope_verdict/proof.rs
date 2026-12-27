@@ -22,6 +22,10 @@ mod scope_step;
 #[path = "../../../rust/crates/writer/src/pipeline/grant/seat_grant.rs"]
 mod seat_grant;
 
+use self::seat_grant::WriterAdmission;
+#[path = "../../../rust/crates/cell-bridge/src/standing_admission/step.rs"]
+mod standing_step;
+
 mod laws;
 
 fn main() {}

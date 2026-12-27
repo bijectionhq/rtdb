@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_domain::principal_revocation::PrincipalRevocations;
 use rtdb_store::register::{Cell, Db};
-use rtdb_typed::reservation::ChargingLimits;
+use rtdb_typed::reservation::{ChargingLimits, StockLimit};
 use rtdb_value::error::Result;
 use rtdb_writer::{CensusFenceReader, PrincipalRevocationReader, ReservationLimitsReader};
 
@@ -40,19 +40,4 @@ impl ReservationLimitsReader for WriterPorts {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod step {
-    use std::num::{NonZeroU32, NonZeroU64};
-
-    use rtdb_typed::reservation::{ChargingLimits, StockLimit};
-    #[cfg(verus_keep_ghost)]
-    use vstd::prelude::*;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.attempt_lease_micros == attempt_lease_micros,
-        out.stock.count == count,
-        out.stock.lease_micros == lease_micros,
-    ))]
-    pub(super) fn charging(attempt_lease_micros: NonZeroU64, count: NonZeroU32, lease_micros: NonZeroU64) -> ChargingLimits {
-        ChargingLimits { attempt_lease_micros, stock: StockLimit { count, lease_micros } }
-    }
-}
+mod step;

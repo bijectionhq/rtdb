@@ -4,7 +4,7 @@ use rtdb_cell_records::standing::Standing;
 use rtdb_domain::placement::DbRef;
 use rtdb_log::ScopeRef;
 use rtdb_store::register::Db;
-use rtdb_value::{coord::WriterEpoch, error::Result};
+use rtdb_value::{coord::{SuspensionFence, WriterEpoch}, error::Result};
 use rtdb_writer::WriterAdmission;
 
 /// The judgements of a [`Standing`] that need the grant of a writer.
@@ -36,26 +36,7 @@ impl StandingAdmission for Standing {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod step {
-    use rtdb_log::ScopeRef;
-    use rtdb_value::coord::SuspensionFence;
-    use rtdb_writer::WriterAdmission;
-    #[cfg(verus_keep_ghost)]
-    use vstd::prelude::*;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match closing {
-            Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },
-            None => WriterAdmission::Serving { retired_through },
-        },
-    ))]
-    pub(super) fn admission(retired_through: u64, closing: Option<(ScopeRef, SuspensionFence)>) -> WriterAdmission {
-        match closing {
-            Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },
-            None => WriterAdmission::Serving { retired_through },
-        }
-    }
-}
+mod step;
 
 #[cfg(test)]
 mod tests {

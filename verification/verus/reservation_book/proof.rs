@@ -23,6 +23,10 @@ pub mod stock;
 pub mod book;
 pub use book::Refusal;
 
+use self::stock::{ChargingLimits, StockLimit};
+#[path = "../../../rust/crates/cell-bridge/src/writer_ports/step.rs"]
+mod charging_step;
+
 mod laws;
 
 fn main() {}

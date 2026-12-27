@@ -1,6 +1,7 @@
 {
   "summary": "What an ordering owner has granted and not yet ended (RESERVATION-BOOK-1). A grant is given only while the turns that stand, with the new one, are within the count and the lease time of the stock, and it lapses at its deadline or after the longest lease. A turn ends when its holder has used it, at its own instant or by a restore, and no ticket admits it again. A book rebuilt from its records holds the turns that still stand and issues no sequence a second time. Of two turns the later yields to the earlier.",
   "caller_sources": [
+    "rust/crates/cell-bridge/src/writer_ports.rs",
     "rust/crates/fold-persisted/src/history/reservation.rs",
     "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/typed-memory/src/memory/snapshot.rs",
@@ -13,6 +14,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::charging_step::charging": "rust/crates/cell-bridge/src/writer_ports/step.rs",
     "proof::stock::StockLeft::take": "rust/crates/typed/src/reservation/stock.rs",
     "proof::stock::ChargingLimits::turn_limits": "rust/crates/typed/src/reservation/stock.rs",
     "proof::stock::ChargingLimits::require_stock": "rust/crates/typed/src/reservation/stock.rs",
@@ -59,6 +61,23 @@
     "proof::laws::the_later_turn_yields_to_the_earlier": "verification/verus/reservation_book/laws.rs"
   },
   "controls": {
+    "bridge_swaps_lease_limits": {
+      "defect": "The per-attempt and aggregate lease limits are exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-bridge/src/writer_ports/step.rs",
+          "find": "ChargingLimits { attempt_lease_micros, stock: StockLimit { count, lease_micros } }",
+          "replace": "ChargingLimits { attempt_lease_micros: lease_micros, stock: StockLimit { count, lease_micros: attempt_lease_micros } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-bridge/src/writer_ports/step.rs",
+          "function": "charging",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_turn_takes_no_lease": {
       "defect": "A turn is counted and its lease is not.",
       "mutate": [

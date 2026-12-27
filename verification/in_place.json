@@ -20453,8 +20453,8 @@
         "rtdb_cell_bridge::seal_history::restore_walk::RestoreWalk::from": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
         "rtdb_cell_bridge::seal_history::restore_walk::RestoreWalk::next": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
         "rtdb_cell_bridge::seal_history::restore_walk::RestoreWalk::take": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
-        "rtdb_cell_bridge::standing_admission::step::admission": "rust/crates/cell-bridge/src/standing_admission.rs",
-        "rtdb_cell_bridge::writer_ports::step::charging": "rust/crates/cell-bridge/src/writer_ports.rs"
+        "rtdb_cell_bridge::standing_admission::step::admission": "rust/crates/cell-bridge/src/standing_admission/step.rs",
+        "rtdb_cell_bridge::writer_ports::step::charging": "rust/crates/cell-bridge/src/writer_ports/step.rs"
       },
       "controls": {
         "a_marker_that_no_restore_wrote_is_taken": {
@@ -20477,9 +20477,9 @@
         },
         "bridge_loses_suspension_fence": {
           "function": "rtdb_cell_bridge::standing_admission::step::admission",
-          "file": "rust/crates/cell-bridge/src/standing_admission.rs",
-          "find": "            Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },\n            None => WriterAdmission::Serving { retired_through },\n        }\n",
-          "replace": "            Some((scope, _)) => WriterAdmission::Suspended { scope, fence: None, retired_through },\n            None => WriterAdmission::Serving { retired_through },\n        }\n"
+          "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",
+          "find": "        Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },\n        None => WriterAdmission::Serving { retired_through },\n    }\n",
+          "replace": "        Some((scope, _)) => WriterAdmission::Suspended { scope, fence: None, retired_through },\n        None => WriterAdmission::Serving { retired_through },\n    }\n"
         },
         "bridge_reads_zero_floor": {
           "function": "rtdb_cell_bridge::seal_history::page_step::floor_version",
@@ -20495,7 +20495,7 @@
         },
         "bridge_swaps_lease_limits": {
           "function": "rtdb_cell_bridge::writer_ports::step::charging",
-          "file": "rust/crates/cell-bridge/src/writer_ports.rs",
+          "file": "rust/crates/cell-bridge/src/writer_ports/step.rs",
           "find": "ChargingLimits { attempt_lease_micros, stock: StockLimit { count, lease_micros } }",
           "replace": "ChargingLimits { attempt_lease_micros: lease_micros, stock: StockLimit { count, lease_micros: attempt_lease_micros } }"
         },
