@@ -17,6 +17,7 @@
     "proof::keyed_message::range": "rust/crates/crypto/src/keyed_message.rs",
     "proof::keyed_message::first_sixteen": "rust/crates/crypto/src/keyed_message.rs",
     "proof::keyed_message::first_four": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::coordinate": "rust/crates/crypto/src/keyed_message.rs",
     "proof::keyed_message::framed_apart": "rust/crates/crypto/src/keyed_message.rs",
     "proof::keyed_message::tagged_apart": "rust/crates/crypto/src/keyed_message.rs",
     "proof::keyed_message::behind_domain": "rust/crates/crypto/src/keyed_message.rs",
@@ -126,6 +127,23 @@
           "file": "rust/crates/crypto/src/keyed_message.rs",
           "function": "first_sixteen",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_coordinate_reverses_the_prefix": {
+      "defect": "The coordinate reverses the order of the four bytes stored in the placed IID.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "big_endian::word32(prefix)",
+          "replace": "big_endian::word32([prefix[3], prefix[2], prefix[1], prefix[0]])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "coordinate",
+          "category": "postcondition not satisfied"
         }
       ]
     },

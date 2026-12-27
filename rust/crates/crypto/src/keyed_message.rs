@@ -202,6 +202,18 @@ pub fn first_four(digest: [u8; 32]) -> [u8; 4] {
     first
 }
 
+/// The row coordinate, written most significant byte first, is exactly the digest prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures big_endian::bytes32(out) == digest@.take(4)))]
+pub(crate) fn coordinate(digest: [u8; 32]) -> u32 {
+    let prefix = first_four(digest);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        big_endian::bytes_value32(prefix@);
+        assert(prefix@.take(4) =~= prefix@);
+    }
+    big_endian::word32(prefix)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,5 +280,6 @@ mod tests {
         assert_eq!(range(b"a", b"bc"), [&1u64.to_be_bytes()[..], b"a", b"bc"].concat());
         let digest = key.sign(b"");
         assert_eq!((&first_sixteen(digest)[..], &first_four(digest)[..]), (&digest[..16], &digest[..4]));
+        assert_eq!(coordinate(digest).to_be_bytes(), digest[..4]);
     }
 }

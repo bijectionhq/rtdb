@@ -24448,6 +24448,7 @@
         "rtdb_crypto::envelope_step::parts": "rust/crates/crypto/src/envelope_step.rs",
         "rtdb_crypto::envelope_step::signed_bytes": "rust/crates/crypto/src/envelope_step.rs",
         "rtdb_crypto::keyed_message::behind_domain": "rust/crates/crypto/src/keyed_message.rs",
+        "rtdb_crypto::keyed_message::coordinate": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::first_four": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::first_sixteen": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::keyed_message::frame_header": "rust/crates/crypto/src/keyed_message.rs",
@@ -24591,6 +24592,13 @@
           "find": "if rejected >= 4 { None } else { Some(rejected + 1) }",
           "replace": "if rejected >= 3 { None } else { Some(rejected + 1) }",
           "defect": "Stops after three rejected draws and never offers the last attempt."
+        },
+        "keyed_message_coordinate_uses_second_word": {
+          "function": "rtdb_crypto::keyed_message::coordinate",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "big_endian::word32(prefix)",
+          "replace": "big_endian::word32(keyed_message_step::second_word(&digest))",
+          "defect": "Routes a row by the next four digest bytes instead of the IID prefix."
         },
         "keyed_message_a_length_leaves_out_the_kind": {
           "function": "rtdb_crypto::keyed_message::tagged_header",

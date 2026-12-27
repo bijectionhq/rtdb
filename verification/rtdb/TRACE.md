@@ -1281,7 +1281,7 @@ The table says what is registered. A run record says what passed.
 | [`key_waits`](../verus/key_waits/area.json) | 10 | 8 | `rust/crates/cell/src/agent/wait_step.rs` |
 | [`keyed_bags`](../verus/keyed_bags/area.json) | 6 | 9 | `rust/crates/typed-model/src/operators/maintained/keyed_bags.rs` |
 | [`keyed_index`](../verus/keyed_index/area.json) | 35 | 44 | `rust/crates/value/src/iid_order.rs`, `rust/crates/value/src/keyed.rs`, `rust/crates/value/src/keyed_index.rs` |
-| [`keyed_message`](../verus/keyed_message/area.json) | 16 | 10 | `rust/crates/crypto/src/keyed_message.rs` |
+| [`keyed_message`](../verus/keyed_message/area.json) | 17 | 11 | `rust/crates/crypto/src/keyed_message.rs` |
 | [`keyed_row`](../verus/keyed_row/area.json) | 4 | 3 | `rust/crates/tx/src/transact/keyed_row.rs` |
 | [`keyring_commit`](../verus/keyring_commit/area.json) | 9 | 5 | `rust/crates/keys/src/keyrings/keyring/commit_step.rs` |
 | [`keyring_edit`](../verus/keyring_edit/area.json) | 10 | 9 | `rust/crates/keys/src/keyrings/edit_step.rs` |

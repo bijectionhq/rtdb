@@ -83,11 +83,6 @@ impl RowIidKey {
 
     /// The coordinate a placed row's IID carries after its place prefix.
     pub fn row_coordinate(&self, table: &TableRef, key: &[u8]) -> u32 {
-        coordinate(self.row_digest(table, key))
+        keyed_message::coordinate(self.row_digest(table, key))
     }
-}
-
-fn coordinate(digest: [u8; 32]) -> u32 {
-    let [a, b, c, d, ..] = digest;
-    u32::from_be_bytes([a, b, c, d])
 }

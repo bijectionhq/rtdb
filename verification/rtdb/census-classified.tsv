@@ -9995,7 +9995,7 @@ rust/crates/crypto/src/row_iid.rs	derive_digest	shell	Binds the lineage HMAC key
 rust/crates/crypto/src/row_iid.rs	derive_iid	shell	Wraps the first_sixteen prefix of derive_digest as an IID.
 rust/crates/crypto/src/row_iid.rs	iid	shell	Forwards the IID domain and typed handle to derive_iid.
 rust/crates/crypto/src/row_iid.rs	open_snapshot	shell	opens the sealed bytes and copies them into a key only when row_iid_step::is_whole_key takes their length
-rust/crates/crypto/src/row_iid.rs	row_coordinate	shell	Forwards the row digest to coordinate for its big-endian prefix.
+rust/crates/crypto/src/row_iid.rs	row_coordinate	shell	Passes the row digest to keyed_message::coordinate for its big-endian prefix.
 rust/crates/crypto/src/row_iid.rs	row_digest	shell	Passes the binary handle parts from EntityId to derive_digest under the IID domain.
 rust/crates/crypto/src/row_iid.rs	same_key	shell	constant-time key equality check via subtle::ConstantTimeEq
 rust/crates/crypto/src/row_iid.rs	seal_snapshot	shell	seals the subkey under the root with the snapshot key
