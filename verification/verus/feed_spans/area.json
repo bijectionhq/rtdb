@@ -1,0 +1,254 @@
+{
+  "summary": "Feed scans preserve inclusive id coverage and half-open key ranges through coalescing, membership and row selection.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "persisted::read_set::spans"
+  ],
+  "required_functions": {
+    "proof::persisted::read_set::spans::below": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::cells": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::common": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::contains": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::corner": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::ends_within": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::joined": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::joined_keys": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::merged_ids": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::merged_keys": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::one_key": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::place": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::selected": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs"
+  },
+  "controls": {
+    "below": {
+      "defect": "Reverse the strict comparison of byte slices.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "fn below(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, right), Ordering::Less) }",
+          "replace": "fn below(left: &[u8], right: &[u8]) -> bool { !matches!(lex_native::compare(left, right), Ordering::Less) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cells": {
+      "defect": "Exclude the last id of the last cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "            cell_order(id, last);\n        }\n    }\n    out\n",
+          "replace": "            cell_order(id, last);\n        }\n    }\n    (out.0, corner(last, 254))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "common": {
+      "defect": "Discard the common id of two spans that touch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "if below(upper.0.as_slice(), lower.0.as_slice()) { None }",
+          "replace": "if !below(lower.0.as_slice(), upper.0.as_slice()) { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "common",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contains": {
+      "defect": "Accept a key past the end of the last started interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "\n    held\n}",
+          "replace": "\n    { let _ = held; started > 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "corner": {
+      "defect": "Drop the cell prefix and its requested suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "    Iid(id)\n}",
+          "replace": "    Iid([0; 16])\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "corner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ends_within": {
+      "defect": "Treat an unbounded high endpoint as inside a finite limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "            inside\n        }\n",
+          "replace": "            inside || hi.len() == 0\n        }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "ends_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "joined": {
+      "defect": "Keep only the first id span across a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "if below(last.1.0.as_slice(), next.0.0.as_slice()) { return None; }",
+          "replace": "if below(last.1.0.as_slice(), next.0.0.as_slice()) { return Some(last); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "joined_keys": {
+      "defect": "Keep only the first key interval across a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "if last.1.len() != 0 && below(last.1, next.0) { return None; }",
+          "replace": "if last.1.len() != 0 && below(last.1, next.0) { return Some(last); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "joined_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merged_ids": {
+      "defect": "Drop a disjoint second id span.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "    let mut out: Vec<(Iid, Iid)> = Vec::new();",
+          "replace": "    if spans.len() == 2 && joined(spans[0], spans[1]).is_none() {\n        let mut kept = Vec::new();\n        kept.push(spans[0]);\n        return kept;\n    }\n    let mut out: Vec<(Iid, Iid)> = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "merged_ids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merged_keys": {
+      "defect": "Drop a disjoint second key interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "    let mut out: Vec<(&'a [u8], &'b [u8])> = Vec::new();",
+          "replace": "    if spans.len() == 2 && joined_keys(spans[0], spans[1]).is_none() {\n        let mut kept = Vec::new();\n        kept.push(spans[0]);\n        return kept;\n    }\n    let mut out: Vec<(&'a [u8], &'b [u8])> = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "merged_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_key": {
+      "defect": "Accept a range with no upper bound as a point.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "    one\n}",
+          "replace": "    one || hi.is_empty()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "one_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place": {
+      "defect": "Return the high endpoint twice and lose the start of the place.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "            lex::order(id.take(4), place@);\n        }\n    }\n    out\n",
+          "replace": "            lex::order(id.take(4), place@);\n        }\n    }\n    (out.1, out.1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selected": {
+      "defect": "Ignore the upper bound when slicing the ordered rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "\n            }\n        }\n    }\n    out\n}",
+          "replace": "\n            }\n        }\n    }\n    { let _ = out; rest }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

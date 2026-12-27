@@ -16407,19 +16407,6 @@ rust/crates/fold-persisted/src/persisted/read_set/feed.rs	tells	shell	FeedWindow
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	whole_histories	shell	opens the sources and reads each history from them
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	windowed_histories	shell	reads the rows down to the window, then the ones that windowed_rows leaves whole
 rust/crates/fold-persisted/src/persisted/read_set/feed.rs	windowed_rows	shell	reads_whole decides over each row; takes its events or leaves it for the whole read
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	below	shell	projects the ordering returned by lex_native
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	cells	shell	constructs both inclusive corners using last_cell
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	common	shell	uses later and earlier to select intersection endpoints
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	contains	shell	searches for the last started range and asks KeySpan whether it reaches the key
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	corner	shell	extends the big-endian cell prefix by the supplied fill
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	ends_within	shell	delegates the bounded end comparison to inside_limit
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	joined	shell	checks the lexicographic gap and selects the later end
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	joined_keys	shell	tests the key gap and delegates unbounded end selection to keep_end
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	merged_ids	shell	walks the input, using joined for coverage and coalesced for the output span
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	merged_keys	shell	walks the input, using joined_keys for coverage and coalesced for the output range
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	one_key	shell	delegates point detection to is_point
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	place	shell	pairs the place prefix with both extreme suffixes
-rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs	selected	shell	slices the row list at the two partition points or the unbounded end
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	advance_untouched_receipt	shell	moves the time of the one receipt; is_sole and is_receipt of footprint_step decide
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	bring_forward	shell	Uses changes_everything to reject catalog changes, then charges forwarded reads and collects residual keys.
 rust/crates/fold-persisted/src/persisted/read_set/footprint.rs	bring_forward_range	shell	collects the entrants, extends the held rows, then adds the entrants in key order
