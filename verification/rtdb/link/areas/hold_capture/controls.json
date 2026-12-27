@@ -33,5 +33,47 @@
     "find": "observed == Some(segment)",
     "replace": "true",
     "theorem": "link_stream_settles_spec"
+  },
+  {
+    "name": "complete_coverage_loses_the_child_index",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "if coverage == Some(true) { Some(indexed) }",
+    "replace": "if coverage == Some(false) { Some(indexed) }",
+    "theorem": "link_capture_children_spec"
+  },
+  {
+    "name": "probe_a_local_issuer",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "first && foreign",
+    "replace": "first",
+    "theorem": "link_probe_issuer_spec"
+  },
+  {
+    "name": "contention_escapes_the_retry_queue",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "if contended { None } else { Some(refusal) }",
+    "replace": "Some(refusal)",
+    "theorem": "link_restore_failure_spec"
+  },
+  {
+    "name": "accept_an_older_cold_cut",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "CutPair::Cold(stored, through) => stored == through,",
+    "replace": "CutPair::Cold(stored, through) => stored <= through,",
+    "theorem": "link_stream_settles_spec"
+  },
+  {
+    "name": "allow_an_unscoped_successor",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "covered || (scoped && superseded(lease, epoch))",
+    "replace": "covered || superseded(lease, epoch)",
+    "theorem": "link_stream_settles_spec"
+  },
+  {
+    "name": "settle_a_changed_cut",
+    "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+    "find": "        CutPair::Changed => false,",
+    "replace": "        CutPair::Changed => true,",
+    "theorem": "link_stream_settles_spec"
   }
 ]
