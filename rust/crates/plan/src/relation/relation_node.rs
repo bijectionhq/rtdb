@@ -203,6 +203,14 @@ impl<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
         }
     }
 
+    /// The pushdown pass must leave the input of a patch or a hoisted effect untouched.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> ((*self) is PatchGaps || (*self) is Effect),
+    ))]
+    pub(crate) fn pushdown_barrier(&self) -> bool {
+        matches!(self, Self::PatchGaps { .. } | Self::Effect { .. })
+    }
+
     /// A rewrite changes a lexical body without reopening its shared definition.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         projected(out) == match *self {

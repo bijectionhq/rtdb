@@ -6533,6 +6533,7 @@ rust/crates/plan/src/number_bound.rs	number_bound	verus	keep	r-w4-query	RTDB.Que
 rust/crates/plan/src/number_bound.rs	w19_c16_steps	verus	keep	r-w4-query	Physical window partition limit and first rows (w19_c16_steps)	design	active
 rust/crates/plan/src/one_page.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
 rust/crates/plan/src/one_page.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
+rust/crates/plan/src/optimize.rs	node_walk	verus	keep	r-w4-query	Stop recursive pushdown before rewriting the inputs of patches and effects.	design	active
 rust/crates/plan/src/optimize.rs	row_estimate	verus	keep	r-w4-query	The row guesses that order joins neither overflow nor call an empty join anything else (spec sql.allium)	inferred	active
 rust/crates/plan/src/optimize.rs	w13_c01_steps	verus	keep	r-w1-core	W13-C01: Pure decisions for Flight SQL admission, mutation batching, lineage recovery, join planning and seal archive searches. (w13_c01_steps)	inferred	active
 rust/crates/plan/src/optimize_step.rs	w13_c01_steps	verus	keep	r-w1-core	W13-C01: Pure decisions for Flight SQL admission, mutation batching, lineage recovery, join planning and seal archive searches. (w13_c01_steps)	design	active

@@ -26459,15 +26459,15 @@ rust/crates/plan/src/optimize.rs	order_with_statistics	shell	lowers the prepared
 rust/crates/plan/src/optimize.rs	over_scan	shell	merges adjacent selections over scans
 rust/crates/plan/src/optimize.rs	prepare	shell	runs bounded rewrite passes until plan convergence
 rust/crates/plan/src/optimize.rs	projected_column	shell	resolves a projected column reference
-rust/crates/plan/src/optimize.rs	push	shell	dispatches the node rewrite at join-run boundaries
+rust/crates/plan/src/optimize.rs	push	shell	Passes pushdown_barrier and outer_join_run decisions to the bottom-up traversal and dispatches each visited node through push_node.
 rust/crates/plan/src/optimize.rs	push_node	shell	dispatches each relational operator to its pushdown rule
+rust/crates/plan/src/optimize.rs	push_selection	shell	Provides stack space for recursive selection movement through select_at.
 rust/crates/plan/src/optimize.rs	reorder_by	shell	orders connected groups and restores the original column order
 rust/crates/plan/src/optimize.rs	rewrite_dependent	shell	dispatches apply and mark rewrites according to the enclosing selection
 rust/crates/plan/src/optimize.rs	scan_origin	shell	looks up the requested field on the scanned table
-rust/crates/plan/src/optimize.rs	select	shell	provides stack space for recursive selection movement
 rust/crates/plan/src/optimize.rs	select_at	shell	applies constant and split rules before moving predicates
 rust/crates/plan/src/optimize.rs	select_beneath	shell	recurses beneath a successful selection rewrite
-rust/crates/plan/src/optimize.rs	select_down_to	shell	stops selection traversal at the original subtree
+rust/crates/plan/src/optimize.rs	select_down_to	shell	Uses Arc identity to stop at the original subtree and applies push_selection to the new stack from the leaves up.
 rust/crates/plan/src/optimize.rs	select_in_sides	shell	pushes predicates into the corresponding original join sides
 rust/crates/plan/src/optimize.rs	select_memberships	shell	rewrites memberships and pushes selections below the result
 rust/crates/plan/src/optimize.rs	selected_apply	shell	tries a selected mark before the underlying apply rewrite
@@ -26500,6 +26500,7 @@ rust/crates/plan/src/physical.rs	scan_replay_source	shell	Checks literal time bo
 rust/crates/plan/src/physical.rs	schema	shell	Borrows the schema of the stored relation.
 rust/crates/plan/src/physical.rs	trace_keys	shell	Resolves direct projection sources for columns selected by resolve_projection
 rust/crates/plan/src/physical.rs	window_order_matches	shell	Uses order_slot to construct the partition prefix and direction keys for sorted_by
+rust/crates/plan/src/physical.rs	with_inputs	shell	Materializes the shape_step result from lowered children, attaching the selected scan path, filter limit, window order or join evidence.
 rust/crates/plan/src/pushdown.rs	column	shell	Looks up the copied source and both schema positions for source_column and hands_down
 rust/crates/plan/src/pushdown.rs	filter_carry	shell	Projects the physical operator and expression metadata into filter_passes, is_whole_sort and carry, retaining the borrowed outputs for copies
 rust/crates/plan/src/pushdown.rs	join_key_bound	shell	Walks the conjunction tree and passes both child capacities or a leaf to key_slots

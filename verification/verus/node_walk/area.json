@@ -1,6 +1,7 @@
 {
-  "summary": "Relation projects the written input arcs of its operator. Their occurrence counts strictly decrease along each edge. Pushing them preserves pending siblings and puts the first child on top, so the stack walk visits the entire relation in order. A join borrows probe statistics from a scan only through filters, projections, extensions and renames. A rewrite preserves mapped edge order, and physical lowering preserves arity, operator arguments and window key widths.",
+  "summary": "Relation projects the written input arcs of its operator. Their occurrence counts strictly decrease along each edge. Pushing them preserves pending siblings and puts the first child on top, so the stack walk visits the entire relation in order. A join borrows probe statistics from a scan only through filters, projections, extensions and renames. Pushdown stops at patches and effects. A rewrite preserves mapped edge order, and physical lowering preserves arity, operator arguments and window key widths.",
   "caller_sources": [
+    "rust/crates/plan/src/optimize.rs",
     "rust/crates/plan/src/physical.rs",
     "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/relation.rs",
@@ -12,6 +13,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::relation_node::RelationNode::pushdown_barrier": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::edges::changed_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
     "proof::projection_step::shape_step": "rust/crates/plan/src/physical/projection_step.rs",
     "proof::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
@@ -26,6 +28,11 @@
     "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs"
   },
   "controls": {
+    "pushdown_crosses_effect": {
+      "defect": "The pushdown pass rewrites the input of a hoisted effect.",
+      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "matches!(self, Self::PatchGaps { .. } | Self::Effect { .. })", "replace": "matches!(self, Self::PatchGaps { .. })"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "pushdown_barrier", "category": "postcondition not satisfied"}]
+    },
     "plan_rewrite_swaps_mapped_edges": {
       "defect": "Rebuilding a binary operator exchanges the mapped left and right children.",
       "mutate": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "find": "Some((first, second)) => Some(ChildInputs::Pair(first, second)),", "replace": "Some((first, second)) => Some(ChildInputs::Pair(second, first)),"}],

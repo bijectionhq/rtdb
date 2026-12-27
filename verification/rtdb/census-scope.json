@@ -1515,18 +1515,6 @@
     "rust/crates/outbound/src/refresh.rs::get_or_refresh": {
       "test": "rust/crates/outbound/src/refresh.rs::concurrent_callers_share_the_first_unfinished_refresh"
     },
-    "rust/crates/plan/src/optimize.rs::push": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/plan/src/optimize.rs::no_rule_copies_or_drops_a_volatile_expression"
-    },
-    "rust/crates/plan/src/optimize.rs::select_down_to": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/plan/src/optimize.rs::selection_moves_below_unnest_inside_a_dependent_plan"
-    },
-    "rust/crates/plan/src/physical.rs::with_inputs": {
-      "model": "QueryAndMaintenanceConcurrency",
-      "test": "rust/crates/plan/src/physical.rs::physical_lowering_plans_window_row_number_limit_and_presorted_input"
-    },
     "rust/crates/query-operators/src/keys/batch.rs::distinct": {
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/query-operators/src/keys/batch.rs::grouping_and_distinct_keep_high_cardinality_keys_within_the_budget"

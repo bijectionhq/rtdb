@@ -280,23 +280,23 @@ impl PhysicalNode {
         Self::lower_with_scan_paths(relation, &|scan| ScanPath::planned(&scan.access))
     }
 
-    pub fn lower_with_scan_paths(relation: Arc<Relation>, select: &impl Fn(&Scan) -> ScanPath) -> Arc<Self> {
+    pub fn lower_with_scan_paths(relation: Arc<Relation>, scan_path: &impl Fn(&Scan) -> ScanPath) -> Arc<Self> {
         let (reserve, stack) = physical_step::stack_growth();
         stacker::maybe_grow(reserve, stack, || {
             let children = relation.children().into_iter()
-                .map(|child| Self::lower_with_scan_paths(Arc::clone(child), select)).collect();
-            Self::with_inputs(relation, children, select, None)
+                .map(|child| Self::lower_with_scan_paths(Arc::clone(child), scan_path)).collect();
+            Self::with_inputs(relation, children, scan_path, None)
         })
     }
 
     #[allow(clippy::expect_used, reason = "Every caller gives the lowered form of each of the relation's own inputs, so their number fits its kind.")]
     pub(crate) fn with_inputs(
-        relation: Arc<Relation>, mut children: Vec<Arc<Self>>, select: &impl Fn(&Scan) -> ScanPath,
+        relation: Arc<Relation>, mut children: Vec<Arc<Self>>, scan_path: &impl Fn(&Scan) -> ScanPath,
         evidence: Option<JoinPlanEvidence>,
     ) -> Arc<Self> {
         use projection_step::Lowering;
         let shape = match projection_step::shape_step(relation.node()) {
-            Lowering::Scan(scan) => Shape::Scan(select(scan)),
+            Lowering::Scan(scan) => Shape::Scan(scan_path(scan)),
             Lowering::Filter(predicate) => {
                 let child = children.pop().expect("a filter has one input");
                 let row_number_limit = WindowRowNumberLimit::plan(&child, predicate);

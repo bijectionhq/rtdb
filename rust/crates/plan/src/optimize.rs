@@ -42,7 +42,7 @@ fn or_same(query: &Arc<Relation>, rewrite: Option<Rewrite>) -> Rewrite { rewrite
 /// join.
 fn select_memberships(query: &Arc<Relation>) -> Result<Rewrite> {
     Rewrite::from_the_leaves(query, (), &|_, _, ()| Some(()), &mut |query, ()| match rules::select_membership(query)? {
-        Some(selected) => selected.then(|extended| Rewrite::beneath(extended, select)),
+        Some(selected) => selected.then(|extended| Rewrite::beneath(extended, push_selection)),
         None => Ok(Rewrite::same(query)),
     })
 }
@@ -86,21 +86,17 @@ fn take_conditions_apart(query: &Arc<Relation>) -> Result<Rewrite> {
 /// Moves selections, conditions and bounds towards the scans, from the leaves up. The outermost of a run of inner and
 /// cross joins then reorders that run, as the reference's mega-join does.
 fn push(query: &Arc<Relation>) -> Result<Rewrite> {
-    let below = |query: &Arc<Relation>, input: &Arc<Relation>, _: bool| match query.node() {
-        RelationNode::PatchGaps { .. } | RelationNode::Effect { .. } => None,
-        _ => {
-            let parent = reorderable_join(query);
-            Some(step::outer_join_run(parent, parent && reorderable_join(input)))
-        }
+    let below = |query: &Arc<Relation>, input: &Arc<Relation>, _: bool| {
+        if query.node().pushdown_barrier() { return None; }
+        let parent = reorderable_join(query);
+        Some(step::outer_join_run(parent, parent && reorderable_join(input)))
     };
-    Rewrite::from_the_leaves(query, true, &below, &mut |query, outermost| match query.node() {
-        RelationNode::Filter { .. } => select(query),
-        _ => push_node(query, outermost),
-    })
+    Rewrite::from_the_leaves(query, true, &below, &mut push_node)
 }
 
 fn push_node(query: &Arc<Relation>, outermost: bool) -> Result<Rewrite> {
     match query.node() {
+        RelationNode::Filter { .. } => push_selection(query),
         RelationNode::Limit { .. } => bound(query),
         RelationNode::Sort { .. } => Ok(or_same(query, rules::sort_with_no_bound(query)?)),
         RelationNode::Project { .. } => Ok(or_same(query, rules::fuse_projections(query)?)),
@@ -117,7 +113,7 @@ fn order_join_run(joined: &Arc<Relation>, outermost: bool) -> Result<Rewrite> {
 
 /// Moves a selection down. Selections over a scan are one conjunction, as the reference merges them. Elsewhere they stay
 /// stacked, so the lower one drops its rows before the upper one evaluates them.
-fn select(query: &Arc<Relation>) -> Result<Rewrite> {
+fn push_selection(query: &Arc<Relation>) -> Result<Rewrite> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || select_at(query))
 }
 
@@ -144,7 +140,7 @@ fn move_selection(query: &Arc<Relation>, input: &Arc<Relation>, predicate: &Expr
 }
 
 fn select_beneath(moved: Option<Rewrite>) -> Result<Option<Rewrite>> {
-    moved.map(|rewrite| rewrite.then(|query| Rewrite::beneath(query, select))).transpose()
+    moved.map(|rewrite| rewrite.then(|query| Rewrite::beneath(query, push_selection))).transpose()
 }
 
 fn below_projection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
@@ -152,7 +148,7 @@ fn below_projection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
         return select_beneath(Some(moved));
     }
     rules::restrict_below_projection(query)?.map(|restricted| restricted.then(|query|
-        Rewrite::beneath(query, |projection| Rewrite::beneath(projection, select)))).transpose()
+        Rewrite::beneath(query, |projection| Rewrite::beneath(projection, push_selection)))).transpose()
 }
 
 fn stacked_selection(query: &Arc<Relation>, predicate: &Expr, existing: &Expr) -> Result<Rewrite> {
@@ -162,7 +158,7 @@ fn stacked_selection(query: &Arc<Relation>, predicate: &Expr, existing: &Expr) -
     let passes = step::selection_passes(upper_decides, upper_decides && decides(existing));
     if !passes && rules::selection_order(existing) <= rules::selection_order(predicate) { return over_scan(query); }
     match rules::swap_selections(query)? {
-        Some(swapped) => swapped.then(|query| Rewrite::beneath(query, select))?.then(over_scan),
+        Some(swapped) => swapped.then(|query| Rewrite::beneath(query, push_selection))?.then(over_scan),
         None => over_scan(query),
     }
 }
@@ -193,7 +189,7 @@ fn over_scan(query: &Arc<Relation>) -> Result<Rewrite> {
 /// Moves each selection of the stack `query` that a rule put over `base`, the lowest first.
 fn select_down_to(query: &Arc<Relation>, base: &Arc<Relation>) -> Result<Rewrite> {
     if Arc::ptr_eq(query, base) { return Ok(Rewrite::same(query)); }
-    Rewrite::from_the_leaves(query, (), &|_, lower, ()| (!Arc::ptr_eq(lower, base)).then_some(()), &mut |query, ()| select(query))
+    Rewrite::from_the_leaves(query, (), &|_, lower, ()| (!Arc::ptr_eq(lower, base)).then_some(()), &mut |query, ()| push_selection(query))
 }
 
 /// Moves the selections that a rule put over the inputs `left` and `right` of a join.
@@ -704,6 +700,22 @@ mod tests {
     use super::*;
     use crate::{ApplyKind, Field, WindowFunction};
     use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+
+    #[test]
+    fn pushdown_leaves_patch_and_effect_inputs_untouched() {
+        let input = Arc::new(Relation::unit());
+        let filter = Arc::new(input.clone().filter(Expr::Literal(Value::Bool(true))).unwrap());
+        assert!(Arc::ptr_eq(push(&filter).unwrap().plan(), &input));
+
+        let effect = Arc::new(filter.clone().effect(crate::EffectDispatch::PerLeg(vec![]), vec![], field(5)).unwrap());
+        assert!(Arc::ptr_eq(push(&effect).unwrap().plan(), &effect));
+
+        let patch = RelationNode::PatchGaps {
+            input: filter, iid: ColumnId(1), valid_from: ColumnId(2), valid_to: ColumnId(3), document: ColumnId(4),
+            from: crate::PatchEndpoint::Default, to: crate::PatchEndpoint::Default,
+        };
+        assert!(patch.pushdown_barrier());
+    }
 
     #[test]
     fn unknown_sketch_erases_group_product_but_preserves_other_join_sketch() {

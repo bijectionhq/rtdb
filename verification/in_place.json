@@ -74266,6 +74266,7 @@
         "rtdb_plan::relation::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::pushdown_barrier": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::rewrite_inputs_step": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::probe_scan": "rust/crates/plan/src/relation/relation_node.rs",
@@ -75469,6 +75470,12 @@
           "file": "rust/crates/plan/src/statement_step.rs",
           "find": "parameter_bound(setting_width(clock), snapshot_width(token, time))",
           "replace": "snapshot_width(token, time)"
+        },
+        "pushdown_crosses_effect": {
+          "function": "rtdb_plan::relation::relation_node::RelationNode::pushdown_barrier",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "matches!(self, Self::PatchGaps { .. } | Self::Effect { .. })",
+          "replace": "matches!(self, Self::PatchGaps { .. })"
         },
         "rewrite_swaps_join_edges": {
           "function": "rtdb_plan::relation::relation_node::RelationNode::rewrite_step",
