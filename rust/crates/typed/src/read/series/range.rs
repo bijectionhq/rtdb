@@ -293,11 +293,11 @@ impl Index {
 
     /// Locate the sole frame that can extend across the support boundary.
     /// Only the subsequent cover takes custody, including that frame exactly once.
-    pub(super) fn predecessor(&self, overlay: &Reduction, hi: i64, time: Timestamp, access: RowAccess<'_>,
+    pub(super) fn predecessor(&self, overlay: &Reduction, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>,
         visibility: Option<&str>, place: &[u8], closed: impl Fn(&KeyId) -> bool) -> Option<i64> {
-        let staged = overlay.append.range(..=hi).rev().find_map(|(&at, row)|
+        let staged = overlay.append.range(lo..=hi).rev().find_map(|(&at, row)|
             super::visible(row, time, access, visibility, place, &closed).then_some(at));
-        self.0.as_ref().and_then(|root| root.last(overlay, staged.unwrap_or(i64::MIN), hi,
+        self.0.as_ref().and_then(|root| root.last(overlay, staged.unwrap_or(lo), hi,
             &|node| node.policy(time, access, visibility, place, &closed))).or(staged)
     }
 
@@ -469,7 +469,7 @@ mod tests {
             let selected = index.cover(&Reduction::default(), 0, 10, Timestamp(now), access, Some("label"), &[], |u| close && *u == unit,
                 &mut custody, &mut account).unwrap();
             assert_eq!(digest(selected), digest(cover(&index, 0, 0)));
-            assert_eq!(index.predecessor(&Reduction::default(), 10, Timestamp(now), access, Some("label"),
+            assert_eq!(index.predecessor(&Reduction::default(), 0, 10, Timestamp(now), access, Some("label"),
                 &[], |u| close && *u == unit), Some(0));
             assert!(!custody.contains_unit(&unit));
             assert!(custody.contains_unit(&KeyId::of(&[1; 8])));

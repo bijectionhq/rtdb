@@ -169,6 +169,16 @@ message Query {
       Buckets buckets = 2;
       Resample resample = 3;
     }
+    // FRAMES only. Nonnegative microseconds before support, inclusive.
+    // Absent searches all earlier starts. Zero skips the predecessor.
+    optional sint64 max_frame_span = 4;
+    // Positive inclusive limits on visible inputs, including the predecessor.
+    // Absent limits are unbounded. Exceeding either count refuses ROW_COUNT.
+    optional uint64 max_records = 5;
+    // One per FIELDS value or the full sample count of each frame before clipping.
+    optional uint64 max_samples = 6;
+    // Full stored values including headers and attachments. Excess refuses SERIES_BYTES.
+    optional uint64 max_bytes = 7;
   }
   message SeriesMeasure {
     oneof measure {

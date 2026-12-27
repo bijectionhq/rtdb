@@ -704,7 +704,8 @@ message Refusal {
     // The log record of the decision is larger than one append of the log carries. The request was within its envelope,
     // and this attempt appended nothing. The same request is refused again while the decision derives as much.
     LIMIT_KIND_RECORD_SIZE = 27;
-    // A put would exceed the retained series metadata budget. No part of the decision was appended.
+    // A reduction would exceed its stored value byte limit or a put would exceed the retained series metadata budget.
+    // No part of the decision was appended.
     // Removal-only decisions and erasure remain available.
     LIMIT_KIND_SERIES_BYTES = 28;
   }

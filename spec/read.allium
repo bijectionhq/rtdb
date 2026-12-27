@@ -167,8 +167,18 @@
 -- Attachment access checks only the header and extent, and replacement preserves the entire header and payload.
 -- The default encoders append nothing.
 -- The suffix participates in stored value identity but the numeric decoder neither copies it nor charges it to the fold.
--- A frame scan also seeks the last visible frame strictly before that range.
+-- Only frames accept max_frame_span, a nonnegative caller-supplied lookback in microseconds.
+-- A frame scan also seeks the last visible start in [from.saturating_sub(max_frame_span), from).
+-- The lower bound is the least signed instant when absent and zero span skips the probe.
+-- Capture and replay apply this same bound to committed and staged starts.
+-- A frame dependency begins at that predecessor if present and otherwise at the lower bound, and ends at the exclusive support end.
 -- Replay at an indexed cut covers the support and that single visible predecessor from the index without decoding sample blocks.
+-- Optional max_records, max_samples and max_bytes are positive inclusive u64 limits, each unbounded if omitted.
+-- Charge visible resolved inputs, including staged winners and the selected predecessor, once in the reduction scan.
+-- Count one record and the full stored value length including header and attachment before fetching a referenced value.
+-- Count one sample for fields and the entire declared sample count for frames before clipping to the support or next start.
+-- Refuse excess records or samples with LimitExceeded RowCount and excess bytes with LimitExceeded SeriesBytes, reporting the limit and no partial answer.
+-- Evidence replay does not repeat the reduction or spend its input budgets.
 -- Reserve assembly scratch alongside the loaded value and any delivery copy, returning partial admissions on failed selection.
 -- Charge the numeric input, retained frame, fold state and output cells to the read account.
 -- Series bucket folds consume one resolved instant series at the held knowledge cut, each visible sample once, instants strictly ascending.

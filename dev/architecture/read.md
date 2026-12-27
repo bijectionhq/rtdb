@@ -706,7 +706,22 @@ A native `Shape::InstantSeries` page orders the timestamps within each address b
 An exclusive `after` cursor continues toward earlier timestamps in descending order.
 The cursor binds direction and the half-open `ValidSelect::Overlaps` range, and both directions commit the same ordered evidence.
 For a reduction, name one place and id, use ascending order, no cursor, a zero row limit and the range from `series_query::Reduction::support`.
-The read feeds visible starts directly to the operator, including the nearest visible predecessor when reading frames.
+The read feeds visible starts directly to the operator.
+For frames it also seeks the nearest visible start strictly before the support.
+Set `max_frame_span` to a nonnegative upper bound in microseconds on the offset of a frame's last sample from its start.
+The caller supplies this bound and a smaller bound can omit a contributing frame.
+Capture and replay search back through `from.saturating_sub(span)` inclusive.
+Zero skips the predecessor and omission searches back through `i64::MIN`.
+The conflict interval starts at the selected predecessor, or at the search floor when none is visible, and ends at the exclusive support end.
+Fields reject a frame span.
+
+The same traversal enforces optional positive inclusive limits, with no count query or partial results.
+`max_records` counts visible resolved starts, including staged winners and the selected frame predecessor.
+`max_samples` counts one per fields record or all declared samples of each frame before clipping by support or the next frame.
+`max_bytes` counts the complete stored value, including its header and attachment, using the authenticated length for a referenced value before loading it.
+Exceeding a count returns `LimitExceeded(RowCount)` and exceeding bytes returns `LimitExceeded(SeriesBytes)`, each with the requested limit.
+Replay compares the same input commitments without fetching values or running the fold again.
+
 Store numeric fields with `series_query::encode_fields` (RTN1) or frames with `encode_frame` (RTF1).
 Both formats start with the four ASCII magic bytes and a big-endian unsigned 32-bit byte count for the numeric payload alone.
 The payload starts at byte 8 and the caller owns every byte after it.

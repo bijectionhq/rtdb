@@ -46,6 +46,10 @@ pub(super) fn encode(plan: &Reduction) -> wire::SeriesReduction {
     wire::SeriesReduction {
         input: match plan.input { Input::Fields => 1, Input::Frames => 2 },
         operator: Some(operator),
+        max_frame_span: plan.max_frame_span,
+        max_records: plan.max_records,
+        max_samples: plan.max_samples,
+        max_bytes: plan.max_bytes,
     }
 }
 
@@ -65,8 +69,14 @@ pub(super) fn decode(plan: &wire::SeriesReduction) -> Result<Reduction, Status> 
             },
         },
     };
-    let plan = Reduction { input, operator };
-    plan.support().map_err(|_| invalid("invalid series window"))?;
+    let plan = Reduction {
+        input, operator,
+        max_frame_span: plan.max_frame_span,
+        max_records: plan.max_records,
+        max_samples: plan.max_samples,
+        max_bytes: plan.max_bytes,
+    };
+    plan.support().map_err(|_| invalid("invalid series reduction"))?;
     Ok(plan)
 }
 
@@ -82,7 +92,11 @@ mod tests {
             Operator::Resample { instants: vec![-7, 1], field: "x".into(), method: Method::Linear, max_gap: 10 },
         ] {
             for input in [Input::Fields, Input::Frames] {
-                let plan = Reduction { input, operator: operator.clone() };
+                let plan = Reduction {
+                    input, operator: operator.clone(),
+                    max_frame_span: (input == Input::Frames).then_some(0),
+                    max_records: Some(13), max_samples: Some(42), max_bytes: Some(u64::MAX),
+                };
                 let mut wire = wire::SeriesReduction::decode(encode(&plan).encode_to_vec().as_slice()).unwrap();
                 assert_eq!(decode(&wire).unwrap(), plan);
                 for unknown in [0, 3, 4] {
@@ -91,5 +105,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn absent_bounds_round_trip_and_invalid_bounds_refuse() {
+        let plan = Reduction {
+            input: Input::Frames,
+            operator: Operator::Buckets { edges: vec![0, 1], span: 1, measures: vec![M::Count] },
+            max_frame_span: None, max_records: None, max_samples: None, max_bytes: None,
+        };
+        let mut wire = wire::SeriesReduction::decode(encode(&plan).encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decode(&wire).unwrap(), plan);
+        wire.max_frame_span = Some(-1);
+        assert!(decode(&wire).is_err());
+        wire.max_frame_span = Some(i64::MAX);
+        assert_eq!(decode(&wire).unwrap().max_frame_span, Some(i64::MAX));
+        wire.input = 1;
+        assert!(decode(&wire).is_err());
+        wire.max_frame_span = None;
+        wire.max_records = Some(0);
+        assert!(decode(&wire).is_err());
+        wire.max_records = None;
+        wire.max_samples = Some(0);
+        assert!(decode(&wire).is_err());
+        wire.max_samples = None;
+        wire.max_bytes = Some(0);
+        assert!(decode(&wire).is_err());
     }
 }

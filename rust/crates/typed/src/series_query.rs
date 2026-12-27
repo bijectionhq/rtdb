@@ -2,7 +2,8 @@
 //! window, including the full support of a resampling grid.
 use std::{collections::BTreeMap, mem::{size_of, size_of_val}};
 use serde::{Deserialize, Serialize};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::budget::{Budget, ByteBudget};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 use crate::{
     filter::ValidSelect,
     model::{F64, Value},
@@ -32,6 +33,14 @@ pub enum Operator {
 pub struct Reduction {
     pub input: Input,
     pub operator: Operator,
+    /// Frames only. Inclusive lookback in microseconds before support, unbounded if absent.
+    pub max_frame_span: Option<i64>,
+    /// Positive inclusive limit on visible input records, including a selected predecessor.
+    pub max_records: Option<u64>,
+    /// Positive inclusive limit on samples before clipping frames to support or the next start.
+    pub max_samples: Option<u64>,
+    /// Positive inclusive limit on stored value bytes, including headers and attachments.
+    pub max_bytes: Option<u64>,
 }
 
 fn panes(edges: &[i64], span: u32) -> Result<Panes> {
@@ -39,7 +48,17 @@ fn panes(edges: &[i64], span: u32) -> Result<Panes> {
 }
 
 impl Reduction {
+    pub(crate) fn prior_lo(&self, from: i64) -> i64 {
+        self.max_frame_span.map_or(i64::MIN, |span| from.saturating_sub(span))
+    }
+
     pub fn support(&self) -> Result<(i64, i64)> {
+        if self.max_frame_span.is_some_and(|span| self.input != Input::Frames || span < 0) {
+            return Err(invalid_predicate("Only frame reductions take a nonnegative frame span"));
+        }
+        if [self.max_records, self.max_samples, self.max_bytes].contains(&Some(0)) {
+            return Err(invalid_predicate("Series record, sample and byte limits must be positive"));
+        }
         match &self.operator {
             Operator::Buckets { edges, span, measures } => {
                 if measures.is_empty() || measures.len() > 256 {
@@ -108,7 +127,12 @@ impl Reduction {
                 Fold::Resample(Resampler::new(instants, *method, *max_gap)?, field, Vec::new())
             }
         };
-        Ok(Accumulator { frames, fold, held })
+        Ok(Accumulator {
+            records: self.max_records.map(Budget::new),
+            bytes: self.max_bytes.map(ByteBudget::new),
+            samples: self.max_samples.map(Budget::new),
+            frames, fold, held,
+        })
     }
 }
 
@@ -133,19 +157,42 @@ fn admits_reading(at: i64, method: Method, gap: i64, cells: &[Value]) -> bool {
     }
 }
 
+struct Records;
+struct Samples;
+
 pub(crate) struct Accumulator<'a> {
+    records: Option<Budget<Records>>,
+    bytes: Option<ByteBudget>,
+    samples: Option<Budget<Samples>>,
     frames: Option<FrameWalk>,
     fold: Fold<'a>,
     held: u64,
 }
 
+fn spend<U>(budget: &mut Option<Budget<U>>, amount: u64, kind: LimitKind, detail: &str) -> Result<()> {
+    if let Some(budget) = budget && !budget.spend(amount) {
+        return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(kind)).code(), detail)
+            .with_context("limit", budget.limit().into()));
+    }
+    Ok(())
+}
+
 impl Accumulator<'_> {
+    /// Check the full stored extent before hashing or fetching the value.
+    pub(crate) fn visit(&mut self, length: u64) -> Result<()> {
+        spend(&mut self.records, 1, LimitKind::RowCount, "Series record limit exceeded")?;
+        spend(&mut self.bytes, length, LimitKind::SeriesBytes, "Series byte limit exceeded")
+    }
+
     pub(crate) fn push(&mut self, at: i64, bytes: &[u8], memory: &mut impl Admission) -> Result<()> {
+        let mut samples = |n| spend(&mut self.samples, n, LimitKind::RowCount, "Series sample limit exceeded");
         if let Some(walk) = &mut self.frames {
             let (frame, held) = numeric::frame(at, bytes, memory)?;
             memory.release(held);
+            samples(frame.samples() as u64)?;
             walk.push(frame, memory, |sample, memory| self.fold.sample(sample, memory))
         } else {
+            samples(1)?;
             let (fields, held) = numeric::fields(bytes, memory)?;
             let result = self.fold.fields(at, &fields, memory);
             memory.release(held);
@@ -226,9 +273,12 @@ mod tests {
 
     #[test]
     fn bucket_state_is_bounded_by_panes_and_not_by_input_rows() {
-        let plan = Reduction { input: Input::Fields, operator: Operator::Buckets {
-            edges: vec![-1, 200_000], span: 1, measures: vec![SeriesMeasure::Count, SeriesMeasure::Sum("x".into())],
-        }};
+        let plan = Reduction {
+            input: Input::Fields, max_frame_span: None, max_records: None, max_samples: None, max_bytes: None,
+            operator: Operator::Buckets {
+                edges: vec![-1, 200_000], span: 1, measures: vec![SeriesMeasure::Count, SeriesMeasure::Sum("x".into())],
+            },
+        };
         let value = encode_fields(&[("x".into(), Value::Int64(2))].into()).unwrap();
         let run = |memory: &mut Workspace| {
             let mut grid = None;

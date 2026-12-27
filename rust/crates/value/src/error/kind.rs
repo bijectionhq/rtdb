@@ -87,7 +87,7 @@ pub enum LimitKind {
     RecordSize,
     /// A row carries more row deadlines than its head holds.
     RowDeadlines,
-    /// The instant series of the database take as much of its root as they may, and the write puts more samples.
+    /// A reduction exceeds its stored value byte limit or a write exceeds the retained series metadata budget.
     SeriesBytes,
     PinRead,
     PinDurable,

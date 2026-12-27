@@ -257,7 +257,8 @@ fn limit_reason(error: &Anomaly, class: AnomalyLimit) -> Reason {
         }),
         Limit::Page => (LimitKind::PageBytes.into(), rtdb_typed::errors::max_page_bytes(error)),
         Limit::Deadlines => (LimitKind::RowDeadlines.into(), Some(anomaly_step::limit_told(rtdb_history::row_deadline::MAX_ROW_DEADLINES))),
-        Limit::Series => (LimitKind::SeriesBytes.into(), error.context.get("limit").and_then(|value| value.as_u64())),
+        Limit::Series | Limit::Ordinary(AnomalyLimit::RowCount) =>
+            (table::refused_limit_number(class), error.context.get("limit").and_then(|value| value.as_u64())),
         Limit::Ordinary(original) => (table::refused_limit_number(original), None),
     };
     Reason::LimitExceeded(LimitExceeded { kind, limit, feed_item: None })
@@ -773,6 +774,14 @@ mod tests {
 
     #[test]
     fn limit_anomalies_produce_typed_limit_exceeded_instead_of_unsupported_strings() {
+        assert_eq!(
+            anomaly_refusal(&Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowCount)).code(), "limit").with_context("limit", 42u64.into())),
+            Some(Reason::LimitExceeded(LimitExceeded {
+                kind: LimitKind::RowCount.into(),
+                limit: Some(42),
+                feed_item: None,
+            }))
+        );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::SeriesBytes)).code(), "limit").with_context("limit", 123u64.into())),
             Some(Reason::LimitExceeded(LimitExceeded {

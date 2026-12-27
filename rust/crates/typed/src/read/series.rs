@@ -159,12 +159,11 @@ fn visible(sample: &Sample, time: Timestamp, access: RowAccess<'_>, visibility: 
     }, time.0)
 }
 
-fn push_evidence(stream: &mut range::Stream, values: &impl Values, version: Version, sample: &Sample) -> Result<()> {
-    match values.reference(version, sample)? {
+fn push_evidence(stream: &mut range::Stream, reference: Option<([u8; 32], u64)>, version: Version, sample: &Sample) {
+    match reference {
         Some((id, _)) => stream.push_value(version, sample, &id),
         None => stream.push(version, sample),
     }
-    Ok(())
 }
 
 fn named((place, id): &Address) -> Named<'_> { (place, id) }
@@ -293,11 +292,13 @@ async fn scan<S: Seek, A: Admission>(
         let mut fold = if purpose == Purpose::Replay { None } else { Some(plan.begin(&mut grid, support, budget)?) };
         let (from, to) = support;
         // Only the nearest visible frame before the support can cross its left edge.
-        let prior = (plan.input == crate::series_query::Input::Frames)
-            .then(|| from.checked_sub(1)).flatten().map(|hi| (i64::MIN, hi, true));
+        let prior_lo = plan.prior_lo(from);
+        let prior = from.checked_sub(1)
+            .filter(|&hi| plan.input == crate::series_query::Input::Frames && prior_lo <= hi)
+            .map(|hi| (prior_lo, hi, true));
         let indexed = if purpose == Purpose::Replay && let Some(index) = source.as_ref().and_then(Seek::index) {
-            let predecessor = prior.and_then(|(_, hi, _)|
-                index.predecessor(overlay, hi, time, access, visibility, place, &closed));
+            let predecessor = prior.and_then(|(lo, hi, _)|
+                index.predecessor(overlay, lo, hi, time, access, visibility, place, &closed));
             if let Some(at) = predecessor {
                 budget.charge((160 + place.len() + id.len()) as u64)?;
                 boundaries.insert(key.clone(), vec![at]);
@@ -311,16 +312,20 @@ async fn scan<S: Seek, A: Admission>(
                 let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
                 let at = sample.at_micros;
                 if visible(sample, time, access, visibility, place, &closed) {
+                    let reference = values.reference(version, sample)?;
+                    if let Some(accumulator) = &mut fold {
+                        accumulator.visit(reference.map_or(sample.value.len() as u64, |(_, len)| len))?;
+                    }
                     erasure.add_unit_refs(&sample.units, budget)?;
                     if purpose != Purpose::Page {
-                        push_evidence(&mut stream, values, version, sample)?;
+                        push_evidence(&mut stream, reference, version, sample);
                         if reverse {
                             budget.charge((160 + place.len() + id.len()) as u64)?;
                             boundaries.insert(key.clone(), vec![at]);
                         }
                     }
                     if let Some(accumulator) = &mut fold {
-                        if let Some((id, len)) = values.reference(version, sample)? {
+                        if let Some((id, len)) = reference {
                             let extra = values.load_scratch(len);
                             budget.charge(len.saturating_add(extra))?;
                             let payload = values.load(id, len).await?;
@@ -433,7 +438,7 @@ async fn scan<S: Seek, A: Admission>(
                         boundaries.entry(key.clone()).or_default().push(at);
                     }
                     if let Some(stream) = &mut stream {
-                        push_evidence(stream, values, version, sample)?;
+                        push_evidence(stream, values.reference(version, sample)?, version, sample);
                         erasure.add_unit_refs(&sample.units, budget)?;
                     }
                     if deliver || (point && digest.is_some()) {
@@ -513,7 +518,7 @@ impl Selection {
             && let ValidSelect::Overlaps(window) = query.predicate.valid
         {
             let first = self.boundaries.get(&(edit.place.clone(), edit.series_id.clone()))
-                .and_then(|times| times.first()).copied().unwrap_or(i64::MIN);
+                .and_then(|times| times.first()).copied().unwrap_or_else(|| plan.prior_lo(window.from));
             return extent.1 >= first && window.to.is_none_or(|to| extent.0 < to);
         }
         // The dependency is contiguous before subtracting staged masks.
@@ -547,7 +552,9 @@ impl Selection {
 mod tests {
     use super::*;
     use crate::{filter::Predicate, instant::{Edit, Op}, model::{TableName, ValidTime}, workspace::Workspace};
-    use rtdb_value::coord::{Cut, TimedCut};
+    use crate::{series_query::{Input, Operator, Reduction as Plan, encode_fields_with_attachment, encode_frame},
+        series_buckets::SeriesMeasure, series_frames::Spacing, series_resample::Method};
+    use rtdb_value::{coord::{Cut, TimedCut}, error::LimitKind};
 
     fn sample(at: i64) -> Sample {
         Sample { at_micros: at, value: vec![1], label: vec![1], units: Default::default(),
@@ -577,10 +584,141 @@ mod tests {
             RowAccess::All, None, |_| false, &mut Workspace::default()).unwrap()
     }
 
+    fn count_plan(input: Input) -> Plan {
+        Plan {
+            input, operator: Operator::Buckets { edges: vec![10, 20], span: 1, measures: vec![SeriesMeasure::Count] },
+            max_frame_span: None, max_records: None, max_samples: None, max_bytes: None,
+        }
+    }
+
+    fn reduction_query(plan: Plan) -> Query {
+        let (from, to) = plan.support().unwrap();
+        let mut q = query(ValidSelect::Overlaps(ValidTime { from, to: Some(to) }));
+        q.predicate.places = [vec![1]].into();
+        q.shape = Shape::InstantSeries {
+            reduction: Some(plan), direction: crate::query::SeriesDirection::Ascending,
+            ids: [vec![3]].into(), prefix: None, limit: 0, after: None,
+        };
+        q
+    }
+
+    #[test]
+    fn empty_lookback_excludes_older_values_and_limits_conflicts_even_on_indexed_replay() {
+        let live = Timeline::from([
+            (6, (Version(1), sample(6))),
+            (9, (Version(1), Sample { expires_micros: Some(0), ..sample(9) })),
+        ]);
+        let indexed = IndexedTimeline::from_timeline(live.clone());
+        let mut plan = count_plan(Input::Frames);
+        assert_eq!(plan.prior_lo(10), i64::MIN);
+        for span in [0, 3] {
+            plan.max_frame_span = Some(span);
+            assert_eq!(plan.prior_lo(i64::MIN), i64::MIN);
+            let mut q = reduction_query(plan.clone());
+            let edit = |at| Edit { table: TableName::new("app", "ticks").unwrap(), place: vec![1],
+                series_id: vec![3], op: Op::Put(sample(at)), key_payload: vec![1], label: vec![1] };
+            q.staged.instant_series.push(edit(5));
+            let recorded = select(&q, |key| Some((key.clone(), &live)), Timestamp(0),
+                RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Record).unwrap();
+            assert!(recorded.groups.as_ref().unwrap().is_empty());
+            assert!(recorded.boundaries.is_empty());
+            let replay = select(&q, |key| Some((key.clone(), &live)), Timestamp(0),
+                RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Replay).unwrap();
+            let covered = select(&q, |key| Some((key.clone(), &indexed)), Timestamp(0),
+                RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Replay).unwrap();
+            assert_eq!(covered, replay);
+            assert_eq!(recorded.digest, covered.digest);
+            assert_eq!(recorded.boundaries, covered.boundaries);
+            for selection in [&recorded, &covered] {
+                assert!(!selection.intersects(&q, &edit(9 - span), true));
+                assert!(selection.intersects(&q, &edit(10 - span), true));
+                assert!(selection.intersects(&q, &edit(19), true));
+                assert!(!selection.intersects(&q, &edit(20), true));
+            }
+        }
+    }
+
+    #[test]
+    fn frame_limits_include_the_predecessor_and_samples_clipped_by_the_window_and_next_start() {
+        let frame = |at, n| {
+            let value = encode_frame(at, n, Spacing::Step(1), BTreeMap::new()).unwrap();
+            (at, (Version(1), Sample { value, ..sample(at) }))
+        };
+        let live = Timeline::from([frame(8, 5), frame(11, 1)]);
+        let read = |plan, memory: &mut Workspace| {
+            select(&reduction_query(plan), |key| Some((key.clone(), &live)), Timestamp(0),
+                RowAccess::All, None, |_| false, memory, Purpose::Record)
+        };
+        let mut plan = count_plan(Input::Frames);
+        plan.max_frame_span = Some(2);
+        plan.max_records = Some(2);
+        plan.max_samples = Some(6);
+        let mut memory = Workspace::default();
+        let result = read(plan.clone(), &mut memory).unwrap();
+        assert_eq!(result.groups.unwrap()[0].measures, [Value::Int64(2)]);
+        let held = memory.charged();
+        plan.max_samples = Some(5);
+        let error = read(plan.clone(), &mut memory).unwrap_err();
+        assert_eq!(error.limit(), Some(LimitKind::RowCount));
+        assert_eq!(error.context["limit"].as_u64(), Some(5));
+        assert_eq!(memory.charged(), held);
+        plan.max_samples = None;
+        plan.max_records = Some(1);
+        let error = read(plan, &mut memory).unwrap_err();
+        assert_eq!(error.limit(), Some(LimitKind::RowCount));
+        assert_eq!(error.context["limit"].as_u64(), Some(1));
+        assert_eq!(memory.charged(), held);
+    }
+
+    #[test]
+    fn fields_count_only_visible_records_and_charge_the_complete_stored_value_to_work() {
+        let value = encode_fields_with_attachment(&BTreeMap::new(), &[0xff; 65536]).unwrap();
+        let total = 2 * value.len() as u64;
+        let live = Timeline::from([
+            (10, (Version(1), Sample { value: value.clone(), ..sample(10) })),
+            (11, (Version(1), Sample { expires_micros: Some(0), ..sample(11) })),
+            (12, (Version(1), Sample { value, ..sample(12) })),
+        ]);
+        let read = |plan| {
+            select(&reduction_query(plan), |key| Some((key.clone(), &live)), Timestamp(0),
+                RowAccess::All, None, |_| false, &mut Workspace::new(32 << 10), Purpose::Page)
+        };
+        let mut plan = count_plan(Input::Fields);
+        plan.max_records = Some(2);
+        plan.max_samples = Some(2);
+        plan.max_bytes = Some(total);
+        assert_eq!(read(plan.clone()).unwrap().groups.unwrap()[0].measures, [Value::Int64(2)]);
+        plan.max_bytes = Some(total - 1);
+        let error = read(plan.clone()).unwrap_err();
+        assert_eq!(error.limit(), Some(LimitKind::SeriesBytes));
+        assert_eq!(error.context["limit"].as_u64(), Some(total - 1));
+        plan.max_bytes = None;
+        plan.max_samples = Some(1);
+        assert_eq!(read(plan).unwrap_err().limit(), Some(LimitKind::RowCount));
+    }
+
+    #[test]
+    fn referenced_value_length_refuses_before_loading_or_reserving_scratch() {
+        struct TooLarge;
+        impl Values for TooLarge {
+            fn reference(&self, _: Version, _: &Sample) -> Result<Option<([u8; 32], u64)>> {
+                Ok(Some(([7; 32], 1024)))
+            }
+            fn load_scratch(&self, _: u64) -> u64 { panic!("oversized value") }
+            async fn load(&self, _: [u8; 32], _: u64) -> Result<bytes::Bytes> { panic!("oversized value") }
+        }
+        let live = Timeline::from([(10, (Version(1), sample(10)))]);
+        let mut plan = count_plan(Input::Fields);
+        plan.max_bytes = Some(1023);
+        let mut memory = Workspace::default();
+        let error = resident(select_with(&TooLarge, &reduction_query(plan), |key| Some((key.clone(), &live)),
+            Timestamp(0), RowAccess::All, None, |_| false, &mut memory, Purpose::Record)).unwrap_err();
+        assert_eq!(error.limit(), Some(LimitKind::SeriesBytes));
+        assert_eq!(memory.charged(), 0);
+    }
+
     #[test]
     fn folds_visible_frames_across_the_left_edge_and_replays_the_same_origin() {
-        use crate::{series_query::{Input, Operator, Reduction as Plan, encode_frame}, series_buckets::SeriesMeasure,
-            series_frames::Spacing, series_resample::Method};
         let frame = |at, values: Vec<f64>, expires| {
             let value = encode_frame(at, values.len(), Spacing::Step(1), [("x".into(), values)].into()).unwrap();
             (at, (Version(1), Sample { value, expires_micros: expires, ..sample(at) }))
@@ -592,7 +730,11 @@ mod tests {
         q.predicate.places = [vec![1]].into();
         q.predicate = q.predicate.and(crate::filter::Filter::live_at(10));
         let shape = |operator| Shape::InstantSeries {
-            reduction: Some(Plan { input: Input::Frames, operator }), direction: crate::query::SeriesDirection::Ascending,
+            reduction: Some(Plan {
+                input: Input::Frames, operator, max_frame_span: Some(1),
+                max_records: Some(2), max_samples: Some(6), max_bytes: None,
+            }),
+            direction: crate::query::SeriesDirection::Ascending,
             ids: [vec![3]].into(), prefix: None, limit: 0, after: None,
         };
         let read = |q: &Query, purpose| {
