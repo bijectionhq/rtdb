@@ -100,7 +100,11 @@
     "proof::laws::places_give_distinct_tags": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::a_funded_sum_has_funded_parts": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::a_copy_is_never_refused_for_its_type": "verification/verus/w18_c10_steps/laws.rs",
-    "proof::laws::a_node_that_writes_also_reads": "verification/verus/w18_c10_steps/laws.rs"
+    "proof::laws::a_node_that_writes_also_reads": "verification/verus/w18_c10_steps/laws.rs",
+    "proof::directory_step::frontier_endpoints": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::group_after_base": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::range_outside_skip": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::birth_scope": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs"
   },
   "controls": {
     "owner_repeats_end": {
@@ -1368,6 +1372,74 @@
         {
           "file": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
           "function": "runs_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_skipped_frontier_end": {
+      "defect": "Checks the frontier start but accepts an end in the skipped interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "(at == after || at > base) && end_fits",
+          "replace": "at == after || at > base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "function": "frontier_endpoints",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_absent_group_position": {
+      "defect": "Accepts a group without evidence that its position follows the base.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "Some(at) => at > base,\n        None => false,",
+          "replace": "Some(at) => at > base,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "function": "group_after_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_resume_position": {
+      "defect": "Rejects the resume position itself when it lies at or below the base.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "through <= after || through > base",
+          "replace": "through < after || through > base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "function": "range_outside_skip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_birth_database": {
+      "defect": "Accepts a birth in the same cell for another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "same_database && same_cell\n}",
+          "replace": "same_cell\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "function": "birth_scope",
           "category": "postcondition not satisfied"
         }
       ]

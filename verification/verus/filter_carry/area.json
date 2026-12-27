@@ -18,7 +18,8 @@
     "proof::filter_carry::build_operand": "rust/crates/plan/src/filter_carry.rs",
     "proof::laws::projection_source": "verification/verus/filter_carry/laws.rs",
     "proof::laws::a_set_filter_reads_one_value": "verification/verus/filter_carry/laws.rs",
-    "proof::laws::a_bound_is_not_crossed": "verification/verus/filter_carry/laws.rs"
+    "proof::laws::a_bound_is_not_crossed": "verification/verus/filter_carry/laws.rs",
+    "proof::filter_carry::computed_step": "rust/crates/plan/src/filter_carry.rs"
   },
   "controls": {
     "reverse_equality_is_never_tried": {
@@ -175,6 +176,23 @@
         {
           "file": "verification/verus/filter_carry/laws.rs",
           "function": "a_bound_is_not_crossed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leak_computed_filter": {
+      "defect": "Retains a computed filter when no copy was requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "Carry::Nothing | Carry::SameColumn | Carry::SamePlace => empty,",
+          "replace": "Carry::Nothing | Carry::SameColumn | Carry::SamePlace => computed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "function": "computed_step",
           "category": "postcondition not satisfied"
         }
       ]

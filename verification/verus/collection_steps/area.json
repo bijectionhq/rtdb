@@ -1040,6 +1040,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "rotate_at_end_of_ledger": {
+      "defect": "Rotates after the last entry when the work limit is reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "Some((count, count == limit && cursor < len))",
+          "replace": "Some((count, count == limit && cursor <= len))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "follow_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

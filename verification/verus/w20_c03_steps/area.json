@@ -89,7 +89,8 @@
     "proof::laws::owning_reads_no_id_otherwise": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::dues_follow_no_second_database": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::a_wait_never_ends_before_it_began": "verification/verus/w20_c03_steps/laws.rs",
-    "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
+    "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::backfill_step::span_step": "rust/crates/plan/src/backfill/backfill_step.rs"
   },
   "controls": {
     "a_requested_basis_is_allocated_twice": {
@@ -614,6 +615,23 @@
         {
           "file": "rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs",
           "function": "generation_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invert_span_bound": {
+      "defect": "Chooses the upper span rule for a lower bound and vice versa.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "span_form(junction, lower)",
+          "replace": "span_form(junction, !lower)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "function": "span_step",
           "category": "postcondition not satisfied"
         }
       ]

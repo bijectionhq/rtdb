@@ -15,7 +15,10 @@
     "proof::laws::no_limit_reappears_below_a_filter": "verification/verus/bound_reach/laws.rs",
     "proof::bound_reach::row_count": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::literal_rows": "rust/crates/plan/src/bound_reach.rs",
-    "proof::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs"
+    "proof::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::bounded_sort_step": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::substitution_step": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::projected_order_step": "rust/crates/plan/src/bound_reach.rs"
   },
   "controls": {
     "index_projection_revives_a_limit": {
@@ -177,6 +180,57 @@
         {
           "file": "rust/crates/plan/src/bound_reach.rs",
           "function": "scan_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_outer_sort_bound": {
+      "defect": "Stops propagating an outer sort bound through filters and projections.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "OrderStep::Sort(_, Some(rows)) => *rows > 0,\n        OrderStep::Filter | OrderStep::Project(_) => outer,",
+          "replace": "OrderStep::Sort(_, Some(rows)) => *rows > 0,\n        OrderStep::Filter | OrderStep::Project(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "bounded_sort_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keep_untranslated_expression": {
+      "defect": "Keeps the original expression despite an available substitution.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Some(expression) => expression,",
+          "replace": "Some(_) => original,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "substitution_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "filter_instead_of_project": {
+      "defect": "Treats translated ordering keys as an unchanged filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Some(keys) => OrderStep::Project(keys),\n        None => OrderStep::Stop,",
+          "replace": "Some(_) => OrderStep::Filter,\n        None => OrderStep::Stop,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "projected_order_step",
           "category": "postcondition not satisfied"
         }
       ]
