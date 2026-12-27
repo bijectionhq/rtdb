@@ -27178,6 +27178,7 @@ rust/crates/plan/src/side_index.rs	translate_order	shell	Maps substitute_named o
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
 rust/crates/plan/src/statement.rs	retained_bytes	shell	Projects literal measurement results and timestamp capacities into retain and renders SETTINGS_SIZE on overflow.
 rust/crates/plan/src/statement.rs	returning	shell	Borrows the optional Returning payload from the three DML variants that carry one.
+rust/crates/trust/src/authorization.rs	facts	shell	projects the page and observed rights into DirectoryFacts and applies decision::deadline_birth_admitted to each listed birth
 rust/crates/trust/src/operator.rs	request_digest	shell	sorts JSON object keys with serde_json, serializes the request and hashes it under SigningDomain::OperatorRequest
 rust/crates/trust/src/principal/mod.rs	account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
 rust/crates/trust/src/principal/mod.rs	account_capability	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
@@ -33612,7 +33613,7 @@ rust/crates/trust/src/admin.rs	rotate	shell	publishes RootSet::rotate and settle
 rust/crates/trust/src/admin.rs	successor	shell	wraps a transitioned Result value with the held register tag
 rust/crates/trust/src/authorization.rs	advance	shell	re-reads observed roots and delegates advancement to verified decision::advance
 rust/crates/trust/src/authorization.rs	authorize	shell	delegates export and database admission to verified decision::export_admitted and decision::authorize
-rust/crates/trust/src/authorization.rs	authorize_directory_page	shell	projects page and observation facts, checks each listed birth with decision::deadline_birth_admitted and wraps decision::directory_admitted
+rust/crates/trust/src/authorization.rs	authorize_directory_page	shell	passes the cell and page facts to decision::directory_admitted and wraps the observation and expiry
 rust/crates/trust/src/authorization.rs	authorize_footprint	shell	requires whole-label coverage and delegates ReadFootprint to authorize
 rust/crates/trust/src/authorization.rs	authorize_member_page	shell	delegates member id and expiry check to verified decision::member_page_admitted
 rust/crates/trust/src/authorization.rs	bind_copy_actor	shell	checks actor realm membership and delegates to verified decision::copy_actor_bound

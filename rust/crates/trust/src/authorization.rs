@@ -75,34 +75,41 @@ impl Authorized<DirectoryPageTarget> {
     }
 }
 
+impl DirectoryRead<'_> {
+    fn facts(self, observation: &CapabilityRootObservation<'_>) -> decision::DirectoryFacts {
+        use crate::capability::{LabelCoverage, PoolCeiling};
+        use decision::DirectoryFacts;
+
+        let capability = observation.capability();
+        let reads = |target| observation.rights_on(target).contains(Right::Read);
+        match self {
+            DirectoryRead::Feed { pool, ranges } => DirectoryFacts::Feed {
+                same_pool: pool == capability.pool().as_str(), ranges: ranges.len(), readable: reads(AccessTarget::Feed(ranges)),
+            },
+            DirectoryRead::Deadlines { pool, births } => DirectoryFacts::Deadlines {
+                same_pool: pool == capability.pool().as_str(),
+                unrestricted: capability.reader_scope() == ScopeFilter::Unrestricted,
+                read: capability.rights().contains(Right::Read),
+                births_readable: births.iter().all(|(id, key)| decision::deadline_birth_admitted(
+                    key.len(), reads(AccessTarget::FeedOf { id: *id, birth_key: key }),
+                )),
+            },
+            DirectoryRead::Route { pool, id, birth_key } => DirectoryFacts::Route {
+                pool_allowed: capability.leaf().pool_ceiling.admits(pool), key_len: birth_key.len(),
+                readable: reads(AccessTarget::Database { id, birth_key, labels: &LabelCoverage::All }),
+            },
+            DirectoryRead::Journal => DirectoryFacts::Journal {
+                cell_wide: matches!(capability.leaf().pool_ceiling, PoolCeiling::CellWide), readable: reads(AccessTarget::Cell),
+            },
+        }
+    }
+}
+
 pub(crate) fn authorize_directory_page(
     observation: CapabilityRootObservation<'_>, cell: &str, page: DirectoryRead<'_>,
 ) -> Result<Authorized<DirectoryPageTarget>> {
-    use crate::capability::{LabelCoverage, PoolCeiling};
-
     let capability = observation.capability();
-    let reads = |target| observation.rights_on(target).contains(Right::Read);
-    use decision::DirectoryFacts;
-    let facts = match page {
-        DirectoryRead::Feed { pool, ranges } => DirectoryFacts::Feed {
-            same_pool: pool == capability.pool().as_str(), ranges: ranges.len(), readable: reads(AccessTarget::Feed(ranges)),
-        },
-        DirectoryRead::Deadlines { pool, births } => DirectoryFacts::Deadlines {
-            same_pool: pool == capability.pool().as_str(),
-            unrestricted: capability.reader_scope() == ScopeFilter::Unrestricted,
-            read: capability.rights().contains(Right::Read),
-            births_readable: births.iter().all(|(id, key)| decision::deadline_birth_admitted(
-                key.len(), reads(AccessTarget::FeedOf { id: *id, birth_key: key }),
-            )),
-        },
-        DirectoryRead::Route { pool, id, birth_key } => DirectoryFacts::Route {
-            pool_allowed: capability.leaf().pool_ceiling.admits(pool), key_len: birth_key.len(),
-            readable: reads(AccessTarget::Database { id, birth_key, labels: &LabelCoverage::All }),
-        },
-        DirectoryRead::Journal => DirectoryFacts::Journal {
-            cell_wide: matches!(capability.leaf().pool_ceiling, PoolCeiling::CellWide), readable: reads(AccessTarget::Cell),
-        },
-    };
+    let facts = page.facts(&observation);
     if !decision::directory_admitted(cell == capability.cell().as_str(), facts) {
         return Err(invalid_grant());
     }
