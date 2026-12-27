@@ -11,6 +11,9 @@ mod supervision;
 use supervision::{HostAct, HostSource, Supervising};
 use supervision::supervision_step;
 
+#[path = "../../../rust/crates/history/src/merkle_bounds.rs"]
+mod merkle_bounds;
+
 pub type Hash = [u8; 32];
 #[path = "../../../rust/crates/history/src/merkle/shape.rs"]
 mod shape;

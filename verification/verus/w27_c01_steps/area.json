@@ -40,7 +40,11 @@
     "proof::laws::an_act_hears_nothing": "verification/verus/w27_c01_steps/laws.rs",
     "proof::laws::a_running_process_can_be_stopped": "verification/verus/w27_c01_steps/laws.rs",
     "proof::laws::a_stopping_process_stays_deaf": "verification/verus/w27_c01_steps/laws.rs",
-    "proof::laws::a_rewritten_record_keeps_its_fence": "verification/verus/w27_c01_steps/laws.rs"
+    "proof::laws::a_rewritten_record_keeps_its_fence": "verification/verus/w27_c01_steps/laws.rs",
+    "proof::shape::split": "rust/crates/history/src/merkle/shape.rs",
+    "proof::merkle_bounds::range_proof_end": "rust/crates/history/src/merkle_bounds.rs",
+    "proof::merkle_bounds::tree_root_valid": "rust/crates/history/src/merkle_bounds.rs",
+    "proof::merkle_bounds::merkle_run_end": "rust/crates/history/src/merkle_bounds.rs"
   },
   "controls": {
     "w27_c01_supervision_is_running": {
@@ -447,6 +451,57 @@
         {
           "file": "rust/crates/history/src/merkle/shape.rs",
           "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_range_rejects_last_leaf": {
+      "defect": "Rejects a nonempty run ending exactly at the tree size.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "find": "Some(end) if end <= size => Some(end),",
+          "replace": "Some(end) if end < size => Some(end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "function": "range_proof_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_empty_tree_accepts_noncanonical_root": {
+      "defect": "Accepts a noncanonical root of an empty tree.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "find": "    size <= max_leaves && (size != 0 || root_is_empty)\n}",
+          "replace": "    size <= max_leaves\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "function": "tree_root_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_merkle_run_counts_one_leaf": {
+      "defect": "Counts every run as one leaf, changing its end and overflow result.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "find": "first.checked_add(n as u64)",
+          "replace": "first.checked_add(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "function": "merkle_run_end",
           "category": "postcondition not satisfied"
         }
       ]
