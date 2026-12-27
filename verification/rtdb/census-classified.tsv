@@ -26608,18 +26608,31 @@ rust/crates/pg-codec/src/text/json_input.rs	read_json	shell	drives the bounded s
 rust/crates/pg-codec/src/text/json_input.rs	scalar	shell	maps JSON literals and passes strings and numbers to their decoders
 rust/crates/pg-codec/src/text/json_input.rs	visit_map	shell	borrows keys, advances by token_end and collects values in source order
 rust/crates/pg-codec/src/text/json_input.rs	visit_seq	shell	collects array children in serde seed order
+rust/crates/plan/src/access.rs	append_points	shell	Appends one, many or parameter keys according to the point_read result, propagating conversion failure
+rust/crates/plan/src/access.rs	array_cell_id	shell	Reads the physical validity bit before delegating Arrow decoding to array_cell_step
+rust/crates/plan/src/access.rs	array_input	shell	Projects Arrow and scalar lists and nulls into ParameterArray with the length for array_points
 rust/crates/plan/src/access.rs	arrow_identity_read	shell	Projects Arrow extension and physical metadata into access_step::identity_read
 rust/crates/plan/src/access.rs	arrow_parameter_id	shell	Reads the selected Arrow representation after the null check
+rust/crates/plan/src/access.rs	arrow_uuid	shell	Reads the Arrow representation selected by uuid_cell
 rust/crates/plan/src/access.rs	bounded	shell	Translates access_step::coverage into TableKeys
+rust/crates/plan/src/access.rs	by_locality	shell	Materializes only the product admitted by locality_product
+rust/crates/plan/src/access.rs	byte_identity	shell	Decodes the ByteKey selected by byte_key using UTF-8 or fixed-width conversion
 rust/crates/plan/src/access.rs	claim_footprint	shell	Renders ClaimScope into row and table regions, returning the default footprint on a foreign database
 rust/crates/plan/src/access.rs	collect_array_ids	shell	Projects Arrow and scalar lists with their lengths into array_points and decodes each admitted nonnull identity.
 rust/crates/plan/src/access.rs	disjuncts	shell	Traverses OR nodes in expression order and appends the leaves for selected_ids.
 rust/crates/plan/src/access.rs	equal_ids	shell	Projects scalar legs through byte_key, decodes UTF-8 and UUID bytes, and retains the original ID once.
+rust/crates/plan/src/access.rs	explicit_points	shell	Projects explicit row key prefixes to places and checks selection_fits before retaining keys
 rust/crates/plan/src/access.rs	for_scan	shell	Projects explicit points and locality through scan_route, evaluates the selected IDs and builds sets under locality_product and coverage.
+rust/crates/plan/src/access.rs	identity_bytes	shell	Borrows the byte representation of noninteger IDs
 rust/crates/plan/src/access.rs	identity_parameter_cell	shell	Requests a physical cell when access_step::plain_run accepts the metadata
+rust/crates/plan/src/access.rs	include	shell	Installs or unions a stored table restriction for a repeated scan
 rust/crates/plan/src/access.rs	into_iids	shell	Extracts the row key payload from TableKeys
 rust/crates/plan/src/access.rs	of	shell	Traverses child scans and accumulates reads_ended, TableKeys::union and system_demand per source
+rust/crates/plan/src/access.rs	parse_uuid	shell	Extracts the UUID bytes from the entity parser
 rust/crates/plan/src/access.rs	places	shell	Projects selected place sets and collects them with the system demand already folded by access_step::system_demand
+rust/crates/plan/src/access.rs	point_clause	shell	Projects equality, list or ID array syntax into a PointClause for point_read
+rust/crates/plan/src/access.rs	point_id	shell	Decodes UUID constants first, then Arrow or known literal entity IDs
+rust/crates/plan/src/access.rs	scalar_uuid	shell	Reads scalar UUID bytes or parses text only when uuid_cell permits the cast
 rust/crates/plan/src/access.rs	selected_ids	shell	Walks single-column disjunctions, decodes the point_read operands and expands each key through equal_ids only after every disjunct supplied its IDs.
 rust/crates/plan/src/access.rs	union	shell	Unites the sets returned by union_inputs and rechecks the deduplicated sizes through bounded.
 rust/crates/plan/src/access.rs	uuid_constant	shell	Unwraps a UUID cast once and reads Arrow or scalar parameters with the text conversion authorized by uuid_cell.

@@ -41,19 +41,7 @@ impl TableKeys {
     ) -> Self {
         let selected = || selected_ids(scan, parameters, "_id");
         match access_step::scan_route(scan.access.points(), rows.class().column()) {
-            ScanRoute::Points { keys: iids, home } => {
-                let places = if home {
-                    BTreeSet::from([Place::Home])
-                } else {
-                    iids.iter()
-                        .map(|iid| {
-                            let [a, b, c, d, ..] = iid.0;
-                            Place::At([a, b, c, d])
-                        })
-                        .collect()
-                };
-                Self::bounded(access_step::selection_fits(0, iids.len()).then(|| iids.clone()), places)
-            }
+            ScanRoute::Points { keys, home } => Self::explicit_points(keys, home),
             ScanRoute::Home => Self::bounded(
                 selected().map(|ids| ids.iter().map(|id| rows.iid(id)).collect()),
                 BTreeSet::from([Place::Home]),
@@ -77,20 +65,38 @@ impl TableKeys {
                     let places: BTreeSet<_> = localities.iter().map(|locality| rows.place(locality)).collect();
                     (places.len(), places)
                 });
-                match access_step::locality_product(ids.map(|ids| (ids.len(), ids)), places) {
-                    Restriction::Unbounded => Self::Unbounded,
-                    Restriction::Places(places) => Self::Places(places),
-                    Restriction::Rows { iids: ids, places } => {
-                        let iids = ids.iter()
-                            .flat_map(|id| {
-                                places
-                                    .iter()
-                                    .map(move |&place| rows.iid_at(place, id))
-                            })
-                            .collect();
-                        Self::bounded(Some(iids), places)
-                    }
-                }
+                Self::by_locality(ids, places, rows)
+            }
+        }
+    }
+
+    fn explicit_points(iids: &BTreeSet<Iid>, home: bool) -> Self {
+        let places = if home {
+            BTreeSet::from([Place::Home])
+        } else {
+            iids.iter()
+                .map(|iid| {
+                    let [a, b, c, d, ..] = iid.0;
+                    Place::At([a, b, c, d])
+                })
+                .collect()
+        };
+        Self::bounded(access_step::selection_fits(0, iids.len()).then(|| iids.clone()), places)
+    }
+
+    fn by_locality(ids: Option<Vec<EntityId>>, places: Option<(usize, BTreeSet<Place>)>, rows: &dyn RowKeying) -> Self {
+        match access_step::locality_product(ids.map(|ids| (ids.len(), ids)), places) {
+            Restriction::Unbounded => Self::Unbounded,
+            Restriction::Places(places) => Self::Places(places),
+            Restriction::Rows { iids: ids, places } => {
+                let iids = ids.iter()
+                    .flat_map(|id| {
+                        places
+                            .iter()
+                            .map(move |&place| rows.iid_at(place, id))
+                    })
+                    .collect();
+                Self::bounded(Some(iids), places)
             }
         }
     }
@@ -145,15 +151,7 @@ impl ScanKeys {
                             keys.ended.insert(name.clone());
                         }
                         let found = TableKeys::for_scan(scan, parameters, keying(name)?.as_ref());
-                        match keys.stored.entry(name.clone()) {
-                            Entry::Vacant(slot) => {
-                                slot.insert(found);
-                            }
-                            Entry::Occupied(mut slot) => {
-                                let prior = std::mem::replace(slot.get_mut(), TableKeys::Unbounded);
-                                slot.insert(prior.union(found));
-                            }
-                        }
+                        keys.include(name, found);
                     }
                     TableSource::System(id) => {
                         let demand = SystemCatalog::rtdb().place_demand(id);
@@ -166,6 +164,18 @@ impl ScanKeys {
             pending.extend(relation.children().into_iter().map(|child| child.as_ref()));
         }
         Ok(keys)
+    }
+
+    fn include(&mut self, name: &QualifiedTable, found: TableKeys) {
+        match self.stored.entry(name.clone()) {
+            Entry::Vacant(slot) => {
+                slot.insert(found);
+            }
+            Entry::Occupied(mut slot) => {
+                let prior = std::mem::replace(slot.get_mut(), TableKeys::Unbounded);
+                slot.insert(prior.union(found));
+            }
+        }
     }
 
     /// The claim of a statement over these scans. `at_cut` says that it reads the state of its cut and not an earlier one.
@@ -211,23 +221,6 @@ fn selected_ids(
 ) -> Option<Vec<EntityId>> {
     let column = scan.columns.iter().find(|field| field.name == name)?;
     let id = column.id;
-    let eid = |expr: &Expr| -> Option<EntityId> {
-        if let Some(uuid) = uuid_constant(expr, parameters) {
-            return Some(EntityId::Uuid(uuid));
-        }
-        let value = match expr {
-            Expr::Literal(value) => value,
-            Expr::Parameter { index, .. } => {
-                if let Some(cell) = parameters.arrow_cell(*index) {
-                    return arrow_parameter_id(cell);
-                }
-                parameters.known(*index)?
-            }
-            _ => return None,
-        };
-        value.entity_id().ok()
-    };
-    let direct = |expr: &Expr| expr.direct_column_id().map(|column| column.0);
     fn disjuncts<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
         match expr {
             Expr::Binary {
@@ -251,57 +244,95 @@ fn selected_ids(
             disjuncts(predicate, &mut clauses);
             let mut ids = Vec::new();
             for clause in clauses {
-                let shape = match clause {
-                    Expr::Binary { op: crate::BinaryOp::Eq, left, right } => {
-                        PointClause::Equal((direct(left), left.as_ref()), (direct(right), right.as_ref()))
-                    }
-                    Expr::In { expr, values, negated } => {
-                        PointClause::List { column: direct(expr), negated: *negated, values }
-                    }
-                    Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == crate::ScalarId::IdEqAny => {
-                        let [Expr::Column { id, .. }, Expr::Parameter { index, .. }] = args.as_slice() else { return None };
-                        PointClause::Array { column: id.0, parameter: *index }
-                    }
-                    _ => return None,
-                };
-                match access_step::point_read(id.0, ids.len(), shape)? {
-                    PointRead::One(value) => ids.push(eid(value)?),
-                    PointRead::Many(values) => {
-                        for value in values { ids.push(eid(value)?); }
-                    }
-                    PointRead::Parameter(index) => collect_array_ids(parameters, index, &mut ids)?,
-                }
+                let shape = point_clause(clause)?;
+                let read = access_step::point_read(id.0, ids.len(), shape)?;
+                append_points(read, parameters, &mut ids)?;
             }
             Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())
         })
 }
 
+fn append_points(
+    read: PointRead<'_, Expr>, parameters: &(impl IdentityParameters + ?Sized), ids: &mut Vec<EntityId>,
+) -> Option<()> {
+    match read {
+        PointRead::One(value) => ids.push(point_id(value, parameters)?),
+        PointRead::Many(values) => {
+            for value in values { ids.push(point_id(value, parameters)?); }
+        }
+        PointRead::Parameter(index) => collect_array_ids(parameters, index, ids)?,
+    }
+    Some(())
+}
+
+fn point_clause(clause: &Expr) -> Option<PointClause<'_, Expr>> {
+    let direct = |expr: &Expr| expr.direct_column_id().map(|column| column.0);
+    Some(match clause {
+        Expr::Binary { op: crate::BinaryOp::Eq, left, right } => {
+            PointClause::Equal((direct(left), left.as_ref()), (direct(right), right.as_ref()))
+        }
+        Expr::In { expr, values, negated } => {
+            PointClause::List { column: direct(expr), negated: *negated, values }
+        }
+        Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == crate::ScalarId::IdEqAny => {
+            let [Expr::Column { id, .. }, Expr::Parameter { index, .. }] = args.as_slice() else { return None };
+            PointClause::Array { column: id.0, parameter: *index }
+        }
+        _ => return None,
+    })
+}
+
+fn point_id(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<EntityId> {
+    if let Some(uuid) = uuid_constant(expr, parameters) {
+        return Some(EntityId::Uuid(uuid));
+    }
+    let value = match expr {
+        Expr::Literal(value) => value,
+        Expr::Parameter { index, .. } => {
+            if let Some(cell) = parameters.arrow_cell(*index) {
+                return arrow_parameter_id(cell);
+            }
+            parameters.known(*index)?
+        }
+        _ => return None,
+    };
+    value.entity_id().ok()
+}
+
 /// Every id in a column of `data_type` that SQL finds equal to `id`: byte-backed values of any two types compare by
 /// their bytes, while each type of id names its own row.
 fn equal_ids(id: EntityId, data_type: &rtdb_value::logical::LogicalType) -> Vec<EntityId> {
-    use crate::tests_beneath::{ByteKey, byte_key};
-    use rtdb_value::id::Keyword;
-    let bytes = match &id {
-        EntityId::Integer(_) => return vec![id],
+    use crate::tests_beneath::byte_key;
+    let Some(bytes) = identity_bytes(&id) else { return vec![id] };
+    let mut ids = Vec::new();
+    data_type.any_scalar_leg(|leg| {
+        ids.extend(byte_identity(byte_key(leg, bytes.len()), bytes));
+        false
+    });
+    let represented = ids.contains(&id);
+    access_step::retain_original_step(ids, id, represented)
+}
+
+fn identity_bytes(id: &EntityId) -> Option<&[u8]> {
+    Some(match id {
+        EntityId::Integer(_) => return None,
         EntityId::String(text) => text.as_bytes(),
         EntityId::Keyword(keyword) => keyword.as_str().as_bytes(),
         EntityId::Uuid(bytes) => bytes,
         EntityId::Binary(bytes) => bytes,
-    };
+    })
+}
+
+fn byte_identity(kind: Option<crate::tests_beneath::ByteKey>, bytes: &[u8]) -> Option<EntityId> {
+    use crate::tests_beneath::ByteKey;
+    use rtdb_value::id::Keyword;
     let text = || std::str::from_utf8(bytes).ok().map(str::to_owned);
-    let mut ids = Vec::new();
-    data_type.any_scalar_leg(|leg| {
-        ids.extend(match byte_key(leg, bytes.len()) {
-            Some(ByteKey::String) => text().map(EntityId::String),
-            Some(ByteKey::Keyword) => text().map(|name| EntityId::Keyword(Keyword::from_name(name))),
-            Some(ByteKey::Uuid) => bytes.try_into().ok().map(EntityId::Uuid),
-            Some(ByteKey::Binary) => Some(EntityId::Binary(bytes.to_vec())),
-            None => None,
-        });
-        false
-    });
-    if !ids.contains(&id) { ids.push(id); }
-    ids
+    match kind? {
+        ByteKey::String => text().map(EntityId::String),
+        ByteKey::Keyword => text().map(|name| EntityId::Keyword(Keyword::from_name(name))),
+        ByteKey::Uuid => bytes.try_into().ok().map(EntityId::Uuid),
+        ByteKey::Binary => Some(EntityId::Binary(bytes.to_vec())),
+    }
 }
 
 fn collect_array_ids(
@@ -309,7 +340,26 @@ fn collect_array_ids(
     index: usize,
     ids: &mut Vec<EntityId>,
 ) -> Option<()> {
-    let input = if let Some(array) = parameters.arrow_cell(index) {
+    let input = array_input(parameters, index)?;
+    match access_step::array_points(ids.len(), input)? {
+        ParameterArray::Null => {}
+        ParameterArray::Arrow(_, cells) => {
+            for cell in cells { ids.extend(array_cell_id(cell)?); }
+        }
+        ParameterArray::Values(_, values) => {
+            for value in values.iter() {
+                let null = matches!(value.as_ref(), Value::Null | Value::Undefined);
+                ids.extend(access_step::array_cell_step(null, || value.entity_id().ok())?);
+            }
+        }
+    }
+    Some(())
+}
+
+fn array_input<'a>(
+    parameters: &'a (impl IdentityParameters + ?Sized), index: usize,
+) -> Option<ParameterArray<impl ExactSizeIterator<Item = ArrowCell<'a>> + 'a, rtdb_value::list_value::ListView<'a>>> {
+    Some(if let Some(array) = parameters.arrow_cell(index) {
         if array.is_null().ok()? {
             ParameterArray::Null
         } else {
@@ -326,61 +376,58 @@ fn collect_array_ids(
             }
             _ => return None,
         }
-    };
-    match access_step::array_points(ids.len(), input)? {
-        ParameterArray::Null => {}
-        ParameterArray::Arrow(_, cells) => {
-            for cell in cells {
-                let cell = cell.physical().ok()?;
-                if !cell.is_null().ok()? { ids.push(arrow_parameter_id(cell)?); }
-            }
-        }
-        ParameterArray::Values(_, values) => {
-            for value in values.iter() {
-                if !matches!(value.as_ref(), Value::Null | Value::Undefined) {
-                    ids.push(value.entity_id().ok()?);
-                }
-            }
-        }
-    }
-    Some(())
+    })
+}
+
+fn array_cell_id(cell: ArrowCell<'_>) -> Option<Option<EntityId>> {
+    let cell = cell.physical().ok()?;
+    access_step::array_cell_step(cell.is_null().ok()?, || arrow_parameter_id(cell))
 }
 
 /// The UUID a literal or parameter is, or that the cast of a string one to UUID gives, which is how `UUID '...'` is bound.
 fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<[u8; 16]> {
-    let parse = |text: &str| match EntityId::uuid(text).ok()? {
-        EntityId::Uuid(bytes) => Some(bytes),
-        _ => None,
-    };
     let uuid = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid);
     let (operand, cast) = match expr {
         Expr::Cast { expr, plan } if *plan.result_type() == uuid => (expr.as_ref(), true),
         _ => (expr, false),
     };
-    if let Expr::Parameter { index, .. } = operand
-        && let Some(cell) = parameters.arrow_cell(*index)
-    {
-        let cell = identity_parameter_cell(cell)?;
-        return match access_step::uuid_cell(arrow_identity_read(&cell), cast, cell.array.is_null(cell.row)) {
-            UuidCell::Bytes => cell
-                .array
-                .as_fixed_size_binary()
-                .value(cell.row)
-                .try_into()
-                .ok(),
-            UuidCell::Parse => parse(cell.array.as_string::<i32>().value(cell.row)),
-            UuidCell::NoUuid => None,
-        };
-    }
     let value = match operand {
         Expr::Literal(value) => value,
-        Expr::Parameter { index, .. } => parameters.known(*index)?,
+        Expr::Parameter { index, .. } => {
+            if let Some(cell) = parameters.arrow_cell(*index) { return arrow_uuid(cell, cast); }
+            parameters.known(*index)?
+        }
         _ => return None,
     };
+    scalar_uuid(value, cast)
+}
+
+fn scalar_uuid(value: &Value, cast: bool) -> Option<[u8; 16]> {
     match value {
         Value::Uuid(bytes) => Some(*bytes),
-        Value::Utf8(text) if matches!(access_step::uuid_cell(IdentityRead::Text, cast, false), UuidCell::Parse) => parse(text),
+        Value::Utf8(text) if matches!(access_step::uuid_cell(IdentityRead::Text, cast, false), UuidCell::Parse) => parse_uuid(text),
         _ => None,
+    }
+}
+
+fn parse_uuid(text: &str) -> Option<[u8; 16]> {
+    match EntityId::uuid(text).ok()? {
+        EntityId::Uuid(bytes) => Some(bytes),
+        _ => None,
+    }
+}
+
+fn arrow_uuid(cell: ArrowCell<'_>, cast: bool) -> Option<[u8; 16]> {
+    let cell = identity_parameter_cell(cell)?;
+    match access_step::uuid_cell(arrow_identity_read(&cell), cast, cell.array.is_null(cell.row)) {
+        UuidCell::Bytes => cell
+            .array
+            .as_fixed_size_binary()
+            .value(cell.row)
+            .try_into()
+            .ok(),
+        UuidCell::Parse => parse_uuid(cell.array.as_string::<i32>().value(cell.row)),
+        UuidCell::NoUuid => None,
     }
 }
 

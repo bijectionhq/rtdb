@@ -484,3 +484,41 @@ mod tests {
         assert!(disjunction_fits(4096));
     }
 }
+
+/// Expansion never loses the original key, including an unrepresentable byte string.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == if represented { expanded@ } else { expanded@.push(original) },
+))]
+pub(crate) fn retain_original_step<T>(mut expanded: Vec<T>, original: T, represented: bool) -> Vec<T> {
+    if !represented { expanded.push(original); }
+    expanded
+}
+
+/// A null element adds no key. Failure to decode any other element invalidates the entire restriction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !null ==> call_requires(decode, ()),
+    ensures
+        null ==> out == Some(None::<T>),
+        !null ==> match out {
+            Some(Some(id)) => call_ensures(decode, (), Some(id)),
+            None => call_ensures(decode, (), None::<T>),
+            Some(None) => false,
+        },
+))]
+pub(crate) fn array_cell_step<T, F: FnOnce() -> Option<T>>(null: bool, decode: F) -> Option<Option<T>> {
+    if null { return Some(None); }
+    match decode() {
+        Some(id) => Some(Some(id)),
+        None => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_null_key_is_skipped_but_an_unreadable_key_invalidates_the_selection() {
+    assert_eq!(array_cell_step::<u8, _>(true, || panic!()), Some(None));
+    assert_eq!(array_cell_step::<u8, _>(false, || None), None);
+    assert_eq!(array_cell_step(false, || Some(4)), Some(Some(4)));
+    assert_eq!(retain_original_step(vec![1, 2], 1, true), [1, 2]);
+    assert_eq!(retain_original_step(vec![1, 2], 3, false), [1, 2, 3]);
+}

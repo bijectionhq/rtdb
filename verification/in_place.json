@@ -79738,6 +79738,7 @@
         "rust/crates/plan/src/node_walk.rs": 2
       },
       "required": {
+        "rtdb_plan::access_step::array_cell_step": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::array_points": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::claim_order": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::claim_scope": "rust/crates/plan/src/access_step.rs",
@@ -79751,6 +79752,7 @@
         "rtdb_plan::access_step::point_list": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::point_read": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::retain_original_step": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::scan_route": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
@@ -80685,6 +80687,13 @@
           "find": "=> Rows { iids: (a, b), places: (p, q) }",
           "replace": "=> Places((p, q))"
         },
+        "plan_array_cell_step": {
+          "function": "rtdb_plan::access_step::array_cell_step",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if null { return Some(None); }",
+          "replace": "if null { return None; }",
+          "defect": "A null array member invalidates all point keys."
+        },
         "plan_claim_kind_loses_tie": {
           "function": "rtdb_plan::access_step::claim_order",
           "file": "rust/crates/plan/src/access_step.rs",
@@ -80984,6 +80993,13 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "positional: true, child: Some(input)",
           "replace": "positional: _, child: Some(input)"
+        },
+        "plan_retain_original_step": {
+          "function": "rtdb_plan::access_step::retain_original_step",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if !represented { expanded.push(original); }",
+          "replace": "if represented { expanded.push(original); }",
+          "defect": "Byte expansion loses an original key absent from all scalar legs."
         },
         "plan_reverse_borrowed_children": {
           "function": "rtdb_plan::relation::relation_node::RelationNode::push_edges",
