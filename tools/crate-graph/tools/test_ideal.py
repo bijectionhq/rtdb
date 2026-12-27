@@ -31,6 +31,14 @@ class Architecture(unittest.TestCase):
             ('normal', 'rtdb-adapter-server', f'rtdb-{dst}') for dst in implementation_crates
         })
 
+    def test_the_scalar_leaf_takes_no_crate_of_the_workspace(self):
+        packages = {name: package() for name in ideal.MAP}
+        packages['rtdb-value'] = package([('scalar', None)])
+        packages['rtdb-scalar'] = package([('value', None), ('budget', 'dev')])
+        self.assertEqual(ideal.inversions(packages), {
+            ('normal', 'rtdb-scalar', 'rtdb-value'), ('dev', 'rtdb-scalar', 'rtdb-budget'),
+        })
+
     def test_role_boundaries_apply_to_optional_and_build_dependencies(self):
         packages = {name: package() for name in ideal.MAP}
         packages.update({

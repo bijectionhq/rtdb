@@ -12,7 +12,7 @@ pub use positions::Lsn;
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 
-#[path = "../../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 
 #[path = "../../../../rust/crates/value/src/coord/line.rs"]

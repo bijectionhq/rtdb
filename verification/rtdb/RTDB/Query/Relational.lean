@@ -23,7 +23,7 @@ An index range answers a comparison exactly when it holds the values that compar
 The as-of read is not stated here: a scan resolves versions first and filters after, and the law it needs is page
 pruning's, `RTDB.Read.FileReach.select_pages_reads_the_row` (a pruned page holds no match and supersedes none).
 
-Rust refinement: `rtdb_value::truth` (Verus area `three_valued`, link area `three_valued`).
+Rust refinement: `rtdb_scalar::truth` (Verus area `three_valued`, link area `three_valued`).
 -/
 
 namespace RTDB.Query.Relational
@@ -358,13 +358,13 @@ theorem RangeComparison.toComparison_ne (op : RangeComparison) : op.toComparison
   cases op <;> decide
 
 /-- A comparison decided from the order of its operands, which is absent when either operand is.
-Rust `rtdb_value::truth::compared` (link area `three_valued`). -/
+Rust `rtdb_scalar::truth::compared` (link area `three_valued`). -/
 def decided (op : Comparison) : Option Ordering → Truth
   | some o => some (op.holds o)
   | none => none
 
 /-- `x IN (values)` over a non-empty list, from whether a value is absent, whether `x` is present and whether
-it equals a present value (`within_membership`). Rust `rtdb_value::truth::within_words` row by row. -/
+it equals a present value (`within_membership`). Rust `rtdb_scalar::truth::within_words` row by row. -/
 def membership (absent present matched : Bool) : Truth :=
   if !present then none else if matched then some true else if absent then none else some false
 
@@ -565,7 +565,7 @@ The law relating them (`numeric_coarsens_key`): where SQL orders two values stri
 same way, because identifying the zeros moves no strict decision (`NumericAdjacent`; Verus `float_bits::numeric_key`
 proves it of the binary64 order words). They differ on the zeros only, apart as keys and equal in SQL
 (`zeros_sql_equal`). Neither is IEEE equality, which no total order has (`ieee_equality_is_no_order`).
-Rust: `rtdb_value::scalar_order::floats` over `float_bits::{key, numeric}` (Verus area `scalar_order`,
+Rust: `rtdb_scalar::scalar_order::floats` over `float_bits::{key, numeric}` (Verus area `scalar_order`,
 `numeric_coarsens_key`); `float_order::cmp_f64` and `order::TotalF64` call it.
 `RTDB.Query.Binary64` instantiates both on the 64 bits and discharges `NumericAdjacent` there. -/
 
@@ -756,7 +756,7 @@ Keys of different families order by family rank, and keys of one family by that 
 Absent keys sort first or last, and present keys reverse for `DESC` (`sorted`).
 Both keep reflexivity and antisymmetry (`ranked_refl`, `ranked_swap`, `sorted_refl`, `sorted_swap`), the premises
 of `compared_eq_refl` and `compared_eq_symm`. The predicate order is the ascending one (`sorted_ascending`).
-Rust refinement: `rtdb_value::key_order` (Verus area `key_order`, link area `key_order`). -/
+Rust refinement: `rtdb_scalar::key_order` (Verus area `key_order`, link area `key_order`). -/
 
 /-- How two keys order by family rank alone: `none` when they share a family. -/
 def byRank (left right : Nat) : Option Ordering :=
@@ -827,7 +827,7 @@ Each family orders its keys by one of three orders, and each is reflexive and an
 - pairs such as an instant's seconds and nanoseconds, and intervals, lexicographically (`Ordering.then`);
 - text, keywords, binary values and UUIDs by the byte order, whose Verus contract (`lex::compare`) has the form of
   `contracted_refl` and `contracted_swap`.
-Rust refinement: `rtdb_value::scalar_order` (Verus area `scalar_order`, link area `scalar_order`). -/
+Rust refinement: `rtdb_scalar::scalar_order` (Verus area `scalar_order`, link area `scalar_order`). -/
 
 /-- The order a strict order reads: below, above, or tied. -/
 def byValue {α : Type} [LT α] [DecidableRel (α := α) (· < ·)] (a b : α) : Ordering :=
@@ -897,7 +897,7 @@ larger scale (`decimalOrder`), so a spelling with more trailing zeros orders as 
 (`decimalOrder_rescale`), it is the order of the values (`decimalOrder_value`, `decimalOrder_eq_iff`), while the
 unscaled coefficients would misorder (`coefficients_misorder`) and a double key ties distinct values
 (`grid_key_ties`). Rust refinement:
-`rtdb_value::decimal_order::decimals` (Verus area `decimal_order`, link area `decimal_order`), called by
+`rtdb_scalar::decimal_order::decimals` (Verus area `decimal_order`, link area `decimal_order`), called by
 `order.rs` `compare_decimals`. -/
 
 /-- The order of `left * 10^-leftScale` and `right * 10^-rightScale`. -/
@@ -1010,7 +1010,7 @@ theorem coefficients_misorder : decimalOrder 10 1 2 0 = .lt ∧ byValue (10 : In
 `compare` over text, keywords, UUIDs and binary values answers a number whose sign is the byte order: the first
 nonzero difference of big-endian two-byte words, then of a last byte both operands have, then of the lengths
 (`chunkDifference`). Its sign is the lexicographic byte order (`chunkDifference_sign`), and reading each word low byte
-first would misorder (`little_endian_misorders`). Rust refinement: `rtdb_value::byte_difference::difference` (Verus
+first would misorder (`little_endian_misorders`). Rust refinement: `rtdb_scalar::byte_difference::difference` (Verus
 area `byte_difference`, link area `byte_difference`). -/
 
 /-- Lexicographic byte order: a proper prefix comes first, otherwise the first differing byte decides. -/
@@ -1075,7 +1075,7 @@ significant first (`numeralValue`, `numeralText`). Rescaling a coefficient is pa
 (`numeralValue_append_zeros`), so the big-integer path compares the places of the leading digits, then the padded
 digits lexicographically, and never builds a power of ten. Its contract is `decimalOrder` of the numerals' values, so
 it is the value order too (`numeralOrder_value`), while comparing the unpadded digits would misorder
-(`unpadded_digits_misorder`). Rust refinement: `rtdb_value::decimal_order::numerals` (Verus area `decimal_order`,
+(`unpadded_digits_misorder`). Rust refinement: `rtdb_scalar::decimal_order::numerals` (Verus area `decimal_order`,
 link area `decimal_order`: `link_numeral_value`, `link_text_value`), called by `order.rs` `compare_bigint_decimals`
 over `num-bigint`'s radix-10 text (trusted to be a numeral writing the integer). -/
 

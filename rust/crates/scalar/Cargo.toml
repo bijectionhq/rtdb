@@ -1,0 +1,18 @@
+[package]
+name = "rtdb-scalar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.verus]
+verify = true
+
+[features]
+# Cargo Verus checks this crate. No other build turns it on. `vstd` is a dependency only in the copy that
+# `verification/verus_workspace.py` makes.
+verus = []
+
+[lints]
+workspace = true

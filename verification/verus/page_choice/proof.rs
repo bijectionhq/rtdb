@@ -12,22 +12,22 @@ pub mod id {
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 
-#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
 
-#[path = "../../../rust/crates/value/src/lex_native.rs"]
+#[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
 
-#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+#[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
 
 #[path = "../../../rust/crates/value/src/flat_truth.rs"]

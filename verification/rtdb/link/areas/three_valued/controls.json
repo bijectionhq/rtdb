@@ -1,28 +1,28 @@
 [
   {
     "name": "true_absorbs_a_conjunction",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "        Some(held) => held != conjunctive,\n        None => false,",
     "replace": "        Some(held) => true,\n        None => false,",
     "theorem": "link_absorbs"
   },
   {
     "name": "conjunction_as_join",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "    if rank(left) <= rank(right) { left } else { right }",
     "replace": "    if rank(right) <= rank(left) { left } else { right }",
     "theorem": "link_and"
   },
   {
     "name": "disjunction_as_meet",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "    if rank(right) <= rank(left) { left } else { right }",
     "replace": "    if rank(left) <= rank(right) { left } else { right }",
     "theorem": "link_or"
   },
   {
     "name": "unknown_ranked_above_true",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "        None => 1,",
     "replace": "        None => 3,",
     "theorem": "link_and",
@@ -30,42 +30,42 @@
   },
   {
     "name": "negation_keeps_its_operand",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "pub open spec fn negation(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(!held),\n        None => None,\n    }\n}",
     "replace": "pub open spec fn negation(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(held),\n        None => None,\n    }\n}",
     "theorem": "link_not"
   },
   {
     "name": "less_than_admits_equal",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "        Order::Equal => match relation {\n            Relation::Eq => true,",
     "replace": "        Order::Equal => match relation {\n            Relation::Lt => true,\n            Relation::Eq => true,",
     "theorem": "link_compared"
   },
   {
     "name": "absent_operand_is_false",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "        Some(order) => Some(holds(relation, order)),\n        None => None,",
     "replace": "        Some(order) => Some(holds(relation, order)),\n        None => Some(false),",
     "theorem": "link_compared"
   },
   {
     "name": "in_ignores_an_absent_value",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "    } else if absent {\n        None\n    } else {\n        Some(false)\n    }",
     "replace": "    } else {\n        Some(false)\n    }",
     "theorem": "link_membership"
   },
   {
     "name": "join_keys_pair_nulls",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "            NullEquality::Unknown => Some(None),\n            _ => Some(Some(left_absent && right_absent)),",
     "replace": "            _ => Some(Some(left_absent && right_absent)),",
     "theorem": "link_absent_equality"
   },
   {
     "name": "an_unknown_row_is_kept",
-    "file": "rust/crates/value/src/truth.rs",
+    "file": "rust/crates/scalar/src/truth.rs",
     "find": "        Some(held) => held,\n        None => false,",
     "replace": "        Some(held) => held,\n        None => true,",
     "theorem": "link_admitted"

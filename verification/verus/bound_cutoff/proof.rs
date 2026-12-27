@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
 #[path = "../../../rust/crates/query-operators/src/sort/bound_cutoff.rs"]

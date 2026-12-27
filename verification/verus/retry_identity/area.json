@@ -110,10 +110,10 @@
     "proof::first_difference": "verification/verus/retry_identity/proof.rs",
     "proof::restore_scan": "verification/verus/retry_identity/proof.rs",
     "proof::shorter_scan_loses_a_publication": "verification/verus/retry_identity/proof.rs",
-    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
     "proof::address::directory_end": "rust/crates/tx/src/publication/address.rs",
     "proof::address::PartCell::span": "rust/crates/tx/src/publication/address.rs",
     "proof::address::PartCell::holds": "rust/crates/tx/src/publication/address.rs",
@@ -1115,14 +1115,14 @@
       "defect": "A cell range or deadline loses a low byte during encoding.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/big_endian.rs",
+          "file": "rust/crates/scalar/src/big_endian.rs",
           "find": "(n >> 8) as u8, n as u8,",
           "replace": "(n >> 8) as u8, 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/big_endian.rs",
+          "file": "rust/crates/scalar/src/big_endian.rs",
           "function": "encode",
           "category": "assertion failed"
         }
@@ -1132,14 +1132,14 @@
       "defect": "Reading a cell endpoint repeats the penultimate byte.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/big_endian.rs",
+          "file": "rust/crates/scalar/src/big_endian.rs",
           "find": "| data[7] as u64;",
           "replace": "| data[6] as u64;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/big_endian.rs",
+          "file": "rust/crates/scalar/src/big_endian.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }

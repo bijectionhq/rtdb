@@ -14,7 +14,7 @@ mod standing_slot;
 mod field;
 #[path = "../../../rust/crates/format/src/timeseries/retraction_frame.rs"]
 mod retraction_frame;
-#[path = "../../../rust/crates/value/src/varint.rs"]
+#[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
 
 mod laws;

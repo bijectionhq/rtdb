@@ -1,7 +1,7 @@
 [
   {
     "name": "remainder_sign_dropped",
-    "file": "rust/crates/value/src/division.rs",
+    "file": "rust/crates/scalar/src/division.rs",
     "find": "        && (dividend < 0 ==> dividend - divisor * quotient <= 0)",
     "replace": "        && (dividend < 0 ==> dividend - divisor * quotient <= divisor * divisor)",
     "theorem": "link_truncates"

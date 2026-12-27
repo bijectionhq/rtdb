@@ -1,5 +1,5 @@
 {
-  "summary": "The order of texts and a lookup by it. rtdb_value::text_order trusts one sentence of the standard library, that String and str compare as their bytes do, and proves that this order is lawful, that only equal texts compare equal, and that a String asked by str compares as itself. rtdb_value::text_lookup::under then answers what a map holds under a name. The law builds the map that it asks, so no premise is left open.",
+  "summary": "The order of texts and a lookup by it. rtdb_scalar::text_order trusts one sentence of the standard library, that String and str compare as their bytes do, and proves that this order is lawful, that only equal texts compare equal, and that a String asked by str compares as itself. rtdb_scalar::text_lookup::under then answers what a map holds under a name. The law builds the map that it asks, so no premise is left open.",
   "caller_sources": [
     "rust/crates/value/src/error/facts.rs"
   ],
@@ -7,8 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::text_order::texts_are_ordered": "rust/crates/value/src/text_order.rs",
-    "proof::text_lookup::under": "rust/crates/value/src/text_lookup.rs",
+    "proof::text_order::texts_are_ordered": "rust/crates/scalar/src/text_order.rs",
+    "proof::text_lookup::under": "rust/crates/scalar/src/text_lookup.rs",
     "proof::laws::one_name_is_found_and_no_other": "verification/verus/text_lookup/laws.rs"
   },
   "controls": {
@@ -16,14 +16,14 @@
       "defect": "A lookup answers nothing for a name that the map holds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/text_lookup.rs",
+          "file": "rust/crates/scalar/src/text_lookup.rs",
           "find": "    map.get(name)\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/text_lookup.rs",
+          "file": "rust/crates/scalar/src/text_lookup.rs",
           "function": "under",
           "category": "postcondition not satisfied"
         }
@@ -33,7 +33,7 @@
       "defect": "The rule does not say that the entry found has the name asked for.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/text_lookup.rs",
+          "file": "rust/crates/scalar/src/text_lookup.rs",
           "find": "#[trigger] map@.contains_key(held) && held@ == name@ && map@[held] == *value,",
           "replace": "#[trigger] map@.contains_key(held) && map@[held] == *value,"
         }
@@ -50,14 +50,14 @@
       "defect": "Texts that compare equal may differ.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/text_order.rs",
+          "file": "rust/crates/scalar/src/text_order.rs",
           "find": "        forall|a: &str, b: &str| (#[trigger] <str as OrdSpec>::cmp_spec(a, b) == Ordering::Equal) <==> a@ == b@,\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/text_lookup.rs",
+          "file": "rust/crates/scalar/src/text_lookup.rs",
           "function": "under",
           "category": "postcondition not satisfied"
         }

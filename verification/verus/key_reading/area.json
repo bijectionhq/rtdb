@@ -2,7 +2,7 @@
   "summary": "What a key holds of an indexed value, and how it is read back. Two different values never have the same bytes, and the bytes sort as the values do, whatever follows them. A reader gives back what was written and refuses every other key, a cut or a damaged one included. The word of a float that no value writes is refused too. The word of a float and the text of a byte string come from one library call each, which the proof takes as given.",
   "caller_sources": [
     "rust/crates/value/src/index_key.rs",
-    "rust/crates/value/src/float_order.rs"
+    "rust/crates/scalar/src/float_order.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -21,7 +21,7 @@
     "proof::fields::wide_is_its_bytes": "rust/crates/value/src/index_key/fields.rs",
     "proof::fields::wide_read": "rust/crates/value/src/index_key/fields.rs",
     "proof::fields::word_read": "rust/crates/value/src/index_key/fields.rs",
-    "proof::float_bits::from_written_key": "rust/crates/value/src/float_bits.rs",
+    "proof::float_bits::from_written_key": "rust/crates/scalar/src/float_bits.rs",
     "proof::laws::a_cut_key_is_refused": "verification/verus/key_reading/laws.rs",
     "proof::laws::a_word_names_one_float": "verification/verus/key_reading/laws.rs",
     "proof::laws::different_values_sort_as_values": "verification/verus/key_reading/laws.rs",
@@ -525,14 +525,14 @@
       "defect": "The bits of a NaN are taken from a word that no value writes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "if is_nan(bits) { None } else { Some(bits) }\n}\n\n/// The bits one value",
           "replace": "Some(bits)\n}\n\n/// The bits one value"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "from_written_key",
           "category": "postcondition not satisfied"
         }
@@ -542,14 +542,14 @@
       "defect": "The one word of the NaNs is refused.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "if word == u64::MAX { return Some(QUIET_NAN); }",
           "replace": "if word == u64::MAX { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "from_written_key",
           "category": "postcondition not satisfied"
         }

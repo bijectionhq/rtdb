@@ -212,7 +212,7 @@ theorem lenient_reads_garbage : formatOf [] = none ∧ lenientFormat [] = .arrow
 /-! ### Canonical base-128 numbers
 
 Every count and length a catalog or format codec stores (cold manifests, unit sets, unit segment indexes, segment
-bitmaps, time series blocks) is written by `rtdb_value::varint::append` and read by `varint::read`, which is the
+bitmaps, time series blocks) is written by `rtdb_scalar::varint::append` and read by `varint::read`, which is the
 verified `varint::consume` (Verus area `varint`: `bytes`, `parse`, `prepend`, `canonical`) with its refusal reason. A
 number is seven bits per byte, low bits first, with the high bit set on every byte but the last; a padded form is
 refused. The rule is over `Nat`, so it is width-free: the time series delta words are 128 bits and are written and

@@ -11,22 +11,22 @@
     "production"
   ],
   "required_functions": {
-    "proof::production::integer_total": "rust/crates/value/src/sum_total.rs",
-    "proof::production::narrow": "rust/crates/value/src/sum_total.rs"
+    "proof::production::integer_total": "rust/crates/scalar/src/sum_total.rs",
+    "proof::production::narrow": "rust/crates/scalar/src/sum_total.rs"
   },
   "controls": {
     "empty_answers_zero": {
       "defect": "A measure with no contributor answers zero instead of NULL.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sum_total.rs",
+          "file": "rust/crates/scalar/src/sum_total.rs",
           "find": "pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors == 0 { None } else { Some(sum) }",
           "replace": "pub fn integer_total(contributors: i128, sum: i128) -> Option<i128> {\n    if contributors == 0 { Some(0) } else { Some(sum) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sum_total.rs",
+          "file": "rust/crates/scalar/src/sum_total.rs",
           "function": "integer_total",
           "category": "postcondition not satisfied"
         }
@@ -36,14 +36,14 @@
       "defect": "The greatest value of the range is refused as overflow.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sum_total.rs",
+          "file": "rust/crates/scalar/src/sum_total.rs",
           "find": "    if low <= sum && sum <= high { Some(sum) } else { None }",
           "replace": "    if low <= sum && sum < high { Some(sum) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sum_total.rs",
+          "file": "rust/crates/scalar/src/sum_total.rs",
           "function": "narrow",
           "category": "postcondition not satisfied"
         }
@@ -53,14 +53,14 @@
       "defect": "A sum below the range is answered.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sum_total.rs",
+          "file": "rust/crates/scalar/src/sum_total.rs",
           "find": "    if low <= sum && sum <= high { Some(sum) } else { None }",
           "replace": "    if sum <= high { Some(sum) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sum_total.rs",
+          "file": "rust/crates/scalar/src/sum_total.rs",
           "function": "narrow",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/crypto/src/keyed_message.rs"]
 pub mod keyed_message;

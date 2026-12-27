@@ -1,4 +1,5 @@
-pub(crate) fn append_java_utf8(output: &mut String,bytes: impl Iterator<Item = u8>) {
+/// Decode `bytes` as Java does: each ill-formed group becomes one replacement character.
+pub fn append_java_utf8(output: &mut String,bytes: impl Iterator<Item = u8>) {
     let mut bytes = bytes.peekable();
     while let Some(first) = bytes.next() {
         let width = match first { 0..=0x7f => 1,0xc2..=0xdf => 2,0xe0..=0xef => 3,0xf0..=0xf4 => 4,_ => 0 };

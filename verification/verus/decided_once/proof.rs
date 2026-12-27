@@ -5,7 +5,7 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed;
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]

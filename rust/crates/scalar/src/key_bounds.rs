@@ -1,6 +1,6 @@
 //! The bounds of a half-open range of keys, whose upper end may be absent.
 //!
-//! [`KeyRange`](crate::key_range::KeyRange) and the feed intervals of `rtdb_log` store such a range in two types. Whether
+//! The `KeyRange` of `rtdb-value` and the feed intervals of `rtdb_log` store such a range in two types. Whether
 //! two ranges meet, the keys that they share and their one sequence are decided here for both.
 
 #![allow(unexpected_cfgs)]

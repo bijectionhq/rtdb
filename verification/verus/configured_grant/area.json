@@ -11,7 +11,7 @@
     "proof::policy_step::is_root": "rust/crates/auth/src/policy_step.rs",
     "proof::set::RightSet::grant": "rust/crates/trust/src/rights/set.rs",
     "proof::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
-    "proof::text_lookup::under": "rust/crates/value/src/text_lookup.rs",
+    "proof::text_lookup::under": "rust/crates/scalar/src/text_lookup.rs",
     "proof::laws::an_unnamed_database_is_refused": "verification/verus/configured_grant/laws.rs",
     "proof::laws::a_wider_default_does_not_add": "verification/verus/configured_grant/laws.rs"
   },

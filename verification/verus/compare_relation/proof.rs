@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
 /// The operators that `term.rs` matches. Its exhaustive matches compile against this declaration and the crate's.

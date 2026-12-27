@@ -1,9 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 mod truth;
 
-#[path = "../../../rust/crates/value/src/key_order.rs"]
+#[path = "../../../rust/crates/scalar/src/key_order.rs"]
 mod production;
 
 fn main() {}

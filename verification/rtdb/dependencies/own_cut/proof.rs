@@ -13,7 +13,7 @@ mod batch_wire;
 pub mod big_endian;
 mod positions;
 pub use positions::Lsn;
-#[path = "../../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
 mod head_word;
 #[path = "../../../../rust/crates/log/src/scoped_head/cut.rs"]
 mod recorded_cut;
@@ -27,11 +27,11 @@ pub use acceptance::digest_eq;
 pub use append_claim::{Digest32, MAX_APPEND_RECORDS};
 pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
 
-#[path = "../../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
-#[path = "../../../../rust/crates/value/src/text_order.rs"]
+#[path = "../../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../../rust/crates/value/src/varint.rs"]
+#[path = "../../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
 #[path = "../../../../rust/crates/value/src/submessage.rs"]
 mod submessage;

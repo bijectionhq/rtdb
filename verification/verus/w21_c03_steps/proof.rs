@@ -6,7 +6,7 @@ mod admission_step;
 mod row_lookup_step;
 #[path = "../../../rust/crates/text/src/score/counts.rs"]
 mod counts;
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/id/place.rs"]
 mod place;

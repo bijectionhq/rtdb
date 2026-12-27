@@ -6,7 +6,7 @@ mod production;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed;
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/typed/src/submit/erasure.rs"]
 mod erasure;

@@ -20,7 +20,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::big_endian::word32": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::word32": "rust/crates/scalar/src/big_endian.rs",
     "proof::place::Place::anchor_cell": "rust/crates/value/src/cell/routing.rs",
     "proof::number::joined": "rust/crates/value/src/cell/number.rs",
     "proof::number::place": "rust/crates/value/src/cell/number.rs",

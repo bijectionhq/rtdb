@@ -3,7 +3,7 @@
 extern crate self as logkeeper_contract;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/framing.rs"]
 pub mod framing;
@@ -11,7 +11,7 @@ pub mod framing;
 pub mod record_field;
 #[path = "../../../rust/crates/value/src/codec.rs"]
 pub mod codec;
-#[path = "../../../rust/crates/value/src/varint.rs"]
+#[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
 #[path = "../../../rust/crates/value/src/submessage.rs"]
 pub mod submessage;

@@ -375,7 +375,7 @@ pub fn decode_bytes<const N: usize>(text: &[u8]) -> Option<[u8; N]> {
         forall|id: Seq<u8>| id.len() == 16 && text@ == #[trigger] hex(id) ==>
             (out matches Some(bytes) && bytes@ == id),
 ))]
-pub(crate) fn decode_id(text: &[u8]) -> Option<[u8; 16]> {
+pub fn decode_id(text: &[u8]) -> Option<[u8; 16]> {
     let decoded = decode_bytes::<16>(text);
     #[cfg(verus_keep_ghost)]
     proof! {

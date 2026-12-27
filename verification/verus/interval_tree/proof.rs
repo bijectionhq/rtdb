@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/value/src/index_key/bound.rs"]
 pub mod bound;

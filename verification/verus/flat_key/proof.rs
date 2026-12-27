@@ -2,33 +2,33 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
-#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+#[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/value/src/instant_text/instant.rs"]
 pub mod instant;
-#[path = "../../../rust/crates/value/src/native_order.rs"]
+#[path = "../../../rust/crates/scalar/src/native_order.rs"]
 pub mod native_order;
-#[path = "../../../rust/crates/value/src/key_order.rs"]
+#[path = "../../../rust/crates/scalar/src/key_order.rs"]
 pub mod key_order;
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
-#[path = "../../../rust/crates/value/src/lex_native.rs"]
+#[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
 #[path = "../../../rust/crates/value/src/flat_truth.rs"]
 pub mod flat_truth;
 #[path = "../../../rust/crates/value/src/tree.rs"]
 pub mod tree;
-#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+#[path = "../../../rust/crates/scalar/src/decimal_order.rs"]
 pub mod decimal_order;
-#[path = "../../../rust/crates/value/src/float_as_decimal.rs"]
+#[path = "../../../rust/crates/scalar/src/float_as_decimal.rs"]
 pub mod float_as_decimal;
 pub mod errors {
     #[derive(Clone, Copy)]

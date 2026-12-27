@@ -1,10 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
-#[path = "../../../rust/crates/value/src/ordered_hex/fixed.rs"]
+#[path = "../../../rust/crates/scalar/src/ordered_hex/fixed.rs"]
 mod fixed;
-#[path = "../../../rust/crates/value/src/ordered_hex/shortest.rs"]
+#[path = "../../../rust/crates/scalar/src/ordered_hex/shortest.rs"]
 mod shortest;
 mod ordered_hex {
     pub(crate) use crate::{fixed, shortest};

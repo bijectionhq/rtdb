@@ -1,5 +1,5 @@
 {
-  "summary": "The epochs that a committed change advances. A mask answers by the name of a domain what it advances there: a second advance of one domain joins the first, and no other domain changes. A mask is empty exactly when it advances nothing. The order of the names rests on the one trusted sentence of rtdb_value::text_order.",
+  "summary": "The epochs that a committed change advances. A mask answers by the name of a domain what it advances there: a second advance of one domain joins the first, and no other domain changes. A mask is empty exactly when it advances nothing. The order of the names rests on the one trusted sentence of rtdb_scalar::text_order.",
   "caller_sources": [
     "rust/crates/value/src/epochs.rs"
   ],

@@ -39,7 +39,7 @@ pub mod coercion;
 #[path = "../../../rust/crates/value/src/widening.rs"]
 pub mod widening;
 
-#[path = "../../../rust/crates/value/src/division.rs"]
+#[path = "../../../rust/crates/scalar/src/division.rs"]
 pub mod division;
 
 #[path = "../../../rust/crates/value/src/held.rs"]

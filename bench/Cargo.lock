@@ -4913,6 +4913,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-scalar"
+version = "0.1.0"
+
+[[package]]
 name = "rtdb-scratch"
 version = "0.1.0"
 dependencies = [
@@ -5250,6 +5254,7 @@ dependencies = [
  "num-rational",
  "num-traits",
  "rtdb-codec-derive",
+ "rtdb-scalar",
  "serde",
  "serde_json",
  "sha2 0.10.9",

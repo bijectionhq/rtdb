@@ -13,8 +13,8 @@
     "proof::number_set::answer": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
     "proof::number_set::cache_walk": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
     "proof::number_set::reset_required": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
-    "proof::word_bits::marked": "rust/crates/value/src/word_bits.rs",
-    "proof::word_bits::no_bit_of_zero": "rust/crates/value/src/word_bits.rs",
+    "proof::word_bits::marked": "rust/crates/scalar/src/word_bits.rs",
+    "proof::word_bits::no_bit_of_zero": "rust/crates/scalar/src/word_bits.rs",
     "proof::laws::a_walk_is_remembered_as_it_was": "verification/verus/named_numbers/laws.rs",
     "proof::laws::a_later_name_takes_none_away": "verification/verus/named_numbers/laws.rs",
     "proof::laws::a_cached_gap_still_protects_the_object": "verification/verus/named_numbers/laws.rs"

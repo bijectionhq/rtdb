@@ -15,7 +15,7 @@ pub mod binary_op;
 #[path = "../../../rust/crates/plan/src/tests_beneath.rs"]
 pub mod tests_beneath;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
 mod laws;

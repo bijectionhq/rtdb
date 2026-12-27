@@ -34,15 +34,15 @@ pub mod page;
 #[path = "../../../rust/crates/typed/src/submit/columnar/live_items.rs"]
 mod live_items;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
-#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+#[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
-#[path = "../../../rust/crates/value/src/nearest_integer.rs"]
+#[path = "../../../rust/crates/scalar/src/nearest_integer.rs"]
 pub mod nearest_integer;
-#[path = "../../../rust/crates/value/src/whole_float.rs"]
+#[path = "../../../rust/crates/scalar/src/whole_float.rs"]
 mod whole_float;
 
 mod laws;

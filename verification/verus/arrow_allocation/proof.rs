@@ -4,7 +4,7 @@
 extern crate self as rtdb_columnar;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/word_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/word_bits.rs"]
 pub mod word_bits;
 
 #[path = "../../../rust/crates/format/src/packed_bits.rs"]

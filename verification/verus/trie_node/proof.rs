@@ -1,9 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
 
 #[path = "../../../rust/crates/format/src/trie/insert_step.rs"]

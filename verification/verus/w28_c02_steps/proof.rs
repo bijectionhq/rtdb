@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/limbs.rs"]
+#[path = "../../../rust/crates/scalar/src/limbs.rs"]
 mod limbs;
 #[path = "../../../rust/crates/value/src/exact_sum/product.rs"]
 mod product;

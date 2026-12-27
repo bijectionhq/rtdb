@@ -12,52 +12,52 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::varint::fits": "rust/crates/value/src/varint.rs",
-    "proof::varint::width": "rust/crates/value/src/varint.rs",
-    "proof::varint::prepend": "rust/crates/value/src/varint.rs",
-    "proof::varint::interrupted": "rust/crates/value/src/varint.rs",
-    "proof::varint::canonical": "rust/crates/value/src/varint.rs",
-    "proof::varint::append": "rust/crates/value/src/varint.rs",
-    "proof::varint::take": "rust/crates/value/src/varint.rs",
-    "proof::varint::split": "rust/crates/value/src/varint.rs",
-    "proof::varint::consume": "rust/crates/value/src/varint.rs",
+    "proof::varint::fits": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::width": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::prepend": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::interrupted": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::canonical": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::append": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::take": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::split": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::consume": "rust/crates/scalar/src/varint.rs",
     "proof::prefix": "verification/verus/varint/proof.rs",
     "proof::consecutive": "verification/verus/varint/proof.rs",
     "proof::unfinished": "verification/verus/varint/proof.rs",
     "proof::redundant": "verification/verus/varint/proof.rs",
-    "proof::varint::encoded_len": "rust/crates/value/src/varint.rs",
-    "proof::varint::signed_width": "rust/crates/value/src/varint.rs",
-    "proof::varint::signed_reencode": "rust/crates/value/src/varint.rs",
-    "proof::varint::zigzag": "rust/crates/value/src/varint.rs",
-    "proof::varint::unzigzag": "rust/crates/value/src/varint.rs",
+    "proof::varint::encoded_len": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::signed_width": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::signed_reencode": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::zigzag": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::unzigzag": "rust/crates/scalar/src/varint.rs",
     "proof::signed": "verification/verus/varint/proof.rs",
-    "proof::varint::widened": "rust/crates/value/src/varint.rs",
-    "proof::varint::prepend_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::canonical_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::append_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::take_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::split_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::consume_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::zigzag_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::unzigzag_u128": "rust/crates/value/src/varint.rs",
-    "proof::varint::measured": "rust/crates/value/src/varint.rs",
-    "proof::varint::Issue::reason": "rust/crates/value/src/varint.rs",
-    "proof::varint::read": "rust/crates/value/src/varint.rs",
-    "proof::varint::read_u128": "rust/crates/value/src/varint.rs"
+    "proof::varint::widened": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::prepend_u128": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::canonical_u128": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::append_u128": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::take_u128": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::split_u128": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::consume_u128": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::zigzag_u128": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::unzigzag_u128": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::measured": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::Issue::reason": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::read": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::read_u128": "rust/crates/scalar/src/varint.rs"
   },
   "controls": {
     "empty": {
       "defect": "Classify a missing final byte as overflow.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "if input.is_empty() { return Err(Issue::Truncated); }",
           "replace": "if input.is_empty() { return Err(Issue::Overflow); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -67,14 +67,14 @@
       "defect": "Accept a redundant upper zero group.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "if high == 0 { return Err(Issue::NonMinimal); }",
           "replace": "if high == 1 { return Err(Issue::NonMinimal); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -84,14 +84,14 @@
       "defect": "Refuse the largest representable final group.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "if b as u64 > limit",
           "replace": "if b as u64 >= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -101,14 +101,14 @@
       "defect": "Allow a continuation on the tenth byte to masquerade as truncation.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "    if limit < 128 { return Err(Issue::Overflow); }\n    let (high, rest) = take(&input[1..], limit / 128)?;",
           "replace": "    if limit < 128 { return Err(Issue::Truncated); }\n    let (high, rest) = take(&input[1..], limit / 128)?;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "Keep the terminal byte as part of the next field.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "return Ok((b as u64, &input[1..]));",
           "replace": "return Ok((b as u64, input));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "Deliver a number without advancing its caller.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "*cursor = tail;",
           "replace": "*cursor = *cursor;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "consume",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "Lose the low bits of a one-byte field.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "out.push(value as u8);",
           "replace": "out.push(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "append",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "A two-byte length at the first varint boundary is undercharged.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "while left >= 128 {",
           "replace": "while left > 128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "encoded_len",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "Map negative inputs onto nonnegative even codes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "(-1 - n) as u64 * 2 + 1",
           "replace": "(-1 - n) as u64 * 2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "zigzag",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "Use an odd code for positive values.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "else { n as u64 * 2 }",
           "replace": "else { n as u64 * 2 + 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "zigzag",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "Decode a negative unit as zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { -1 - half }",
           "replace": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { -half }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "unzigzag",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "Discard the sign of odd codes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half }",
           "replace": "let half = (code / 2) as i64;\n    if true { half }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "unzigzag",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "Accept a padded 128-bit number, as the time series reader once did.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "if upper == 0 { return Err(Issue::NonMinimal); }",
           "replace": "if upper == 1 { return Err(Issue::NonMinimal); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "take_u128",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "Keep the terminal byte of a 128-bit number as part of the next field.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "return Ok((first as u128, &input[1..]));",
           "replace": "return Ok((first as u128, input));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "take_u128",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "Code a negative 128-bit delta on the even code of its magnitude, colliding with a positive one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "    if n < 0 { (-1 - n) as u128 * 2 + 1 } else { n as u128 * 2 }\n",
           "replace": "    if n < 0 { (-1 - n) as u128 * 2 } else { n as u128 * 2 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "zigzag_u128",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "Read an odd 128-bit code as the positive half.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "    let half = (code / 2) as i128;\n    if code % 2 == 0 { half } else { -1 - half }\n",
           "replace": "    let half = (code / 2) as i128;\n    if code % 2 == 0 { half } else { half }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "unzigzag_u128",
           "category": "postcondition not satisfied"
         }
@@ -322,14 +322,14 @@
       "defect": "`consume_u128` always ends with the answer `Ok(0)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "*cursor = after;\n    Ok(n)",
           "replace": "*cursor = after;\n    Ok(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "consume_u128",
           "category": "postcondition not satisfied"
         }
@@ -339,14 +339,14 @@
       "defect": "`append_u128` compares `wide >= 128` with `>` in place of `>=`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "while wide >= 128 {",
           "replace": "while wide > 128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "append_u128",
           "category": "postcondition not satisfied"
         }
@@ -356,14 +356,14 @@
       "defect": "The refusal for an overflowing field reports a short input.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "Self::Overflow => \"a number exceeds its width\"",
           "replace": "Self::Overflow => \"it ends inside a number\""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "reason",
           "category": "postcondition not satisfied"
         }
@@ -373,14 +373,14 @@
       "defect": "The decoder discards a successful magnitude.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "match consume(cursor) {\n        Ok(n) => Ok(n),",
           "replace": "match consume(cursor) {\n        Ok(_) => Ok(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
@@ -390,14 +390,14 @@
       "defect": "The decoder discards a successful magnitude.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "match consume_u128(cursor) {\n        Ok(n) => Ok(n),",
           "replace": "match consume_u128(cursor) {\n        Ok(_) => Ok(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "read_u128",
           "category": "postcondition not satisfied"
         }

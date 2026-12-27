@@ -80,7 +80,7 @@ mod coord {
 mod position;
 #[path = "../../../rust/crates/tx/src/model/identity.rs"]
 mod identity;
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
 #[path = "../../../rust/crates/tx/src/model/slot_order.rs"]
 mod slot_order;
@@ -104,7 +104,7 @@ mod reply;
 mod sparse;
 mod delay;
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 #[path = "../../../rust/crates/log/src/segment_log/record_frame.rs"]
 mod record_frame;

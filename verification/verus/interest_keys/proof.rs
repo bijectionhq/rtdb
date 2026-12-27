@@ -3,21 +3,21 @@
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
-#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+#[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
-#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+#[path = "../../../rust/crates/scalar/src/decimal_order.rs"]
 pub mod decimal_order;
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
-#[path = "../../../rust/crates/value/src/text_order.rs"]
+#[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../rust/crates/value/src/text_lookup.rs"]
+#[path = "../../../rust/crates/scalar/src/text_lookup.rs"]
 pub mod text_lookup;
 #[path = "../../../rust/crates/value/src/id/placed.rs"]
 pub mod placed;
@@ -26,9 +26,9 @@ pub mod iid;
 pub mod id { pub use crate::iid::Iid; }
 #[path = "../../../rust/crates/value/src/iid_order.rs"]
 pub mod iid_order;
-#[path = "../../../rust/crates/value/src/lex_native.rs"]
+#[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
 pub mod ordered;
@@ -176,9 +176,9 @@ pub mod query {
 
 #[path = "../../../rust/crates/typed/src/query/equijoin/join_key.rs"]
 pub mod join_key;
-#[path = "../../../rust/crates/value/src/comparison.rs"]
+#[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
-#[path = "../../../rust/crates/value/src/lookup.rs"]
+#[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
 #[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
 pub mod counts;

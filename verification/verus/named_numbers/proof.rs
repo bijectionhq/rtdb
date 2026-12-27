@@ -8,7 +8,7 @@ extern crate self as rtdb_blob;
 mod walked;
 pub use walked::Walked;
 
-#[path = "../../../rust/crates/value/src/word_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/word_bits.rs"]
 pub mod word_bits;
 
 #[path = "../../../rust/crates/erasure/src/passes/collection/root_names/number_set.rs"]

@@ -2,10 +2,10 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/tens.rs"]
+#[path = "../../../rust/crates/scalar/src/tens.rs"]
 pub mod tens;
 
-#[path = "../../../rust/crates/value/src/whole_part.rs"]
+#[path = "../../../rust/crates/scalar/src/whole_part.rs"]
 pub mod whole_part;
 
 #[path = "../../../rust/crates/typed/src/erase/dated_work/earliest_end.rs"]

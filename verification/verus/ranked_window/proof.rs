@@ -3,15 +3,15 @@
 // The mounted sources name the crate that owns the lookup.
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/comparison.rs"]
+#[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
-#[path = "../../../rust/crates/value/src/lookup.rs"]
+#[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
 #[path = "../../../rust/crates/typed/src/maintained/window_step.rs"]
 pub mod window_step;

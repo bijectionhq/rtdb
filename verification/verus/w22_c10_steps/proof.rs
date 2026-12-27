@@ -2,11 +2,11 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
-#[path = "../../../rust/crates/value/src/text_order.rs"]
+#[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 #[path = "../../../rust/crates/value/src/domain/declared.rs"]
 mod declared;

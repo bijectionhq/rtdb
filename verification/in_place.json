@@ -97069,6 +97069,537 @@
         }
       }
     },
+    "rust/crates/scalar": {
+      "required": {
+        "rtdb_scalar::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::big_endian::bytes_value32": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::big_endian::encode32": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::big_endian::ends": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::big_endian::value_bytes32": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::big_endian::word32": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::byte_difference::difference": "rust/crates/scalar/src/byte_difference.rs",
+        "rtdb_scalar::byte_order_keys::arrays_are_ordered": "rust/crates/scalar/src/byte_order_keys.rs",
+        "rtdb_scalar::byte_order_keys::byte_strings_are_ordered": "rust/crates/scalar/src/byte_order_keys.rs",
+        "rtdb_scalar::byte_order_keys::lawful_by": "rust/crates/scalar/src/byte_order_keys.rs",
+        "rtdb_scalar::byte_order_keys::three_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
+        "rtdb_scalar::byte_order_keys::two_byte_strings": "rust/crates/scalar/src/byte_order_keys.rs",
+        "rtdb_scalar::comparison::comparison": "rust/crates/scalar/src/comparison.rs",
+        "rtdb_scalar::decimal20::digits_spell": "rust/crates/scalar/src/decimal20.rs",
+        "rtdb_scalar::decimal20::encode": "rust/crates/scalar/src/decimal20.rs",
+        "rtdb_scalar::decimal20::extent_is_positive": "rust/crates/scalar/src/decimal20.rs",
+        "rtdb_scalar::decimal20::number_order": "rust/crates/scalar/src/decimal20.rs",
+        "rtdb_scalar::decimal20::one_text": "rust/crates/scalar/src/decimal20.rs",
+        "rtdb_scalar::decimal20::parse": "rust/crates/scalar/src/decimal20.rs",
+        "rtdb_scalar::decimal20::room": "rust/crates/scalar/src/decimal20.rs",
+        "rtdb_scalar::decimal20::text_of_a_number": "rust/crates/scalar/src/decimal20.rs",
+        "rtdb_scalar::decimal_order::all_digits_rest": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::beside_places": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::decimal_order_negated": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::decimals": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::digit_order_value": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::exact": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::magnitude": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::magnitudes": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::numeral_bounds": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::numerals": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::padded_digits": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::padded_value": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::places_separate": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::places_tie": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::read_numeral": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::reduced": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::sign_kept": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::ten_to_add": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::ten_to_monotone": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::ten_to_positive": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::decimal_order::zeros_value": "rust/crates/scalar/src/decimal_order.rs",
+        "rtdb_scalar::division::magnitude": "rust/crates/scalar/src/division.rs",
+        "rtdb_scalar::division::negated": "rust/crates/scalar/src/division.rs",
+        "rtdb_scalar::division::quotient": "rust/crates/scalar/src/division.rs",
+        "rtdb_scalar::division::remainder": "rust/crates/scalar/src/division.rs",
+        "rtdb_scalar::division::sizes_truncate": "rust/crates/scalar/src/division.rs",
+        "rtdb_scalar::extremum::by_zero": "rust/crates/scalar/src/extremum.rs",
+        "rtdb_scalar::extremum::by_zeros": "rust/crates/scalar/src/extremum.rs",
+        "rtdb_scalar::extremum::replaces": "rust/crates/scalar/src/extremum.rs",
+        "rtdb_scalar::extremum::zeros_are_transitive": "rust/crates/scalar/src/extremum.rs",
+        "rtdb_scalar::extremum::zeros_change_no_order": "rust/crates/scalar/src/extremum.rs",
+        "rtdb_scalar::extremum::zeros_of_collections_are_transitive": "rust/crates/scalar/src/extremum.rs",
+        "rtdb_scalar::float_as_decimal::by_sign": "rust/crates/scalar/src/float_as_decimal.rs",
+        "rtdb_scalar::float_as_decimal::float_sign": "rust/crates/scalar/src/float_as_decimal.rs",
+        "rtdb_scalar::float_as_decimal::halves_are_decimals": "rust/crates/scalar/src/float_as_decimal.rs",
+        "rtdb_scalar::float_as_decimal::parts": "rust/crates/scalar/src/float_as_decimal.rs",
+        "rtdb_scalar::float_as_decimal::signs_decide": "rust/crates/scalar/src/float_as_decimal.rs",
+        "rtdb_scalar::float_bits::arithmetic": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::bounds_a_range": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::canonical": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::from_key": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::from_retained": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::from_written_key": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::is_nan": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::numeric": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::numeric_classes": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::numeric_key": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::retained": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::retained_words": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_bits::scale_pow2": "rust/crates/scalar/src/float_bits.rs",
+        "rtdb_scalar::float_text::float_text_step::digit": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::float_text::float_text_step::exponent": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::float_text::float_text_step::fixed_place": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::float_text::float_text_step::leading_padding": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::float_text::float_text_step::leading_zero": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::float_text::float_text_step::minus": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::float_text::float_text_step::round_scientific": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::float_text::float_text_step::trailing_padding": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::float_text::float_text_step::trim_zero": "rust/crates/scalar/src/float_text_step.rs",
+        "rtdb_scalar::key_bounds::KeyBounds::contains": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_bounds::KeyBounds::covers": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_bounds::KeyBounds::is_proper": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_bounds::KeyBounds::meets": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_bounds::KeyBounds::order": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_bounds::KeyBounds::shared": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_bounds::a_range_with_a_key_is_proper": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_bounds::from_the_later": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_bounds::is_below": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_bounds::to_the_earlier": "rust/crates/scalar/src/key_bounds.rs",
+        "rtdb_scalar::key_order::by_absence": "rust/crates/scalar/src/key_order.rs",
+        "rtdb_scalar::key_order::by_rank": "rust/crates/scalar/src/key_order.rs",
+        "rtdb_scalar::key_order::directed": "rust/crates/scalar/src/key_order.rs",
+        "rtdb_scalar::lex::before_extends": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::before_is_precedes": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::chained": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::compare": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::compare_at": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::first_difference": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::leads": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::order": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::shifted": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::trails": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex::transitive": "rust/crates/scalar/src/lex.rs",
+        "rtdb_scalar::lex_native::compare": "rust/crates/scalar/src/lex_native.rs",
+        "rtdb_scalar::limbs::low_is_below_its_place": "rust/crates/scalar/src/limbs.rs",
+        "rtdb_scalar::limbs::low_reads_its_limbs": "rust/crates/scalar/src/limbs.rs",
+        "rtdb_scalar::lookup::at": "rust/crates/scalar/src/lookup.rs",
+        "rtdb_scalar::native_order::native": "rust/crates/scalar/src/native_order.rs",
+        "rtdb_scalar::native_order::read": "rust/crates/scalar/src/native_order.rs",
+        "rtdb_scalar::native_order::ties": "rust/crates/scalar/src/native_order.rs",
+        "rtdb_scalar::nearest_integer::takes_next": "rust/crates/scalar/src/nearest_integer.rs",
+        "rtdb_scalar::ordered_hex::fixed::append": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::ascii_push": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::decode": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::decode_bytes": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::decode_digits": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::decode_id": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::digit_of": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::encode": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::equal_bytes": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::push_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::room": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::same": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::spelling": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::text_len": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::unique": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::width": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::fixed::write_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+        "rtdb_scalar::ordered_hex::shortest::a_longer_number_is_greater": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::a_number_is_short": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::append": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::count": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::digits_are_sorted": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::lex_hex": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::push_digits": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::read": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::read_either_case": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::sizes": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::sorted": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::sorted_with_tails": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::ordered_hex::shortest::text_size": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+        "rtdb_scalar::scalar_order::bools": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::cancelled": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::equal_integer": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::floats": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::int_float": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::integers": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::integral": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::magnitudes": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::numeral": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::numeral_of_integer": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::numeric_coarsens_key": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::one_integer": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::one_numeral": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::order_negated": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::order_scaled": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::reversed": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::scale_adds": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::scale_grows": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::scale_positive": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::sizes": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::scalar_order::then": "rust/crates/scalar/src/scalar_order.rs",
+        "rtdb_scalar::signed_bytes::encode": "rust/crates/scalar/src/signed_bytes.rs",
+        "rtdb_scalar::signed_bytes::one_number": "rust/crates/scalar/src/signed_bytes.rs",
+        "rtdb_scalar::signed_bytes::read": "rust/crates/scalar/src/signed_bytes.rs",
+        "rtdb_scalar::signed_bytes::sixteen_bytes": "rust/crates/scalar/src/signed_bytes.rs",
+        "rtdb_scalar::sum_total::integer_total": "rust/crates/scalar/src/sum_total.rs",
+        "rtdb_scalar::sum_total::narrow": "rust/crates/scalar/src/sum_total.rs",
+        "rtdb_scalar::tens::tens_rise": "rust/crates/scalar/src/tens.rs",
+        "rtdb_scalar::text_lookup::under": "rust/crates/scalar/src/text_lookup.rs",
+        "rtdb_scalar::text_order::texts_are_ordered": "rust/crates/scalar/src/text_order.rs",
+        "rtdb_scalar::truth::absent_equality": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::absorbs": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::and": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::and_words": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::compared": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::compared_words": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::connected": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::constant_words": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::joined": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::lane_truth": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::not": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::not_words": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::or": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::or_words": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::test_words": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::tested": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::truth::within_words": "rust/crates/scalar/src/truth.rs",
+        "rtdb_scalar::varint::append": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::append_u128": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::canonical": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::canonical_u128": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::consume": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::consume_u128": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::encoded_len": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::fits": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::interrupted": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::measured": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::prepend": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::prepend_u128": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::signed_reencode": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::signed_width": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::split": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::split_u128": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::take": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::take_u128": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::unzigzag": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::unzigzag_u128": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::widened": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::width": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::zigzag": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::varint::zigzag_u128": "rust/crates/scalar/src/varint.rs",
+        "rtdb_scalar::whole_float::beside": "rust/crates/scalar/src/whole_float.rs",
+        "rtdb_scalar::whole_float::grows": "rust/crates/scalar/src/whole_float.rs",
+        "rtdb_scalar::whole_float::nearest": "rust/crates/scalar/src/whole_float.rs",
+        "rtdb_scalar::whole_float::split": "rust/crates/scalar/src/whole_float.rs",
+        "rtdb_scalar::whole_float::truncated": "rust/crates/scalar/src/whole_float.rs",
+        "rtdb_scalar::whole_float::whole_float_step::is_negative": "rust/crates/scalar/src/whole_float_step.rs",
+        "rtdb_scalar::whole_float::whole_float_step::place_of_field": "rust/crates/scalar/src/whole_float_step.rs",
+        "rtdb_scalar::whole_float::whole_float_step::signed_size": "rust/crates/scalar/src/whole_float_step.rs",
+        "rtdb_scalar::whole_float::whole_float_step::with_hidden_bit": "rust/crates/scalar/src/whole_float_step.rs",
+        "rtdb_scalar::whole_float::whole_float_step::without_sign": "rust/crates/scalar/src/whole_float_step.rs",
+        "rtdb_scalar::whole_part::a_fraction_alone": "rust/crates/scalar/src/whole_part.rs",
+        "rtdb_scalar::whole_part::nearest_whole": "rust/crates/scalar/src/whole_part.rs",
+        "rtdb_scalar::whole_part::past_the_integers": "rust/crates/scalar/src/whole_part.rs",
+        "rtdb_scalar::whole_part::rounded_over": "rust/crates/scalar/src/whole_part.rs",
+        "rtdb_scalar::whole_part::times": "rust/crates/scalar/src/whole_part.rs",
+        "rtdb_scalar::whole_part::truncated_whole": "rust/crates/scalar/src/whole_part.rs",
+        "rtdb_scalar::whole_part::whole_part": "rust/crates/scalar/src/whole_part.rs",
+        "rtdb_scalar::word_bits::marked": "rust/crates/scalar/src/word_bits.rs",
+        "rtdb_scalar::word_bits::no_bit_of_zero": "rust/crates/scalar/src/word_bits.rs",
+        "rtdb_scalar::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs"
+      },
+      "controls": {
+        "a_far_place_ends_the_comparison_early": {
+          "function": "rtdb_scalar::decimal_order::beside_places",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "if held > whole / 10 {",
+          "replace": "if held >= whole / 10 {"
+        },
+        "a_float_at_a_half_goes_up": {
+          "function": "rtdb_scalar::whole_float::nearest",
+          "file": "rust/crates/scalar/src/whole_float.rs",
+          "find": "takes_next(rest, Tie::Even, whole % 2 == 1)",
+          "replace": "takes_next(rest, Tie::Away, whole % 2 == 1)"
+        },
+        "a_float_of_the_other_sign_is_on_the_wrong_side": {
+          "function": "rtdb_scalar::float_as_decimal::by_sign",
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "(_, false) => Some(Order::Less),",
+          "replace": "(_, false) => Some(Order::Greater),"
+        },
+        "a_half_is_the_decimal_three_tenths": {
+          "function": "rtdb_scalar::float_as_decimal::halves_are_decimals",
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "if exponent == 0 { 1 } else { 5 * five_to(",
+          "replace": "if exponent == 0 { 1 } else { 3 * five_to("
+        },
+        "a_key_lies_below_itself": {
+          "function": "rtdb_scalar::key_bounds::is_below",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "Some(high) => matches!(compare(key, high), Ordering::Less),",
+          "replace": "Some(high) => !matches!(compare(key, high), Ordering::Greater),"
+        },
+        "a_negative_decimal_is_cut_to_a_positive_integer": {
+          "function": "rtdb_scalar::whole_part::truncated_whole",
+          "file": "rust/crates/scalar/src/whole_part.rs",
+          "find": "                Some(-(whole as i128))\n",
+          "replace": "                Some(whole as i128)\n"
+        },
+        "a_negative_float_is_cut_to_a_positive_integer": {
+          "function": "rtdb_scalar::whole_float::truncated",
+          "file": "rust/crates/scalar/src/whole_float.rs",
+          "find": "Some(-(whole as i128))",
+          "replace": "Some(whole as i128)"
+        },
+        "a_negative_number_keeps_its_distance": {
+          "function": "rtdb_scalar::decimal_order::magnitude",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "(-(value + 1)) as u128 + 1",
+          "replace": "(-(value + 1)) as u128"
+        },
+        "a_negative_zero_ties_with_the_other": {
+          "function": "rtdb_scalar::extremum::by_zero",
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "find": "(Order::Equal, true, false) => Order::Less,",
+          "replace": "(Order::Equal, true, false) => Order::Equal,"
+        },
+        "a_number_ends_at_seven_bits": {
+          "function": "rtdb_scalar::varint::split",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "take(input, u64::MAX)",
+          "replace": "take(input, 0x7f)"
+        },
+        "a_power_of_two_is_doubled": {
+          "function": "rtdb_scalar::float_as_decimal::parts",
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "    (significand, place)\n",
+          "replace": "    (significand, place + 1)\n"
+        },
+        "a_range_is_proper_by_its_end_alone": {
+          "function": "rtdb_scalar::key_bounds::KeyBounds::is_proper",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "let proper = is_below(self.low, self.high);",
+          "replace": "let proper = true;"
+        },
+        "a_range_meets_every_later_one": {
+          "function": "rtdb_scalar::key_bounds::KeyBounds::meets",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "        met\n",
+          "replace": "        is_below(self.low, other.high)\n"
+        },
+        "a_range_with_an_end_covers_one_without": {
+          "function": "rtdb_scalar::key_bounds::KeyBounds::covers",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "(Some(_), None) => false,\n        };\n        #[cfg(verus_keep_ghost)]",
+          "replace": "(Some(_), None) => true,\n        };\n        #[cfg(verus_keep_ghost)]"
+        },
+        "a_range_without_an_end_comes_first": {
+          "function": "rtdb_scalar::key_bounds::KeyBounds::order",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "(Some(_), None) => Ordering::Less,",
+          "replace": "(Some(_), None) => Ordering::Greater,"
+        },
+        "a_scale_is_left_out": {
+          "function": "rtdb_scalar::decimal_order::exact",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "beside_places(whole, part, left_scale - right_scale)",
+          "replace": "beside_places(whole, part, 0)"
+        },
+        "a_short_number_accepts_a_wrong_header": {
+          "function": "rtdb_scalar::ordered_hex::shortest::read",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "input[0] != write_digit(width - 1)",
+          "replace": "input[0] != write_digit(0)"
+        },
+        "a_short_number_counts_one_digit_too_few": {
+          "function": "rtdb_scalar::ordered_hex::shortest::count",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "if value < 16 { 1 } else { 1 + count(value / 16) }",
+          "replace": "if value <= 16 { 1 } else { 1 + count(value / 16) }"
+        },
+        "a_short_number_drops_a_digit": {
+          "function": "rtdb_scalar::ordered_hex::shortest::push_digits",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "push_digit(out, (value % 16) as u8);",
+          "replace": "push_digit(out, (value % 8) as u8);"
+        },
+        "a_short_number_hides_its_length": {
+          "function": "rtdb_scalar::ordered_hex::shortest::append",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "push_digit(out, n - 1);",
+          "replace": "push_digit(out, 0);"
+        },
+        "a_short_number_ignores_case_folding": {
+          "function": "rtdb_scalar::ordered_hex::shortest::read_either_case",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "    read(component)",
+          "replace": "    read(input)"
+        },
+        "a_short_number_is_always_zero": {
+          "function": "rtdb_scalar::ordered_hex::shortest::lex_hex",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "append(&mut out, value);",
+          "replace": "append(&mut out, 0);"
+        },
+        "a_simple_database_id_is_discarded": {
+          "function": "rtdb_scalar::ordered_hex::fixed::decode_id",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "    decoded\n}",
+          "replace": "    None\n}"
+        },
+        "a_small_fraction_is_past_a_half": {
+          "function": "rtdb_scalar::whole_float::split",
+          "file": "rust/crates/scalar/src/whole_float.rs",
+          "find": "return Some((0, Order::Less));",
+          "replace": "return Some((0, Order::Greater));"
+        },
+        "a_wide_number_ends_at_seven_bits": {
+          "function": "rtdb_scalar::varint::split_u128",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "take_u128(input, u128::MAX)",
+          "replace": "take_u128(input, 0x7f)"
+        },
+        "a_word_of_four_bytes_starts_with_its_second": {
+          "function": "rtdb_scalar::big_endian::encode32",
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "let encoded = [(n >> 24) as u8, (n >> 16) as u8,",
+          "replace": "let encoded = [(n >> 16) as u8, (n >> 24) as u8,"
+        },
+        "a_zero_goes_before_the_order": {
+          "function": "rtdb_scalar::extremum::zeros_change_no_order",
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "find": "    requires order != Order::Equal,\n    ensures zeros_order(order, left, right) == order,",
+          "replace": "    ensures zeros_order(order, left, right) == order,"
+        },
+        "bounds_hold_the_keys_before_them": {
+          "function": "rtdb_scalar::key_bounds::KeyBounds::contains",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "!matches!(compare(key, self.low), Ordering::Less) && is_below(key, self.high)",
+          "replace": "is_below(key, self.high)"
+        },
+        "the_zeros_of_collections_tie": {
+          "function": "rtdb_scalar::extremum::by_zeros",
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "find": "        at += 1;\n    }\n    decided\n",
+          "replace": "        at += 1;\n    }\n    let _ = decided;\n    order\n"
+        },
+        "two_bytes_of_a_word_change_places": {
+          "function": "rtdb_scalar::big_endian::word32",
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "(data[0] as u32) << 24 | (data[1] as u32) << 16",
+          "replace": "(data[1] as u32) << 24 | (data[0] as u32) << 16"
+        },
+        "two_ranges_share_the_keys_of_the_earlier_start": {
+          "function": "rtdb_scalar::key_bounds::KeyBounds::shared",
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "if shared.is_proper() { Some(shared) } else { None }",
+          "replace": "if shared.is_proper() { Some(Self { low: self.low, high }) } else { None }"
+        },
+        "two_zeros_are_each_below_the_other": {
+          "function": "rtdb_scalar::extremum::zeros_are_transitive",
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "find": "    if order != Order::Equal || left_negative == right_negative { order }\n    else if left_negative { Order::Less } else { Order::Greater }",
+          "replace": "    if order != Order::Equal { order }\n    else if left_negative == right_negative { Order::Greater } else { Order::Less }"
+        },
+        "w27_c03_is_negative": {
+          "function": "rtdb_scalar::whole_float::whole_float_step::is_negative",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
+          "find": "bool {\n    bits >= 0x8000_0000_0000_0000\n",
+          "replace": "bool {\n    bits < 0x8000_0000_0000_0000\n",
+          "defect": "Takes a positive float for a negative one."
+        },
+        "w27_c03_place_of_field": {
+          "function": "rtdb_scalar::whole_float::whole_float_step::place_of_field",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
+          "find": "    if field == 0 { 0 } else { field - 1 }\n",
+          "replace": "    if field == 0 { 0 } else { field }\n",
+          "defect": "Doubles every normal float."
+        },
+        "w27_c03_signed_size": {
+          "function": "rtdb_scalar::whole_float::whole_float_step::signed_size",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
+          "find": "        Some(-(size as i128))\n",
+          "replace": "        Some(size as i128)\n",
+          "defect": "Rounds a negative float to a positive integer."
+        },
+        "w27_c03_with_hidden_bit": {
+          "function": "rtdb_scalar::whole_float::whole_float_step::with_hidden_bit",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
+          "find": "    if field == 0 { fraction } else { fraction + 0x0010_0000_0000_0000 }\n",
+          "replace": "    if field == 0 { fraction } else { fraction }\n",
+          "defect": "Leaves out the hidden bit of a normal float."
+        },
+        "w27_c03_without_sign": {
+          "function": "rtdb_scalar::whole_float::whole_float_step::without_sign",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
+          "find": "{ bits - 0x8000_0000_0000_0000 } else { bits }\n}",
+          "replace": "{ bits } else { bits }\n}",
+          "defect": "Leaves the sign bit in the size."
+        },
+        "w27_c12_float_text_digit": {
+          "function": "rtdb_scalar::float_text::float_text_step::digit",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "    byte != b'.'\n}",
+          "replace": "    byte != b'0'\n}"
+        },
+        "w27_c12_float_text_exponent": {
+          "function": "rtdb_scalar::float_text::float_text_step::exponent",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "    dot - leading - 1 + power\n}",
+          "replace": "    dot - leading + power\n}"
+        },
+        "w27_c12_float_text_fixed_place": {
+          "function": "rtdb_scalar::float_text::float_text_step::fixed_place",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "e >= -3 && e < 7",
+          "replace": "e > -3 && e < 7"
+        },
+        "w27_c12_float_text_leading_padding": {
+          "function": "rtdb_scalar::float_text::float_text_step::leading_padding",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "if place <= 0",
+          "replace": "if place < 0"
+        },
+        "w27_c12_float_text_leading_zero": {
+          "function": "rtdb_scalar::float_text::float_text_step::leading_zero",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "    length == 0 && byte == b'0'\n}",
+          "replace": "    byte == b'0'\n}"
+        },
+        "w27_c12_float_text_minus": {
+          "function": "rtdb_scalar::float_text::float_text_step::minus",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "    negative && !nan\n}",
+          "replace": "    negative\n}"
+        },
+        "w27_c12_float_text_round_scientific": {
+          "function": "rtdb_scalar::float_text::float_text_step::round_scientific",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "    length == 1\n}",
+          "replace": "    length <= 2\n}"
+        },
+        "w27_c12_float_text_trailing_padding": {
+          "function": "rtdb_scalar::float_text::float_text_step::trailing_padding",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "if place >= length",
+          "replace": "if place > length"
+        },
+        "w27_c12_float_text_trim_zero": {
+          "function": "rtdb_scalar::float_text::float_text_step::trim_zero",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
+          "find": "    length > 1 && last == b'0'\n}",
+          "replace": "    last == b'0'\n}"
+        },
+        "zeros_tell_collections_apart_that_have_the_same": {
+          "function": "rtdb_scalar::extremum::zeros_of_collections_are_transitive",
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "find": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a == b && b == c,",
+          "replace": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a != b || b != c,"
+        }
+      }
+    },
     "rust/crates/scratch": {
       "required": {
         "rtdb_scratch::scratch_step::abandoned_entry_valid": "rust/crates/scratch/src/scratch_step.rs",
@@ -127618,26 +128149,11 @@
         "rtdb_value::aligned::layout::read_entry": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::read_field": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::word": "rust/crates/value/src/aligned/layout.rs",
-        "rtdb_value::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
-        "rtdb_value::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
-        "rtdb_value::big_endian::encode": "rust/crates/value/src/big_endian.rs",
-        "rtdb_value::big_endian::encode32": "rust/crates/value/src/big_endian.rs",
-        "rtdb_value::big_endian::ends": "rust/crates/value/src/big_endian.rs",
-        "rtdb_value::big_endian::split": "rust/crates/value/src/big_endian.rs",
-        "rtdb_value::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
-        "rtdb_value::big_endian::value_bytes32": "rust/crates/value/src/big_endian.rs",
-        "rtdb_value::big_endian::word32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::bin_start::bin_start": "rust/crates/value/src/bin_start.rs",
         "rtdb_value::birth::ended_as_ordered": "rust/crates/value/src/birth.rs",
         "rtdb_value::birth::feed_key": "rust/crates/value/src/birth.rs",
         "rtdb_value::birth::reservation_end": "rust/crates/value/src/birth.rs",
         "rtdb_value::built_in_schema::BuiltInSchema::oid": "rust/crates/value/src/built_in_schema.rs",
-        "rtdb_value::byte_difference::difference": "rust/crates/value/src/byte_difference.rs",
-        "rtdb_value::byte_order_keys::arrays_are_ordered": "rust/crates/value/src/byte_order_keys.rs",
-        "rtdb_value::byte_order_keys::byte_strings_are_ordered": "rust/crates/value/src/byte_order_keys.rs",
-        "rtdb_value::byte_order_keys::lawful_by": "rust/crates/value/src/byte_order_keys.rs",
-        "rtdb_value::byte_order_keys::three_byte_strings": "rust/crates/value/src/byte_order_keys.rs",
-        "rtdb_value::byte_order_keys::two_byte_strings": "rust/crates/value/src/byte_order_keys.rs",
         "rtdb_value::byte_reader::Reader::array": "rust/crates/value/src/byte_reader.rs",
         "rtdb_value::byte_reader::Reader::finish": "rust/crates/value/src/byte_reader.rs",
         "rtdb_value::byte_reader::Reader::left": "rust/crates/value/src/byte_reader.rs",
@@ -127783,7 +128299,6 @@
         "rtdb_value::column_type::column_type_step::dictionary_keys": "rust/crates/value/src/column_type/column_type_step.rs",
         "rtdb_value::column_type::column_type_step::run_ends": "rust/crates/value/src/column_type/column_type_step.rs",
         "rtdb_value::column_type::column_type_step::size": "rust/crates/value/src/column_type/column_type_step.rs",
-        "rtdb_value::comparison::comparison": "rust/crates/value/src/comparison.rs",
         "rtdb_value::compat::type_edn::type_edn_step::after_escape": "rust/crates/value/src/compat/type_edn_step.rs",
         "rtdb_value::compat::type_edn::type_edn_step::decimal_fields": "rust/crates/value/src/compat/type_edn_step.rs",
         "rtdb_value::compat::type_edn::type_edn_step::delimiters": "rust/crates/value/src/compat/type_edn_step.rs",
@@ -127848,14 +128363,6 @@
         "rtdb_value::cut_tick::cut_tick": "rust/crates/value/src/cut_tick.rs",
         "rtdb_value::day_carry::a_cut_toward_zero_is_no_larger": "rust/crates/value/src/day_carry.rs",
         "rtdb_value::day_carry::carried": "rust/crates/value/src/day_carry.rs",
-        "rtdb_value::decimal20::digits_spell": "rust/crates/value/src/decimal20.rs",
-        "rtdb_value::decimal20::encode": "rust/crates/value/src/decimal20.rs",
-        "rtdb_value::decimal20::extent_is_positive": "rust/crates/value/src/decimal20.rs",
-        "rtdb_value::decimal20::number_order": "rust/crates/value/src/decimal20.rs",
-        "rtdb_value::decimal20::one_text": "rust/crates/value/src/decimal20.rs",
-        "rtdb_value::decimal20::parse": "rust/crates/value/src/decimal20.rs",
-        "rtdb_value::decimal20::room": "rust/crates/value/src/decimal20.rs",
-        "rtdb_value::decimal20::text_of_a_number": "rust/crates/value/src/decimal20.rs",
         "rtdb_value::decimal_arrow::decimal_arrow_step::carries": "rust/crates/value/src/decimal_arrow_step.rs",
         "rtdb_value::decimal_arrow::decimal_arrow_step::ends_chunk": "rust/crates/value/src/decimal_arrow_step.rs",
         "rtdb_value::decimal_arrow::decimal_arrow_step::fits_precision": "rust/crates/value/src/decimal_arrow_step.rs",
@@ -127875,27 +128382,6 @@
         "rtdb_value::decimal_float::decimal_float_step::sign_bit": "rust/crates/value/src/decimal_float_step.rs",
         "rtdb_value::decimal_float::decimal_float_step::underflows": "rust/crates/value/src/decimal_float_step.rs",
         "rtdb_value::decimal_float::decimal_float_w35_step::rounding": "rust/crates/value/src/decimal_float_w35_step.rs",
-        "rtdb_value::decimal_order::all_digits_rest": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::beside_places": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::decimal_order_negated": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::decimals": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::digit_order_value": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::exact": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::magnitude": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::magnitudes": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::numeral_bounds": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::numerals": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::padded_digits": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::padded_value": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::places_separate": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::places_tie": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::read_numeral": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::reduced": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::sign_kept": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::ten_to_add": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::ten_to_monotone": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::ten_to_positive": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::zeros_value": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::decimal_storage::decimal_storage_precision": "rust/crates/value/src/decimal_storage.rs",
         "rtdb_value::decimal_storage::decimal_storage_scale": "rust/crates/value/src/decimal_storage.rs",
         "rtdb_value::decimal_text::decimal_text_step::adjusted": "rust/crates/value/src/decimal_text_step.rs",
@@ -127933,11 +128419,6 @@
         "rtdb_value::diagnostics::diagnostics_w29_step::type_token": "rust/crates/value/src/diagnostics_w29_step.rs",
         "rtdb_value::diagnostics::diagnostics_w29_step::wrapped_as": "rust/crates/value/src/diagnostics_w29_step.rs",
         "rtdb_value::diagnostics::diagnostics_w29_step::wrapper_of": "rust/crates/value/src/diagnostics_w29_step.rs",
-        "rtdb_value::division::magnitude": "rust/crates/value/src/division.rs",
-        "rtdb_value::division::negated": "rust/crates/value/src/division.rs",
-        "rtdb_value::division::quotient": "rust/crates/value/src/division.rs",
-        "rtdb_value::division::remainder": "rust/crates/value/src/division.rs",
-        "rtdb_value::division::sizes_truncate": "rust/crates/value/src/division.rs",
         "rtdb_value::domain::declared::DomainBucket::index": "rust/crates/value/src/domain/declared.rs",
         "rtdb_value::domain::declared::DomainBucket::new": "rust/crates/value/src/domain/declared.rs",
         "rtdb_value::domain::declared::DomainBucket::number": "rust/crates/value/src/domain/declared.rs",
@@ -128208,12 +128689,6 @@
         "rtdb_value::exact_sum::wide::wide_step::lowest_half": "rust/crates/value/src/exact_sum/wide_step.rs",
         "rtdb_value::exact_sum::wide::wide_step::one_limb": "rust/crates/value/src/exact_sum/wide_step.rs",
         "rtdb_value::exact_ticks::exact_ticks": "rust/crates/value/src/exact_ticks.rs",
-        "rtdb_value::extremum::by_zero": "rust/crates/value/src/extremum.rs",
-        "rtdb_value::extremum::by_zeros": "rust/crates/value/src/extremum.rs",
-        "rtdb_value::extremum::replaces": "rust/crates/value/src/extremum.rs",
-        "rtdb_value::extremum::zeros_are_transitive": "rust/crates/value/src/extremum.rs",
-        "rtdb_value::extremum::zeros_change_no_order": "rust/crates/value/src/extremum.rs",
-        "rtdb_value::extremum::zeros_of_collections_are_transitive": "rust/crates/value/src/extremum.rs",
         "rtdb_value::field::a_part_is_taken": "rust/crates/value/src/field.rs",
         "rtdb_value::field::a_take_splits": "rust/crates/value/src/field.rs",
         "rtdb_value::field::array": "rust/crates/value/src/field.rs",
@@ -128240,35 +128715,6 @@
         "rtdb_value::flat_truth::negated": "rust/crates/value/src/flat_truth.rs",
         "rtdb_value::flat_truth::one_of_three_holds": "rust/crates/value/src/flat_truth.rs",
         "rtdb_value::flat_truth::texts": "rust/crates/value/src/flat_truth.rs",
-        "rtdb_value::float_as_decimal::by_sign": "rust/crates/value/src/float_as_decimal.rs",
-        "rtdb_value::float_as_decimal::float_sign": "rust/crates/value/src/float_as_decimal.rs",
-        "rtdb_value::float_as_decimal::halves_are_decimals": "rust/crates/value/src/float_as_decimal.rs",
-        "rtdb_value::float_as_decimal::parts": "rust/crates/value/src/float_as_decimal.rs",
-        "rtdb_value::float_as_decimal::signs_decide": "rust/crates/value/src/float_as_decimal.rs",
-        "rtdb_value::float_bits::arithmetic": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::bounds_a_range": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::canonical": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::classes": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::from_key": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::from_retained": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::from_written_key": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::is_nan": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::key": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::numeric": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::numeric_classes": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::numeric_key": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::retained": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::retained_words": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_bits::scale_pow2": "rust/crates/value/src/float_bits.rs",
-        "rtdb_value::float_text::float_text_step::digit": "rust/crates/value/src/float_text_step.rs",
-        "rtdb_value::float_text::float_text_step::exponent": "rust/crates/value/src/float_text_step.rs",
-        "rtdb_value::float_text::float_text_step::fixed_place": "rust/crates/value/src/float_text_step.rs",
-        "rtdb_value::float_text::float_text_step::leading_padding": "rust/crates/value/src/float_text_step.rs",
-        "rtdb_value::float_text::float_text_step::leading_zero": "rust/crates/value/src/float_text_step.rs",
-        "rtdb_value::float_text::float_text_step::minus": "rust/crates/value/src/float_text_step.rs",
-        "rtdb_value::float_text::float_text_step::round_scientific": "rust/crates/value/src/float_text_step.rs",
-        "rtdb_value::float_text::float_text_step::trailing_padding": "rust/crates/value/src/float_text_step.rs",
-        "rtdb_value::float_text::float_text_step::trim_zero": "rust/crates/value/src/float_text_step.rs",
         "rtdb_value::format_tag::body": "rust/crates/value/src/format_tag.rs",
         "rtdb_value::framing::Framing::bytes": "rust/crates/value/src/framing.rs",
         "rtdb_value::framing::Framing::count": "rust/crates/value/src/framing.rs",
@@ -128477,19 +128923,6 @@
         "rtdb_value::interval_step::admit_fragment": "rust/crates/value/src/interval_step.rs",
         "rtdb_value::interval_step::intersect": "rust/crates/value/src/interval_step.rs",
         "rtdb_value::junction::joins": "rust/crates/value/src/junction.rs",
-        "rtdb_value::key_bounds::KeyBounds::contains": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::KeyBounds::covers": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::KeyBounds::is_proper": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::KeyBounds::meets": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::KeyBounds::order": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::KeyBounds::shared": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::a_range_with_a_key_is_proper": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::from_the_later": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::is_below": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_bounds::to_the_earlier": "rust/crates/value/src/key_bounds.rs",
-        "rtdb_value::key_order::by_absence": "rust/crates/value/src/key_order.rs",
-        "rtdb_value::key_order::by_rank": "rust/crates/value/src/key_order.rs",
-        "rtdb_value::key_order::directed": "rust/crates/value/src/key_order.rs",
         "rtdb_value::key_range::KeyRange::bounds": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::checked": "rust/crates/value/src/key_range.rs",
         "rtdb_value::key_range::KeyRange::contains": "rust/crates/value/src/key_range.rs",
@@ -128557,20 +128990,6 @@
         "rtdb_value::lawful_keys::tables_are_ordered": "rust/crates/value/src/lawful_keys.rs",
         "rtdb_value::lawful_keys::units_are_ordered": "rust/crates/value/src/lawful_keys.rs",
         "rtdb_value::lawful_keys::uuids_are_ordered": "rust/crates/value/src/lawful_keys.rs",
-        "rtdb_value::lex::before_extends": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::before_is_precedes": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::chained": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::compare": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::compare_at": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::first_difference": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::leads": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::order": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::shifted": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::trails": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex::transitive": "rust/crates/value/src/lex.rs",
-        "rtdb_value::lex_native::compare": "rust/crates/value/src/lex_native.rs",
-        "rtdb_value::limbs::low_is_below_its_place": "rust/crates/value/src/limbs.rs",
-        "rtdb_value::limbs::low_reads_its_limbs": "rust/crates/value/src/limbs.rs",
         "rtdb_value::list_value_step::both_packed_numeric": "rust/crates/value/src/list_value_step.rs",
         "rtdb_value::list_value_step::entity_id_arrow_admissible": "rust/crates/value/src/list_value_step.rs",
         "rtdb_value::list_value_step::float_slice_valid": "rust/crates/value/src/list_value_step.rs",
@@ -128603,10 +129022,6 @@
         "rtdb_value::logical::time_unit::floor_micros": "rust/crates/value/src/logical/time_unit.rs",
         "rtdb_value::logical::time_unit::nanos": "rust/crates/value/src/logical/time_unit.rs",
         "rtdb_value::logical::time_unit::per_second": "rust/crates/value/src/logical/time_unit.rs",
-        "rtdb_value::lookup::at": "rust/crates/value/src/lookup.rs",
-        "rtdb_value::native_order::native": "rust/crates/value/src/native_order.rs",
-        "rtdb_value::native_order::read": "rust/crates/value/src/native_order.rs",
-        "rtdb_value::native_order::ties": "rust/crates/value/src/native_order.rs",
         "rtdb_value::near_list::a_tie_leads_as_its_twin": "rust/crates/value/src/near_list.rs",
         "rtdb_value::near_list::an_item_is_held": "rust/crates/value/src/near_list.rs",
         "rtdb_value::near_list::arrange": "rust/crates/value/src/near_list.rs",
@@ -128618,7 +129033,6 @@
         "rtdb_value::near_list::take": "rust/crates/value/src/near_list.rs",
         "rtdb_value::near_list::through": "rust/crates/value/src/near_list.rs",
         "rtdb_value::near_list::ties_chain": "rust/crates/value/src/near_list.rs",
-        "rtdb_value::nearest_integer::takes_next": "rust/crates/value/src/nearest_integer.rs",
         "rtdb_value::needed::rule::agrees": "rust/crates/value/src/needed/rule.rs",
         "rtdb_value::needed::rule::counted": "rust/crates/value/src/needed/rule.rs",
         "rtdb_value::needed::rule::exact": "rust/crates/value/src/needed/rule.rs",
@@ -128777,36 +129191,6 @@
         "rtdb_value::order::zeros::list": "rust/crates/value/src/order/zeros.rs",
         "rtdb_value::order::zeros::members_make_the_shape": "rust/crates/value/src/order/zeros.rs",
         "rtdb_value::order::zeros::one_shape_has_one_length": "rust/crates/value/src/order/zeros.rs",
-        "rtdb_value::ordered_hex::fixed::append": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::ascii_push": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::decode": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::decode_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::decode_digits": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::decode_id": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::digit_of": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::encode": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::equal_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::push_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::room": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::same": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::spelling": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::text_len": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::unique": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::width": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::fixed::write_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
-        "rtdb_value::ordered_hex::shortest::a_longer_number_is_greater": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::a_number_is_short": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::append": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::count": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::digits_are_sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::lex_hex": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::push_digits": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::read": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::read_either_case": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::sizes": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::sorted_with_tails": "rust/crates/value/src/ordered_hex/shortest.rs",
-        "rtdb_value::ordered_hex::shortest::text_size": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_step::append_transfers_entries": "rust/crates/value/src/ordered_step.rs",
         "rtdb_value::ordered_step::capacity_nonzero": "rust/crates/value/src/ordered_step.rs",
         "rtdb_value::ordered_step::cmp_requires_ordering": "rust/crates/value/src/ordered_step.rs",
@@ -128987,27 +129371,6 @@
         "rtdb_value::scalar_list::scalar_list_step::row_end": "rust/crates/value/src/scalar_list/scalar_list_step.rs",
         "rtdb_value::scalar_list::scalar_list_step::takes_storage": "rust/crates/value/src/scalar_list/scalar_list_step.rs",
         "rtdb_value::scalar_list::scalar_list_w29_step::time_array": "rust/crates/value/src/scalar_list_w29_step.rs",
-        "rtdb_value::scalar_order::bools": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::cancelled": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::equal_integer": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::floats": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::int_float": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::integers": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::integral": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::magnitudes": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::numeral": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::numeral_of_integer": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::numeric_coarsens_key": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::one_integer": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::one_numeral": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::order_negated": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::order_scaled": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::reversed": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::scale_adds": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::scale_grows": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::scale_positive": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::sizes": "rust/crates/value/src/scalar_order.rs",
-        "rtdb_value::scalar_order::then": "rust/crates/value/src/scalar_order.rs",
         "rtdb_value::scalar_table::carrier": "rust/crates/value/src/scalar_table.rs",
         "rtdb_value::scalar_table::column_unit": "rust/crates/value/src/scalar_table.rs",
         "rtdb_value::scalar_table::decimal_of": "rust/crates/value/src/scalar_table.rs",
@@ -129028,10 +129391,6 @@
         "rtdb_value::schema::frame::Framed::open_as": "rust/crates/value/src/schema/frame.rs",
         "rtdb_value::schema::frame::Framed::schema": "rust/crates/value/src/schema/frame.rs",
         "rtdb_value::sequence::exact_word": "rust/crates/value/src/sequence.rs",
-        "rtdb_value::signed_bytes::encode": "rust/crates/value/src/signed_bytes.rs",
-        "rtdb_value::signed_bytes::one_number": "rust/crates/value/src/signed_bytes.rs",
-        "rtdb_value::signed_bytes::read": "rust/crates/value/src/signed_bytes.rs",
-        "rtdb_value::signed_bytes::sixteen_bytes": "rust/crates/value/src/signed_bytes.rs",
         "rtdb_value::slice_bound::within": "rust/crates/value/src/slice_bound.rs",
         "rtdb_value::span_walk::SpanWalk::asks": "rust/crates/value/src/span_walk.rs",
         "rtdb_value::span_walk::SpanWalk::over": "rust/crates/value/src/span_walk.rs",
@@ -129099,8 +129458,6 @@
         "rtdb_value::submessage::split": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::unpack": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::with_rows": "rust/crates/value/src/submessage.rs",
-        "rtdb_value::sum_total::integer_total": "rust/crates/value/src/sum_total.rs",
-        "rtdb_value::sum_total::narrow": "rust/crates/value/src/sum_total.rs",
         "rtdb_value::tally::a_key_is_set": "rust/crates/value/src/tally.rs",
         "rtdb_value::tally::a_key_leaves": "rust/crates/value/src/tally.rs",
         "rtdb_value::tally::any_listing_totals": "rust/crates/value/src/tally.rs",
@@ -129128,9 +129485,6 @@
         "rtdb_value::temporal_text::temporal_text_step::time_byte": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
         "rtdb_value::temporal_text::temporal_text_step::valid_fraction": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
         "rtdb_value::temporal_text::temporal_text_step::write_seconds": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
-        "rtdb_value::tens::tens_rise": "rust/crates/value/src/tens.rs",
-        "rtdb_value::text_lookup::under": "rust/crates/value/src/text_lookup.rs",
-        "rtdb_value::text_order::texts_are_ordered": "rust/crates/value/src/text_order.rs",
         "rtdb_value::tighter_limit::tighter_limit": "rust/crates/value/src/tighter_limit.rs",
         "rtdb_value::time::EventHeader::ordinal": "rust/crates/value/src/time.rs",
         "rtdb_value::time::EventHeader::precedence": "rust/crates/value/src/time.rs",
@@ -129211,23 +129565,6 @@
         "rtdb_value::tree::the_first_difference_decides": "rust/crates/value/src/tree.rs",
         "rtdb_value::tree::the_order_is_transitive": "rust/crates/value/src/tree.rs",
         "rtdb_value::tree::walk": "rust/crates/value/src/tree.rs",
-        "rtdb_value::truth::absent_equality": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::absorbs": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::and": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::and_words": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::compared": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::compared_words": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::connected": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::constant_words": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::joined": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::lane_truth": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::not": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::not_words": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::or": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::or_words": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::test_words": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::tested": "rust/crates/value/src/truth.rs",
-        "rtdb_value::truth::within_words": "rust/crates/value/src/truth.rs",
         "rtdb_value::tzdb::tzdb_step::alias_valid": "rust/crates/value/src/tzdb_step.rs",
         "rtdb_value::tzdb::tzdb_step::calendar_rule": "rust/crates/value/src/tzdb_step.rs",
         "rtdb_value::tzdb::tzdb_step::clock_rule": "rust/crates/value/src/tzdb_step.rs",
@@ -129335,53 +129672,12 @@
         "rtdb_value::value::value_step::table_bytes": "rust/crates/value/src/value/value_step.rs",
         "rtdb_value::value::value_step::text_base": "rust/crates/value/src/value/value_step.rs",
         "rtdb_value::value::value_step::utc_day": "rust/crates/value/src/value/value_step.rs",
-        "rtdb_value::varint::append": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::append_u128": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::canonical": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::canonical_u128": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::consume": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::consume_u128": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::encoded_len": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::fits": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::interrupted": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::measured": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::prepend": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::prepend_u128": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::signed_reencode": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::signed_width": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::split": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::split_u128": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::take": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::take_u128": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::unzigzag": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::unzigzag_u128": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::widened": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::width": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::zigzag": "rust/crates/value/src/varint.rs",
-        "rtdb_value::varint::zigzag_u128": "rust/crates/value/src/varint.rs",
         "rtdb_value::walks::each": "rust/crates/value/src/walks.rs",
         "rtdb_value::walks::find": "rust/crates/value/src/walks.rs",
         "rtdb_value::walks::run_on": "rust/crates/value/src/walks.rs",
         "rtdb_value::walks::run_where": "rust/crates/value/src/walks.rs",
         "rtdb_value::walks::sift": "rust/crates/value/src/walks.rs",
         "rtdb_value::walks::visit": "rust/crates/value/src/walks.rs",
-        "rtdb_value::whole_float::beside": "rust/crates/value/src/whole_float.rs",
-        "rtdb_value::whole_float::grows": "rust/crates/value/src/whole_float.rs",
-        "rtdb_value::whole_float::nearest": "rust/crates/value/src/whole_float.rs",
-        "rtdb_value::whole_float::split": "rust/crates/value/src/whole_float.rs",
-        "rtdb_value::whole_float::truncated": "rust/crates/value/src/whole_float.rs",
-        "rtdb_value::whole_float::whole_float_step::is_negative": "rust/crates/value/src/whole_float_step.rs",
-        "rtdb_value::whole_float::whole_float_step::place_of_field": "rust/crates/value/src/whole_float_step.rs",
-        "rtdb_value::whole_float::whole_float_step::signed_size": "rust/crates/value/src/whole_float_step.rs",
-        "rtdb_value::whole_float::whole_float_step::with_hidden_bit": "rust/crates/value/src/whole_float_step.rs",
-        "rtdb_value::whole_float::whole_float_step::without_sign": "rust/crates/value/src/whole_float_step.rs",
-        "rtdb_value::whole_part::a_fraction_alone": "rust/crates/value/src/whole_part.rs",
-        "rtdb_value::whole_part::nearest_whole": "rust/crates/value/src/whole_part.rs",
-        "rtdb_value::whole_part::past_the_integers": "rust/crates/value/src/whole_part.rs",
-        "rtdb_value::whole_part::rounded_over": "rust/crates/value/src/whole_part.rs",
-        "rtdb_value::whole_part::times": "rust/crates/value/src/whole_part.rs",
-        "rtdb_value::whole_part::truncated_whole": "rust/crates/value/src/whole_part.rs",
-        "rtdb_value::whole_part::whole_part": "rust/crates/value/src/whole_part.rs",
         "rtdb_value::widening::widens": "rust/crates/value/src/widening.rs",
         "rtdb_value::window_target::compare_candidate": "rust/crates/value/src/window_target.rs",
         "rtdb_value::window_target::lag": "rust/crates/value/src/window_target.rs",
@@ -129392,9 +129688,6 @@
         "rtdb_value::window_target::row_number": "rust/crates/value/src/window_target.rs",
         "rtdb_value::window_target::run_span": "rust/crates/value/src/window_target.rs",
         "rtdb_value::window_target::takes_candidate": "rust/crates/value/src/window_target.rs",
-        "rtdb_value::word_bits::marked": "rust/crates/value/src/word_bits.rs",
-        "rtdb_value::word_bits::no_bit_of_zero": "rust/crates/value/src/word_bits.rs",
-        "rtdb_value::word_bits::same_value": "rust/crates/value/src/word_bits.rs",
         "rtdb_value::zone::FixedOffset::from_seconds": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::FixedOffset::seconds": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
@@ -129643,12 +129936,6 @@
           "find": "let mut bytes = place_step::digest_header(None);",
           "replace": "let mut bytes = place_step::digest_header(Some(0));"
         },
-        "a_far_place_ends_the_comparison_early": {
-          "function": "rtdb_value::decimal_order::beside_places",
-          "file": "rust/crates/value/src/decimal_order.rs",
-          "find": "if held > whole / 10 {",
-          "replace": "if held >= whole / 10 {"
-        },
         "a_field_of_the_right_length_is_refused": {
           "function": "rtdb_value::proto_field::take_fixed",
           "file": "rust/crates/value/src/proto_field.rs",
@@ -129679,12 +129966,6 @@
           "find": "{ if set { 1 } else { 0 } }",
           "replace": "{ let _ = set; 0 }"
         },
-        "a_float_at_a_half_goes_up": {
-          "function": "rtdb_value::whole_float::nearest",
-          "file": "rust/crates/value/src/whole_float.rs",
-          "find": "takes_next(rest, Tie::Even, whole % 2 == 1)",
-          "replace": "takes_next(rest, Tie::Away, whole % 2 == 1)"
-        },
         "a_float_counts_twice": {
           "function": "rtdb_value::exact_sum::state::LinearSum::add_bits",
           "file": "rust/crates/value/src/exact_sum/state.rs",
@@ -129696,12 +129977,6 @@
           "file": "rust/crates/value/src/identity.rs",
           "find": "(5, word, bits as u64, 0, None)",
           "replace": "(5, word, 0, 0, None)"
-        },
-        "a_float_of_the_other_sign_is_on_the_wrong_side": {
-          "function": "rtdb_value::float_as_decimal::by_sign",
-          "file": "rust/crates/value/src/float_as_decimal.rs",
-          "find": "(_, false) => Some(Order::Less),",
-          "replace": "(_, false) => Some(Order::Greater),"
         },
         "a_fold_forgets_the_order_too": {
           "function": "rtdb_value::gather::a_sum_forgets_the_order",
@@ -129744,12 +130019,6 @@
           "file": "rust/crates/value/src/order/matching.rs",
           "find": "&&& equals(a, b) == equals(b, c) && equals(a, b) == equals(a, c)\n",
           "replace": "&&& equals(a, b) == equals(b, c)\n"
-        },
-        "a_half_is_the_decimal_three_tenths": {
-          "function": "rtdb_value::float_as_decimal::halves_are_decimals",
-          "file": "rust/crates/value/src/float_as_decimal.rs",
-          "find": "if exponent == 0 { 1 } else { 5 * five_to(",
-          "replace": "if exponent == 0 { 1 } else { 3 * five_to("
         },
         "a_hash_leaves_out_the_last_member": {
           "function": "rtdb_value::gather::gather",
@@ -129804,12 +130073,6 @@
           "file": "rust/crates/value/src/row_fate.rs",
           "find": "RowRead::Whole => if shown { RowFate::Taken } else { RowFate::Hidden },",
           "replace": "RowRead::Whole => RowFate::Taken,"
-        },
-        "a_key_lies_below_itself": {
-          "function": "rtdb_value::key_bounds::is_below",
-          "file": "rust/crates/value/src/key_bounds.rs",
-          "find": "Some(high) => matches!(compare(key, high), Ordering::Less),",
-          "replace": "Some(high) => !matches!(compare(key, high), Ordering::Greater),"
         },
         "a_key_of_an_empty_id_names_no_place": {
           "function": "rtdb_value::place::key::split_key",
@@ -129931,29 +130194,11 @@
           "find": "        low_is_below_its_place(out@, N as nat);\n    }\n    out\n}",
           "replace": "        low_is_below_its_place(out@, N as nat);\n    }\n    { let _ = out; limbs }\n}"
         },
-        "a_negative_decimal_is_cut_to_a_positive_integer": {
-          "function": "rtdb_value::whole_part::truncated_whole",
-          "file": "rust/crates/value/src/whole_part.rs",
-          "find": "                Some(-(whole as i128))\n",
-          "replace": "                Some(whole as i128)\n"
-        },
-        "a_negative_float_is_cut_to_a_positive_integer": {
-          "function": "rtdb_value::whole_float::truncated",
-          "file": "rust/crates/value/src/whole_float.rs",
-          "find": "Some(-(whole as i128))",
-          "replace": "Some(whole as i128)"
-        },
         "a_negative_instant_sorts_last": {
           "function": "rtdb_value::index_key::field::ordered_instant",
           "file": "rust/crates/value/src/index_key/field.rs",
           "find": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(signed_order(micros)",
           "replace": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(micros as u64"
-        },
-        "a_negative_number_keeps_its_distance": {
-          "function": "rtdb_value::decimal_order::magnitude",
-          "file": "rust/crates/value/src/decimal_order.rs",
-          "find": "(-(value + 1)) as u128 + 1",
-          "replace": "(-(value + 1)) as u128"
         },
         "a_negative_scale_adds_no_zeros": {
           "function": "rtdb_value::order::number::decimals_go_by_height",
@@ -129966,18 +130211,6 @@
           "file": "rust/crates/value/src/timestamp.rs",
           "find": "(-1 - seconds, (999_999 - micros) * 1_000)",
           "replace": "(0 - seconds, (999_999 - micros) * 1_000)"
-        },
-        "a_negative_zero_ties_with_the_other": {
-          "function": "rtdb_value::extremum::by_zero",
-          "file": "rust/crates/value/src/extremum.rs",
-          "find": "(Order::Equal, true, false) => Order::Less,",
-          "replace": "(Order::Equal, true, false) => Order::Equal,"
-        },
-        "a_number_ends_at_seven_bits": {
-          "function": "rtdb_value::varint::split",
-          "file": "rust/crates/value/src/varint.rs",
-          "find": "take(input, u64::MAX)",
-          "replace": "take(input, 0x7f)"
         },
         "a_number_is_read_with_two_zeros": {
           "function": "rtdb_value::order::key::OrderKey::word",
@@ -130081,12 +130314,6 @@
           "find": "    out\n}",
           "replace": "    { let _ = out; [0; 16] }\n}"
         },
-        "a_power_of_two_is_doubled": {
-          "function": "rtdb_value::float_as_decimal::parts",
-          "file": "rust/crates/value/src/float_as_decimal.rs",
-          "find": "    (significand, place)\n",
-          "replace": "    (significand, place + 1)\n"
-        },
         "a_product_loses_the_carry_of_its_middle": {
           "function": "rtdb_value::exact_sum::product::product",
           "file": "rust/crates/value/src/exact_sum/product.rs",
@@ -130104,30 +130331,6 @@
           "file": "rust/crates/value/src/index_key/span.rs",
           "find": "lo: range.0.as_slice(), hi: range.1.as_slice()",
           "replace": "lo: range.1.as_slice(), hi: range.0.as_slice()"
-        },
-        "a_range_is_proper_by_its_end_alone": {
-          "function": "rtdb_value::key_bounds::KeyBounds::is_proper",
-          "file": "rust/crates/value/src/key_bounds.rs",
-          "find": "let proper = is_below(self.low, self.high);",
-          "replace": "let proper = true;"
-        },
-        "a_range_meets_every_later_one": {
-          "function": "rtdb_value::key_bounds::KeyBounds::meets",
-          "file": "rust/crates/value/src/key_bounds.rs",
-          "find": "        met\n",
-          "replace": "        is_below(self.low, other.high)\n"
-        },
-        "a_range_with_an_end_covers_one_without": {
-          "function": "rtdb_value::key_bounds::KeyBounds::covers",
-          "file": "rust/crates/value/src/key_bounds.rs",
-          "find": "(Some(_), None) => false,\n        };\n        #[cfg(verus_keep_ghost)]",
-          "replace": "(Some(_), None) => true,\n        };\n        #[cfg(verus_keep_ghost)]"
-        },
-        "a_range_without_an_end_comes_first": {
-          "function": "rtdb_value::key_bounds::KeyBounds::order",
-          "file": "rust/crates/value/src/key_bounds.rs",
-          "find": "(Some(_), None) => Ordering::Less,",
-          "replace": "(Some(_), None) => Ordering::Greater,"
         },
         "a_read_without_an_answer_sets_the_file_aside": {
           "function": "rtdb_value::unit_evidence::evidence",
@@ -130231,12 +130434,6 @@
           "find": "RowRead::NoAnswer(why) => RowFate::Again(why),",
           "replace": "RowRead::NoAnswer(_) => RowFate::Hidden,"
         },
-        "a_scale_is_left_out": {
-          "function": "rtdb_value::decimal_order::exact",
-          "file": "rust/crates/value/src/decimal_order.rs",
-          "find": "beside_places(whole, part, left_scale - right_scale)",
-          "replace": "beside_places(whole, part, 0)"
-        },
         "a_set_hashes_as_an_empty_one": {
           "function": "rtdb_value::gather::gather",
           "file": "rust/crates/value/src/gather.rs",
@@ -130261,42 +130458,6 @@
           "find": "if held {\n            return true;",
           "replace": "if held {\n            return false;"
         },
-        "a_short_number_accepts_a_wrong_header": {
-          "function": "rtdb_value::ordered_hex::shortest::read",
-          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
-          "find": "input[0] != write_digit(width - 1)",
-          "replace": "input[0] != write_digit(0)"
-        },
-        "a_short_number_counts_one_digit_too_few": {
-          "function": "rtdb_value::ordered_hex::shortest::count",
-          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
-          "find": "if value < 16 { 1 } else { 1 + count(value / 16) }",
-          "replace": "if value <= 16 { 1 } else { 1 + count(value / 16) }"
-        },
-        "a_short_number_drops_a_digit": {
-          "function": "rtdb_value::ordered_hex::shortest::push_digits",
-          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
-          "find": "push_digit(out, (value % 16) as u8);",
-          "replace": "push_digit(out, (value % 8) as u8);"
-        },
-        "a_short_number_hides_its_length": {
-          "function": "rtdb_value::ordered_hex::shortest::append",
-          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
-          "find": "push_digit(out, n - 1);",
-          "replace": "push_digit(out, 0);"
-        },
-        "a_short_number_ignores_case_folding": {
-          "function": "rtdb_value::ordered_hex::shortest::read_either_case",
-          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
-          "find": "    read(component)",
-          "replace": "    read(input)"
-        },
-        "a_short_number_is_always_zero": {
-          "function": "rtdb_value::ordered_hex::shortest::lex_hex",
-          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
-          "find": "append(&mut out, value);",
-          "replace": "append(&mut out, 0);"
-        },
         "a_short_number_is_lost": {
           "function": "rtdb_value::identity::small",
           "file": "rust/crates/value/src/identity.rs",
@@ -130309,12 +130470,6 @@
           "find": "varint::unzigzag(code)",
           "replace": "code as i64"
         },
-        "a_simple_database_id_is_discarded": {
-          "function": "rtdb_value::ordered_hex::fixed::decode_id",
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
-          "find": "    decoded\n}",
-          "replace": "    None\n}"
-        },
         "a_skipped_reading_is_called_shown": {
           "function": "rtdb_value::zone::offsets::located",
           "file": "rust/crates/value/src/zone/offsets.rs",
@@ -130326,12 +130481,6 @@
           "file": "rust/crates/value/src/order/date_order.rs",
           "find": "Some(change) => (change.second() as int, 0,",
           "replace": "Some(change) => (change.second() as int, 1,"
-        },
-        "a_small_fraction_is_past_a_half": {
-          "function": "rtdb_value::whole_float::split",
-          "file": "rust/crates/value/src/whole_float.rs",
-          "find": "return Some((0, Order::Less));",
-          "replace": "return Some((0, Order::Greater));"
         },
         "a_span_is_made_backwards": {
           "function": "rtdb_value::index_key::span::KeySpan::new",
@@ -130393,12 +130542,6 @@
           "find": "{\n    an_exchange_reverses(rule, among, a, a);\n}",
           "replace": "{\n}"
         },
-        "a_wide_number_ends_at_seven_bits": {
-          "function": "rtdb_value::varint::split_u128",
-          "file": "rust/crates/value/src/varint.rs",
-          "find": "take_u128(input, u128::MAX)",
-          "replace": "take_u128(input, 0x7f)"
-        },
         "a_widened_word_swaps_its_limbs": {
           "function": "rtdb_value::exact_sum::state::widened",
           "file": "rust/crates/value/src/exact_sum/state.rs",
@@ -130410,12 +130553,6 @@
           "file": "rust/crates/value/src/exact_sum/magnitude.rs",
           "find": "    moved as u64\n}",
           "replace": "    { let _ = moved; 0 }\n}"
-        },
-        "a_word_of_four_bytes_starts_with_its_second": {
-          "function": "rtdb_value::big_endian::encode32",
-          "file": "rust/crates/value/src/big_endian.rs",
-          "find": "let encoded = [(n >> 24) as u8, (n >> 16) as u8,",
-          "replace": "let encoded = [(n >> 16) as u8, (n >> 24) as u8,"
         },
         "a_yearly_change_at_midnight_comes_a_day_early": {
           "function": "rtdb_value::zone::yearly::falls_in",
@@ -130440,12 +130577,6 @@
           "file": "rust/crates/value/src/zone/yearly.rs",
           "find": "if second < change { return Ok(rule.before); }",
           "replace": "if second <= change { return Ok(rule.before); }"
-        },
-        "a_zero_goes_before_the_order": {
-          "function": "rtdb_value::extremum::zeros_change_no_order",
-          "file": "rust/crates/value/src/extremum.rs",
-          "find": "    requires order != Order::Equal,\n    ensures zeros_order(order, left, right) == order,",
-          "replace": "    ensures zeros_order(order, left, right) == order,"
         },
         "adding_nothing_counts_a_nan": {
           "function": "rtdb_value::exact_sum::state::ExactSum::add_units",
@@ -130716,12 +130847,6 @@
           "file": "rust/crates/value/src/order/number.rs",
           "find": "        (Some(one), Some(other)) => decimal_order::decimals(one, left_places, other, right_places),",
           "replace": "        (Some(one), Some(other)) => decimal_order::decimals(other, right_places, one, left_places),"
-        },
-        "bounds_hold_the_keys_before_them": {
-          "function": "rtdb_value::key_bounds::KeyBounds::contains",
-          "file": "rust/crates/value/src/key_bounds.rs",
-          "find": "!matches!(compare(key, self.low), Ordering::Less) && is_below(key, self.high)",
-          "replace": "is_below(key, self.high)"
         },
         "bytes_beside_none_are_nothing": {
           "function": "rtdb_value::identity::same_content",
@@ -131257,12 +131382,6 @@
           "find": "let Some(reading) = second.checked_add(lasting as i64) else { return Err(overflow()); };",
           "replace": "let Some(reading) = second.checked_add(0) else { return Err(overflow()); };"
         },
-        "the_zeros_of_collections_tie": {
-          "function": "rtdb_value::extremum::by_zeros",
-          "file": "rust/crates/value/src/extremum.rs",
-          "find": "        at += 1;\n    }\n    decided\n",
-          "replace": "        at += 1;\n    }\n    let _ = decided;\n    order\n"
-        },
         "the_zeros_of_the_right_side_are_not_read": {
           "function": "rtdb_value::order::zeros::by_zeros",
           "file": "rust/crates/value/src/order/zeros.rs",
@@ -131298,12 +131417,6 @@
           "file": "rust/crates/value/src/built_in_schema.rs",
           "find": "Self::Rtdb => 13_002,",
           "replace": "Self::Rtdb => 13_001,"
-        },
-        "two_bytes_of_a_word_change_places": {
-          "function": "rtdb_value::big_endian::word32",
-          "file": "rust/crates/value/src/big_endian.rs",
-          "find": "(data[0] as u32) << 24 | (data[1] as u32) << 16",
-          "replace": "(data[1] as u32) << 24 | (data[0] as u32) << 16"
         },
         "two_heads_are_the_same_whatever_their_last_number": {
           "function": "rtdb_value::identity::same",
@@ -131353,23 +131466,11 @@
           "find": "assert(self.0@ =~= other.0@); } }\n        same\n",
           "replace": "assert(self.0@ =~= other.0@); } }\n        !same\n"
         },
-        "two_ranges_share_the_keys_of_the_earlier_start": {
-          "function": "rtdb_value::key_bounds::KeyBounds::shared",
-          "file": "rust/crates/value/src/key_bounds.rs",
-          "find": "if shared.is_proper() { Some(shared) } else { None }",
-          "replace": "if shared.is_proper() { Some(Self { low: self.low, high }) } else { None }"
-        },
         "two_skipped_readings_have_two_changes": {
           "function": "rtdb_value::zone::offsets::a_later_reading_never_resolves_earlier",
           "file": "rust/crates/value/src/zone/offsets.rs",
           "find": "(Some(change), Some(other)) => change <= other,",
           "replace": "(Some(change), Some(other)) => change < other,"
-        },
-        "two_zeros_are_each_below_the_other": {
-          "function": "rtdb_value::extremum::zeros_are_transitive",
-          "file": "rust/crates/value/src/extremum.rs",
-          "find": "    if order != Order::Equal || left_negative == right_negative { order }\n    else if left_negative { Order::Less } else { Order::Greater }",
-          "replace": "    if order != Order::Equal { order }\n    else if left_negative == right_negative { Order::Greater } else { Order::Less }"
         },
         "unequal_observations_agree": {
           "function": "rtdb_value::erase_observation::agrees",
@@ -134433,41 +134534,6 @@
           "find": "Some(offset) => offset, None => initial }\n}",
           "replace": "Some(_) => initial, None => initial }\n}"
         },
-        "w27_c03_is_negative": {
-          "function": "rtdb_value::whole_float::whole_float_step::is_negative",
-          "file": "rust/crates/value/src/whole_float_step.rs",
-          "find": "bool {\n    bits >= 0x8000_0000_0000_0000\n",
-          "replace": "bool {\n    bits < 0x8000_0000_0000_0000\n",
-          "defect": "Takes a positive float for a negative one."
-        },
-        "w27_c03_place_of_field": {
-          "function": "rtdb_value::whole_float::whole_float_step::place_of_field",
-          "file": "rust/crates/value/src/whole_float_step.rs",
-          "find": "    if field == 0 { 0 } else { field - 1 }\n",
-          "replace": "    if field == 0 { 0 } else { field }\n",
-          "defect": "Doubles every normal float."
-        },
-        "w27_c03_signed_size": {
-          "function": "rtdb_value::whole_float::whole_float_step::signed_size",
-          "file": "rust/crates/value/src/whole_float_step.rs",
-          "find": "        Some(-(size as i128))\n",
-          "replace": "        Some(size as i128)\n",
-          "defect": "Rounds a negative float to a positive integer."
-        },
-        "w27_c03_with_hidden_bit": {
-          "function": "rtdb_value::whole_float::whole_float_step::with_hidden_bit",
-          "file": "rust/crates/value/src/whole_float_step.rs",
-          "find": "    if field == 0 { fraction } else { fraction + 0x0010_0000_0000_0000 }\n",
-          "replace": "    if field == 0 { fraction } else { fraction }\n",
-          "defect": "Leaves out the hidden bit of a normal float."
-        },
-        "w27_c03_without_sign": {
-          "function": "rtdb_value::whole_float::whole_float_step::without_sign",
-          "file": "rust/crates/value/src/whole_float_step.rs",
-          "find": "{ bits - 0x8000_0000_0000_0000 } else { bits }\n}",
-          "replace": "{ bits } else { bits }\n}",
-          "defect": "Leaves the sign bit in the size."
-        },
         "w27_c04_spatial_encoded_bytes": {
           "function": "rtdb_value::spatial_geometry::spatial_geometry_step::encoded_bytes",
           "file": "rust/crates/value/src/spatial_geometry_step.rs",
@@ -134605,60 +134671,6 @@
           "file": "rust/crates/value/src/hash_step.rs",
           "find": "    h ^ (length as u64)\n",
           "replace": "    h\n"
-        },
-        "w27_c12_float_text_digit": {
-          "function": "rtdb_value::float_text::float_text_step::digit",
-          "file": "rust/crates/value/src/float_text_step.rs",
-          "find": "    byte != b'.'\n}",
-          "replace": "    byte != b'0'\n}"
-        },
-        "w27_c12_float_text_exponent": {
-          "function": "rtdb_value::float_text::float_text_step::exponent",
-          "file": "rust/crates/value/src/float_text_step.rs",
-          "find": "    dot - leading - 1 + power\n}",
-          "replace": "    dot - leading + power\n}"
-        },
-        "w27_c12_float_text_fixed_place": {
-          "function": "rtdb_value::float_text::float_text_step::fixed_place",
-          "file": "rust/crates/value/src/float_text_step.rs",
-          "find": "e >= -3 && e < 7",
-          "replace": "e > -3 && e < 7"
-        },
-        "w27_c12_float_text_leading_padding": {
-          "function": "rtdb_value::float_text::float_text_step::leading_padding",
-          "file": "rust/crates/value/src/float_text_step.rs",
-          "find": "if place <= 0",
-          "replace": "if place < 0"
-        },
-        "w27_c12_float_text_leading_zero": {
-          "function": "rtdb_value::float_text::float_text_step::leading_zero",
-          "file": "rust/crates/value/src/float_text_step.rs",
-          "find": "    length == 0 && byte == b'0'\n}",
-          "replace": "    byte == b'0'\n}"
-        },
-        "w27_c12_float_text_minus": {
-          "function": "rtdb_value::float_text::float_text_step::minus",
-          "file": "rust/crates/value/src/float_text_step.rs",
-          "find": "    negative && !nan\n}",
-          "replace": "    negative\n}"
-        },
-        "w27_c12_float_text_round_scientific": {
-          "function": "rtdb_value::float_text::float_text_step::round_scientific",
-          "file": "rust/crates/value/src/float_text_step.rs",
-          "find": "    length == 1\n}",
-          "replace": "    length <= 2\n}"
-        },
-        "w27_c12_float_text_trailing_padding": {
-          "function": "rtdb_value::float_text::float_text_step::trailing_padding",
-          "file": "rust/crates/value/src/float_text_step.rs",
-          "find": "if place >= length",
-          "replace": "if place > length"
-        },
-        "w27_c12_float_text_trim_zero": {
-          "function": "rtdb_value::float_text::float_text_step::trim_zero",
-          "file": "rust/crates/value/src/float_text_step.rs",
-          "find": "    length > 1 && last == b'0'\n}",
-          "replace": "    last == b'0'\n}"
         },
         "w27_c13_value_context_entry": {
           "function": "rtdb_value::error::pool_need::pool_need_step::context_entry",
@@ -135281,12 +135293,6 @@
           "file": "rust/crates/value/src/order/zeros.rs",
           "find": "== Order::Equal, shaped(a, left), shaped(b, right),",
           "replace": "== Order::Equal, shaped(a, left),"
-        },
-        "zeros_tell_collections_apart_that_have_the_same": {
-          "function": "rtdb_value::extremum::zeros_of_collections_are_transitive",
-          "file": "rust/crates/value/src/extremum.rs",
-          "find": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a == b && b == c,",
-          "replace": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a != b || b != c,"
         },
         "zone_invalid_has_another_code": {
           "function": "rtdb_value::zone::invalid",

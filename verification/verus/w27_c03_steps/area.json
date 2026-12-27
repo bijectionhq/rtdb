@@ -20,14 +20,14 @@
     "proof::collection_step::traces_union": "rust/crates/geometry/src/predicates/collection_step.rs",
     "proof::stepping::stepping_step::posture_of": "rust/crates/host/src/metric_export/stepping_step.rs",
     "proof::stepping::stepping_step::place_of": "rust/crates/host/src/metric_export/stepping_step.rs",
-    "proof::whole_float::whole_float_step::is_negative": "rust/crates/value/src/whole_float_step.rs",
-    "proof::whole_float::whole_float_step::without_sign": "rust/crates/value/src/whole_float_step.rs",
-    "proof::whole_float::whole_float_step::with_hidden_bit": "rust/crates/value/src/whole_float_step.rs",
-    "proof::whole_float::whole_float_step::place_of_field": "rust/crates/value/src/whole_float_step.rs",
-    "proof::whole_float::whole_float_step::signed_size": "rust/crates/value/src/whole_float_step.rs",
-    "proof::whole_float::split": "rust/crates/value/src/whole_float.rs",
-    "proof::whole_float::truncated": "rust/crates/value/src/whole_float.rs",
-    "proof::whole_float::nearest": "rust/crates/value/src/whole_float.rs",
+    "proof::whole_float::whole_float_step::is_negative": "rust/crates/scalar/src/whole_float_step.rs",
+    "proof::whole_float::whole_float_step::without_sign": "rust/crates/scalar/src/whole_float_step.rs",
+    "proof::whole_float::whole_float_step::with_hidden_bit": "rust/crates/scalar/src/whole_float_step.rs",
+    "proof::whole_float::whole_float_step::place_of_field": "rust/crates/scalar/src/whole_float_step.rs",
+    "proof::whole_float::whole_float_step::signed_size": "rust/crates/scalar/src/whole_float_step.rs",
+    "proof::whole_float::split": "rust/crates/scalar/src/whole_float.rs",
+    "proof::whole_float::truncated": "rust/crates/scalar/src/whole_float.rs",
+    "proof::whole_float::nearest": "rust/crates/scalar/src/whole_float.rs",
     "proof::live_items::every_item": "rust/crates/typed/src/submit/columnar/live_items.rs",
     "proof::live_items::all_live": "rust/crates/typed/src/submit/columnar/live_items.rs",
     "proof::laws::a_settled_union_is_not_traced": "verification/verus/w27_c03_steps/laws.rs",
@@ -129,14 +129,14 @@
       "defect": "Takes a positive float for a negative one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "find": "bool {\n    bits >= 0x8000_0000_0000_0000\n",
           "replace": "bool {\n    bits < 0x8000_0000_0000_0000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "function": "is_negative",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "Leaves the sign bit in the size.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "find": "{ bits - 0x8000_0000_0000_0000 } else { bits }\n}",
           "replace": "{ bits } else { bits }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "function": "without_sign",
           "category": "postcondition not satisfied"
         }
@@ -163,14 +163,14 @@
       "defect": "Leaves out the hidden bit of a normal float.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "find": "    if field == 0 { fraction } else { fraction + 0x0010_0000_0000_0000 }\n",
           "replace": "    if field == 0 { fraction } else { fraction }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "function": "with_hidden_bit",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +180,14 @@
       "defect": "Doubles every normal float.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "find": "    if field == 0 { 0 } else { field - 1 }\n",
           "replace": "    if field == 0 { 0 } else { field }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "function": "place_of_field",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "Rounds a negative float to a positive integer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "find": "        Some(-(size as i128))\n",
           "replace": "        Some(size as i128)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_float_step.rs",
+          "file": "rust/crates/scalar/src/whole_float_step.rs",
           "function": "signed_size",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "Takes a small fraction for more than a half.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_float.rs",
+          "file": "rust/crates/scalar/src/whole_float.rs",
           "find": "return Some((0, Order::Less));",
           "replace": "return Some((0, Order::Greater));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_float.rs",
+          "file": "rust/crates/scalar/src/whole_float.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }
@@ -231,14 +231,14 @@
       "defect": "Cuts a negative float to a positive integer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_float.rs",
+          "file": "rust/crates/scalar/src/whole_float.rs",
           "find": "Some(-(whole as i128))",
           "replace": "Some(whole as i128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_float.rs",
+          "file": "rust/crates/scalar/src/whole_float.rs",
           "function": "truncated",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +248,14 @@
       "defect": "Takes the integer further from zero at every half.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_float.rs",
+          "file": "rust/crates/scalar/src/whole_float.rs",
           "find": "takes_next(rest, Tie::Even, whole % 2 == 1)",
           "replace": "takes_next(rest, Tie::Away, whole % 2 == 1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_float.rs",
+          "file": "rust/crates/scalar/src/whole_float.rs",
           "function": "nearest",
           "category": "postcondition not satisfied"
         }

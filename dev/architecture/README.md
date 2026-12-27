@@ -96,9 +96,11 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
+**Crates.** `rtdb-budget`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-scalar`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
+`rtdb-scalar` owns the pure order, number and byte-key primitives below every value, and depends on no crate ([scalar.md](scalar.md)).
+`rtdb-value` re-exports them under its own paths.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
 Its [birth](../../rust/crates/value/src/birth.rs) and [retry identity](../../rust/crates/value/src/retry_identity.rs) modules define the effective feed key, lifecycle windows and fixed-width administrative key codec.
 The cell owns the clock evidence, receipt cutoff and reservation decision.
@@ -156,7 +158,8 @@ Deciding crates also deny the methods in the root `clippy.toml`, which resolves 
 A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `panic` and `unreachable` there may not panic: a state that should be impossible is a typed refusal, or a narrow allowance names what rules it out.
 Observation recorders and exporters belong at the roots.
 
-**Allowed dependencies.** Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules, `bijection-primitives` for budgets, `bijection-effects` for runtime capabilities and the dependency-free `logkeeper-durable` segment codec for `rtdb-derivation`.
+**Allowed dependencies.** `rtdb-scalar` takes no crate at all, for tests as well.
+The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules, `bijection-primitives` for budgets, `bijection-effects` for runtime capabilities and the dependency-free `logkeeper-durable` segment codec for `rtdb-derivation`.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 

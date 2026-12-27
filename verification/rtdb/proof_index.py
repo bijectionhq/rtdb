@@ -140,14 +140,14 @@ REGIONS = (
 
 # The files whose public lemmas every proof may use. A lemma that a second proof needs moves into one of them.
 LEMMAS = (
-    "rust/crates/value/src/lex.rs",
+    "rust/crates/scalar/src/lex.rs",
     "rust/crates/value/src/sequence.rs",
-    "rust/crates/value/src/comparison.rs",
+    "rust/crates/scalar/src/comparison.rs",
     "rust/crates/value/src/framing.rs",
-    "rust/crates/value/src/big_endian.rs",
-    "rust/crates/value/src/word_bits.rs",
-    "rust/crates/value/src/limbs.rs",
-    "rust/crates/value/src/tens.rs",
+    "rust/crates/scalar/src/big_endian.rs",
+    "rust/crates/scalar/src/word_bits.rs",
+    "rust/crates/scalar/src/limbs.rs",
+    "rust/crates/scalar/src/tens.rs",
     "rust/crates/value/src/field.rs",
     "verification/rtdb/link/Bridge.lean",
 )

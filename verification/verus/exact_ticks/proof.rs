@@ -9,7 +9,7 @@ pub mod logical {
     pub use crate::time_unit::units;
 }
 
-#[path = "../../../rust/crates/value/src/division.rs"]
+#[path = "../../../rust/crates/scalar/src/division.rs"]
 pub mod division;
 #[path = "../../../rust/crates/value/src/exact_ticks.rs"]
 pub mod exact_ticks;

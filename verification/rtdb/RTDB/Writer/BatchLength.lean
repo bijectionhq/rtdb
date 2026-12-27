@@ -7,7 +7,7 @@ import RTDB.Writer.RecordCharge
 an input. This module computes `r` for an application batch from the lengths of its protobuf leaves, transcribing:
 
 * `varint::encoded_len` (`width`) and `submessage::bytes` (`field`, one key byte, the length, the value),
-  rust/crates/value/src/{varint,submessage}.rs. Every field number used here is below 16, so its key is one byte;
+  rust/crates/{scalar/src/varint,value/src/submessage}.rs. Every field number used here is below 16, so its key is one byte;
 * `Origin::len` and `Writer::receipt_len` (`receipt`), rust/crates/tx/src/transact/{recorded,answer_writer}.rs;
 * `encode_record` over the message `encode_tx` builds with its metadata left out (`record`),
   rust/crates/tx/src/transact/{recorded,outcome}.rs;

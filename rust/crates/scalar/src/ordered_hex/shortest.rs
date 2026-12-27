@@ -189,7 +189,7 @@ pub fn lex_hex(value: u64) -> String {
         out matches Some(value) ==> input@ == text(value),
         forall|v: u64| input@ == #[trigger] text(v) ==> out == Some(v),
 ))]
-pub(crate) fn read(input: &[u8]) -> Option<u64> {
+pub fn read(input: &[u8]) -> Option<u64> {
     if input.len() < 2 || input.len() > 17 {
         #[cfg(verus_keep_ghost)]
         proof! { assert forall|v: u64| input@ != #[trigger] text(v) by { text_size(v); } }
@@ -226,7 +226,7 @@ pub(crate) fn read(input: &[u8]) -> Option<u64> {
         out matches Some(value) ==> folded(input@) == text(value),
         forall|v: u64| folded(input@) == #[trigger] text(v) ==> out == Some(v),
 ))]
-pub(super) fn read_either_case(input: &[u8]) -> Option<u64> {
+pub fn read_either_case(input: &[u8]) -> Option<u64> {
     if input.len() > 17 {
         #[cfg(verus_keep_ghost)]
         proof! { assert forall|v: u64| folded(input@) != #[trigger] text(v) by { text_size(v); } }

@@ -5,7 +5,7 @@ extern crate self as rtdb_value;
 mod laws;
 #[path = "../../../rust/crates/auth/src/login_step.rs"]
 mod login_step;
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
 
 fn main() {}

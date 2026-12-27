@@ -1,5 +1,5 @@
 {
-  "summary": "The truth of a predicate over a page: every row of a comparison, an IN list, AND, OR, NOT and a definite test over words is what rtdb_value::truth says of that row alone, a null row's cell decides nothing, and the parts of a page follow one another.",
+  "summary": "The truth of a predicate over a page: every row of a comparison, an IN list, AND, OR, NOT and a definite test over words is what rtdb_scalar::truth says of that row alone, a null row's cell decides nothing, and the parts of a page follow one another.",
   "caller_sources": [
     "rust/crates/query-operators/src/vectorized_filter.rs"
   ],

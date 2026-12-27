@@ -4,7 +4,7 @@
 mod production;
 #[path = "../../../rust/crates/keys/src/family_head/recovery/settlement.rs"]
 mod settlement;
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 #[path = "../../../rust/crates/seal/src/chunk_nonce.rs"]
 mod chunk_nonce;

@@ -25,7 +25,7 @@ mod frame_header {
     pub(crate) use crate::version_line::alignment;
 }
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
 #[path = "../../../rust/crates/log/src/segment_log/record_frame.rs"]
@@ -40,7 +40,7 @@ mod birth;
 #[path = "../../../rust/crates/value/src/canonical.rs"]
 mod canonical;
 
-#[path = "../../../rust/crates/value/src/varint.rs"]
+#[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
 
 #[path = "../../../rust/crates/value/src/submessage.rs"]

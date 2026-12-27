@@ -2,21 +2,21 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
-#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+#[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
-#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+#[path = "../../../rust/crates/scalar/src/decimal_order.rs"]
 pub mod decimal_order;
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
-#[path = "../../../rust/crates/value/src/lex_native.rs"]
+#[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
 pub mod ordered;
@@ -72,9 +72,9 @@ pub mod decimal_laws;
 #[path = "../typed_value_order/laws.rs"]
 pub mod value_laws;
 
-#[path = "../../../rust/crates/value/src/signed_bytes.rs"]
+#[path = "../../../rust/crates/scalar/src/signed_bytes.rs"]
 pub mod signed_bytes;
-#[path = "../../../rust/crates/value/src/text_order.rs"]
+#[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
 #[path = "../../../rust/crates/typed/src/count_contributors/frame.rs"]
 mod frame;
@@ -95,7 +95,7 @@ mod group_key;
 #[path = "../group_key/laws.rs"]
 mod group_laws;
 
-#[path = "../../../rust/crates/value/src/extremum.rs"]
+#[path = "../../../rust/crates/scalar/src/extremum.rs"]
 pub mod extremum;
 #[path = "../../../rust/crates/typed/src/query/tuple_expr/written_order.rs"]
 pub mod written_order;
@@ -104,9 +104,9 @@ mod written_laws;
 #[path = "../../../rust/crates/typed/src/query/tuple_expr/written_value.rs"]
 mod written_value;
 
-#[path = "../../../rust/crates/value/src/comparison.rs"]
+#[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
-#[path = "../../../rust/crates/value/src/lookup.rs"]
+#[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
 #[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
 pub mod counts;

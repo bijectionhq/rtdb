@@ -3,7 +3,7 @@
   "flags": ["--edition", "2024", "--no-external-by-default", "--triggers-mode", "silent"],
   "caller_sources": ["rust/crates/domain/src/cell.rs", "rust/crates/value/src/cell.rs", "rust/crates/value/src/id.rs"],
   "required_functions": {
-    "proof::big_endian::word32": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::word32": "rust/crates/scalar/src/big_endian.rs",
     "proof::number::joined": "rust/crates/value/src/cell/number.rs",
     "proof::number::place": "rust/crates/value/src/cell/number.rs",
     "proof::number::coordinate": "rust/crates/value/src/cell/number.rs",

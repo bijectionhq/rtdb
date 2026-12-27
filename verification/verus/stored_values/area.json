@@ -20,9 +20,9 @@
     "proof::stored_values::columns_said": "rust/crates/tx/src/family/stored_values.rs",
     "proof::stored_values::column_said": "rust/crates/tx/src/family/stored_values.rs",
     "proof::decimal_type::decimal_scale": "rust/crates/typed/src/model/decimal_type.rs",
-    "proof::signed_bytes::one_number": "rust/crates/value/src/signed_bytes.rs",
-    "proof::signed_bytes::encode": "rust/crates/value/src/signed_bytes.rs",
-    "proof::signed_bytes::read": "rust/crates/value/src/signed_bytes.rs",
+    "proof::signed_bytes::one_number": "rust/crates/scalar/src/signed_bytes.rs",
+    "proof::signed_bytes::encode": "rust/crates/scalar/src/signed_bytes.rs",
+    "proof::signed_bytes::read": "rust/crates/scalar/src/signed_bytes.rs",
     "proof::laws::a_stored_value_means_one": "verification/verus/stored_values/laws.rs",
     "proof::laws::a_value_comes_back": "verification/verus/stored_values/laws.rs",
     "proof::laws::a_read_value_is_written_again": "verification/verus/stored_values/laws.rs",
@@ -274,14 +274,14 @@
       "defect": "The low word of a number is written first.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/signed_bytes.rs",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
           "find": "    out.extend_from_slice(&big_endian::encode((word >> 64) as u64));\n    out.extend_from_slice(&big_endian::encode(word as u64));\n",
           "replace": "    out.extend_from_slice(&big_endian::encode(word as u64));\n    out.extend_from_slice(&big_endian::encode((word >> 64) as u64));\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/signed_bytes.rs",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
           "function": "encode",
           "category": "assertion failed"
         }
@@ -291,14 +291,14 @@
       "defect": "More than 16 bytes are read as a number.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/signed_bytes.rs",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
           "find": "if data.len() != 16 { return None; }",
           "replace": "if data.len() < 16 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/signed_bytes.rs",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -308,14 +308,14 @@
       "defect": "Two numbers are taken for one before their low words are compared.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/signed_bytes.rs",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
           "find": "    big_endian::value_bytes(low);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/signed_bytes.rs",
+          "file": "rust/crates/scalar/src/signed_bytes.rs",
           "function": "one_number",
           "category": "requires not satisfied"
         }

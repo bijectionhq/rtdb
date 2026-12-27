@@ -2,11 +2,11 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/text_order.rs"]
+#[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../rust/crates/value/src/text_lookup.rs"]
+#[path = "../../../rust/crates/scalar/src/text_lookup.rs"]
 pub mod text_lookup;
 
 #[path = "../../../rust/crates/trust/src/rights/grant_step.rs"]

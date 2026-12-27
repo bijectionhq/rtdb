@@ -9,17 +9,17 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::decimal20::room": "rust/crates/value/src/decimal20.rs",
-    "proof::decimal20::extent_is_positive": "rust/crates/value/src/decimal20.rs",
-    "proof::decimal20::number_order": "rust/crates/value/src/decimal20.rs",
-    "proof::decimal20::parse": "rust/crates/value/src/decimal20.rs",
-    "proof::lex::before_extends": "rust/crates/value/src/lex.rs",
+    "proof::decimal20::room": "rust/crates/scalar/src/decimal20.rs",
+    "proof::decimal20::extent_is_positive": "rust/crates/scalar/src/decimal20.rs",
+    "proof::decimal20::number_order": "rust/crates/scalar/src/decimal20.rs",
+    "proof::decimal20::parse": "rust/crates/scalar/src/decimal20.rs",
+    "proof::lex::before_extends": "rust/crates/scalar/src/lex.rs",
     "proof::laws::the_rest_of_a_name_follows": "verification/verus/decimal20/laws.rs",
     "proof::laws::a_listing_by_name_is_a_listing_by_position": "verification/verus/decimal20/laws.rs",
-    "proof::decimal20::digits_spell": "rust/crates/value/src/decimal20.rs",
-    "proof::decimal20::text_of_a_number": "rust/crates/value/src/decimal20.rs",
-    "proof::decimal20::one_text": "rust/crates/value/src/decimal20.rs",
-    "proof::decimal20::encode": "rust/crates/value/src/decimal20.rs"
+    "proof::decimal20::digits_spell": "rust/crates/scalar/src/decimal20.rs",
+    "proof::decimal20::text_of_a_number": "rust/crates/scalar/src/decimal20.rs",
+    "proof::decimal20::one_text": "rust/crates/scalar/src/decimal20.rs",
+    "proof::decimal20::encode": "rust/crates/scalar/src/decimal20.rs"
   },
   "controls": {
     "two_positions_are_swapped": {
@@ -43,14 +43,14 @@
       "defect": "A name beyond 64 bits is read as a low position.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal20.rs",
+          "file": "rust/crates/scalar/src/decimal20.rs",
           "find": "if value <= u64::MAX as u128 { Some(value as u64) } else { None }",
           "replace": "Some(value as u64)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal20.rs",
+          "file": "rust/crates/scalar/src/decimal20.rs",
           "function": "parse",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "A sign or a letter is read as a digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal20.rs",
+          "file": "rust/crates/scalar/src/decimal20.rs",
           "find": "if byte < b'0' || b'9' < byte {",
           "replace": "if byte < b'0' || b'z' < byte {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal20.rs",
+          "file": "rust/crates/scalar/src/decimal20.rs",
           "function": "parse",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -77,14 +77,14 @@
       "defect": "The digits are written with the last one first.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal20.rs",
+          "file": "rust/crates/scalar/src/decimal20.rs",
           "find": "        out[n] = byte;\n",
           "replace": "        out[19 - n] = byte;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal20.rs",
+          "file": "rust/crates/scalar/src/decimal20.rs",
           "function": "encode",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -94,14 +94,14 @@
       "defect": "A digit nine is written as zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal20.rs",
+          "file": "rust/crates/scalar/src/decimal20.rs",
           "find": "let byte = b'0' + (rest % 10) as u8;",
           "replace": "let byte = b'0' + (rest % 9) as u8;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal20.rs",
+          "file": "rust/crates/scalar/src/decimal20.rs",
           "function": "encode",
           "category": "assertion failed"
         }

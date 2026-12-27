@@ -5,7 +5,7 @@
     "rust/crates/format/src/alp.rs",
     "rust/crates/format/src/series_pack.rs",
     "rust/crates/format/src/series_pack/bit_lanes.rs",
-    "rust/crates/value/src/varint.rs"
+    "rust/crates/scalar/src/varint.rs"
   ],
   "flags": [
     "--no-external-by-default"

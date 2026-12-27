@@ -10,20 +10,20 @@
     "production"
   ],
   "required_functions": {
-    "proof::production::by_rank": "rust/crates/value/src/key_order.rs",
-    "proof::production::by_absence": "rust/crates/value/src/key_order.rs",
-    "proof::production::directed": "rust/crates/value/src/key_order.rs"
+    "proof::production::by_rank": "rust/crates/scalar/src/key_order.rs",
+    "proof::production::by_absence": "rust/crates/scalar/src/key_order.rs",
+    "proof::production::directed": "rust/crates/scalar/src/key_order.rs"
   },
   "controls": {
     "equal_ranks_decide": {
       "defect": "Keys of one family are ordered as if their ranks differed, so their values are never compared.",
       "mutate": [{
-        "file": "rust/crates/value/src/key_order.rs",
+        "file": "rust/crates/scalar/src/key_order.rs",
         "find": "    } else if left > right {\n        Some(Order::Greater)",
         "replace": "    } else if left >= right {\n        Some(Order::Greater)"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/key_order.rs",
+        "file": "rust/crates/scalar/src/key_order.rs",
         "function": "by_rank",
         "category": "postcondition not satisfied"
       }]
@@ -31,12 +31,12 @@
     "nulls_last_ignored_on_the_right": {
       "defect": "An absent right key sorts after a present one even when nulls sort first.",
       "mutate": [{
-        "file": "rust/crates/value/src/key_order.rs",
+        "file": "rust/crates/scalar/src/key_order.rs",
         "find": "(false, true) => Some(if nulls_first { Order::Greater } else { Order::Less }),",
         "replace": "(false, true) => Some(Order::Less),"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/key_order.rs",
+        "file": "rust/crates/scalar/src/key_order.rs",
         "function": "by_absence",
         "category": "postcondition not satisfied"
       }]
@@ -44,12 +44,12 @@
     "descending_keeps_ties_apart": {
       "defect": "DESC turns a tie into an order.",
       "mutate": [{
-        "file": "rust/crates/value/src/key_order.rs",
+        "file": "rust/crates/scalar/src/key_order.rs",
         "find": "        Order::Equal => Order::Equal,\n        Order::Greater => Order::Less,\n    }\n}\n\n#[cfg(all(test",
         "replace": "        Order::Equal => Order::Less,\n        Order::Greater => Order::Less,\n    }\n}\n\n#[cfg(all(test"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/key_order.rs",
+        "file": "rust/crates/scalar/src/key_order.rs",
         "function": "directed",
         "category": "postcondition not satisfied"
       }]

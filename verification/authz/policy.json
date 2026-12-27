@@ -73,6 +73,7 @@
         "rtdb_resolve": [],
         "rtdb_row_deadlines": [],
         "rtdb_s3": [],
+        "rtdb_scalar": [],
         "rtdb_scratch": [],
         "rtdb_seal": [],
         "rtdb_session": [],

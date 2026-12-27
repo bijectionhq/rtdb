@@ -17,6 +17,7 @@ rust/crates/fold-core/src/erasure/missed_step.rs	*	write_touch::iids_are_ordered
 rust/crates/keys/src/keyrings/edit_step.rs	ordinal_among	keyring_edit::ordinals_are_ordered	u32
 rust/crates/log/src/deadline/step.rs	over	deadline_step::digest_pairs_are_exact	(Option<[u8; 32]>, Option<[u8; 32]>)
 rust/crates/log/src/seat/claims.rs	*	seat_custody::claim_fields_are_exact	SegmentId; u64; [u8; 32]; Option<i64>
+rust/crates/scalar/src/lookup.rs	at	rust/crates/value::names_are_ordered, named_keys::the_judge_asks_with_lawful_keys	DomainName; TableName
 rust/crates/typed/src/judge/bounds/charges.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/typed/src/judge/bounds/rows.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/typed/src/judge/bounds/shifts.rs	*	named_keys::instants_are_ordered	At
@@ -31,7 +32,6 @@ rust/crates/typed/src/planning/join_runs.rs	*	join_key::keys_are_ordered	JoinKey
 rust/crates/typed/src/query/join_frontier.rs	*	join_key::keys_are_ordered	JoinKey
 rust/crates/typed/src/seen.rs	*	named_keys::the_judge_asks_with_lawful_keys	TableName; (TableName, Vec<u8>); (TableName, Vec<u8>, String)
 rust/crates/typed/src/submit/fit.rs	*	named_keys::bounds_are_ordered	BoundKey
-rust/crates/value/src/lookup.rs	at	rust/crates/value::names_are_ordered, named_keys::the_judge_asks_with_lawful_keys	DomainName; TableName
 rust/crates/value/src/page.rs	open	paging::cursor_questions_obey_eq	(&str, &str); &[u8]; Vec<u8>
 rust/crates/value/src/rows.rs	push_under	write_touch::iids_are_ordered, chosen_rows::bytes_are_keys	Iid; u8
 rust/crates/value/src/tally.rs	*	lawful_keys::databases_are_ordered, rust/crates/typed::actors_are_ordered, bound_account::numbers_are_orderly	DatabaseId; FenceActor; u64

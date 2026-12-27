@@ -9,7 +9,7 @@ mod der_step;
 mod byte_reader;
 #[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
 fn main() {}

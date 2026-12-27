@@ -218,11 +218,11 @@
     "proof::delay::delayed": "verification/verus/retained_watch_ack/delay.rs",
     "proof::delay::capacity_iff": "verification/verus/retained_watch_ack/delay.rs",
     "proof::delay::delay_bits": "verification/verus/retained_watch_ack/delay.rs",
-    "proof::lex::compare": "rust/crates/value/src/lex.rs",
-    "proof::lex::first_difference": "rust/crates/value/src/lex.rs",
-    "proof::lex::compare_at": "rust/crates/value/src/lex.rs",
-    "proof::lex::order": "rust/crates/value/src/lex.rs",
-    "proof::lex::transitive": "rust/crates/value/src/lex.rs",
+    "proof::lex::compare": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::order": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
     "proof::slot_order::scope": "rust/crates/tx/src/model/slot_order.rs",
     "proof::slot_order::scope_injective": "rust/crates/tx/src/model/slot_order.rs",
     "proof::slot_order::trichotomy": "rust/crates/tx/src/model/slot_order.rs",
@@ -2879,12 +2879,12 @@
     "ignore_byte_order": {
       "defect": "Order by the second unequal key before the first.",
       "mutate": [{
-        "file": "rust/crates/value/src/lex.rs",
+        "file": "rust/crates/scalar/src/lex.rs",
         "find": "left[i].cmp(&right[i])",
         "replace": "right[i].cmp(&left[i])"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/lex.rs",
+        "file": "rust/crates/scalar/src/lex.rs",
         "function": "compare",
         "category": "postcondition not satisfied"
       }]
@@ -2892,12 +2892,12 @@
     "proper_prefix_last": {
       "defect": "Sort a shorter prefix after its extensions.",
       "mutate": [{
-        "file": "rust/crates/value/src/lex.rs",
+        "file": "rust/crates/scalar/src/lex.rs",
         "find": "left.len().cmp(&right.len())",
         "replace": "right.len().cmp(&left.len())"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/lex.rs",
+        "file": "rust/crates/scalar/src/lex.rs",
         "function": "compare",
         "category": "postcondition not satisfied"
       }]
@@ -2905,12 +2905,12 @@
     "ignore_shared_prefix": {
       "defect": "Use the first byte even when the words share a prefix.",
       "mutate": [{
-        "file": "rust/crates/value/src/lex.rs",
+        "file": "rust/crates/scalar/src/lex.rs",
         "find": "left[i].cmp(&right[i])",
         "replace": "left[0].cmp(&right[0])"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/lex.rs",
+        "file": "rust/crates/scalar/src/lex.rs",
         "function": "compare",
         "category": "postcondition not satisfied"
       }]

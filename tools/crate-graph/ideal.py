@@ -15,7 +15,7 @@ ALLOW = HERE / 'inversions.allow'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe pg-codec seal sql-ident sql-syntax text text-epochs typed value wire',
+    'Foundation': 'budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe pg-codec scalar seal sql-ident sql-syntax text text-epochs typed value wire',
     'Storage and log': 'azure gcs blob cow-tree delivery identity identity-aws keys lineage log log-release net outbound read-tiers reclaim reclaim-ledger s3 scratch store store-fs trust unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
@@ -197,6 +197,8 @@ def permits(src_crate, dst_crate, kind):
         return False
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
+    if src == 'scalar':
+        return False  # Another repository links it alone, so it takes no crate of this one, for tests as well.
     if dst == 'ffi':
         return False  # A C library is a leaf, for tests as well.
     if dst == 'embedded':

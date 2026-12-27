@@ -9,27 +9,27 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::whole_part::whole_part": "rust/crates/value/src/whole_part.rs",
-    "proof::tens::tens_rise": "rust/crates/value/src/tens.rs",
-    "proof::whole_part::a_fraction_alone": "rust/crates/value/src/whole_part.rs",
-    "proof::whole_part::past_the_integers": "rust/crates/value/src/whole_part.rs",
-    "proof::whole_part::nearest_whole": "rust/crates/value/src/whole_part.rs",
-    "proof::whole_part::times": "rust/crates/value/src/whole_part.rs",
-    "proof::whole_part::rounded_over": "rust/crates/value/src/whole_part.rs"
+    "proof::whole_part::whole_part": "rust/crates/scalar/src/whole_part.rs",
+    "proof::tens::tens_rise": "rust/crates/scalar/src/tens.rs",
+    "proof::whole_part::a_fraction_alone": "rust/crates/scalar/src/whole_part.rs",
+    "proof::whole_part::past_the_integers": "rust/crates/scalar/src/whole_part.rs",
+    "proof::whole_part::nearest_whole": "rust/crates/scalar/src/whole_part.rs",
+    "proof::whole_part::times": "rust/crates/scalar/src/whole_part.rs",
+    "proof::whole_part::rounded_over": "rust/crates/scalar/src/whole_part.rs"
   },
   "controls": {
     "a_scale_of_77_leaves_a_fraction": {
       "defect": "A decimal of scale 77 is taken for a fraction, though a coefficient of 256 bits reaches 5.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "find": "    if scale > 77 {\n        WholePart::Zero",
           "replace": "    if scale > 76 {\n        WholePart::Zero"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "function": "whole_part",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "A decimal of a negative scale is divided by its power of ten.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "find": "WholePart::Times((-scale) as u32)",
           "replace": "WholePart::Over((-scale) as u32)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "function": "whole_part",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "A half is rounded toward zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "find": "if rest >= by - rest {",
           "replace": "if rest > by - rest {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "function": "rounded_over",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "A coefficient whose product does not fit 128 bits is taken for zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "find": "            return None;",
           "replace": "            return Some(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "function": "times",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "`nearest_whole` finds no whole number for a fraction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "find": "Some(rounded_over(coefficient, scale as u32))",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/whole_part.rs",
+          "file": "rust/crates/scalar/src/whole_part.rs",
           "function": "nearest_whole",
           "category": "postcondition not satisfied"
         }

@@ -7,7 +7,7 @@ mod operation;
 
 mod laws;
 
-#[path = "../../../rust/crates/value/src/varint.rs"]
+#[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
 
 fn main() {}

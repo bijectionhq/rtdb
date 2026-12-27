@@ -8,10 +8,10 @@ mod layout_step;
 #[path = "../../../rust/crates/text/src/score/counts.rs"]
 mod counts;
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 mod float_bits;
 
 #[path = "../../../rust/crates/value/src/framing.rs"]

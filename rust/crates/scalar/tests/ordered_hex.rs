@@ -1,4 +1,4 @@
-use rtdb_value::ordered_hex::{Hex16, parse_u64_hex16};
+use rtdb_scalar::ordered_hex::{Hex16, parse_u64_hex16};
 
 #[test]
 fn catalog_and_erase_claim_sequences_use_exactly_sixteen_lowercase_digits() {

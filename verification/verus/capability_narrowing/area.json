@@ -15,11 +15,11 @@
     "proof::narrowing::ends_within": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::narrowing::delegation_stands": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::narrowing::leaf_stands": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::key_bounds::KeyBounds::is_proper": "rust/crates/value/src/key_bounds.rs",
-    "proof::key_bounds::KeyBounds::contains": "rust/crates/value/src/key_bounds.rs",
-    "proof::key_bounds::KeyBounds::meets": "rust/crates/value/src/key_bounds.rs",
-    "proof::lex::before_is_precedes": "rust/crates/value/src/lex.rs",
-    "proof::key_bounds::KeyBounds::shared": "rust/crates/value/src/key_bounds.rs",
+    "proof::key_bounds::KeyBounds::is_proper": "rust/crates/scalar/src/key_bounds.rs",
+    "proof::key_bounds::KeyBounds::contains": "rust/crates/scalar/src/key_bounds.rs",
+    "proof::key_bounds::KeyBounds::meets": "rust/crates/scalar/src/key_bounds.rs",
+    "proof::lex::before_is_precedes": "rust/crates/scalar/src/lex.rs",
+    "proof::key_bounds::KeyBounds::shared": "rust/crates/scalar/src/key_bounds.rs",
     "proof::key_range::KeyRange::bounds": "rust/crates/value/src/key_range.rs",
     "proof::key_range::KeyRange::checked": "rust/crates/value/src/key_range.rs",
     "proof::key_range::KeyRange::own_shared": "rust/crates/value/src/key_range.rs",
@@ -38,10 +38,10 @@
     "overlap_returns_the_entire_left_input": {
       "defect": "Once any overlap exists, even the keys outside the right range are returned.",
       "mutate": [
-        {"file": "rust/crates/value/src/key_bounds.rs", "find": "if shared.is_proper() { Some(shared) } else { None }", "replace": "if shared.is_proper() { Some(self) } else { None }"}
+        {"file": "rust/crates/scalar/src/key_bounds.rs", "find": "if shared.is_proper() { Some(shared) } else { None }", "replace": "if shared.is_proper() { Some(self) } else { None }"}
       ],
       "expect": [
-        {"file": "rust/crates/value/src/key_bounds.rs", "function": "shared", "category": "postcondition not satisfied"}
+        {"file": "rust/crates/scalar/src/key_bounds.rs", "function": "shared", "category": "postcondition not satisfied"}
       ]
     },
     "intersection_drops_the_start": {

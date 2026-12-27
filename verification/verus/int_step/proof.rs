@@ -6,7 +6,7 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/format/src/timeseries/int_step.rs"]
 mod int_step;
 
-#[path = "../../../rust/crates/value/src/varint.rs"]
+#[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
 
 mod laws;

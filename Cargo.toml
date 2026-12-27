@@ -33,6 +33,7 @@ rtdb-fold-core = { path = "rust/crates/fold-core" }
 rtdb-fold-persisted = { path = "rust/crates/fold-persisted" }
 rtdb-row-deadlines = { path = "rust/crates/row-deadlines" }
 rtdb-domain = { path = "rust/crates/domain" }
+rtdb-scalar = { path = "rust/crates/scalar" }
 rtdb-value = { path = "rust/crates/value" }
 rtdb-codec-derive = { path = "rust/crates/codec-derive" }
 rtdb-wire = { path = "rust/crates/wire" }

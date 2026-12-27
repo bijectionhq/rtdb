@@ -3,7 +3,7 @@
 // Mounted sources name the crate that owns the integer codec.
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/object_frame.rs"]
 mod object_frame;

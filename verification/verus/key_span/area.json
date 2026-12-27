@@ -39,7 +39,7 @@
     "proof::span::ends_nest": "rust/crates/value/src/index_key/span.rs",
     "proof::laws::a_closed_range_holds_nothing": "verification/verus/key_span/laws.rs",
     "proof::laws::a_walk_stops_past_the_last_key": "verification/verus/key_span/laws.rs",
-    "proof::lex_native::compare": "rust/crates/value/src/lex_native.rs"
+    "proof::lex_native::compare": "rust/crates/scalar/src/lex_native.rs"
   },
   "controls": {
     "a_scan_sentinel_becomes_a_closed_end": {
@@ -156,14 +156,14 @@
       "defect": "The library comparison is asked for the opposite order.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lex_native.rs",
+          "file": "rust/crates/scalar/src/lex_native.rs",
           "find": "    left.cmp(right)\n",
           "replace": "    right.cmp(left)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lex_native.rs",
+          "file": "rust/crates/scalar/src/lex_native.rs",
           "function": "compare",
           "category": "postcondition not satisfied"
         }

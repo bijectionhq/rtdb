@@ -26,7 +26,7 @@ pub mod lineage {
     pub use super::interval::RestoreMark;
 }
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod head_word;
 pub(crate) use head_word as big_endian;
 

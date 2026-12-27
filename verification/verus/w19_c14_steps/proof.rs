@@ -2,13 +2,13 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
-#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+#[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
-#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+#[path = "../../../rust/crates/scalar/src/decimal_order.rs"]
 pub mod decimal_order;
 #[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
 mod family;

@@ -29,8 +29,8 @@
     "proof::canonical_prefix": "verification/verus/staged_payload/proof.rs",
     "proof::issuer_order": "verification/verus/staged_payload/proof.rs",
     "proof::first_and_next_copy": "verification/verus/staged_payload/proof.rs",
-    "proof::lex::before_is_precedes": "rust/crates/value/src/lex.rs",
-    "proof::lex::compare": "rust/crates/value/src/lex.rs",
+    "proof::lex::before_is_precedes": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::compare": "rust/crates/scalar/src/lex.rs",
     "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
     "proof::visit": "verification/verus/staged_payload/proof.rs",
     "proof::reference_stock": "verification/verus/staged_payload/proof.rs",
@@ -43,9 +43,9 @@
     "proof::pages::Pages::tree_row": "rust/crates/fold-persisted/src/history/staging/pages.rs",
     "proof::pages::Pages::protected": "rust/crates/fold-persisted/src/history/staging/pages.rs",
     "proof::pages::Pages::complete": "rust/crates/fold-persisted/src/history/staging/pages.rs",
-    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
     "proof::cow_page::in_bounds": "rust/crates/format/src/cow_page/reference.rs",
     "proof::cow_page::valid_database": "rust/crates/format/src/cow_page/reference.rs",
     "proof::cow_page::one_width": "rust/crates/format/src/cow_page/reference.rs",
@@ -58,7 +58,7 @@
     "proof::branch_allocation_width": "verification/verus/staged_payload/proof.rs",
     "proof::reference_round_trip": "verification/verus/staged_payload/proof.rs",
     "proof::canonical_reference": "verification/verus/staged_payload/proof.rs",
-    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::extensions::message_bytes": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
     "proof::extensions::charge": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
     "proof::extensions::renewal_growth": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
@@ -72,9 +72,9 @@
     "proof::balance_witness": "verification/verus/staged_payload/proof.rs",
     "proof::contribution_witness": "verification/verus/staged_payload/proof.rs",
     "proof::renew_balance": "verification/verus/staged_payload/proof.rs",
-    "proof::varint::fits": "rust/crates/value/src/varint.rs",
-    "proof::varint::width": "rust/crates/value/src/varint.rs",
-    "proof::varint::encoded_len": "rust/crates/value/src/varint.rs",
+    "proof::varint::fits": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::width": "rust/crates/scalar/src/varint.rs",
+    "proof::varint::encoded_len": "rust/crates/scalar/src/varint.rs",
     "proof::balance::retire": "rust/crates/writer/src/publication/balance.rs",
     "proof::balance::nonnegative": "rust/crates/writer/src/publication/balance.rs",
     "proof::balance::prefix_cost": "rust/crates/writer/src/publication/balance.rs"
@@ -467,14 +467,14 @@
       "defect": "A two-byte length at the first varint boundary is undercharged.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "find": "while left >= 128 {",
           "replace": "while left > 128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/varint.rs",
+          "file": "rust/crates/scalar/src/varint.rs",
           "function": "encoded_len",
           "category": "postcondition not satisfied"
         }

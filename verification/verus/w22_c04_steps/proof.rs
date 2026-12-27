@@ -9,11 +9,11 @@ pub mod scalar_type;
 pub mod logical {
     pub use crate::{scalar_type::{IntervalUnit, ScalarType}, time_unit::TimeUnit};
 }
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
-#[path = "../../../rust/crates/value/src/comparison.rs"]
+#[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
 
 #[path = "../../../rust/crates/typed/src/seen.rs"]

@@ -12,31 +12,31 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::exact": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::beside_places": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::magnitude": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::ten_to_positive": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::sign_kept": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::decimals": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::ten_to_add": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::ten_to_monotone": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::all_digits_rest": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::numeral_bounds": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::zeros_value": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::padded_value": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::padded_digits": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::digit_order_value": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::places_separate": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::places_tie": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::decimal_order_negated": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::read_numeral": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::magnitudes": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::numerals": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::exact": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::beside_places": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::magnitude": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::ten_to_positive": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::sign_kept": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::decimals": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::ten_to_add": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::ten_to_monotone": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::all_digits_rest": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::numeral_bounds": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::zeros_value": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::padded_value": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::padded_digits": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::digit_order_value": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::places_separate": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::places_tie": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::decimal_order_negated": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::read_numeral": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::magnitudes": "rust/crates/scalar/src/decimal_order.rs",
+    "proof::production::numerals": "rust/crates/scalar/src/decimal_order.rs",
     "proof::laws::a_factor_keeps_the_order": "verification/verus/decimal_order/laws.rs",
     "proof::laws::at_one_scale": "verification/verus/decimal_order/laws.rs",
     "proof::laws::the_order_is_mirrored": "verification/verus/decimal_order/laws.rs",
     "proof::laws::the_order_is_transitive": "verification/verus/decimal_order/laws.rs",
-    "proof::production::reduced": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::reduced": "rust/crates/scalar/src/decimal_order.rs",
     "proof::laws::more_places_end_in_a_zero": "verification/verus/decimal_order/laws.rs",
     "proof::laws::one_value_has_one_reduced_form": "verification/verus/decimal_order/laws.rs"
   },
@@ -45,14 +45,14 @@
       "defect": "Values of opposite signs order reversed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "find": "        return Some(scalar_order::integers(left_sign, right_sign));\n    }\n    let wider = right_scale <= left_scale;",
           "replace": "        return Some(scalar_order::integers(right_sign, left_sign));\n    }\n    let wider = right_scale <= left_scale;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "decimals",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "Zero takes the sign of a positive value, so 0 ties with every positive decimal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "find": "    let left_sign: i128 = if left < 0 { -1 } else if left > 0 { 1 } else { 0 };",
           "replace": "    let left_sign: i128 = if left < 0 { -1 } else { 1 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "decimals",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "The wider side compares reversed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "find": "    Some(if wider { scalar_order::integers(left, scaled) } else { scalar_order::integers(scaled, right) })",
           "replace": "    Some(if wider { scalar_order::integers(scaled, left) } else { scalar_order::integers(scaled, right) })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "decimals",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "Leading digits at different places order reversed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "find": "        return scalar_order::integers(left_place, right_place);",
           "replace": "        return scalar_order::integers(right_place, left_place);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "magnitudes",
           "category": "postcondition not satisfied"
         }
@@ -113,19 +113,19 @@
       "defect": "The shorter digit string is padded with a byte below every digit, so 1.0 orders above 1.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "find": "        let r: u8 = if at < right_length { right[right_first + at] } else { 48 };",
           "replace": "        let r: u8 = if at < right_length { right[right_first + at] } else { 0 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "magnitudes",
           "category": "invariant not satisfied at end of loop body"
         },
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "magnitudes",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "Two negative decimals order as their magnitudes do, so -2 lies above -1.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "find": "    Some(if left_negative { scalar_order::reversed(magnitude) } else { magnitude })",
           "replace": "    Some(magnitude)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "numerals",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "Leading zeros are not skipped, so 012 is read as a number with three integer digits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "find": "    while first < text.len() && text[first] == 48 {",
           "replace": "    while false && first < text.len() && text[first] == 48 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "read_numeral",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "A decimal keeps a trailing zero, so an equal decimal has another form.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "find": "while left > 0 && rest % 10 == 0 {",
           "replace": "while left > 1 && rest % 10 == 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "reduced",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "A digit is dropped and the scale stays.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "find": "    (if negative { -(rest as i128) } else { rest as i128 }, left)",
           "replace": "    (if negative { -(rest as i128) } else { rest as i128 }, scale)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_order.rs",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
           "function": "reduced",
           "category": "postcondition not satisfied"
         }

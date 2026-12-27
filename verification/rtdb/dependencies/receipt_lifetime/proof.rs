@@ -4,7 +4,7 @@ extern crate self as logkeeper_contract;
 extern crate self as logkeeper_law;
 extern crate self as rtdb_value;
 
-#[path = "../../../../rust/crates/value/src/varint.rs"]
+#[path = "../../../../rust/crates/scalar/src/varint.rs"]
 mod varint;
 
 #[path = "../../../../rust/crates/value/src/submessage.rs"]
@@ -87,7 +87,7 @@ mod deadline;
 #[path = "../../../../rust/crates/fold-persisted/src/history/witness.rs"]
 mod witness;
 
-#[path = "../../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
 #[path = "../../../../rust/crates/value/src/retry_identity/ledger.rs"]

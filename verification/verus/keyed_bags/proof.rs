@@ -3,9 +3,9 @@
 // The mounted sources name the crate that owns the lookup.
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/comparison.rs"]
+#[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
-#[path = "../../../rust/crates/value/src/lookup.rs"]
+#[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
 #[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
 pub mod counts;

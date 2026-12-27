@@ -1,7 +1,7 @@
 [
   {
     "name": "a_byte_loses_its_continuation_bit",
-    "file": "rust/crates/value/src/varint.rs",
+    "file": "rust/crates/scalar/src/varint.rs",
     "find": "else { seq![(128 + n % 128) as u8] + bytes(n / 128) }",
     "replace": "else { seq![(n % 128) as u8] + bytes(n / 128) }",
     "theorem": "link_bytes"

@@ -2,11 +2,11 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/decimal20.rs"]
+#[path = "../../../rust/crates/scalar/src/decimal20.rs"]
 pub mod decimal20;
-#[path = "../../../rust/crates/value/src/ordered_hex/fixed.rs"]
+#[path = "../../../rust/crates/scalar/src/ordered_hex/fixed.rs"]
 pub mod fixed;
 pub mod ordered_hex { pub use crate::fixed; }
 

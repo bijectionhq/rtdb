@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Writer.BatchLength
 
-/-! The byte lengths that Lean `RTDB.Writer.BatchLength` adds up are those of the Rust encoders. `value/src/varint.rs`
+/-! The byte lengths that Lean `RTDB.Writer.BatchLength` adds up are those of the Rust encoders. `scalar/src/varint.rs`
 `length` is the length of `varint::bytes` (`measured`) and `delimited` that of `submessage::bytes` (`sized`);
 `tx/src/transact/recorded.rs` `origin_size` is the receipt after its origin (`origin_sized`). -/
 

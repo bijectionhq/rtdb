@@ -2,11 +2,11 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
-#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
-#[path = "../../../rust/crates/value/src/text_order.rs"]
+#[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
@@ -22,9 +22,9 @@ pub mod id { pub use crate::table::TableRef; }
 pub mod key_id;
 #[path = "../../../rust/crates/value/src/lawful_keys.rs"]
 pub mod lawful_keys;
-#[path = "../../../rust/crates/value/src/comparison.rs"]
+#[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
-#[path = "../../../rust/crates/value/src/lookup.rs"]
+#[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
 #[path = "../../../rust/crates/index/src/section/key.rs"]
 pub mod key;

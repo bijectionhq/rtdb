@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/value/src/order.rs",
-    "rust/crates/value/src/float_order.rs",
+    "rust/crates/scalar/src/float_order.rs",
     "rust/crates/query-operators/src/keys/equality.rs",
     "rust/crates/typed/src/series_buckets.rs",
     "rust/crates/query-operators/src/reduction.rs"
@@ -16,50 +16,50 @@
     "float_bits"
   ],
   "required_functions": {
-    "proof::production::integers": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::bools": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::then": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::floats": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::numeric_coarsens_key": "rust/crates/value/src/scalar_order.rs",
-    "proof::float_bits::numeric": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::numeric_key": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::numeric_classes": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::retained": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::from_retained": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::retained_words": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::classes": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::arithmetic": "rust/crates/value/src/float_bits.rs",
-    "proof::production::int_float": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::magnitudes": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::sizes": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::reversed": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::scale_positive": "rust/crates/value/src/scalar_order.rs",
-    "proof::float_bits::scale_pow2": "rust/crates/value/src/float_bits.rs",
-    "proof::production::scale_adds": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::scale_grows": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::order_scaled": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::order_negated": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::integral": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::equal_integer": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::cancelled": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::numeral": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::one_integer": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::one_numeral": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::numeral_of_integer": "rust/crates/value/src/scalar_order.rs"
+    "proof::production::integers": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::bools": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::then": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::floats": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::numeric_coarsens_key": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::float_bits::numeric": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::numeric_key": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::numeric_classes": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::retained": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::from_retained": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::retained_words": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::arithmetic": "rust/crates/scalar/src/float_bits.rs",
+    "proof::production::int_float": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::magnitudes": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::sizes": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::reversed": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::scale_positive": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::float_bits::scale_pow2": "rust/crates/scalar/src/float_bits.rs",
+    "proof::production::scale_adds": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::scale_grows": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::order_scaled": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::order_negated": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::integral": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::equal_integer": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::cancelled": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::numeral": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::one_integer": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::one_numeral": "rust/crates/scalar/src/scalar_order.rs",
+    "proof::production::numeral_of_integer": "rust/crates/scalar/src/scalar_order.rs"
   },
   "controls": {
     "a_numeral_keeps_the_raw_bits": {
       "defect": "A NaN hashes by its own bits, so two NaNs that a group puts together fall in two buckets.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "        None => Numeral::Double(value),",
           "replace": "        None => Numeral::Double(bits),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "numeral",
           "category": "postcondition not satisfied"
         }
@@ -69,14 +69,14 @@
       "defect": "A double that is an integer hashes as a double, so 3 and 3.0 fall in two buckets.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "        Some(integer) => Numeral::Integer(integer),",
           "replace": "        Some(_) => Numeral::Double(value),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "numeral",
           "category": "postcondition not satisfied"
         }
@@ -85,12 +85,12 @@
     "a_retained_word_is_read_as_an_order_word": {
       "defect": "A retained word is read back without the sign that it moved, so a covered field shows another number than its row.",
       "mutate": [{
-        "file": "rust/crates/value/src/float_bits.rs",
+        "file": "rust/crates/scalar/src/float_bits.rs",
         "find": "{ if word & SIGN == 0 { !word } else { word ^ SIGN } }",
         "replace": "{ if word & SIGN == 0 { !word } else { word } }"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/float_bits.rs",
+        "file": "rust/crates/scalar/src/float_bits.rs",
         "function": "from_retained",
         "category": "postcondition not satisfied"
       }]
@@ -99,14 +99,14 @@
       "defect": "Two equal integers order as if the left were greater, so an integer never equals itself.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "pub fn integers(left: i128, right: i128) -> Order {\n    if left < right {\n        Order::Less\n    } else if left > right {\n        Order::Greater",
           "replace": "pub fn integers(left: i128, right: i128) -> Order {\n    if left < right {\n        Order::Less\n    } else if left >= right {\n        Order::Greater"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "integers",
           "category": "postcondition not satisfied"
         }
@@ -116,14 +116,14 @@
       "defect": "True sorts before false.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "    if !left && right {\n        Order::Less",
           "replace": "    if !left && right {\n        Order::Greater"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "bools",
           "category": "postcondition not satisfied"
         }
@@ -133,14 +133,14 @@
       "defect": "A pair whose first parts differ is ordered by its second part.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "        Order::Less => Order::Less,\n        Order::Greater => Order::Greater,",
           "replace": "        Order::Less => second,\n        Order::Greater => Order::Greater,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "then",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "Negative zero keeps its own numeric value, so SQL finds -0 < +0.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "{ QUIET_NAN } else if bits == SIGN { 0 } else { bits }",
           "replace": "{ QUIET_NAN } else { bits }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "numeric",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "A NaN keeps its payload in the numeric form, so two NaNs that one group holds hash apart.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "    if is_nan(bits) { QUIET_NAN } else if bits == SIGN { 0 } else { bits }",
           "replace": "    if bits == SIGN { 0 } else { bits }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "numeric",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "Floats order by their raw bits, so every negative sorts after every positive.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "    integers(float_bits::key(left) as i128, float_bits::key(right) as i128)",
           "replace": "    integers(left as i128, right as i128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "floats",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "A value with a fractional part ties the integer below it, as a comparison that truncates the double would.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "        } else if rest == 0 {\n            Order::Equal",
           "replace": "        } else if true {\n            Order::Equal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "magnitudes",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "Values from one to two are read as below one, so 1.5 orders below the integer 1.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "            order_scaled(lifted, significand as int, part);\n        };\n        if shift >= 53 {",
           "replace": "            order_scaled(lifted, significand as int, part);\n        };\n        if shift >= 52 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "magnitudes",
           "category": "precondition not satisfied"
         }
@@ -235,14 +235,14 @@
       "defect": "A negative integer orders above a positive double.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "        return if below { Order::Less } else { Order::Greater };",
           "replace": "        return if below { Order::Greater } else { Order::Less };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "int_float",
           "category": "postcondition not satisfied"
         }
@@ -251,12 +251,12 @@
     "integral_sign_dropped": {
       "defect": "A negative double that is an integer is read as its magnitude.",
       "mutate": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
+        "file": "rust/crates/scalar/src/scalar_order.rs",
         "find": "    let n: i64 = if negative { (0 - size as i128) as i64 } else { size as i64 };",
         "replace": "    let n: i64 = size as i64;"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
+        "file": "rust/crates/scalar/src/scalar_order.rs",
         "function": "integral",
         "category": "assertion failed"
       }]
@@ -264,12 +264,12 @@
     "integral_remainder_ignored": {
       "defect": "A double with a fraction is read as its integer part.",
       "mutate": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
+        "file": "rust/crates/scalar/src/scalar_order.rs",
         "find": "        if rest != 0 {",
         "replace": "        if false {"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
+        "file": "rust/crates/scalar/src/scalar_order.rs",
         "function": "integral",
         "category": "assertion failed"
       }]
@@ -277,12 +277,12 @@
     "integral_zero_refused": {
       "defect": "Zero is not read as the integer zero, so 0 and 0.0 hash apart.",
       "mutate": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
+        "file": "rust/crates/scalar/src/scalar_order.rs",
         "find": "        return Some(0);",
         "replace": "        return None;"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/scalar_order.rs",
+        "file": "rust/crates/scalar/src/scalar_order.rs",
         "function": "integral",
         "category": "postcondition not satisfied"
       }]
@@ -291,14 +291,14 @@
       "defect": "`retained` compares `bits & SIGN == 0` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "pub const fn retained(bits: u64) -> u64 { if bits & SIGN == 0 { bits ^ SIGN } else { !bits } }",
           "replace": "pub const fn retained(bits: u64) -> u64 { if bits & SIGN != 0 { bits ^ SIGN } else { !bits } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "retained",
           "category": "postcondition not satisfied"
         }
@@ -308,14 +308,14 @@
       "defect": "`canonical` never takes the branch of `is_nan(bits)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "pub const fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { bits } }",
           "replace": "pub const fn canonical(bits: u64) -> u64 { if false && is_nan(bits) { QUIET_NAN } else { bits } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "canonical",
           "category": "postcondition not satisfied"
         }
@@ -325,14 +325,14 @@
       "defect": "`reversed` answers `Order::Equal` where it must answer `Order::Greater` for `Order::Less`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "pub fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Greater,",
           "replace": "pub fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Equal,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "reversed",
           "category": "postcondition not satisfied"
         }
@@ -342,14 +342,14 @@
       "defect": "`sizes` compares `left < right` with `<=` in place of `<`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "find": "fn sizes(left: u128, right: u128) -> Order {\n    if left < right {",
           "replace": "fn sizes(left: u128, right: u128) -> Order {\n    if left <= right {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scalar_order.rs",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
           "function": "sizes",
           "category": "postcondition not satisfied"
         }

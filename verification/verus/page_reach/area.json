@@ -25,6 +25,7 @@
     "rust/crates/writer/src/pipeline/fork.rs",
     "rust/crates/unit-store/src/retirement.rs",
     "rust/crates/unit-store/src/publication/claims.rs",
+    "rust/crates/scalar/src/ordered_hex.rs",
     "rust/crates/value/src/ordered_hex.rs",
     "rust/crates/erasure/src/passes/collection/disposal_evidence.rs",
     "rust/crates/erasure/src/passes/erasure/images.rs",
@@ -38,7 +39,7 @@
   ],
   "required_functions": {
     "proof::pages::Observed::latest": "rust/crates/blob/src/object/gathering.rs",
-    "proof::comparison::comparison": "rust/crates/value/src/comparison.rs",
+    "proof::comparison::comparison": "rust/crates/scalar/src/comparison.rs",
     "proof::catalog_candidates::congruent": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
     "proof::catalog_candidates::more": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
     "proof::catalog_candidates::checked": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -85,14 +86,14 @@
     "proof::readback::include": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::names::resume": "verification/verus/page_reach/names.rs",
     "proof::names::after_listing": "verification/verus/page_reach/names.rs",
-    "proof::fixed::room": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::unique": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::same": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::encode": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::decode": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::decode_digits": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::digit_of": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::decode_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::room": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::unique": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::same": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::encode": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode_digits": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::digit_of": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode_bytes": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::names::component": "verification/verus/page_reach/names.rs",
     "proof::names::canonical": "verification/verus/page_reach/names.rs",
     "proof::visits::one": "verification/verus/page_reach/visits.rs",
@@ -100,11 +101,11 @@
     "proof::visits::progress": "verification/verus/page_reach/visits.rs",
     "proof::visits::next_root": "verification/verus/page_reach/visits.rs",
     "proof::visits::family": "verification/verus/page_reach/visits.rs",
-    "proof::fixed::width": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::equal_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::text_len": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::append": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::write_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::width": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::equal_bytes": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::text_len": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::append": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::write_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::address::start": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
     "proof::address::prefix": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
     "proof::address::key": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
@@ -113,7 +114,7 @@
     "proof::names::separates": "verification/verus/page_reach/names.rs",
     "proof::names::locations": "verification/verus/page_reach/names.rs",
     "proof::address::observe": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-    "proof::fixed::spelling": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::spelling": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::path::allowed": "rust/crates/blob/src/key/path.rs",
     "proof::path::starts": "rust/crates/blob/src/key/path.rs",
     "proof::path::reserved": "rust/crates/blob/src/key/path.rs",
@@ -184,8 +185,8 @@
     "proof::permanent::mutation": "rust/crates/unit-store/src/retirement/permanent.rs",
     "proof::register::catalog": "verification/verus/page_reach/register.rs",
     "proof::permanent::project": "rust/crates/unit-store/src/retirement/permanent.rs",
-    "proof::fixed::ascii_push": "rust/crates/value/src/ordered_hex/fixed.rs",
-    "proof::fixed::push_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::ascii_push": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+    "proof::fixed::push_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::address::sequence": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
     "proof::mounted::scope": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::leaf": "verification/verus/page_reach/mounted.rs",
@@ -595,14 +596,14 @@
       "defect": "The text of a digest is given half the room that it needs.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "bytes.len().saturating_mul(2)",
           "replace": "bytes.len()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "function": "text_len",
           "category": "postcondition not satisfied"
         }
@@ -646,14 +647,14 @@
       "defect": "One digest has two names, so a name does not say which object it is.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "    if b'0' <= byte && byte <= b'9' {\n        Some(byte - b'0')\n    } else if",
           "replace": "    if b'0' <= byte && byte <= b'9' {\n        Some(byte - b'0')\n    } else if b'A' <= byte && byte <= b'F' {\n        Some(byte - b'A' + 10)\n    } else if"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "function": "digit_of",
           "category": "postcondition not satisfied"
         }
@@ -884,14 +885,14 @@
       "defect": "Repeat the low digit of every byte.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "push_digit(out, byte / 16);",
           "replace": "push_digit(out, byte % 16);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "function": "append",
           "category": "assertion failed"
         }
@@ -2363,14 +2364,14 @@
       "defect": "Drop the high tag by writing zero over the first digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "    out\n}",
           "replace": "    out[0] = b'0';\n    out\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "function": "encode",
           "category": "postcondition not satisfied"
         }
@@ -2380,14 +2381,14 @@
       "defect": "Accept a noncanonical width as ordinal zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "if text.len() != 16 { return None; }",
           "replace": "if text.len() != 16 { return Some(0); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "function": "decode",
           "category": "postcondition not satisfied"
         }
@@ -2397,14 +2398,14 @@
       "defect": "Treat a non-hexadecimal component as ordinal zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "proof! { assert(!valid(text@[i as int])); }\n            return None;",
           "replace": "proof! { assert(!valid(text@[i as int])); }\n            return Some(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "function": "decode_digits",
           "category": "postcondition not satisfied"
         }
@@ -2414,27 +2415,27 @@
       "defect": "Switch both directions of the codec and its specification to uppercase.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "(87 + value)",
           "replace": "(55 + value)"
         },
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "97 <= byte <= 102",
           "replace": "65 <= byte <= 70"
         },
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "b'a' - 10 + digit",
           "replace": "b'A' - 10 + digit"
         },
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "b'a' <= byte && byte <= b'f'",
           "replace": "b'A' <= byte && byte <= b'F'"
         },
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "byte - b'a' + 10",
           "replace": "byte - b'A' + 10"
         }
@@ -2796,14 +2797,14 @@
       "defect": "`write_digit` compares `digit < 10` with `<=` in place of `<`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "if digit < 10 { b'0' + digit } else { b'a' - 10 + digit }",
           "replace": "if digit <= 10 { b'0' + digit } else { b'a' - 10 + digit }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "function": "write_digit",
           "category": "postcondition not satisfied"
         }
@@ -2813,14 +2814,14 @@
       "defect": "`push_digit` omits `out.push(code as char)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "out.push(code as char);",
           "replace": ";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "function": "push_digit",
           "category": "postcondition not satisfied"
         }
@@ -2830,14 +2831,14 @@
       "defect": "`decode_bytes` omits the check `text.len() / 2 != N || text.len() % 2 != 0`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "find": "if text.len() / 2 != N || text.len() % 2 != 0 { return None; }",
           "replace": "if false && (text.len() / 2 != N || text.len() % 2 != 0) { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
           "function": "decode_bytes",
           "category": "invariant not satisfied before loop"
         }

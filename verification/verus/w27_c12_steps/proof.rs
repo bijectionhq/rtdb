@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/float_text_step.rs"]
+#[path = "../../../rust/crates/scalar/src/float_text_step.rs"]
 mod float_text_step;
 #[path = "../../../rust/crates/cell/src/damaged_receipts_step.rs"]
 mod damaged_receipts_step;

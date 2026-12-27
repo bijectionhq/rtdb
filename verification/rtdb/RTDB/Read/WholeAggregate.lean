@@ -33,7 +33,7 @@ a float's order word, `Binary64.word`, so the two zeros are two groups. SQL take
 they are one. Both have one NaN. This module serves the native typed read.
 
 Rust refinement: `rtdb_typed::query::{AggregateFold, AggregateMerger}` and `read::minimum::ordered_minimum`. All three
-take an extremum by `rtdb_value::extremum::replaces` (Verus and link area `extremum`).
+take an extremum by `rtdb_scalar::extremum::replaces` (Verus and link area `extremum`).
 -/
 
 namespace RTDB.Read.WholeAggregate

@@ -2,7 +2,7 @@
   "summary": "Page assembly, float notation, receipt reporting, root retirement, compartment inputs and held-file checks.",
   "caller_sources": [
     "rust/crates/typed/src/changes/assembly.rs",
-    "rust/crates/value/src/float_text.rs",
+    "rust/crates/scalar/src/float_text.rs",
     "rust/crates/cell/src/damaged_receipts.rs",
     "rust/crates/fold-persisted/src/catalog/retirement.rs",
     "rust/crates/keys/src/compartment.rs",
@@ -16,15 +16,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::float_text_step::minus": "rust/crates/value/src/float_text_step.rs",
-    "proof::float_text_step::digit": "rust/crates/value/src/float_text_step.rs",
-    "proof::float_text_step::leading_zero": "rust/crates/value/src/float_text_step.rs",
-    "proof::float_text_step::trim_zero": "rust/crates/value/src/float_text_step.rs",
-    "proof::float_text_step::exponent": "rust/crates/value/src/float_text_step.rs",
-    "proof::float_text_step::fixed_place": "rust/crates/value/src/float_text_step.rs",
-    "proof::float_text_step::leading_padding": "rust/crates/value/src/float_text_step.rs",
-    "proof::float_text_step::trailing_padding": "rust/crates/value/src/float_text_step.rs",
-    "proof::float_text_step::round_scientific": "rust/crates/value/src/float_text_step.rs",
+    "proof::float_text_step::minus": "rust/crates/scalar/src/float_text_step.rs",
+    "proof::float_text_step::digit": "rust/crates/scalar/src/float_text_step.rs",
+    "proof::float_text_step::leading_zero": "rust/crates/scalar/src/float_text_step.rs",
+    "proof::float_text_step::trim_zero": "rust/crates/scalar/src/float_text_step.rs",
+    "proof::float_text_step::exponent": "rust/crates/scalar/src/float_text_step.rs",
+    "proof::float_text_step::fixed_place": "rust/crates/scalar/src/float_text_step.rs",
+    "proof::float_text_step::leading_padding": "rust/crates/scalar/src/float_text_step.rs",
+    "proof::float_text_step::trailing_padding": "rust/crates/scalar/src/float_text_step.rs",
+    "proof::float_text_step::round_scientific": "rust/crates/scalar/src/float_text_step.rs",
     "proof::damaged_receipts_step::receipt_at": "rust/crates/cell/src/damaged_receipts_step.rs",
     "proof::damaged_receipts_step::first": "rust/crates/cell/src/damaged_receipts_step.rs",
     "proof::damaged_receipts_step::following": "rust/crates/cell/src/damaged_receipts_step.rs",
@@ -69,14 +69,14 @@
       "defect": "Prefixes a negative NaN with a minus sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "find": "    negative && !nan\n}",
           "replace": "    negative\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "function": "minus",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "Drops zero digits instead of the point.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "find": "    byte != b'.'\n}",
           "replace": "    byte != b'0'\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "function": "digit",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "Drops embedded zeros.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "find": "    length == 0 && byte == b'0'\n}",
           "replace": "    byte == b'0'\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "function": "leading_zero",
           "category": "postcondition not satisfied"
         }
@@ -120,14 +120,14 @@
       "defect": "Trims the only remaining digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "find": "    length > 1 && last == b'0'\n}",
           "replace": "    last == b'0'\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "function": "trim_zero",
           "category": "postcondition not satisfied"
         }
@@ -137,14 +137,14 @@
       "defect": "Moves the scientific point one place too far.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "find": "    dot - leading - 1 + power\n}",
           "replace": "    dot - leading + power\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "function": "exponent",
           "category": "postcondition not satisfied"
         }
@@ -154,14 +154,14 @@
       "defect": "Writes the lower fixed boundary in scientific form.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "find": "e >= -3 && e < 7",
           "replace": "e > -3 && e < 7"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "function": "fixed_place",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +171,14 @@
       "defect": "Omits the zero before the decimal point at place zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "find": "if place <= 0",
           "replace": "if place < 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "function": "leading_padding",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +188,14 @@
       "defect": "Omits the decimal suffix on an exact integer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "find": "if place >= length",
           "replace": "if place > length"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "function": "trailing_padding",
           "category": "postcondition not satisfied"
         }
@@ -205,14 +205,14 @@
       "defect": "Rounds two significant digits again.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "find": "    length == 1\n}",
           "replace": "    length <= 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_text_step.rs",
+          "file": "rust/crates/scalar/src/float_text_step.rs",
           "function": "round_scientific",
           "category": "postcondition not satisfied"
         }

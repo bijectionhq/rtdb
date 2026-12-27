@@ -11,27 +11,27 @@ extern crate self as rtdb_value;
 /// The most rows one typed answer returns, and the limit a zero limit selects.
 pub const MAX_ANSWER_ROWS: u32 = 4096;
 
+// The pure primitives of `rtdb-scalar`, under the paths of this crate.
+pub use rtdb_scalar::{
+    big_endian, byte_difference, byte_order_keys, comparison, decimal20, decimal_order, division, extremum,
+    float_as_decimal, float_bits, float_order, float_text, key_bounds, key_order, lex, lex_native, limbs, lookup,
+    murmur3, native_order, nearest_integer, scalar_order, signed_bytes, sum_total, tens, text_lookup, text_order,
+    truth, utf8, varint, whole_part, word_bits,
+};
+#[cfg(feature = "arrow")]
+use rtdb_scalar::whole_float;
+
 pub mod algebra;
 pub mod aligned;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod big_endian;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod birth;
 pub mod bare_variant;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod signed_bytes;
 pub mod budget;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod byte_difference;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod bin_start;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod byte_reader;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod byte_order_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod byte_sum;
 pub mod cbor_record;
@@ -52,8 +52,6 @@ pub mod canonical_size;
 pub mod column_scalar;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod column_type;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod comparison;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod coercion;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -79,16 +77,10 @@ pub mod day_carry;
 #[cfg(feature = "arrow")]
 pub mod decimal_arrow;
 pub mod decimal_float;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod decimal_order;
 #[allow(clippy::manual_range_contains, reason = "Verus reads a comparison of two numbers.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod decimal_storage;
 pub mod decimal_text;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod decimal20;
 pub mod end_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod ending;
@@ -102,8 +94,6 @@ pub mod schema;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod demand;
 pub mod diagnostics;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod division;
 pub mod domain_hash;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod erase_observation;
@@ -116,18 +106,9 @@ pub mod exact_ticks;
 pub mod extension;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod extremum;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod field;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod flat_truth;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod float_as_decimal;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod float_bits;
-pub mod float_order;
-pub mod float_text;
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 mod foreign;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -152,10 +133,6 @@ pub mod interval_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod junction;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod key_bounds;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod key_order;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod key_range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod keyed;
@@ -166,21 +143,8 @@ pub mod scope;
 pub mod lapse;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod lawful_keys;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod lex;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod limbs;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod lex_native;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod lookup;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod tally;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod text_lookup;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod text_order;
 pub mod relay;
 #[cfg(feature = "arrow")]
 pub mod list_value;
@@ -188,9 +152,6 @@ pub mod list_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod list_value_step;
 pub mod logical;
-pub mod murmur3;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod nearest_integer;
 #[allow(clippy::indexing_slicing, clippy::len_zero, reason = "Verus proves every index in bounds, over the length.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod near_list;
@@ -202,8 +163,6 @@ pub mod numeric_list;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod numeric_list_step;
 pub mod object;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod native_order;
 pub mod order;
 pub mod order_time;
 pub mod ordered;
@@ -240,8 +199,6 @@ pub mod rows;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod same_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod scalar_order;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod scalar_table;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
@@ -261,11 +218,7 @@ pub mod stretch;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod submessage;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod sum_total;
 pub mod temporal_text;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod tens;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod tighter_limit;
 pub mod time;
@@ -276,8 +229,6 @@ pub mod timestamp;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod timestamp_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod truth;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod window_target;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod gather;
@@ -285,24 +236,14 @@ pub mod gather;
 pub mod tree;
 pub mod tzdb;
 pub mod uri;
-pub mod utf8;
 #[cfg(feature = "arrow")]
 pub mod value;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod whole_part;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod whole_float;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod valid_coverage;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod varint;
 /// One walk over what a caller holds.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod walks;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod word_bits;
 pub mod zone;
 pub mod key_id;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -10,7 +10,7 @@ extern crate self as rtdb_typed;
 #[path = "../../../rust/crates/value/src/retry_identity/slot.rs"]
 mod retry_identity;
 
-#[path = "../../../rust/crates/value/src/varint.rs"]
+#[path = "../../../rust/crates/scalar/src/varint.rs"]
 mod varint;
 
 #[path = "../../../rust/crates/value/src/submessage.rs"]

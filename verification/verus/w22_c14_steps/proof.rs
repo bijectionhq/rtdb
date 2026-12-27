@@ -7,7 +7,7 @@ mod exchange;
 pub mod register {
     pub use crate::exchange::Ruling;
 }
-#[path = "../../../rust/crates/value/src/ordered_hex/fixed.rs"]
+#[path = "../../../rust/crates/scalar/src/ordered_hex/fixed.rs"]
 mod fixed;
 #[path = "../../../rust/crates/cell-records/src/records/receipt_write_step.rs"]
 mod receipt_write_step;

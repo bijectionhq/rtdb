@@ -27,7 +27,7 @@
     "proof::laws::float_sql_order": "verification/verus/sql_key_order/laws.rs",
     "proof::laws::a_float_walk_is_in_sql_order": "verification/verus/sql_key_order/laws.rs",
     "proof::laws::instant_sql_order": "verification/verus/sql_key_order/laws.rs",
-    "proof::float_bits::bounds_a_range": "rust/crates/value/src/float_bits.rs"
+    "proof::float_bits::bounds_a_range": "rust/crates/scalar/src/float_bits.rs"
   },
   "controls": {
     "family_scale_lost": {
@@ -102,14 +102,14 @@
       "defect": "A comparison with zero is answered by the range of one zero, so x = 0.0 loses the rows that hold -0.0.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "word != u64::MAX && word != SIGN && word != MAGNITUDE",
           "replace": "word != u64::MAX && word != MAGNITUDE"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "bounds_a_range",
           "category": "postcondition not satisfied"
         }

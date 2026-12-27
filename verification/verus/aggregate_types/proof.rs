@@ -8,7 +8,7 @@ pub mod aggregate_types;
 #[path = "../../../rust/crates/value/src/logical/scalar_type.rs"]
 pub mod scalar_type;
 
-#[path = "../../../rust/crates/value/src/sum_total.rs"]
+#[path = "../../../rust/crates/scalar/src/sum_total.rs"]
 pub mod sum_total;
 
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]

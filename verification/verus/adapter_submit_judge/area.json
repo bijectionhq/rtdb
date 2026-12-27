@@ -22,7 +22,7 @@
     "rust/crates/typed/src/bound/ledger.rs",
     "rust/crates/typed/src/bound.rs",
     "rust/crates/typed/src/bound/timeline.rs",
-    "rust/crates/value/src/float_order.rs"
+    "rust/crates/scalar/src/float_order.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -77,10 +77,10 @@
     "proof::erasure::erasure_of": "rust/crates/typed/src/submit/erasure.rs",
     "proof::erasure::fields": "rust/crates/typed/src/submit/erasure.rs",
     "proof::erasure::canonical": "rust/crates/typed/src/submit/erasure.rs",
-    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
     "proof::laws::erasure_round_trip": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::erasure_identity": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::erasure_replay": "verification/verus/adapter_submit_judge/laws.rs",
@@ -118,9 +118,9 @@
     "proof::scope::part_split": "rust/crates/typed/src/bound/scope.rs",
     "proof::scope::put_word": "rust/crates/typed/src/bound/scope.rs",
     "proof::scope::put_sized": "rust/crates/typed/src/bound/scope.rs",
-    "proof::float_bits::key": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::canonical": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::classes": "rust/crates/value/src/float_bits.rs",
+    "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::canonical": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
     "proof::laws::scope_key": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::float_identity": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::scope::part": "rust/crates/typed/src/bound/scope.rs",
@@ -1637,14 +1637,14 @@
       "defect": "Give both zeros one order key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "{ bits ^ SIGN } else { !bits }\n}\n\n/// The word that a stored",
           "replace": "{ bits ^ SIGN } else if bits == SIGN { SIGN } else { !bits }\n}\n\n/// The word that a stored"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "key",
           "category": "postcondition not satisfied"
         }
@@ -1654,14 +1654,14 @@
       "defect": "Treat infinity as NaN.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "bits & MAGNITUDE > INFINITE",
           "replace": "bits & MAGNITUDE >= INFINITE"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "is_nan",
           "category": "postcondition not satisfied"
         }

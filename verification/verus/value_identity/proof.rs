@@ -1,12 +1,12 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 #[path = "../../../rust/crates/value/src/canonical.rs"]
 mod canonical;
 #[path = "../../../rust/crates/value/src/framing.rs"]
 mod framing;
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
 #[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
 mod ordered;
@@ -16,11 +16,11 @@ mod index_key { pub use crate::field::{signed_order, signed_spec, signed_words};
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
 mod time_unit;
 mod logical { pub use crate::time_unit::TimeUnit; }
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 mod float_bits;
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 mod truth;
-#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+#[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 mod scalar_order;
 #[path = "../../../rust/crates/value/src/tree.rs"]
 mod tree;

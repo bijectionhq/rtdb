@@ -12,30 +12,30 @@
     "production"
   ],
   "required_functions": {
-    "proof::production::sizes_truncate": "rust/crates/value/src/division.rs",
-    "proof::production::magnitude": "rust/crates/value/src/division.rs",
-    "proof::production::negated": "rust/crates/value/src/division.rs",
-    "proof::production::quotient": "rust/crates/value/src/division.rs",
-    "proof::production::remainder": "rust/crates/value/src/division.rs"
+    "proof::production::sizes_truncate": "rust/crates/scalar/src/division.rs",
+    "proof::production::magnitude": "rust/crates/scalar/src/division.rs",
+    "proof::production::negated": "rust/crates/scalar/src/division.rs",
+    "proof::production::quotient": "rust/crates/scalar/src/division.rs",
+    "proof::production::remainder": "rust/crates/scalar/src/division.rs"
   },
   "controls": {
     "floored_quotient": {
       "defect": "A quotient of mixed signs rounds away from zero, as floored division does for an inexact quotient.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "find": "        Ok(negated(whole))",
           "replace": "        Ok(negated(whole + 1))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "function": "quotient",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "function": "quotient",
           "category": "precondition not satisfied"
         }
@@ -45,14 +45,14 @@
       "defect": "The remainder takes the divisor's sign instead of the dividend's.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "find": "    Ok(if dividend < 0 { negated(rest) } else { rest as i128 })",
           "replace": "    Ok(if divisor < 0 { negated(rest) } else { rest as i128 })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "function": "remainder",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "i128::MIN / -1 wraps instead of being refused.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "find": "        if whole > i128::MAX as u128 {",
           "replace": "        if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "function": "quotient",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "`magnitude` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "find": "if x < 0 { (-(x + 1)) as u128 + 1 } else { x as u128 }",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "function": "magnitude",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "`negated` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "find": "if size == 170141183460469231731687303715884105728 { i128::MIN } else { -(size as i128) }",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/division.rs",
+          "file": "rust/crates/scalar/src/division.rs",
           "function": "negated",
           "category": "postcondition not satisfied"
         }

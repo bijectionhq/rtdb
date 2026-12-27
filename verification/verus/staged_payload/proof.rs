@@ -3,18 +3,18 @@
 extern crate self as rtdb_value;
 extern crate self as rtdb_format;
 
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/framing.rs"]
 pub mod framing;
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
-#[path = "../../../rust/crates/value/src/lex.rs"]
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/value/src/codec.rs"]
 pub mod codec;
 
-#[path = "../../../rust/crates/value/src/varint.rs"]
+#[path = "../../../rust/crates/scalar/src/varint.rs"]
 mod varint;
 
 #[path = "../../../rust/crates/format/src/cow_page/stored.rs"]

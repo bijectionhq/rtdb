@@ -20,7 +20,7 @@
     "proof::value_bytes::component": "rust/crates/typed/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::put_value": "rust/crates/typed/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::put_fields": "rust/crates/typed/src/count_contributors/value_bytes.rs",
-    "proof::big_endian::encode32": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::encode32": "rust/crates/scalar/src/big_endian.rs",
     "proof::laws::the_bytes_of_a_value_end": "verification/verus/value_bytes/laws.rs",
     "proof::laws::the_bytes_of_a_row_end": "verification/verus/value_bytes/laws.rs",
     "proof::laws::one_meaning": "verification/verus/value_bytes/laws.rs",
@@ -178,14 +178,14 @@
       "defect": "A word of four bytes is written from its second byte.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/big_endian.rs",
+          "file": "rust/crates/scalar/src/big_endian.rs",
           "find": "let encoded = [(n >> 24) as u8, (n >> 16) as u8,",
           "replace": "let encoded = [(n >> 16) as u8, (n >> 24) as u8,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/big_endian.rs",
+          "file": "rust/crates/scalar/src/big_endian.rs",
           "function": "encode32",
           "category": "assertion failed"
         }

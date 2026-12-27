@@ -1,18 +1,18 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/limbs.rs"]
+#[path = "../../../rust/crates/scalar/src/limbs.rs"]
 pub mod limbs;
 
-#[path = "../../../rust/crates/value/src/truth.rs"]
+#[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 
-#[path = "../../../rust/crates/value/src/float_bits.rs"]
+#[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
 
-#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+#[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
 
-#[path = "../../../rust/crates/value/src/sum_total.rs"]
+#[path = "../../../rust/crates/scalar/src/sum_total.rs"]
 pub mod sum_total;
 
 #[path = "../../../rust/crates/value/src/exact_sum/state.rs"]

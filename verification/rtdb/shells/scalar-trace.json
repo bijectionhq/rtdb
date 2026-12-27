@@ -125,6 +125,7 @@
         "rust/crates/index/src/**/*.rs",
         "rust/crates/geometry/src/**/*.rs",
         "rust/crates/eval/src/**/*.rs",
+        "rust/crates/scalar/src/**/*.rs",
         "rust/crates/value/src/**/*.rs",
         "rust/crates/query-operators/src/**/*.rs",
         "rust/crates/sql-indexes/src/**/*.rs",

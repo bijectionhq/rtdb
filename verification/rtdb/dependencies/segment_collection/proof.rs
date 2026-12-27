@@ -95,7 +95,7 @@ pub mod coord {
     pub use crate::{basis_cut::{Cut, DatabaseId, TimedCut}, line::{Lsn, Version, WriterEpoch}};
 }
 
-#[path = "../../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
 mod head_word;
 
 #[path = "../../../../rust/crates/log/src/head_annex/control.rs"]

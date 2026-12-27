@@ -2,7 +2,7 @@
 # Integer division and remainder
 
 SQL's integer `/` truncates toward zero and `%` is the remainder of that quotient, with the dividend's sign (spec
-`sql.allium`, Casts and arithmetic). Rust `rtdb_value::division::{quotient, remainder}` decide both (Verus area
+`sql.allium`, Casts and arithmetic). Rust `rtdb_scalar::division::{quotient, remainder}` decide both (Verus area
 `division`), and link area `division` proves their contract `truncates` equal to the definition here.
 
 * `truncates a b q`: `q` leaves a remainder `a - b * q` that has the dividend's sign, or is zero, and is smaller than

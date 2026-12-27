@@ -8,8 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::comparison::comparison": "rust/crates/value/src/comparison.rs",
-    "proof::lookup::at": "rust/crates/value/src/lookup.rs",
+    "proof::comparison::comparison": "rust/crates/scalar/src/comparison.rs",
+    "proof::lookup::at": "rust/crates/scalar/src/lookup.rs",
     "proof::counts::counted": "rust/crates/typed/src/maintained/counts.rs",
     "proof::bags::an_entry_has_the_copies": "rust/crates/typed/src/maintained/bags.rs",
     "proof::bags::one_value_has_one_count": "rust/crates/typed/src/maintained/bags.rs",

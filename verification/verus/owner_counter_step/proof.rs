@@ -4,9 +4,9 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
-#[path = "../../../rust/crates/value/src/big_endian.rs"]
+#[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
-#[path = "../../../rust/crates/value/src/signed_bytes.rs"]
+#[path = "../../../rust/crates/scalar/src/signed_bytes.rs"]
 pub mod signed_bytes;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/owner_counters_step.rs"]

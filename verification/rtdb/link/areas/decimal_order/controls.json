@@ -1,28 +1,28 @@
 [
   {
     "name": "scale_ignored",
-    "file": "rust/crates/value/src/decimal_order.rs",
+    "file": "rust/crates/scalar/src/decimal_order.rs",
     "find": "        by_value(left, right * ten_to((left_scale - right_scale) as nat))",
     "replace": "        by_value(left, right)",
     "theorem": "link_decimal_order"
   },
   {
     "name": "power_of_nine",
-    "file": "rust/crates/value/src/decimal_order.rs",
+    "file": "rust/crates/scalar/src/decimal_order.rs",
     "find": "    if exponent == 0 { 1 } else { 10 * ten_to((exponent - 1) as nat) }",
     "replace": "    if exponent == 0 { 1 } else { 9 * ten_to((exponent - 1) as nat) }",
     "theorem": "ten_to_pow"
   },
   {
     "name": "digit_offset_off_by_one",
-    "file": "rust/crates/value/src/decimal_order.rs",
+    "file": "rust/crates/scalar/src/decimal_order.rs",
     "find": "        (digits[0] as int - 48) * ten_to((digits.len() - 1) as nat) + numeral_value(digits.drop_first())",
     "replace": "        (digits[0] as int - 47) * ten_to((digits.len() - 1) as nat) + numeral_value(digits.drop_first())",
     "theorem": "link_numeral_value"
   },
   {
     "name": "sign_ignored",
-    "file": "rust/crates/value/src/decimal_order.rs",
+    "file": "rust/crates/scalar/src/decimal_order.rs",
     "find": "    if text.len() > 0 && text[0] == 45u8 { -numeral_value(text.drop_first()) } else { numeral_value(text) }",
     "replace": "    if text.len() > 0 && text[0] == 45u8 { numeral_value(text.drop_first()) } else { numeral_value(text) }",
     "theorem": "link_text_value"

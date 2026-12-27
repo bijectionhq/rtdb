@@ -24,8 +24,8 @@
     "90"
   ],
   "required_functions": {
-    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
     "proof::bound::successor": "rust/crates/value/src/index_key/bound.rs",
     "proof::bound::below_successor": "rust/crates/value/src/index_key/bound.rs",
     "proof::bound::extension_is_not_before": "rust/crates/value/src/index_key/bound.rs",
@@ -47,8 +47,8 @@
     "proof::field::words_split": "rust/crates/value/src/index_key/field.rs",
     "proof::field::wide_split": "rust/crates/value/src/index_key/field.rs",
     "proof::field::wide_words": "rust/crates/value/src/index_key/field.rs",
-    "proof::float_bits::classes": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::key": "rust/crates/value/src/float_bits.rs",
+    "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
     "proof::keys::a_decided_comparison_stays": "verification/verus/ordered_selection/keys.rs",
     "proof::keys::a_comparison_reads_the_rows_that_answer_it": "verification/verus/ordered_selection/keys.rs",
     "proof::keys::a_sorted_range_always_continues": "verification/verus/ordered_selection/keys.rs",
@@ -81,10 +81,10 @@
     "proof::laws::suffixes_follow_the_direction": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::the_row_test_resumes_at_the_next_slice": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::undelivered_slices_vanish": "verification/verus/ordered_selection/laws.rs",
-    "proof::lex::compare": "rust/crates/value/src/lex.rs",
-    "proof::lex::first_difference": "rust/crates/value/src/lex.rs",
-    "proof::lex::order": "rust/crates/value/src/lex.rs",
-    "proof::lex::transitive": "rust/crates/value/src/lex.rs",
+    "proof::lex::compare": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::first_difference": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::order": "rust/crates/scalar/src/lex.rs",
+    "proof::lex::transitive": "rust/crates/scalar/src/lex.rs",
     "proof::keys::values_compare_as_their_entries_sort": "verification/verus/ordered_selection/keys.rs",
     "proof::order::compare_scalars": "rust/crates/value/src/index_key/order.rs",
     "proof::order::variant": "rust/crates/value/src/index_key/order.rs",
@@ -588,14 +588,14 @@
       "defect": "Leave the sign of a positive float in place, so it sorts below every negative.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "find": "{ u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN }",
           "replace": "{ u64::MAX } else if bits & SIGN == 0 { bits }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/float_bits.rs",
+          "file": "rust/crates/scalar/src/float_bits.rs",
           "function": "key",
           "category": "postcondition not satisfied"
         }
