@@ -63,7 +63,7 @@ abbrev Survivor := Surviving Multi.Record.ExampleA.row source (front Command) (b
 
 def key42 : Core.EmbeddedSnapshot.Key := ⟨HistoryA.digest 55, [2], none⟩
 
-def unpinned : Read.FrozenHistory.Pins := ⟨40, 46, [], none⟩
+def unpinned : Read.FrozenHistory.Pins := { floor := 40, head := 46, holds := [] }
 
 /-- The standalone owner projects the live ordered prefix before encoding.
 All five decisions here are ordinary applications without fold dependencies.
