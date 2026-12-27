@@ -26,6 +26,12 @@ pub mod decimal_join;
 #[path = "../../../rust/crates/value/src/coercion.rs"]
 pub mod coercion;
 
+#[path = "../../../rust/crates/scalar/src/arithmetic.rs"]
+pub mod arithmetic;
+
+#[path = "../../../rust/crates/scalar/src/division.rs"]
+pub mod division;
+
 #[path = "../../../rust/crates/value/src/widening.rs"]
 pub mod widening;
 

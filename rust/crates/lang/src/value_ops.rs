@@ -22,6 +22,7 @@ use rtdb_budget::{
 };
 use rtdb_columnar::ArrowCell;
 use rtdb_value::{
+    arithmetic::Arithmetic,
     calendar::{CivilDate, CivilDateTime},
     decimal_row::{self, DecimalFault, Exact, Parts, Toward},
     decimal_shape::DecimalShape,
@@ -42,7 +43,6 @@ use rtdb_value::{
 use crate::{
     CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
     decimal_bytes, decimal_digits,
-    operator_type::Arithmetic,
     value_ops_step,
 };
 

@@ -6,6 +6,7 @@ use rtdb_columnar::ChargedColumn;
 use rtdb_value::column_type::ColumnKind;
 
 use rtdb_value::{
+    arithmetic::Arithmetic,
     coercion::Width,
     decimal_row::{Toward, whole_scale},
     division::{self, Refusal},
@@ -30,7 +31,6 @@ use crate::errors::overflow;
 use crate::integer_result::sign_changed;
 use crate::kernel::{Kernel, Operand, RowFn};
 use crate::operator_row::{self, Computed, Elsewhere, Fault, Outcome};
-use crate::operator_type::Arithmetic;
 use crate::types::{arithmetic_result, number_of, scalar_given};
 use crate::value_ops::decimal_whole;
 use crate::volatility::Volatility;

@@ -12,7 +12,7 @@ A consumer that needs only these primitives, such as Bijection's `crates/value`,
 | Order of bytes and text | `lex`, `lex_native`, `byte_order_keys`, `text_order`, `text_lookup`, `comparison`, `lookup`, `byte_difference`, `key_bounds` |
 | Bytes of numbers | `big_endian`, `signed_bytes`, `varint`, `decimal20`, `ordered_hex`, `word_bits` |
 | Order of values | `truth`, `native_order`, `key_order`, `scalar_order`, `float_bits`, `float_order`, `decimal_order`, `float_as_decimal`, `extremum` |
-| Exact arithmetic | `division`, `nearest_integer`, `whole_part`, `whole_float`, `tens`, `limbs`, `wide`, `decimal_shape`, `decimal_row`, `sum_total` |
+| Exact arithmetic | `arithmetic`, `division`, `nearest_integer`, `whole_part`, `whole_float`, `tens`, `limbs`, `wide`, `decimal_shape`, `decimal_row`, `sum_total` |
 | Keys of scalars | `scalar_key` |
 | Text and hashes | `float_text`, `utf8`, `murmur3` |
 

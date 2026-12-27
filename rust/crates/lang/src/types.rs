@@ -2,6 +2,7 @@
 //! cast/temporal-field vocabulary in `rtdb-lang` below `rtdb-plan` (Pass I §3.4, M17).
 
 use rtdb_value::{
+    arithmetic::Arithmetic,
     coercion::Width,
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::common_type::{CommonZone, Number, common_number, common_zone, finer_unit};
 pub use crate::interval_field::IntervalField;
-use crate::operator_type::{Arithmetic, Kind, Operator, Span, operator_of};
+use crate::operator_type::{Kind, Operator, Span, operator_of};
 use crate::types_step::{
     self, CoalesceAction, ComparePairVerdict, DecimalCastVerdict, IntervalResultUnit,
     IntervalUnitsVerdict, LubFinalize, PrecisionVerdict, ScalarCompareClass,

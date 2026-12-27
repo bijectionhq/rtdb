@@ -138,7 +138,6 @@ pub use functions::string::str_values;
 pub use functions::temporal::{
     clock_unit, range_bin_element_type, truncation_zone,
 };
-pub use operator_type::Arithmetic;
 pub use kernel::{ColumnFn, Kernel, Operand, RowFn, TypedFn};
 pub use row_codes::{is_of_a_row, of_a_row};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};

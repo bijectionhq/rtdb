@@ -37313,12 +37313,12 @@ rust/crates/typed/src/query/tuple_expr.rs	float_arithmetic	shell	scalar operatio
 rust/crates/typed/src/query/tuple_expr.rs	from_truth	shell	typed scalar conversion and ordering adapter
 rust/crates/typed/src/query/tuple_expr.rs	holds	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	in_key_order	shell	typed scalar conversion and ordering adapter
-rust/crates/typed/src/query/tuple_expr.rs	int64_quotient	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	integer_arithmetic	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	into_anomaly	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	keeps	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	map	shell	expression traversal and domain checks over tuple_step and Kind
 rust/crates/typed/src/query/tuple_expr.rs	membership_outcome	shell	expression traversal and domain checks over tuple_step and Kind
+rust/crates/typed/src/query/tuple_expr.rs	named	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	normalize_decimal	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	of_type	shell	typed scalar conversion and ordering adapter
 rust/crates/typed/src/query/tuple_expr.rs	one_of	shell	expression traversal and domain checks over tuple_step and Kind

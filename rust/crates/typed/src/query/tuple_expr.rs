@@ -17,7 +17,7 @@
 //!   operand, refuses `Int64`/`Decimal`/`Timestamp` overflow as [`ScalarError::OutOfRange`], returns `Null`
 //!   for non-finite floating results, and refuses rounding in checked decimal casts as
 //!   [`ScalarError::TypeInexact`]. `Int64` division is SQL's: it truncates toward zero and refuses a zero divisor as
-//!   [`ScalarError::ByZero`] (verified `rtdb_value::division::quotient`, Lean `RTDB.Query.Arithmetic`), as every
+//!   [`ScalarError::ByZero`] (verified `rtdb_value::arithmetic::whole`, Lean `RTDB.Query.Arithmetic`), as every
 //!   integer division in RTDB does.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tuple_step;
@@ -53,7 +53,7 @@ use crate::{
     ordered_merge::keyset::componentwise,
     query::equijoin::join_key::has_order,
 };
-use rtdb_value::{division, error::Anomaly, truth};
+use rtdb_value::{arithmetic::{self, Arithmetic}, division::Refusal, error::Anomaly, truth};
 use std::cmp::Ordering;
 
 /// The most AST nodes one scalar expression may hold.
@@ -678,7 +678,14 @@ fn eval_numeric<'v, C>(
     if !tuple_step::operands_present(a.is_null(), b.is_null()) {
         return Ok(Value::Null);
     }
-    if op == ScalarOp::AddMicros { add_micros(a, b) } else { eval_arithmetic(op, a, b) }
+    match op {
+        ScalarOp::Add => eval_arithmetic(Arithmetic::Add, a, b),
+        ScalarOp::Subtract => eval_arithmetic(Arithmetic::Subtract, a, b),
+        ScalarOp::Multiply => eval_arithmetic(Arithmetic::Multiply, a, b),
+        ScalarOp::Divide => eval_arithmetic(Arithmetic::Divide, a, b),
+        ScalarOp::AddMicros => add_micros(a, b),
+        _ => Err(ScalarError::Invalid(format!("{op:?} is not arithmetic"))),
+    }
 }
 
 fn add_micros(a: Value, b: Value) -> Result<Value, ScalarError> {
@@ -732,8 +739,6 @@ fn decimal_checked(unscaled: i128, scale: u8) -> Result<Value, ScalarError> {
     Ok(Value::Decimal { scale: norm_scale, unscaled: norm_unscaled })
 }
 
-fn not_arithmetic(op: ScalarOp) -> ScalarError { ScalarError::Invalid(format!("{op:?} is not arithmetic")) }
-
 fn decimal_product(x_n: i128, x_s: u8, y_n: i128, y_s: u8) -> Result<Value, ScalarError> {
     if let Some(scale) = x_s.checked_add(y_s)
         && scale <= MAX_DECIMAL_PRECISION
@@ -753,14 +758,14 @@ fn decimal_product(x_n: i128, x_s: u8, y_n: i128, y_s: u8) -> Result<Value, Scal
     decimal_checked(product, scale)
 }
 
-fn decimal_sum(op: ScalarOp, x_n: i128, x_s: u8, y_n: i128, y_s: u8) -> Result<Value, ScalarError> {
+fn decimal_sum(op: Arithmetic, x_n: i128, x_s: u8, y_n: i128, y_s: u8) -> Result<Value, ScalarError> {
     let combine = |lx: i128, sx: u8, ry: i128, sy: u8| -> Option<(i128, u8)> {
         let scale = tuple_step::common_scale(sx, sy);
         let left = lx.checked_mul(pow10(scale - sx)?)?;
         let right = ry.checked_mul(pow10(scale - sy)?)?;
         let combined = match op {
-            ScalarOp::Add => left.checked_add(right)?,
-            ScalarOp::Subtract => left.checked_sub(right)?,
+            Arithmetic::Add => left.checked_add(right)?,
+            Arithmetic::Subtract => left.checked_sub(right)?,
             _ => return None,
         };
         Some((combined, scale))
@@ -778,37 +783,38 @@ fn decimal_sum(op: ScalarOp, x_n: i128, x_s: u8, y_n: i128, y_s: u8) -> Result<V
     decimal_checked(combined, scale)
 }
 
-fn integer_arithmetic(op: ScalarOp, x: i64, y: i64) -> Result<Value, ScalarError> {
-    match op {
-        ScalarOp::Add => x
-            .checked_add(y)
-            .map(Value::Int64)
-            .ok_or_else(|| ScalarError::OutOfRange("An Int64 add leaves 64 bits".into())),
-        ScalarOp::Subtract => x
-            .checked_sub(y)
-            .map(Value::Int64)
-            .ok_or_else(|| ScalarError::OutOfRange("An Int64 subtract leaves 64 bits".into())),
-        ScalarOp::Multiply => x
-            .checked_mul(y)
-            .map(Value::Int64)
-            .ok_or_else(|| ScalarError::OutOfRange("An Int64 multiply leaves 64 bits".into())),
-        ScalarOp::Divide => int64_quotient(x, y),
-        _ => Err(not_arithmetic(op)),
+/// The exact result of `arithmetic::whole`, narrowed once to 64 bits.
+fn integer_arithmetic(op: Arithmetic, x: i64, y: i64) -> Result<Value, ScalarError> {
+    let overflow = || ScalarError::OutOfRange(format!("An Int64 {} leaves 64 bits", named(op)));
+    match arithmetic::whole(op, i128::from(x), i128::from(y)) {
+        Ok(result) => i64::try_from(result).map(Value::Int64).map_err(|_| overflow()),
+        Err(Refusal::ByZero) => Err(ScalarError::ByZero(format!("An Int64 {} by zero", named(op)))),
+        Err(Refusal::Overflow) => Err(overflow()),
     }
 }
 
-fn float_arithmetic(op: ScalarOp, x: f64, y: f64) -> Result<Value, ScalarError> {
-    let result = match op {
-        ScalarOp::Add => x + y,
-        ScalarOp::Subtract => x - y,
-        ScalarOp::Multiply => x * y,
-        ScalarOp::Divide => x / y,
-        _ => return Err(not_arithmetic(op)),
-    };
-    Ok(if result.is_finite() { Value::Float64(F64(result)) } else { Value::Null })
+fn named(op: Arithmetic) -> &'static str {
+    match op {
+        Arithmetic::Add => "add",
+        Arithmetic::Subtract => "subtract",
+        Arithmetic::Multiply => "multiply",
+        Arithmetic::Divide => "divide",
+        Arithmetic::Remainder => "remainder",
+    }
 }
 
-fn decimal_arithmetic(op: ScalarOp, a: &Value, b: &Value) -> Result<Value, ScalarError> {
+fn float_arithmetic(op: Arithmetic, x: f64, y: f64) -> Value {
+    let result = match op {
+        Arithmetic::Add => x + y,
+        Arithmetic::Subtract => x - y,
+        Arithmetic::Multiply => x * y,
+        Arithmetic::Divide => x / y,
+        Arithmetic::Remainder => x % y,
+    };
+    if result.is_finite() { Value::Float64(F64(result)) } else { Value::Null }
+}
+
+fn decimal_arithmetic(op: Arithmetic, a: &Value, b: &Value) -> Result<Value, ScalarError> {
     let Some((x_n, x_s)) = exact_of(a) else {
         return Err(ScalarError::Invalid(format!("{op:?} over {a:?} and {b:?} with a decimal")));
     };
@@ -816,32 +822,20 @@ fn decimal_arithmetic(op: ScalarOp, a: &Value, b: &Value) -> Result<Value, Scala
         return Err(ScalarError::Invalid(format!("{op:?} over {a:?} and {b:?} with a decimal")));
     };
     match op {
-        ScalarOp::Multiply => decimal_product(x_n, x_s, y_n, y_s),
-        ScalarOp::Add | ScalarOp::Subtract => decimal_sum(op, x_n, x_s, y_n, y_s),
-        ScalarOp::Divide => Err(ScalarError::Invalid("Decimal division is unsupported".into())),
-        _ => Err(not_arithmetic(op)),
+        Arithmetic::Multiply => decimal_product(x_n, x_s, y_n, y_s),
+        Arithmetic::Add | Arithmetic::Subtract => decimal_sum(op, x_n, x_s, y_n, y_s),
+        Arithmetic::Divide | Arithmetic::Remainder => Err(ScalarError::Invalid("Decimal division is unsupported".into())),
     }
 }
 
-fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarError> {
+fn eval_arithmetic(op: Arithmetic, a: Value, b: Value) -> Result<Value, ScalarError> {
     if matches!(a, Value::Decimal { .. }) || matches!(b, Value::Decimal { .. }) {
         return decimal_arithmetic(op, &a, &b);
     }
     match (a, b) {
         (Value::Int64(x), Value::Int64(y)) => integer_arithmetic(op, x, y),
-        (Value::Float64(F64(x)), Value::Float64(F64(y))) => float_arithmetic(op, x, y),
+        (Value::Float64(F64(x)), Value::Float64(F64(y))) => Ok(float_arithmetic(op, x, y)),
         (a, b) => Err(ScalarError::Invalid(format!("{op:?} over incompatible values {a:?} and {b:?}"))),
-    }
-}
-
-/// `Int64` division: the truncated quotient of verified `division::quotient`, narrowed once to 64 bits, so a zero
-/// divisor is refused and `i64::MIN / -1` is the one overflow.
-fn int64_quotient(x: i64, y: i64) -> Result<Value, ScalarError> {
-    let overflow = || ScalarError::OutOfRange("An Int64 divide leaves 64 bits".into());
-    match division::quotient(i128::from(x), i128::from(y)) {
-        Ok(quotient) => i64::try_from(quotient).map(Value::Int64).map_err(|_| overflow()),
-        Err(division::Refusal::ByZero) => Err(ScalarError::ByZero("An Int64 divide by zero".into())),
-        Err(division::Refusal::Overflow) => Err(overflow()),
     }
 }
 

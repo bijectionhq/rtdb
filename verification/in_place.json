@@ -95990,6 +95990,7 @@
     },
     "rust/crates/scalar": {
       "required": {
+        "rtdb_scalar::arithmetic::whole": "rust/crates/scalar/src/arithmetic.rs",
         "rtdb_scalar::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
         "rtdb_scalar::big_endian::bytes_value32": "rust/crates/scalar/src/big_endian.rs",
         "rtdb_scalar::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",

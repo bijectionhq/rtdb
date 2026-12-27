@@ -1,8 +1,9 @@
 {
-  "summary": "The kinds of both operands select the operation and planned result. A whole number, duration or interval has the exact number, ticks and parts and agrees with the plan. A signed answer may widen when it exceeds the planned range. Writing it in its declared type refuses exactly those widened answers as overflow. A result that no type of the table holds is refused, and only such a one (result_fits). Floats, decimals, moved timestamps and the days between two dates go to the caller with the type of the table. Integer division and remainder and arithmetic beside a float select the planned columns (quotient_column). The laws bind these columns to scalar_table. A declared union preserves an exact leg or the first matching structural form, and signed alternatives keep the wider type and its payload. Changing the element type of a list requires the exact member charge or an overflow refusal. Caller obligations include type equality and shape, Value::held, recursive container traversal and reconstruction, storing a computed value, and building the requested Arrow column in each kernel.",
+  "summary": "The kinds of both operands select the operation and planned result. A whole number, duration or interval has the exact number, ticks and parts and agrees with the plan. A signed answer may widen when it exceeds the planned range. Writing it in its declared type refuses exactly those widened answers as overflow. A result that no type of the table holds is refused, and only such a one (result_fits). Whole numbers are computed by arithmetic::whole, exact in 128 bits, which the typed profile reads too and narrows once. Floats, decimals, moved timestamps and the days between two dates go to the caller with the type of the table. Integer division and remainder and arithmetic beside a float select the planned columns (quotient_column). The laws bind these columns to scalar_table. A declared union preserves an exact leg or the first matching structural form, and signed alternatives keep the wider type and its payload. Changing the element type of a list requires the exact member charge or an overflow refusal. Caller obligations include type equality and shape, Value::held, recursive container traversal and reconstruction, storing a computed value, and building the requested Arrow column in each kernel.",
   "caller_sources": [
     "rust/crates/lang/src/declared_integers.rs",
-    "rust/crates/lang/src/functions/arithmetic.rs"
+    "rust/crates/lang/src/functions/arithmetic.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -24,6 +25,7 @@
     "proof::operator_row::long": "rust/crates/lang/src/operator_row.rs",
     "proof::operator_row::short": "rust/crates/lang/src/operator_row.rs",
     "proof::operator_row::counted_width": "rust/crates/lang/src/operator_row.rs",
+    "proof::arithmetic::whole": "rust/crates/scalar/src/arithmetic.rs",
     "proof::operator_row::integers": "rust/crates/lang/src/operator_row.rs",
     "proof::operator_row::steps": "rust/crates/lang/src/operator_row.rs",
     "proof::operator_row::ticks": "rust/crates/lang/src/operator_row.rs",
@@ -309,15 +311,15 @@
       "defect": "a - b is computed as b - a.",
       "mutate": [
         {
-          "file": "rust/crates/lang/src/operator_row.rs",
+          "file": "rust/crates/scalar/src/arithmetic.rs",
           "find": "Arithmetic::Subtract => left.checked_sub(right),",
           "replace": "Arithmetic::Subtract => right.checked_sub(left),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lang/src/operator_row.rs",
-          "function": "integers",
+          "file": "rust/crates/scalar/src/arithmetic.rs",
+          "function": "whole",
           "category": "postcondition not satisfied"
         }
       ]
@@ -548,16 +550,11 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/operator_row.rs",
-          "find": "        None => return Err(Fault::Overflow),\n    };\n    match (result_width",
-          "replace": "        None => return Err(Fault::ByZero),\n    };\n    match (result_width"
+          "find": "        Err(Refusal::Overflow) => return Err(Fault::Overflow),\n    };\n    match (result_width",
+          "replace": "        Err(Refusal::Overflow) => return Err(Fault::ByZero),\n    };\n    match (result_width"
         }
       ],
       "expect": [
-        {
-          "file": "rust/crates/lang/src/operator_row.rs",
-          "function": "integers",
-          "category": "assertion failed"
-        },
         {
           "file": "rust/crates/lang/src/operator_row.rs",
           "function": "integers",

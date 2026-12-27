@@ -8,22 +8,24 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::arithmetic::{Arithmetic, whole};
 use rtdb_value::column_type::ColumnKind;
 use rtdb_value::coercion::Width;
-use rtdb_value::division::{self, quotient, remainder};
+use rtdb_value::division::Refusal;
 use rtdb_value::held::Held;
 use rtdb_value::logical::TimeUnit;
 
 use crate::common_type::Number;
 use crate::integer_result::{common_width, result_width};
-use crate::operator_type::{Arithmetic, Computation, Kind, Operator, Span, operator_of};
+use crate::operator_type::{Computation, Kind, Operator, Span, operator_of};
 
 #[cfg(verus_keep_ghost)]
 use crate::operator_type::{number_result, result, takes};
 #[cfg(verus_keep_ghost)]
+use rtdb_value::arithmetic::whole_result;
+#[cfg(verus_keep_ghost)]
 use rtdb_value::coercion::{fits, most};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::division::{quotient_of, remainder_of, size};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::held::{Shown, shown};
 #[cfg(verus_keep_ghost)]
@@ -187,16 +189,6 @@ pub open spec fn parts_of(head: Shown) -> Option<(int, int, int)> {
         Shown::IntervalMonthDayMicro(months, days, nanos) => Some((months as int, days as int, nanos as int)),
         Shown::IntervalMonthDayNano(months, days, nanos) => Some((months as int, days as int, nanos as int)),
         _ => None,
-    }
-}
-
-pub open spec fn whole_result(op: Arithmetic, left: int, right: int) -> int {
-    match op {
-        Arithmetic::Add => left + right,
-        Arithmetic::Subtract => left - right,
-        Arithmetic::Multiply => left * right,
-        Arithmetic::Divide => quotient_of(left, right),
-        Arithmetic::Remainder => remainder_of(left, right),
     }
 }
 
@@ -442,30 +434,10 @@ fn counted_width(kind: Kind) -> Width {
     out matches Err(Fault::Overflow) ==> !fits(whole_result(op, left as int, right as int), Width::W64),
 ))]
 fn integers(op: Arithmetic, left: i128, right: i128, widths: (Width, Width)) -> Result<Computed, Fault> {
-    let computed = match op {
-        Arithmetic::Add => left.checked_add(right),
-        Arithmetic::Subtract => left.checked_sub(right),
-        Arithmetic::Multiply => left.checked_mul(right),
-        Arithmetic::Divide => match quotient(left, right) {
-            Ok(whole) => Some(whole),
-            Err(division::Refusal::ByZero) => return Err(Fault::ByZero),
-            Err(division::Refusal::Overflow) => {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(size(left as int) == 0x8000_0000_0000_0000_0000_0000_0000_0000 && size(right as int) == 1);
-                    assert(quotient_of(left as int, right as int) == 0x8000_0000_0000_0000_0000_0000_0000_0000);
-                };
-                None
-            }
-        },
-        Arithmetic::Remainder => match remainder(left, right) {
-            Ok(rest) => Some(rest),
-            Err(_) => return Err(Fault::ByZero),
-        },
-    };
-    let value = match computed {
-        Some(value) => value,
-        None => return Err(Fault::Overflow),
+    let value = match whole(op, left, right) {
+        Ok(value) => value,
+        Err(Refusal::ByZero) => return Err(Fault::ByZero),
+        Err(Refusal::Overflow) => return Err(Fault::Overflow),
     };
     match (result_width(widths.0, widths.1, value), long(value)) {
         (Ok(width), Some(value)) => Ok(Computed::Integer { width, value }),

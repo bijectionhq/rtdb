@@ -36,6 +36,9 @@ pub mod decimal_storage;
 #[path = "../../../rust/crates/value/src/coercion.rs"]
 pub mod coercion;
 
+#[path = "../../../rust/crates/scalar/src/arithmetic.rs"]
+pub mod arithmetic;
+
 #[path = "../../../rust/crates/value/src/widening.rs"]
 pub mod widening;
 

@@ -7,6 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::arithmetic::Arithmetic;
 use rtdb_value::coercion::Width;
 use rtdb_value::logical::TimeUnit;
 
@@ -21,12 +22,6 @@ use rtdb_value::decimal_shape::digits_of;
 use rtdb_value::logical::units;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// The five operators of arithmetic.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Arithmetic { Add, Subtract, Multiply, Divide, Remainder }
 
 /// The parts that an interval type has.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
