@@ -1096,6 +1096,7 @@ rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	maps eac
 rust/crates/adapter-api/src/typed/work.rs	validate_plan_for_query_work	shell	Passes the pinned wire tags to access_class and strategy_class before plan_matches judges the executor and precision.
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_read_query_work	shell	maps read_tags, permits_access, completion and receipt to wire errors and passes the decoded plan with the original metadata to validate_plan_for_query_work
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	passes completion fields to refused before decoding the access path
+rust/crates/adapter-feeds/src/errors.rs	broken_read	shell	Attaches the supplied message to the typed QUERY_EXECUTION_FAILED anomaly.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_closing_touches	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_named_erases	shell	reads whether each named erase took a row that the scope read
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_row_erases	shell	walks the ranges of one table; adapter_changes_w29_step::holds_no_key passes over empty ones
@@ -1484,6 +1485,12 @@ rust/crates/adapter-feeds/src/ordered_reads.rs	text_statistics_label	shell	passe
 rust/crates/adapter-feeds/src/ordered_reads.rs	vector_routers	shell	passes the call to committed_vector_routers; open callees: committed_vector_routers (tx/src/typed/routers.rs)
 rust/crates/adapter-feeds/src/ordered_reads.rs	visible	shell	reads the version of one row at the cut from its erased or masked events
 rust/crates/adapter-feeds/src/ordered_reads.rs	written_at	shell	passes the call to batch_written_at; open callees: batch_written_at (adapter-feeds/src/read_files.rs)
+rust/crates/adapter-feeds/src/read.rs	admit_owner	shell	Passes the committed masks to UnopenedHead::opened_as_owner.
+rust/crates/adapter-feeds/src/read.rs	current	shell	Awaits the writer masks and pairs them with the supplied floor.
+rust/crates/adapter-feeds/src/read.rs	mask	shell	Supplies the admitted family closure to UnopenedHead::opened.
+rust/crates/adapter-feeds/src/read.rs	require_cut	shell	Forwards the admitted floor and requested position to require_floor.
+rust/crates/adapter-feeds/src/read.rs	require_floor	shell	Translates cut_selection::cut_retired into CUT_RETIRED with both positions.
+rust/crates/adapter-feeds/src/read.rs	speculative	shell	Obtains speculative admission and the served region from the writer, then passes the position to require_cut.
 rust/crates/adapter-feeds/src/read_capture.rs	admit	shell	opens the cut and passes the cap of the selector to AdmittedCut::from_basis; open callees: open (this file)
 rust/crates/adapter-feeds/src/read_capture.rs	all_tables	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
 rust/crates/adapter-feeds/src/read_capture.rs	check_erasure_pending	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
