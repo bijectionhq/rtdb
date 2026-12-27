@@ -39,6 +39,25 @@ fn admit(query: &Query, page: &proto::ReadPage, record: bool, after: Option<&Sea
 }
 
 #[test]
+fn witnessed_time_needs_a_complete_head_opening_and_an_ordered_lower_bound() {
+    let (_, mut page) = count();
+    page.answers.clear();
+    page.definitions.clear();
+    let check = |page: &proto::ReadPage| Page::admit(DB, ReadAt::Head, std::iter::empty(), false, false, page).map(|_| ());
+    for (lo, hi) in [(None, None), (Some(5), None), (Some(5), Some(5)), (Some(-1), Some(5))] {
+        page.witnessed_lo_micros = lo;
+        page.witnessed_hi_micros = hi;
+        check(&page).unwrap();
+    }
+    for lo in [None, Some(6)] {
+        page.witnessed_lo_micros = lo;
+        assert_eq!(check(&page).unwrap_err().message(), "Invalid witnessed time interval");
+    }
+    page.complete = false;
+    assert_eq!(check(&page).unwrap_err().message(), "Only a complete head opening can report witnessed time");
+}
+
+#[test]
 fn count_requires_one_definition_matching_shape_cut_and_selection() {
     let (query, page) = count();
     admit(&query, &page, false, None).unwrap();

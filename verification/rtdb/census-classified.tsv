@@ -780,7 +780,7 @@ rust/crates/adapter-api/src/typed/place_reader.rs	predicate_stays_at	shell	compa
 rust/crates/adapter-api/src/typed/place_reader.rs	query_stays_at	shell	matches the query shapes that stay at one place
 rust/crates/adapter-api/src/typed/place_reader.rs	reader_may_ask	shell	matches the scope of the reader and asks stays_at for one label
 rust/crates/adapter-api/src/typed/place_reader.rs	stays_at	shell	refuses every request field that asks for evidence, a join or a staged view
-rust/crates/adapter-api/src/typed/read_admission.rs	admit	shell	step::selector and answers_each decide; names each refusal
+rust/crates/adapter-api/src/typed/read_admission.rs	admit	shell	Renders selector, basis, witnessed_time and answers_each decisions before admitting definitions.
 rust/crates/adapter-api/src/typed/read_admission.rs	admitted_definitions	shell	takes the definition of each table in the order of first use
 rust/crates/adapter-api/src/typed/read_admission.rs	answer	shell	runs the checks of one slot in their order and names each refusal
 rust/crates/adapter-api/src/typed/read_admission.rs	check_basis	shell	is_based decides; decodes the speculative head

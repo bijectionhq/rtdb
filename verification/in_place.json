@@ -325,6 +325,7 @@
         "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::may_stop": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::step::record": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
         "rtdb_adapter_api::typed::read_admission::step::selector": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+        "rtdb_adapter_api::typed::read_admission::step::witnessed_time": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::replacement": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
@@ -446,6 +447,27 @@
         "rtdb_adapter_api::typed_step::wkb_within_limit": "rust/crates/adapter-api/src/typed_step.rs"
       },
       "controls": {
+        "read_time_on_incomplete_opening": {
+          "function": "rtdb_adapter_api::typed::read_admission::step::witnessed_time",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "find": "if !head || tables != 0 || joined || !complete {",
+          "replace": "if !head || tables != 0 || joined {",
+          "defect": "Allows a partial head page to report witnessed time."
+        },
+        "read_time_without_lower_bound": {
+          "function": "rtdb_adapter_api::typed::read_admission::step::witnessed_time",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "find": "        (_, None) => Ok(()),",
+          "replace": "        (_, None) | (None, Some(_)) => Ok(()),",
+          "defect": "Allows a witnessed upper bound without a lower bound."
+        },
+        "read_time_rejects_point_interval": {
+          "function": "rtdb_adapter_api::typed::read_admission::step::witnessed_time",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "find": "if start <= end => Ok(())",
+          "replace": "if start < end => Ok(())",
+          "defect": "Rejects a single witnessed instant."
+        },
         "a_canonical_point_reverses_its_coordinates": {
           "function": "rtdb_adapter_api::evidence::audit::value_step::project",
           "file": "rust/crates/adapter-api/src/evidence/audit.rs",
