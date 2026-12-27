@@ -4193,9 +4193,7 @@ rust/crates/catalog/src/registry.rs	without_row_statistics	shell	Clones the cata
 rust/crates/catalog/src/registry.rs	without_sketches	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
 rust/crates/catalog/src/successors.rs	none_apply	shell	The default says that a successor may apply and NoSuccessors that none does; reuse_successors and resident_tries_allowed decide by the answer.
 rust/crates/catalog/src/taint.rs	erased	shell	Taints each table of the subjects once and owes the entry of owed_where.
-rust/crates/catalog/src/taint.rs	retained_copies	shell	field accessor
 rust/crates/catalog/src/taint.rs	with_resolution	shell	Adds each resolved erase and its units to the entry of entry_over, unless adds_nothing.
-rust/crates/catalog/src/taint.rs	with_retained_copies	shell	field setter
 rust/crates/catalog/src/taint.rs	with_units	shell	Puts the closed units in the entry of entry_over, unless adds_nothing.
 rust/crates/catalog/src/taint.rs	with_versions	shell	Taints the tables that taints_anew leaves and puts the versions in the entry of entry_over, unless adds_nothing.
 rust/crates/catalog/src/trie_catalog.rs	append_backfill	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
@@ -4222,7 +4220,7 @@ rust/crates/catalog/src/trie_catalog.rs	intrinsic_artefact	shell	thin trie-catal
 rust/crates/catalog/src/trie_catalog.rs	invalid	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	iter_tries	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	left_of	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/trie_catalog.rs	may_contain_units	shell	require_held_unit_evidence and unit_filter::may_contain_units decide; open callees: require_held_unit_evidence (catalog/src/unit_filter.rs), may_contain_units (catalog/src/unit_filter.rs)
+rust/crates/catalog/src/trie_catalog.rs	may_contain_units	shell	forwards the stored filter bytes and requested units to unit_filter::may_contain_units
 rust/crates/catalog/src/trie_catalog.rs	object_key	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	of	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	offload_to_cold_manifest	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
@@ -4250,9 +4248,9 @@ rust/crates/catalog/src/trie_catalog.rs	with_cold_archives	shell	thin trie-catal
 rust/crates/catalog/src/trie_catalog.rs	with_followed_metadata	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	with_live_tries	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
 rust/crates/catalog/src/trie_catalog.rs	written_through	shell	thin trie-catalog wrapper delegating pure descriptor bounds, cap gating, interval coverage, offload eligibility, and capped counting to trie_catalog_step/fork_cap
-rust/crates/catalog/src/unit_filter.rs	attachment_digests	shell	decodes stored digests or hashes attachment values
+rust/crates/catalog/src/unit_filter.rs	attachment_digests	shell	maps the result of attached to digests or the invalid-row refusal
 rust/crates/catalog/src/unit_filter.rs	cover	shell	reuses a sufficient reservation or requests coverage
-rust/crates/catalog/src/unit_filter.rs	decoded_filter	shell	strips the held evidence tag before decoding
+rust/crates/catalog/src/unit_filter.rs	decoded_filter	shell	asks BloomFilter::from_bytes to decode the stored bytes and maps a decode error to missing evidence
 rust/crates/catalog/src/unit_filter.rs	default	shell	constructs an empty evidence accumulator
 rust/crates/catalog/src/unit_filter.rs	digest_hashes	shell	projects two words and applies probe_stride
 rust/crates/catalog/src/unit_filter.rs	encoded_unit_digests	shell	decodes deletion units or the single selected attachment
@@ -4260,22 +4258,17 @@ rust/crates/catalog/src/unit_filter.rs	erasure_units_of	shell	forwards table att
 rust/crates/catalog/src/unit_filter.rs	event_units	shell	forwards the attachment column to the digest reader
 rust/crates/catalog/src/unit_filter.rs	filter_of	shell	validates and reserves the stored filter
 rust/crates/catalog/src/unit_filter.rs	finish	shell	serializes settled evidence or the conservative universal filter
-rust/crates/catalog/src/unit_filter.rs	for_table	shell	picks attachment columns and the required evidence tag
-rust/crates/catalog/src/unit_filter.rs	held_copy_source	shell	reads the source table and binary row coordinates for a held copy
+rust/crates/catalog/src/unit_filter.rs	for_table	shell	passes the attachment columns from unit_columns to the default accumulator
 rust/crates/catalog/src/unit_filter.rs	holds_no_unit	shell	decodes the bitmap and checks its cardinality
 rust/crates/catalog/src/unit_filter.rs	insert_filter	shell	reserves the capped bitmap estimate and feeds the probe pair
-rust/crates/catalog/src/unit_filter.rs	may_contain_units	shell	probes the stored filter for any requested unit
+rust/crates/catalog/src/unit_filter.rs	may_contain_units	shell	passes the first requested unit and stored bytes to probe, then checks the returned first unit and the remaining units against the decoded filter
 rust/crates/catalog/src/unit_filter.rs	misses	shell	passes lookup results to the exclusion rule
 rust/crates/catalog/src/unit_filter.rs	observe_page	shell	reads row attachments and records unread rows
 rust/crates/catalog/src/unit_filter.rs	observe_unit	shell	inserts a fingerprint and charges new entries before feeding the filter
 rust/crates/catalog/src/unit_filter.rs	posting_unit_of	shell	gates posting key decoding on ordinary_posting
-rust/crates/catalog/src/unit_filter.rs	pre_cutover	shell	constructs the typed hold refusal
 rust/crates/catalog/src/unit_filter.rs	read	shell	reads stored evidence and reserves its recorded byte cost
 rust/crates/catalog/src/unit_filter.rs	read_put_column	shell	reserves and decodes a stored non-null cell
 rust/crates/catalog/src/unit_filter.rs	readable	shell	translates row errors to evidence outcomes
-rust/crates/catalog/src/unit_filter.rs	require_held_unit_evidence	shell	validates the required tag and Bloom payload
-rust/crates/catalog/src/unit_filter.rs	require_hold_selected	shell	checks the hold or posting against stored attachments
-rust/crates/catalog/src/unit_filter.rs	unit_anchor_keys_of	shell	registers stored attachment keys after checking hold selection
 rust/crates/catalog/src/unit_filter.rs	unlisted_units	shell	constructs the invalid attachment error
 rust/crates/catalog/src/unit_segments.rs	contains	shell	asks the bitmap of the object space
 rust/crates/catalog/src/unit_segments.rs	corrupt	shell	puts one fixed error code and its text together; its caller has already refused

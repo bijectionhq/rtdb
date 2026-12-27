@@ -9640,6 +9640,7 @@
         "rtdb_catalog::unit_filter::unit_filter_step::filter_charge": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
         "rtdb_catalog::unit_filter::unit_filter_step::no_evidence": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
         "rtdb_catalog::unit_filter::unit_filter_step::ordinary_posting": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
+        "rtdb_catalog::unit_filter::unit_filter_step::probe": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
         "rtdb_catalog::unit_filter::unit_filter_step::probe_stride": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
         "rtdb_catalog::unit_filter::unit_filter_step::read_attachment": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
         "rtdb_catalog::unit_filter::unit_filter_step::recorded_bytes": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
@@ -10077,6 +10078,12 @@
           "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
           "find": "    put && units\n",
           "replace": "    units\n"
+        },
+        "w13_c03_unit_filter_probe": {
+          "function": "rtdb_catalog::unit_filter::unit_filter_step::probe",
+          "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
+          "find": "(Some(_), None) => Probe::Answer(true),",
+          "replace": "(Some(_), None) => Probe::Answer(false),"
         },
         "w13_c03_unit_filter_probe_stride": {
           "function": "rtdb_catalog::unit_filter::unit_filter_step::probe_stride",

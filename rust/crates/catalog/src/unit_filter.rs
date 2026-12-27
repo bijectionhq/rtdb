@@ -122,14 +122,14 @@ pub fn readable<T>(read: Result<T>) -> Result<Option<T>> {
     }
 }
 
-/// The digests of the units an event depends on: a put's admitted attachments, including held selection, or a delete's units.
+/// The digests of a put's admitted attachments or a delete's units.
 pub fn erasure_units_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<KeyId>> {
     encoded_unit_digests(event, unit_columns(table), memory)
 }
 
-/// The unit that a put of a typed table's `units` index names: the digest its storage key starts with. `None` for a put of any
-/// other table and for a held posting, whose attachments [`erasure_units_of`] reads. A posting whose key starts with no digest is
-/// refused, since an erase of its unit would pass it over.
+/// A put in a typed table's `units` index names the digest at the start of its storage key.
+/// Other events return `None`.
+/// A posting without that digest is refused because an erase of its unit would pass it over.
 pub fn posting_unit_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<KeyId>> {
     if !unit_filter_step::ordinary_posting(is_units(table), event.header().op == EventOp::Put) {
         return Ok(None);
@@ -168,8 +168,8 @@ fn unlisted_units() -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_ROW, "A row holds units that are not a list of binaries")
 }
 
-/// The digests of the units that a put's attachment cell lists. A cell that is there and lists none is refused: a reader that
-/// took it for a row without units would show the row after an erase of its unit.
+/// An absent cell or an empty list attaches no units.
+/// A malformed list cannot be treated as evidence that the row has no units.
 pub fn attachment_digests(_columns: &[&str], first: Option<&Value>) -> Result<Vec<KeyId>> {
     attached(first, KeyId::of).ok_or_else(unlisted_units)
 }
@@ -239,9 +239,13 @@ pub(super) fn holds_no_unit(filter: &[u8]) -> Result<bool> {
 }
 
 pub(super) fn may_contain_units(filter: Option<&[u8]>, units: impl IntoIterator<Item = KeyId>) -> Result<bool> {
+    use unit_filter_step::Probe;
+
     let mut units = units.into_iter();
-    let Some(first) = units.next() else { return Ok(false) };
-    let Some(filter) = filter else { return Ok(true) };
+    let (first, filter) = match unit_filter_step::probe(units.next(), filter) {
+        Probe::Answer(hit) => return Ok(hit),
+        Probe::Check(first, filter) => (first, filter),
+    };
     let filter = BloomFilter::from_bytes(filter)?;
     Ok(std::iter::once(first).chain(units).any(|unit| {
         let (first, step) = digest_hashes(unit);
@@ -286,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cell_that_lists_no_binaries_is_refused_and_an_absent_one_names_no_unit() {
+    fn malformed_attachments_are_refused_and_an_empty_list_names_no_unit() {
         let damaged = [Value::Binary(b"unit".to_vec()), Value::Set(vec![Value::Binary(b"unit".to_vec())]), Value::list(vec![Value::Binary(b"unit".to_vec()), Value::I64(1)])];
         {
             for cell in [None, Some(&Value::Null), Some(&Value::Undefined), Some(&Value::list(Vec::new()))] {
@@ -338,6 +342,16 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_probe_needs_no_filter_and_a_missing_filter_excludes_nothing() {
+        let absent = publication::File::default();
+        let damaged = publication::File { unit_filter: Some(vec![1]), ..Default::default() };
+        assert!(!absent.may_contain_units([]).unwrap());
+        assert!(!damaged.may_contain_units([]).unwrap());
+        assert!(absent.may_contain_units([KeyId::of(b"one")]).unwrap());
+        assert!(damaged.may_contain_units([KeyId::of(b"one")]).is_err());
+    }
+
+    #[test]
     fn the_segment_unit_filter_preserves_membership_through_the_descriptor() {
         let memory = MemoryBudget::new(1 << 20);
         let unit = |index: u32| KeyId::of(&index.to_le_bytes());
@@ -347,9 +361,7 @@ mod tests {
         let decoded = publication::File::decode_descriptor_body(&file.descriptor_body()).unwrap();
         assert!((0..500).all(|i| decoded.may_contain_units([unit(i)]).unwrap()));
         assert!(!decoded.may_contain_units([unit(500), unit(501)]).unwrap());
-        assert!(publication::File::default().may_contain_units([unit(0)]).unwrap());
         let empty = publication::File { unit_filter: Some(SegmentUnits::default().finish().unwrap().filter), ..Default::default() };
         assert!(!empty.may_contain_units([unit(0)]).unwrap());
-        assert!(publication::File { unit_filter: Some(vec![1]), ..Default::default() }.may_contain_units([unit(0)]).is_err());
     }
 }

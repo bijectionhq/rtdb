@@ -7,11 +7,40 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(super) enum Probe<U, F> {
+    Answer(bool),
+    Check(U, F),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn ordinary(units: bool, put: bool) -> bool {
     units && put
 }
+
+pub open spec fn reads_attachment(put: bool, columns: usize) -> bool {
+    columns == 1 && put
+}
+
+pub(super) open spec fn query<U, F>(first: Option<U>, filter: Option<F>) -> Probe<U, F> {
+    match first {
+        None => Probe::Answer(false),
+        Some(unit) => match filter {
+            None => Probe::Answer(true),
+            Some(bytes) => Probe::Check(unit, bytes),
+        },
+    }
+}
+}
+
+/// An empty request cannot hit, and a missing filter rules out no requested unit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == query(first, filter)))]
+pub(super) fn probe<U, F>(first: Option<U>, filter: Option<F>) -> Probe<U, F> {
+    match (first, filter) {
+        (None, _) => Probe::Answer(false),
+        (Some(_), None) => Probe::Answer(true),
+        (Some(unit), Some(bytes)) => Probe::Check(unit, bytes),
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -24,7 +53,7 @@ pub(crate) fn ordinary_posting(units: bool, put: bool) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (put && columns == 1),
+        out == reads_attachment(put, columns),
 ))]
 pub(crate) fn read_attachment(put: bool, columns: usize) -> bool {
     put && columns == 1

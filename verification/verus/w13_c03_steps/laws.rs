@@ -16,10 +16,11 @@ proof fn inherited_input_uses_file_frontier(
         publish_step::cap(true, admission, frontier) == admission,
 {}
 
-proof fn held_postings_need_tag_and_skip_key(retention_hold: bool, units: bool, put: bool)
+proof fn posting_keys_and_attachments_require_puts(units: bool, put: bool, columns: usize)
     ensures
-        unit_filter_step::tagged(retention_hold, true),
-        !unit_filter_step::ordinary(units, true, put),
+        !put ==> !unit_filter_step::ordinary(units, put) && !unit_filter_step::reads_attachment(put, columns),
+        put ==> (unit_filter_step::ordinary(units, put) <==> units),
+        put ==> (unit_filter_step::reads_attachment(put, columns) <==> columns == 1),
 {}
 
 proof fn admitted_total_is_exact(used: u64, extra: u64, limit: u64)

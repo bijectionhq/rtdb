@@ -34,6 +34,7 @@
     "proof::unit_filter_step::no_evidence": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
     "proof::unit_filter_step::definitely_absent": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
     "proof::unit_filter_step::empty_filter": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
+    "proof::unit_filter_step::probe": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
     "proof::unit_filter_step::probe_stride": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
     "proof::pressure_step::staging_fits": "rust/crates/catalog/src/pressure/pressure_step.rs",
     "proof::pressure_step::total_bytes": "rust/crates/catalog/src/pressure/pressure_step.rs",
@@ -73,7 +74,7 @@
     "proof::temporal_step::rows_full": "rust/crates/fold-core/src/temporal/temporal_step.rs",
     "proof::temporal_step::overlaps_both": "rust/crates/fold-core/src/temporal/temporal_step.rs",
     "proof::laws::inherited_input_uses_file_frontier": "verification/verus/w13_c03_steps/laws.rs",
-    "proof::laws::held_postings_need_tag_and_skip_key": "verification/verus/w13_c03_steps/laws.rs",
+    "proof::laws::posting_keys_and_attachments_require_puts": "verification/verus/w13_c03_steps/laws.rs",
     "proof::laws::admitted_total_is_exact": "verification/verus/w13_c03_steps/laws.rs",
     "proof::laws::whole_and_partial_are_disjoint": "verification/verus/w13_c03_steps/laws.rs",
     "proof::laws::next_guard_cannot_release_an_older_context": "verification/verus/w13_c03_steps/laws.rs",
@@ -250,6 +251,23 @@
         }
       ]
     },
+    "w13_c03_non_posting_requires_key": {
+      "defect": "Requires a posting key on every put, including puts outside the units index.",
+      "mutate": [
+        {
+          "file": "verification/verus/w13_c03_steps/laws.rs",
+          "find": "put ==> (unit_filter_step::ordinary(units, put) <==> units),",
+          "replace": "put ==> unit_filter_step::ordinary(units, put),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w13_c03_steps/laws.rs",
+          "function": "posting_keys_and_attachments_require_puts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w13_c03_unit_filter_ordinary_posting": {
       "defect": "A non-put is treated as an ordinary posting.",
       "mutate": [
@@ -382,6 +400,23 @@
         {
           "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
           "function": "empty_filter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c03_unit_filter_probe": {
+      "defect": "Excludes a requested unit when the file has no filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
+          "find": "(Some(_), None) => Probe::Answer(true),",
+          "replace": "(Some(_), None) => Probe::Answer(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
+          "function": "probe",
           "category": "postcondition not satisfied"
         }
       ]
