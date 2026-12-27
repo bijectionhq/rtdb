@@ -52,7 +52,9 @@
     "proof::admission::reversed_range": "rust/crates/value/src/time/admission.rs",
     "proof::admission::uncertified_cutoff": "rust/crates/value/src/time/admission.rs",
     "proof::timestamp::Timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
-    "proof::timestamp::Timestamp::next": "rust/crates/value/src/epoch_timestamp.rs"
+    "proof::timestamp::Timestamp::next": "rust/crates/value/src/epoch_timestamp.rs",
+    "proof::yearly::between_yearly_changes": "rust/crates/value/src/zone/yearly.rs",
+    "proof::yearly::between_listed_changes": "rust/crates/value/src/zone/yearly.rs"
   },
   "controls": {
     "a_month_too_short_keeps_the_day": {
@@ -867,6 +869,40 @@
         {
           "file": "rust/crates/value/src/sql_time/fields.rs",
           "function": "year_ends_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_yearly_change_takes_effect_one_second_late": {
+      "defect": "A yearly change takes effect one second late.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "else if second < falls(yearly[from], year)",
+          "replace": "else if second <= falls(yearly[from], year)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "between_yearly_changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listed_change_takes_effect_one_second_late": {
+      "defect": "A listed change takes effect one second late.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "else if listed.last().0 <= second { listed.last().1 as int }",
+          "replace": "else if listed.last().0 < second { listed.last().1 as int }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "between_listed_changes",
           "category": "postcondition not satisfied"
         }
       ]

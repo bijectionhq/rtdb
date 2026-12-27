@@ -76,6 +76,27 @@ pub open spec fn listed_at(initial: i32, listed: Seq<(i64, i32)>, second: int) -
     else { listed_at(initial, listed.drop_last(), second) }
 }
 
+/// A recurring change takes effect at its own second, through the instant before the next change.
+proof fn between_yearly_changes(yearly: Seq<Rule>, year: int, from: int, second: int)
+    requires
+        0 <= from, from + 1 < yearly.len(),
+        falls(yearly[from], year) <= second < falls(yearly[from + 1], year),
+    ensures told(yearly, year, second, from) == yearly[from + 1].before,
+{
+    reveal_with_fuel(told, 2);
+}
+
+/// Until the final listed change takes effect, its predecessor still sets the offset.
+proof fn between_listed_changes(initial: i32, listed: Seq<(i64, i32)>, second: int)
+    requires
+        2 <= listed.len(),
+        listed[listed.len() - 2].0 <= second < listed.last().0,
+    ensures listed_at(initial, listed, second) == listed[listed.len() - 2].1,
+{
+    reveal_with_fuel(listed_at, 2);
+    assert(listed.drop_last().last() == listed[listed.len() - 2]);
+}
+
 /// The yearly changes go on after the last listed one, in the year that the clock shows by the offset that this one left.
 pub open spec fn offset_in(initial: i32, listed: Seq<(i64, i32)>, yearly: Seq<Rule>, second: int) -> int {
     if listed.len() > 0 && yearly.len() > 0 && listed.last().0 < second {

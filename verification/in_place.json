@@ -111716,6 +111716,8 @@
         "rtdb_value::zone::offsets::taken_by": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::without_a_turn_one_offset": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::yearly::a_new_year_turns_nothing": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::between_listed_changes": "rust/crates/value/src/zone/yearly.rs",
+        "rtdb_value::zone::yearly::between_yearly_changes": "rust/crates/value/src/zone/yearly.rs",
         "rtdb_value::zone::yearly::falls_in": "rust/crates/value/src/zone/yearly.rs",
         "rtdb_value::zone::yearly::is_calm": "rust/crates/value/src/zone/yearly.rs",
         "rtdb_value::zone::yearly::offset_at": "rust/crates/value/src/zone/yearly.rs",
@@ -116973,6 +116975,18 @@
           "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "date_from(bytes, year, month, day, end) ==> end == at + 6,",
           "replace": "date_from(bytes, year, month, day, end) ==> end == at + 5,"
+        },
+        "a_yearly_change_takes_effect_one_second_late": {
+          "function": "rtdb_value::zone::yearly::between_yearly_changes",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "else if second < falls(yearly[from], year)",
+          "replace": "else if second <= falls(yearly[from], year)"
+        },
+        "a_listed_change_takes_effect_one_second_late": {
+          "function": "rtdb_value::zone::yearly::between_listed_changes",
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "else if listed.last().0 <= second { listed.last().1 as int }",
+          "replace": "else if listed.last().0 < second { listed.last().1 as int }"
         }
       }
     },
