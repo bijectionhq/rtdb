@@ -151,8 +151,7 @@ impl VersionDriver for S3 {
     async fn versions(&self) -> Result<Arc<dyn VersionedObjects>> { Ok(self.0.clone()) }
 
     fn check_selector(&self, version: &str) -> Result<()> {
-        // A suspended bucket can replace the null slot between inventory and delete.
-        if version == "null" {
+        if step::is_null_version(version.as_bytes()) {
             return Err(Error::Unsent("S3 null version requires exclusive write admission".into()));
         }
         Ok(())
@@ -211,6 +210,21 @@ fn conditional_etag(tag: &Tag) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retirement_refuses_only_the_exact_null_selector() {
+        let config = aws_sdk_s3::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new("us-east-1"))
+            .build();
+        let driver = S3(Arc::new(S3Objects::new(
+            Client::from_conf(config), "test-bucket", rtdb_effects::system::monotonic(),
+        )));
+        assert!(matches!(driver.check_selector("null"), Err(Error::Unsent(_))));
+        for version in ["nul", "null1", "Null", "nUll", "nuLl", "nulL", "v123"] {
+            assert!(driver.check_selector(version).is_ok(), "{version}");
+        }
+    }
 
     #[test]
     fn invalid_preconditions_are_unsent() {

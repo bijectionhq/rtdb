@@ -1,4 +1,4 @@
-//! Admission of an S3 endpoint, upload lifetime and conditional write tag.
+//! Admission of an S3 endpoint, upload lifetime, conditional write tag and retirement selector.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -52,6 +52,17 @@ pub(super) fn valid_endpoint(
 ))]
 pub(super) fn path_style(configured: bool, custom_endpoint: bool) -> bool {
     configured || custom_endpoint
+}
+
+/// A suspended bucket can replace the null slot between inventory and delete.
+#[allow(clippy::indexing_slicing, reason = "The exact length guard covers all four bytes.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> version@.len() == 4 && version@[0] == 110 && version@[1] == 117
+        && version@[2] == 108 && version@[3] == 108,
+))]
+pub(super) fn is_null_version(version: &[u8]) -> bool {
+    version.len() == 4 && version[0] == b'n' && version[1] == b'u'
+        && version[2] == b'l' && version[3] == b'l'
 }
 
 /// Zero is the empty fold. Only a longer enabled rule can replace the current bound.

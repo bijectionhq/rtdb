@@ -2361,7 +2361,7 @@ The table says what is registered. A run record says what passed.
 | [`w46_c04_steps`](../verus/w46_c04_steps/area.json) | 7 | 4 | `rust/crates/embedded/src/registered/registered_w46_step.rs` |
 | [`w47_a01_steps`](../verus/w47_a01_steps/area.json) | 13 | 9 | `rust/crates/blob/src/provider/provider_w47_step.rs`, `rust/crates/outbound/src/errors/errors_w47_step.rs` |
 | [`w47_a03_steps`](../verus/w47_a03_steps/area.json) | 4 | 2 | `rust/crates/pg-codec/src/text/column_w47_step.rs` |
-| [`w47_a04_steps`](../verus/w47_a04_steps/area.json) | 10 | 7 | `rust/crates/s3/src/open/open_w47_step.rs` |
+| [`w47_a04_steps`](../verus/w47_a04_steps/area.json) | 11 | 8 | `rust/crates/s3/src/open/open_w47_step.rs` |
 | [`w47_a06_steps`](../verus/w47_a06_steps/area.json) | 5 | 3 | `rust/crates/pg-codec/src/arrays_w47_step.rs` |
 | [`w47_a09_steps`](../verus/w47_a09_steps/area.json) | 8 | 5 | `rust/crates/lineage/src/lib_w47_step.rs` |
 | [`w47_a10_steps`](../verus/w47_a10_steps/area.json) | 4 | 1 | `rust/crates/tx/src/transact/state/state_w47_step.rs` |

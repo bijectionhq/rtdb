@@ -29636,45 +29636,26 @@ rust/crates/resolve/src/resolver/writer_batch.rs	failed	shell	constructs the typ
 rust/crates/resolve/src/resolver/writer_batch.rs	open	shell	observed_time admits the clock before the writer assigns a key and opens the buffer
 rust/crates/resolve/src/resolver/writer_batch.rs	operation	shell	takes the staged writes and installs the plan and claim attachments
 rust/crates/resolve/src/resolver/writer_batch.rs	read	shell	opens the base read over the staged private writes
-rust/crates/s3/src/acts.rs	abort_multipart_upload	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	complete_multipart_upload	shell	starts a completion that no holder of the name may precede
-rust/crates/s3/src/acts.rs	create_multipart_upload	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	create_object	shell	starts a put that no holder of the name may precede
-rust/crates/s3/src/acts.rs	delete_object_tagged	shell	starts a delete under the tag that it was given
-rust/crates/s3/src/acts.rs	delete_object_version	shell	starts a delete of the version that it was given
 rust/crates/s3/src/acts.rs	get_bucket_lifecycle_configuration	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	get_bucket_replication	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	get_bucket_versioning	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	get_object	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	get_object_lock_configuration	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	get_object_retention	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	head_bucket	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	head_object	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	list_object_versions	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	list_objects	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	list_parts	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	put_object_retention	shell	starts the one SDK request of its name
-rust/crates/s3/src/acts.rs	replace_object	shell	starts a put under the tag that it was given
-rust/crates/s3/src/acts.rs	upload_part	shell	starts the one SDK request of its name
-rust/crates/s3/src/aws_credentials/mod.rs	credential	shell	Fetches provider or file credentials through the refresh monitor and maps validated windows to wall time
+rust/crates/s3/src/aws_credentials/mod.rs	credential	shell	Fetches credentials from the bound provider through the refresh monitor and passes the expiry and lifetime to provider_issue.
 rust/crates/s3/src/aws_credentials/mod.rs	credential_pair	shell	Converts the issued expiry to wall time and assembles the S3 credential and lifetime.
-rust/crates/s3/src/aws_credentials/mod.rs	new	shell	Binds the file path, refresh monitor and bounded reuse interval
-rust/crates/s3/src/aws_credentials/mod.rs	parse_token	shell	Deserializes the zeroized file contents and reports only the error location.
 rust/crates/s3/src/credential_port.rs	fmt	shell	writes the key id and the expiry, hides the secret and says only whether a session token is held
 rust/crates/s3/src/lib.rs	new	shell	Binds the bucket to the default S3 addressing mode.
-rust/crates/s3/src/lib.rs	object_prefix	shell	Parses the configured key and executes the root composition plan.
-rust/crates/s3/src/lib.rs	open	shell	passes the call to blob_store::open_provider
-rust/crates/s3/src/lib.rs	open_retirement	shell	passes the call to blob_store::open_retirement
+rust/crates/s3/src/lib.rs	open	shell	Probes the configured provider and opens its storage handles under the supplied root.
+rust/crates/s3/src/lib.rs	open_retirement	shell	Probes the configured provider and requests its retirement handle under the supplied root.
 rust/crates/s3/src/open.rs	build_sdk_client	shell	Applies the verified addressing mode and binds the supplied transport and credential port to the SDK client.
 rust/crates/s3/src/open.rs	check_precondition	shell	Forwards the supplied tag to the S3 conditional write check.
+rust/crates/s3/src/open.rs	check_selector	shell	Passes the listed version bytes to is_null_version and maps a match to Error::Unsent before retirement.
 rust/crates/s3/src/open.rs	conditional_etag	shell	Maps the strong_etag verdict to success or the unsent precondition error.
 rust/crates/s3/src/open.rs	describe_sdk_error	shell	Formats the status, service code and message of a refused probe.
-rust/crates/s3/src/open.rs	missing_response	shell	Recognizes only a named absent service code with HTTP 400 or 404.
 rust/crates/s3/src/open.rs	parse_endpoint	shell	Parses the URL and sends its components to valid_endpoint before accepting it.
 rust/crates/s3/src/open.rs	probe	shell	Checks the bucket and region inputs, builds the namespace and runs the bucket probes inside the I/O region.
-rust/crates/s3/src/open.rs	probe_bucket	shell	Requires evidence of an unversioned bucket and checks retention before requesting the upload lifetime.
+rust/crates/s3/src/open.rs	probe_bucket	shell	Reads versioning and lock configuration, refuses enabled object lock and probes the multipart lifetime.
 rust/crates/s3/src/open.rs	probe_lifecycle	shell	Folds SDK lifecycle rules with abort_days and converts the positive maximum with abort_seconds.
-rust/crates/s3/src/open.rs	probe_object_lock	shell	Reads the lock configuration and distinguishes an absent configuration from a failed probe.
 rust/crates/s3/src/open.rs	provide_credentials	shell	Resolves the host credential and maps expiry_micros to an SDK expiration time.
 rust/crates/s3/src/open.rs	sdk_status	shell	Reads the HTTP status from the raw SDK response when present.
 rust/crates/s3/src/registers.rs	bounded	shell	applies the SDK timeout defaults only to limits absent from the client configuration

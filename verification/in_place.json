@@ -87423,6 +87423,7 @@
         "rtdb_s3::open::open_w47_step::abort_days": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::abort_seconds": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::expiry_micros": "rust/crates/s3/src/open/open_w47_step.rs",
+        "rtdb_s3::open::open_w47_step::is_null_version": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::path_style": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::strong_etag": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::tag_byte": "rust/crates/s3/src/open/open_w47_step.rs",
@@ -87483,6 +87484,12 @@
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
           "find": "    if micros < 0 { 0 } else { micros as u64 }",
           "replace": "    if micros < 0 { 1 } else { micros as u64 }"
+        },
+        "w47-a04-open-is-null-version": {
+          "function": "rtdb_s3::open::open_w47_step::is_null_version",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "version[2] == b'l' && version[3] == b'l'",
+          "replace": "version[2] == b'l' && version[3] == b'L'"
         },
         "w47-a04-open-path-style": {
           "function": "rtdb_s3::open::open_w47_step::path_style",

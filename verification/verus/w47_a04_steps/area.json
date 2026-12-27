@@ -1,5 +1,5 @@
 {
-  "summary": "S3 endpoint and credential handling, the maximum enabled multipart lifetime and single strong ETags.",
+  "summary": "S3 endpoint and credential handling, the maximum enabled multipart lifetime, single strong ETags and null version detection.",
   "caller_sources": [
     "rust/crates/s3/src/open.rs"
   ],
@@ -14,6 +14,7 @@
     "proof::open_w47_step::abort_days": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::abort_seconds": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::expiry_micros": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::is_null_version": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::path_style": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::strong_etag": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::tag_byte": "rust/crates/s3/src/open/open_w47_step.rs",
@@ -70,6 +71,23 @@
         {
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
           "function": "expiry_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a04-open-is-null-version": {
+      "defect": "Admits the mutable null slot for retirement and refuses nulL instead.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "version[2] == b'l' && version[3] == b'l'",
+          "replace": "version[2] == b'l' && version[3] == b'L'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "is_null_version",
           "category": "postcondition not satisfied"
         }
       ]
