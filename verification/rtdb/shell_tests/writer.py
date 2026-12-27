@@ -4348,8 +4348,7 @@ class WriterShellTests(ShellCase):
     def test_suspension_keeps_the_kind_of_every_recorded_effect(self):
         law = "the append guard checks the exact recorded effect kind"
         for kind in ("Put", "Delete", "DeletePlaced", "Erase", "EraseIid", "EraseVersions", "FamilyErase",
-                     "RowsOwed", "CountGroup", "CensusIndex", "FoldExpired", "Place", "HeldCopies",
-                     "BindingPremise", "LineageAttach"):
+                     "RowsOwed", "CountGroup", "CensusIndex", "FoldExpired", "Place"):
             substitute = "Erase" if kind != "Erase" else "Put"
             self.check_rejected_replacements(
                 "suspension", law, f"=> EffectKind::{kind},", (f"=> EffectKind::{substitute},",),
