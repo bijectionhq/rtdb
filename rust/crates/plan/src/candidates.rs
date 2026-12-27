@@ -71,8 +71,10 @@ impl CandidateIids {
     }
 
     pub fn retain(self, keep: impl Fn(Iid) -> bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if self.iter().all(&keep) { return Ok(self); }
-        Self::build(self.len(), self.iter().filter(|&iid| keep(iid)), memory)
+        let all_kept = self.iter().all(&keep);
+        candidates_step::retain_step(self, all_kept, |original| {
+            Self::build(original.len(), original.iter().filter(|&iid| keep(iid)), memory)
+        })
     }
 
     #[cfg(test)]
@@ -102,11 +104,10 @@ impl<'a> IidScope<'a> {
     }
 
     pub fn intersects(self, lower: Iid, upper: Iid) -> bool {
-        if candidates_step::reversed(u128::from_be_bytes(lower.0), u128::from_be_bytes(upper.0)) { return true; }
-        match self {
+        candidates_step::scope_intersects(u128::from_be_bytes(lower.0), u128::from_be_bytes(upper.0), || match self {
             Self::Arrow(iids) => iids.intersects(lower, upper),
             Self::Set(iids) => iids.range(lower..=upper).next().is_some(),
-        }
+        })
     }
 
     pub fn iter(self) -> impl Iterator<Item = Iid> + 'a {
@@ -121,6 +122,31 @@ impl<'a> IidScope<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reversed_scope_bounds_never_prune_even_an_empty_store() {
+        let low = Iid(255_u128.to_be_bytes());
+        let high = Iid(256_u128.to_be_bytes());
+        let set = BTreeSet::new();
+        let arrow = CandidateIids::from_set(set.clone(), &MemoryBudget::new(256)).unwrap();
+        for scope in [IidScope::Arrow(&arrow), IidScope::Set(&set)] {
+            assert!(scope.intersects(high, low));
+            assert!(!scope.intersects(low, high));
+            assert!(!scope.intersects(low, low));
+        }
+    }
+
+    #[test]
+    fn retaining_every_iid_reuses_the_grant_but_narrowing_requires_a_new_one() {
+        let memory = MemoryBudget::new(256 + 2 * 16);
+        let first = Iid([1; 16]);
+        let ids = CandidateIids::from_set([first, Iid([2; 16])].into(), &memory).unwrap();
+        let kept = ids.clone().retain(|_| true, &memory).unwrap();
+        assert!(Arc::ptr_eq(&ids._reservation, &kept._reservation));
+        assert!(kept.retain(|iid| iid == first, &memory).is_err());
+        let narrowed = ids.retain(|iid| iid == first, &MemoryBudget::new(4096)).unwrap();
+        assert_eq!(narrowed.iter().collect::<Vec<_>>(), [first]);
+    }
 
     #[test]
     fn candidate_bounds_follow_the_most_significant_byte_first() {

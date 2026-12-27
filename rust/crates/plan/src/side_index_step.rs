@@ -1,10 +1,23 @@
-//! Inclusive IID bounds in big-endian byte order, shared by both scan populations.
+//! The expiration clock and inclusive IID bounds shared by both scan populations.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match recorded {
+        Some(at) => at,
+        None => system_lower,
+    },
+))]
+pub(super) fn expiration_clock(recorded: Option<i64>, system_lower: i64) -> i64 {
+    match recorded {
+        Some(time) => time,
+        None => system_lower,
+    }
+}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

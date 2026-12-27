@@ -82,3 +82,27 @@ pub(crate) fn position_of(row: usize, held: Option<u128>, target: u128) -> Optio
 pub(crate) fn reversed(lower: u128, upper: u128) -> bool {
     lower > upper
 }
+
+/// Reversed bounds cannot exclude a scan and are invalid for a BTreeSet range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires lower <= upper ==> call_requires(probe, ()),
+    ensures
+        upper < lower ==> out,
+        lower <= upper ==> call_ensures(probe, (), out),
+))]
+pub(super) fn scope_intersects<F: FnOnce() -> bool>(lower: u128, upper: u128, probe: F) -> bool {
+    if reversed(lower, upper) { true } else { probe() }
+}
+
+/// Keep the funded storage exactly when all nominations survived the filter.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !all_kept ==> call_requires(rebuild, (original,)),
+    ensures
+        all_kept ==> out == Ok::<T, E>(original),
+        !all_kept ==> call_ensures(rebuild, (original,), out),
+))]
+pub(super) fn retain_step<T, E, F: FnOnce(T) -> Result<T, E>>(
+    original: T, all_kept: bool, rebuild: F,
+) -> Result<T, E> {
+    if all_kept { Ok(original) } else { rebuild(original) }
+}

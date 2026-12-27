@@ -136,7 +136,10 @@ pub struct PartitionReadContext<'a> {
 impl PartitionReadContext<'_> {
     /// The clock for index expiration within this scan's admitted bounds.
     pub fn index_clock(&self) -> i64 {
-        self.partition.recorded_time().unwrap_or(self.bounds.system_time.lower()).0
+        side_index_step::expiration_clock(
+            self.partition.recorded_time().map(|time| time.0),
+            self.bounds.system_time.lower().0,
+        )
     }
 }
 
@@ -166,6 +169,14 @@ pub struct SideIndexPlugin {
 #[cfg(test)]
 mod tests {
     use super::{Iid, IndexPopulation};
+
+    #[test]
+    fn only_a_missing_recorded_time_uses_the_system_lower_bound() {
+        use super::side_index_step::expiration_clock;
+        assert_eq!(expiration_clock(None, -7), -7);
+        assert_eq!(expiration_clock(Some(0), 9), 0);
+        assert_eq!(expiration_clock(Some(9), -7), 9);
+    }
 
     #[test]
     fn both_populations_use_closed_lexicographic_bounds() {

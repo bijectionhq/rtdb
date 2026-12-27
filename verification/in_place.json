@@ -74528,8 +74528,10 @@
         "rtdb_plan::candidates::candidates_step::position_of": "rust/crates/plan/src/candidates_step.rs",
         "rtdb_plan::candidates::candidates_step::precedes": "rust/crates/plan/src/candidates_step.rs",
         "rtdb_plan::candidates::candidates_step::reservation_bytes": "rust/crates/plan/src/candidates_step.rs",
+        "rtdb_plan::candidates::candidates_step::retain_step": "rust/crates/plan/src/candidates_step.rs",
         "rtdb_plan::candidates::candidates_step::reversed": "rust/crates/plan/src/candidates_step.rs",
         "rtdb_plan::candidates::candidates_step::row_at": "rust/crates/plan/src/candidates_step.rs",
+        "rtdb_plan::candidates::candidates_step::scope_intersects": "rust/crates/plan/src/candidates_step.rs",
         "rtdb_plan::candidates::candidates_step::within_upper": "rust/crates/plan/src/candidates_step.rs",
         "rtdb_plan::catalog_step::checked_bytes_add": "rust/crates/plan/src/catalog_step.rs",
         "rtdb_plan::catalog_step::field_matches_lookup": "rust/crates/plan/src/catalog_step.rs",
@@ -74629,6 +74631,7 @@
         "rtdb_plan::index_read::side_index_step::below_ceiling": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::index_read::side_index_step::between": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::index_read::side_index_step::closed": "rust/crates/plan/src/side_index_step.rs",
+        "rtdb_plan::index_read::side_index_step::expiration_clock": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::index_read::side_index_step::may_contain": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::index_read::side_index_step::reversed": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::index_read::side_index_step::same_iid": "rust/crates/plan/src/side_index_step.rs",
@@ -74976,6 +74979,18 @@
           "find": "if count < 0 || count > usize::MAX as i128",
           "replace": "if count < 0 { Some(0) } else if count > usize::MAX as i128"
         },
+        "candidate_filter_keeps_rejected_ids": {
+          "function": "rtdb_plan::candidates::candidates_step::retain_step",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "if all_kept { Ok(original) } else { rebuild(original) }",
+          "replace": "Ok(original)"
+        },
+        "candidate_scope_prunes_reversed_bounds": {
+          "function": "rtdb_plan::candidates::candidates_step::scope_intersects",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "if reversed(lower, upper) { true } else { probe() }",
+          "replace": "if reversed(lower, upper) { false } else { probe() }"
+        },
         "catalog_checked_bytes_drops_add": {
           "function": "rtdb_plan::catalog_step::checked_bytes_add",
           "file": "rust/crates/plan/src/catalog_step.rs",
@@ -75269,6 +75284,12 @@
           "file": "rust/crates/plan/src/explain_step.rs",
           "find": "    let added = new_outer + row_buffers;",
           "replace": "    let added = new_outer;"
+        },
+        "index_expiration_ignores_recorded_time": {
+          "function": "rtdb_plan::index_read::side_index_step::expiration_clock",
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "Some(time) => time,",
+          "replace": "Some(_) => system_lower,"
         },
         "index_filter_keeps_outer_limit": {
           "function": "rtdb_plan::bound_reach::child_order",

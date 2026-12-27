@@ -25921,13 +25921,13 @@ rust/crates/plan/src/candidates.rs	candidate	shell	reads a row admitted by row_a
 rust/crates/plan/src/candidates.rs	contains	shell	dispatches membership to the selected storage or a singleton interval
 rust/crates/plan/src/candidates.rs	from_set	shell	passes the sorted ids and their count to the Arrow builder
 rust/crates/plan/src/candidates.rs	iid_at	shell	reads a fixed-width Arrow value as an IID
-rust/crates/plan/src/candidates.rs	intersects	shell	dispatches a closed interval to the set or the Arrow upper-bound check
+rust/crates/plan/src/candidates.rs	intersects	shell	Passes bounds to scope_intersects for the set or Arrow probe. Arrow checks the first candidate at or above the lower bound with within_upper.
 rust/crates/plan/src/candidates.rs	is_empty	shell	passes the storage length to the empty test
 rust/crates/plan/src/candidates.rs	iter	shell	borrows the selected storage and yields its ids in order
 rust/crates/plan/src/candidates.rs	len	shell	reads the length from the selected storage
 rust/crates/plan/src/candidates.rs	lower_bound	shell	delegates the cut to partition_point with the strict precedes predicate
 rust/crates/plan/src/candidates.rs	position	shell	applies position_of to the first row at or above the target
-rust/crates/plan/src/candidates.rs	retain	shell	reuses an unchanged array or rebuilds from the caller predicate
+rust/crates/plan/src/candidates.rs	retain	shell	Supplies retain_step with the caller predicate’s all-pass result and the funded Arrow rebuild.
 rust/crates/plan/src/catalog.rs	after	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	alias	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	allocation_bound	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
@@ -26233,8 +26233,8 @@ rust/crates/plan/src/expr.rs	validate_row_copy_names	shell	thin planner expressi
 rust/crates/plan/src/expr.rs	visit	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	volatility	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
 rust/crates/plan/src/expr.rs	written_cast	shell	thin planner expression shell delegating purity, nullness, literal-type, and binding decisions to verified expr_step
-rust/crates/plan/src/index_read.rs	index_clock	shell	Reads the captured timestamp or the system-time lower bound.
-rust/crates/plan/src/index_read.rs	may_contain	shell	Projects the captured IID bounds and candidate to big-endian integers.
+rust/crates/plan/src/index_read.rs	index_clock	shell	Projects the recorded timestamp and system-time lower bound into expiration_clock.
+rust/crates/plan/src/index_read.rs	may_contain	shell	Projects both populations’ bounds and the candidate to big-endian integers for side_index_step::may_contain.
 rust/crates/plan/src/optimize.rs	below_join	shell	tries constant, side and join-condition rewrites in order
 rust/crates/plan/src/optimize.rs	below_projection	shell	tries projection movement and then restriction
 rust/crates/plan/src/optimize.rs	bound	shell	tries bound fusion before the unsorted bound rule
