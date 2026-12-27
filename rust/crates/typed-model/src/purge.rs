@@ -350,8 +350,10 @@ pub enum PurgeReport {
 impl PurgeEvidence {
     /// Only a complete durable report with distributed key custody can support a destruction certificate.
     pub fn attests_destruction(&self, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> bool {
-        self.erasure_assurance == Some(rtdb_domain::erasure_assurance::ErasureAssurance::DistributedAttested)
-            && matches!(self.report_at(erased, requested, observed), Some(PurgeReport::Durable(_)))
+        let attested = self.erasure_assurance == Some(rtdb_domain::erasure_assurance::ErasureAssurance::DistributedAttested);
+        let report = attested.then(|| self.report_at(erased, requested, observed)).flatten();
+        let durable = matches!(report, Some(PurgeReport::Durable(_)));
+        step::attests_destruction(attested, durable)
     }
 
     /// Admit a report after transport or reconstruction. Missing lines and undated terminal claims

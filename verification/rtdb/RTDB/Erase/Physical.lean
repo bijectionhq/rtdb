@@ -216,6 +216,14 @@ A torn record obliges the opener to observe a fresh barrier. -/
 def localSettlement (memory : Int) (publication : Option Int) : Option Int :=
   publication.map (fun atTime => if memory < atTime then atTime else memory)
 
+/-- The assurance describes key custody, and the durable report covers all surfaces. -/
+def destructionCertificate (attested durable : Bool) : Prop :=
+  attested = true ∧ durable = true
+
+theorem destruction_requires_durable_settlement (attested durable : Bool)
+    (certificate : destructionCertificate attested durable) : durable = true :=
+  certificate.2
+
 def receiptBacked (durable published : Bool) : Prop :=
   durable = true → published = true
 

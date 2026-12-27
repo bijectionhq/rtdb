@@ -1,5 +1,12 @@
 [
   {
+    "name": "local_custody_supports_destruction",
+    "file": "rust/crates/typed-model/src/purge_step.rs",
+    "find": "    attested && durable",
+    "replace": "    durable",
+    "theorem": "link_supports_destruction"
+  },
+  {
     "name": "spec_skip_saturated_bytes",
     "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "find": "(low + high) as usize } else { ceiling }",

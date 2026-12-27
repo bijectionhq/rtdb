@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::purge_step::attests_destruction": "rust/crates/typed-model/src/purge_step.rs",
     "proof::purge_step::kept_total_valid": "rust/crates/typed-model/src/purge_step.rs",
     "proof::purge_step::receipt_stands": "rust/crates/typed-model/src/purge_step.rs",
     "proof::purge_step::times_in_order": "rust/crates/typed-model/src/purge_step.rs",
@@ -83,6 +84,23 @@
     "proof::laws::an_exclusive_pool_is_covered": "verification/verus/w22_c18_steps/laws.rs"
   },
   "controls": {
+    "w22_c18_steps_attests_destruction": {
+      "defect": "A pending report certifies destruction with only a custody attestation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "find": "    durable && attested",
+          "replace": "    attested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/purge_step.rs",
+          "function": "attests_destruction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "local_receipt_predates_memory": {
       "defect": "A regressing clock dates file removal before in-memory settlement.",
       "mutate": [{"file": "rust/crates/typed-model/src/purge_step.rs", "find": "if memory < barrier { barrier } else { memory }", "replace": "barrier"}],

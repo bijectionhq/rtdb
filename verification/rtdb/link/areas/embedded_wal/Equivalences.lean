@@ -6,6 +6,13 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_supports_destruction (attested durable : Bool) :
+    supports_destruction attested durable ↔ RTDB.Erase.Physical.destructionCertificate attested durable := by
+  simp [supports_destruction, RTDB.Erase.Physical.destructionCertificate]
+
+#print axioms link_supports_destruction
+#print axioms RTDB.Erase.Physical.destruction_requires_durable_settlement
+
 theorem link_receipt_backed (durable published : Bool) :
     receipt_backed durable published ↔ RTDB.Erase.Physical.receiptBacked durable published := by
   cases durable <;> cases published <;> simp [receipt_backed, RTDB.Erase.Physical.receiptBacked]

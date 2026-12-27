@@ -31,10 +31,30 @@ pub open spec fn recovered(objects: bool, logged: bool) -> bool {
     objects && logged
 }
 
+// lean-link: embedded_wal = RTDB.Erase.Physical.destructionCertificate
+pub open spec fn supports_destruction(attested: bool, durable: bool) -> bool {
+    attested && durable
+}
+
 // lean-link: embedded_wal = RTDB.Erase.Physical.localSettlement
 pub open spec fn removal_time(memory: i64, barrier: i64) -> i64 {
     if barrier < memory { memory } else { barrier }
 }
+}
+
+/// Only distributed attestation and a complete durable receipt support destruction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == supports_destruction(attested, durable)))]
+pub(super) fn attests_destruction(attested: bool, durable: bool) -> bool {
+    durable && attested
+}
+
+#[cfg(test)]
+#[test]
+fn neither_durable_storage_nor_distributed_custody_alone_proves_destruction() {
+    assert!(!attests_destruction(false, false));
+    assert!(!attests_destruction(true, false));
+    assert!(!attests_destruction(false, true));
+    assert!(attests_destruction(true, true));
 }
 
 /// RTDB.Erase.Physical.localSettlement. Date a local file surface no
