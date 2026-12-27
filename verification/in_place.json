@@ -66791,7 +66791,7 @@
         "scoped_head_annex_step_birth_admits_oversized_annex": {
           "function": "rtdb_log::scoped_head::annex_step::birth",
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "pub(super) fn birth(version: u64, cold: bool, length: usize) -> bool {\n    version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX\n}",
+          "find": "pub(super) fn birth(version: u64, cold: bool, length: usize) -> bool {\n    version == 1 && cold && length <= logkeeper_law::MAX_HEAD_ANNEX\n}",
           "replace": "pub(super) fn birth(version: u64, cold: bool, length: usize) -> bool {\n    let _ = length;\n    version == 1 && cold\n}"
         },
         "scoped_head_cut_parked_drops_frame_digest": {
@@ -106603,7 +106603,6 @@
         "rtdb_unit_store::lineage::unread::unread_step::covers_range": "rust/crates/unit-store/src/lineage/unread_step.rs",
         "rtdb_unit_store::lineage::unread::unread_step::is_ancestor": "rust/crates/unit-store/src/lineage/unread_step.rs",
         "rtdb_unit_store::lineage::unread::unread_step::names_database": "rust/crates/unit-store/src/lineage/unread_step.rs",
-        "rtdb_unit_store::lineage::unread::unread_step::uses_statement": "rust/crates/unit-store/src/lineage/unread_step.rs",
         "rtdb_unit_store::lineage::unread::unread_step::write_needed": "rust/crates/unit-store/src/lineage/unread_step.rs",
         "rtdb_unit_store::memory::memory_step::first_unit": "rust/crates/unit-store/src/memory_step.rs",
         "rtdb_unit_store::memory::memory_step::following_unit": "rust/crates/unit-store/src/memory_step.rs",
@@ -107813,11 +107812,11 @@
           "find": "    stored == requested\n",
           "replace": "    stored != requested\n"
         },
-        "w22_c13_unread_uses_statement": {
-          "function": "rtdb_unit_store::lineage::unread::unread_step::uses_statement",
+        "unread_pass_skips_recorded_end": {
+          "function": "rtdb_unit_store::lineage::unread::unread_step::covers_pass",
           "file": "rust/crates/unit-store/src/lineage/unread_step.rs",
-          "find": "    destroyed != 0\n",
-          "replace": "    destroyed > 1\n"
+          "find": "    recorded == end && subset\n",
+          "replace": "    subset\n"
         },
         "w22_c13_unread_write_needed": {
           "function": "rtdb_unit_store::lineage::unread::unread_step::write_needed",
@@ -121113,6 +121112,7 @@
     },
     "rust/crates/cell-registers": {
       "required": {
+        "rtdb_cell_registers::feed_standing::step::feed_standing_kind": "rust/crates/cell-registers/src/feed_standing/step.rs",
         "rtdb_cell_registers::byte_text::byte_text_step::nullable": "rust/crates/cell-registers/src/byte_text/byte_text_step.rs",
         "rtdb_cell_registers::departure::departure_step": "rust/crates/cell-registers/src/departure.rs",
         "rtdb_cell_registers::ended_name::name_next": "rust/crates/cell-registers/src/ended_name.rs",

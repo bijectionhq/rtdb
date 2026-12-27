@@ -2878,8 +2878,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "    version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX\n",
-          "replace": "    version == 1 && length <= logkeeper_contract::MAX_HEAD_ANNEX\n"
+          "find": "    version == 1 && cold && length <= logkeeper_law::MAX_HEAD_ANNEX\n",
+          "replace": "    version == 1 && length <= logkeeper_law::MAX_HEAD_ANNEX\n"
         }
       ],
       "expect": [
@@ -2895,12 +2895,12 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "    version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX\n",
+          "find": "    version == 1 && cold && length <= logkeeper_law::MAX_HEAD_ANNEX\n",
           "replace": "    version == 1 && cold\n"
         },
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "(version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX)",
+          "find": "(version == 1 && cold && length <= logkeeper_law::MAX_HEAD_ANNEX)",
           "replace": "(version == 1 && cold)"
         }
       ],

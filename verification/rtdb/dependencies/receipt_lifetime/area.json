@@ -1045,8 +1045,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-          "find": "crate::verdict_comparison_valid(self.end, crate::Verdict::Decided(lapse))",
-          "replace": "crate::decides_by_equality::<D>()"
+          "find": "logkeeper_primitives::verdict_comparison_valid(self.end, logkeeper_primitives::Verdict::Decided(lapse))",
+          "replace": "logkeeper_primitives::decides_by_equality::<D>()"
         }
       ],
       "expect": [

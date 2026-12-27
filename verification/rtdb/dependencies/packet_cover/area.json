@@ -22,7 +22,7 @@
     "contract/src/acknowledged.rs",
     "contract/src/append_checks.rs",
     "contract/src/append_claim.rs",
-    "contract/src/append_packet.rs",
+    "proto/src/append_packet.rs",
     "contract/src/append_path.rs",
     "contract/src/batch_seal.rs",
     "contract/src/batch_wire.rs",
