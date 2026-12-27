@@ -87,6 +87,7 @@ pub fn a_new_key_starts_its_rows<T: Copy, K>(
 ) -> (out: Option<usize>)
     requires indexed(*old(runs), keys@), !keys@.contains(key@),
     ensures
+        out is Some <==> keys@.len() < u32::MAX,
         out is None ==> *final(runs) == *old(runs),
         out is Some ==> indexed(*final(runs), keys@.push(key@)),
 {
@@ -132,6 +133,7 @@ pub fn a_known_key_grows_by_its_row<T: Copy, K>(
 ) -> (out: Option<usize>)
     requires indexed(*old(runs), keys@), old(runs).starts(first as int), keys@[first as int] == key@,
     ensures
+        out is Some <==> keys@.len() < u32::MAX,
         out is None ==> *final(runs) == *old(runs),
         out is Some ==> indexed(*final(runs), keys@.push(key@)),
 {

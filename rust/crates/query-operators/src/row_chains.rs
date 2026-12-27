@@ -175,6 +175,7 @@ impl<T: Copy> Chains<T> {
         requires old(self).sound(), behind matches Some(last) ==> old(self).ends(last as int),
         ensures
             final(self).sound(),
+            out is Some <==> old(self).count() < u32::MAX,
             out is None ==> *final(self) == *old(self),
             out matches Some(row) ==> {
                 &&& row == old(self).count() && final(self).count() == old(self).count() + 1
@@ -296,6 +297,7 @@ impl<T: Copy> Runs<T> {
         requires old(self).sound(),
         ensures
             final(self).sound(),
+            out is Some <==> old(self).chains().count() < u32::MAX,
             out is None ==> *final(self) == *old(self),
             out matches Some(row) ==> {
                 &&& row == old(self).chains().count() && final(self).chains().count() == row + 1
@@ -333,6 +335,7 @@ impl<T: Copy> Runs<T> {
         requires old(self).sound(), old(self).starts(first as int),
         ensures
             final(self).sound(),
+            out is Some <==> old(self).chains().count() < u32::MAX,
             out is None ==> *final(self) == *old(self),
             out matches Some(row) ==> {
                 &&& row == old(self).chains().count() && final(self).chains().count() == row + 1

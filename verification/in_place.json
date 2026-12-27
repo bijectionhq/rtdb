@@ -79895,6 +79895,12 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "a_chain_refuses_the_last_available_row": {
+          "function": "rtdb_query_operators::row_chains::Chains::append",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "if row >= END as usize { return None; }",
+          "replace": "if row >= END as usize - 1 { return None; }"
+        },
         "a_chain_repeats_the_first_payload": {
           "function": "rtdb_query_operators::row_chains::Chains::into_rows",
           "file": "rust/crates/query-operators/src/row_chains.rs",
@@ -79948,6 +79954,18 @@
           "file": "rust/crates/query-operators/src/truth_rows.rs",
           "find": "let out = Self { value: matched, known: there, len };",
           "replace": "let out = Self { value: matched, known: None, len };"
+        },
+        "a_new_chain_refuses_its_first_row": {
+          "function": "rtdb_query_operators::row_chains::Runs::start",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "let row = match self.rows.append(None, item)",
+          "replace": "if self.rows.len() == 0 { return None; } let row = match self.rows.append(None, item)"
+        },
+        "a_nonempty_chain_refuses_its_first_extension": {
+          "function": "rtdb_query_operators::row_chains::Runs::extend",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "let behind = self.last[first] as usize;",
+          "replace": "if self.rows.len() == 1 { return None; } let behind = self.last[first] as usize;"
         },
         "a_reserve_forgets_the_ends": {
           "function": "rtdb_query_operators::row_chains::Runs::reserve",
