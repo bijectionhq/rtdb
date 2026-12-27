@@ -115,6 +115,20 @@ pub(super) fn later(best: ((i64, u64, u64), usize), next: ((i64, u64, u64), usiz
     if !precedes(next.0, best.0) { next } else { best }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (occupancy && !erased),
+))]
+pub(super) fn check_occupancy(erased: bool, occupancy: bool) -> bool {
+    !erased && occupancy
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match found { Some(index) => index, None => primary },
+))]
+pub(super) fn entry_output(found: Option<usize>, primary: usize) -> usize {
+    match found { None => primary, Some(index) => index }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

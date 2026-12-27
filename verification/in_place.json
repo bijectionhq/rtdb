@@ -79422,7 +79422,11 @@
         "rtdb_maintenance::walk::walk_step::item_at": "rust/crates/maintenance/src/walk_step.rs",
         "rtdb_maintenance::walk::walk_step::record_success": "rust/crates/maintenance/src/walk_step.rs",
         "rtdb_maintenance::walk::walk_step::resolve": "rust/crates/maintenance/src/walk_step.rs",
-        "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs"
+        "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs",
+        "rtdb_maintenance::failure::failure_step::unjudged_reason": "rust/crates/maintenance/src/failure/failure_step.rs",
+        "rtdb_maintenance::incidents::throttled": "rust/crates/maintenance/src/incidents.rs",
+        "rtdb_maintenance::key_tables::section_step::check_occupancy": "rust/crates/maintenance/src/key_tables/section_step.rs",
+        "rtdb_maintenance::key_tables::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
       },
       "controls": {
         "a_closed_unit_leaves": {
@@ -81664,6 +81668,34 @@
           "find": "-> i64 {\n    match span {\n        Span::Month => 1,\n        Span::Quarter => 3,",
           "replace": "-> i64 {\n    match span {\n        Span::Month => 1,\n        Span::Quarter => 4,",
           "defect": "Lets a quarter last four months."
+        },
+        "maintenance_check_occupancy": {
+          "function": "rtdb_maintenance::key_tables::section_step::check_occupancy",
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "    !erased && occupancy\n",
+          "replace": "    occupancy\n",
+          "defect": "Decodes occupancy postings even for erased versions."
+        },
+        "maintenance_entry_output": {
+          "function": "rtdb_maintenance::key_tables::section_step::entry_output",
+          "file": "rust/crates/maintenance/src/key_tables/section_step.rs",
+          "find": "    match found { None => primary, Some(index) => index }\n",
+          "replace": "    primary\n",
+          "defect": "Routes an entry to the primary even when its writer survived elsewhere."
+        },
+        "maintenance_throttled": {
+          "function": "rtdb_maintenance::incidents::throttled",
+          "file": "rust/crates/maintenance/src/incidents.rs",
+          "find": "    match state {\n        RemovalState::Slow { .. } | RemovalState::Late | RemovalState::Unread => false,\n        RemovalState::WritesRefused | RemovalState::TablesRefused => true,\n    }\n",
+          "replace": "    matches!(state, RemovalState::WritesRefused)\n",
+          "defect": "Misses the throttle while only unread tables refuse writes."
+        },
+        "maintenance_unjudged_reason": {
+          "function": "rtdb_maintenance::failure::failure_step::unjudged_reason",
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "    match column { None => units, Some(_) => value }\n",
+          "replace": "    value\n",
+          "defect": "Reports an unread unit list as an unread column."
         }
       }
     },

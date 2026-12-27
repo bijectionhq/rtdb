@@ -192,8 +192,9 @@ impl std::fmt::Display for RefusedFile {
         let UnaccountedFile { file, trie, recorded, read, unjudged } = &self.file;
         let table = self.table.schema_and_table();
         if let Some(row) = unjudged {
-            let why = if row.column.is_none() { "no rewrite can tell whether an erase covers it" }
-                else { "no rewrite can make its index entries or give the column another type" };
+            let why = failure_step::unjudged_reason(row.column.as_deref(),
+                "no rewrite can tell whether an erase covers it",
+                "no rewrite can make its index entries or give the column another type");
             return write!(formatter, "Page {} of {file} ({trie}) of table {table} holds {row}, so {why}. The file stays live and is left out of merges, and the other files \
                 of the table go on. A pruning or an erasure that needs the file rewritten stays owed, \
                 and the database goes on taking writes. Erase the row by its id. The \
@@ -437,6 +438,7 @@ impl std::fmt::Display for Refused {
 
 /// How far the physical removal of a database's closed units is behind its legal deadlines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RemovalState {
     /// At the configured rate every rewrite ends in time, and at the measured rate one does not.
     Slow { measured: u64 },

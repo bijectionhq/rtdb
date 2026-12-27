@@ -314,7 +314,7 @@ fn unerased(section: &Section, key: &SectionKey, mask: &LineageErasures) -> Resu
     for entry in section.entries() {
         let version = &entry.version;
         let erased = mask.slot(&key.table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some();
-        let closed = !erased && occupancy && rtdb_index::occupancy::closed(entry, |unit| mask.closes_in_memory(unit))?;
+        let closed = section_step::check_occupancy(erased, occupancy) && rtdb_index::occupancy::closed(entry, |unit| mask.closes_in_memory(unit))?;
         if carry_step::keeps_entry(erased, closed) { kept.push(entry.clone()); }
     }
     Ok(Section::new(kept))
@@ -480,8 +480,8 @@ fn carrier(entry: &SignedEntry, written: &[Option<Written>], fallback: usize) ->
         held(written, |output| output.first_at(iid, entry.time, entry.at).map(|ordinal| (entry.time, entry.at, ordinal)))
             .reduce(section_step::earlier)
     };
-    writer.or_else(|| held(written, |output| output.newest(iid)).reduce(section_step::later))
-        .map_or(fallback, |(_, index)| index)
+    let found = writer.or_else(|| held(written, |output| output.newest(iid)).reduce(section_step::later));
+    section_step::entry_output(found.map(|(_, index)| index), fallback)
 }
 
 /// Each tracked output's index with what `find` reads of it.

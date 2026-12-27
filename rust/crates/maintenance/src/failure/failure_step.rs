@@ -102,3 +102,10 @@ pub(super) fn unread_details(tables: usize, deadline: Option<i64>) -> Option<Opt
 pub(super) fn report_refusals(files: usize) -> bool {
     files != 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if column is None { units } else { value },
+))]
+pub(super) fn unjudged_reason<C, T>(column: Option<C>, units: T, value: T) -> T {
+    match column { None => units, Some(_) => value }
+}
