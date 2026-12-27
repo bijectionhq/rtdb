@@ -1,6 +1,6 @@
 //! Answers that a caller routes after a lifecycle act.
 
-use logkeeper_contract::KeyDigest;
+use rtdb_log::physical::KeyDigest;
 use rtdb_store::register::{Db, Pool};
 
 /// What a lifecycle request answers.

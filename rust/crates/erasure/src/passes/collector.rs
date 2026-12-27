@@ -1,6 +1,6 @@
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
-use logkeeper_contract::{BoxFuture, Refusal};
+use rtdb_log::physical::{BoxFuture, Refusal};
 use rtdb_log::{DatabaseLog, KeeperTime, Witnessed, deadline::{CopyBasis, EndedCopies, UnreadHead}};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, HoldRuling, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};

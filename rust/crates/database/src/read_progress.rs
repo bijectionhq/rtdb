@@ -9,7 +9,7 @@ mod watched;
 
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, future::Future, sync::{Arc, OnceLock}, time::Duration};
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use bijection_effects::{Monotonic, Tick};
 use rtdb_fold_persisted::{HeadState, history::AddressCoverage};
 use rtdb_fold_core::{erasure::LineageErasures};

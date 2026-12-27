@@ -14,7 +14,7 @@ use fields_step as step;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_cell_records::records::Db;
 use prost::Message;
 use rtdb_history::writer_evidence::VerifiedSeal;
@@ -113,7 +113,7 @@ fn seal_covers(sealed: &proto::SealEvidence, covers: u64) -> Result<(), Status> 
     let exact = sealed.kind() == proto::SealKind::Exact;
     let valid = match seal {
         Some(seal) if VerifiedSeal::verify(&genesis, &seal).is_err() => false,
-        Some(seal) if exact => seal.holds(logkeeper_contract::Lsn(covers)),
+        Some(seal) if exact => seal.holds(rtdb_log::physical::Lsn(covers)),
         Some(seal) => seal.last.0 >= covers,
         None => !exact && genesis.predecessor_end().0 >= covers,
     };

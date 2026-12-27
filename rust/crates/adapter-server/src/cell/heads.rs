@@ -70,7 +70,7 @@ pub(crate) fn floor_evidence(
         FloorEvidence::Genesis(segment) => {
             let genesis = segment.map_or_else(proto::GenesisStart::default, |id| proto::GenesisStart {
                 segment_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
-                chain_base: Bytes::copy_from_slice(&logkeeper_contract::chain_base(id)),
+                chain_base: Bytes::copy_from_slice(&rtdb_log::physical::chain_base(id)),
                 position: 0,
             });
             (0, None, FloorProof::Genesis(genesis))
@@ -93,7 +93,7 @@ pub(crate) fn floor_evidence(
     Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros }), evidence: Some(evidence), exact_frame })
 }
 
-pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {
+pub fn basis_bytes(basis: &rtdb_log::physical::RootBasis) -> Bytes {
     let mut out = Vec::new();
     basis.put(&mut out);
     Bytes::from(out)

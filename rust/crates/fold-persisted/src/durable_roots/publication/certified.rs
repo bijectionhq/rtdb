@@ -1,6 +1,6 @@
 //! A root whose image ends on the history that its checkpoint certifies.
 
-use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
+use rtdb_log::physical::{Checkpoint, RootBasis, root_digest};
 use rtdb_log::segment_log::ImageEnd;
 use rtdb_reclaim_ledger::collection::RegisteredRoot;
 use rtdb_value::error::Result;

@@ -48,7 +48,7 @@ pub(super) struct LifecycleApi {
     placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
 
     pub(super) frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
-    pub(super) replication: logkeeper_contract::Replication,
+    pub(super) replication: rtdb_log::physical::Replication,
 }
 
 /// Who sends this call: it begins a suspension, ends one, or restores under one. Only the configured operator presents no capability.
@@ -123,13 +123,13 @@ impl LifecycleApi {
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Arc<Self> {
-        Self::with_replication(desk, pool, wall, placement, frame_facts, logkeeper_contract::Replication::Standard)
+        Self::with_replication(desk, pool, wall, placement, frame_facts, rtdb_log::physical::Replication::Standard)
     }
 
     pub(super) fn with_replication(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
-        replication: logkeeper_contract::Replication,
+        replication: rtdb_log::physical::Replication,
     ) -> Arc<Self> {
         let reads = Arc::new(LifecycleReads::new(DeskReads::new(Arc::clone(&desk)), pool.clone()));
         Arc::new(Self { desk, reads, pool, wall, placement, frame_facts, replication })
@@ -944,7 +944,7 @@ impl LifecycleApi {
             fork.child().uuid() == receipt.successor.r#ref.database_id.0,
             genesis.db.cell.as_str() == self.desk.cell().as_str(),
             cap_matches,
-            matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty),
+            matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Empty),
             fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?).is_some(),
         );
         if !valid {

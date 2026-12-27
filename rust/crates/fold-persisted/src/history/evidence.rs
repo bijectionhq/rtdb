@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_step;
 
-use logkeeper_contract::{Lsn, Replication, SegmentRef};
+use rtdb_log::physical::{Lsn, Replication, SegmentRef};
 use rtdb_log::{
     DatabaseLog,
     scoped_head::HeadObservation,
@@ -35,7 +35,7 @@ pub async fn archived_frame(store: &UnitStore, domain: &str, database: Uuid, at:
 
 /// Open the original singleton proof, with the caller's existing lineage admission.
 pub async fn archived_birth(
-    archive: &Archive<'_>, admits: impl FnOnce(&logkeeper_contract::DbRef) -> bool,
+    archive: &Archive<'_>, admits: impl FnOnce(&rtdb_log::physical::DbRef) -> bool,
 ) -> Result<Option<SealedBirth>> {
     let found = archive.birth().await?;
     let admitted = found.as_ref().is_some_and(|(_, witness)| admits(&witness.genesis.db));

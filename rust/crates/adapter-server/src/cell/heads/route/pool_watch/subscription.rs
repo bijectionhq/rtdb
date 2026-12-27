@@ -539,7 +539,7 @@ fn forbidden(reason: Reason) -> Reason {
 
 fn feed_wait_error(error: FeedPollError) -> Anomaly {
     match error {
-        FeedPollError::KeeperRefused(r @ (logkeeper_contract::Refusal::NotInScope | logkeeper_contract::Refusal::Malformed | logkeeper_contract::Refusal::Busy | logkeeper_contract::Refusal::StorageDenied { .. })) => {
+        FeedPollError::KeeperRefused(r @ (rtdb_log::physical::Refusal::NotInScope | rtdb_log::physical::Refusal::Malformed | rtdb_log::physical::Refusal::Busy | rtdb_log::physical::Refusal::StorageDenied { .. })) => {
             rtdb_log::log_error(r)
         }
         _ => feed_unavailable("The pool change feed could not answer"),

@@ -89,7 +89,7 @@ impl AdapterSubmitOptions {
 
 const _: () = assert!(
     (SUBMIT_ENVELOPE.max_guards + SUBMIT_ENVELOPE.max_mutations) as usize
-        == logkeeper_contract::MAX_APPEND_RECORDS
+        == rtdb_log::physical::MAX_APPEND_RECORDS
 );
 
 impl From<TimeRefusal> for Refusal {

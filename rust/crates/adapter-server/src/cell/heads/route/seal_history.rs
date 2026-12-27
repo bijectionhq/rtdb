@@ -1,4 +1,4 @@
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart};
 use rtdb_log::feed_key;
 use rtdb_value::coord::TerminalCut;

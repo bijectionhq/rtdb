@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_value::coord::HOME_OWNER;
-use logkeeper_contract::{Head, Refusal, WriteError};
+use rtdb_log::physical::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, EventTimer, LaneHistory, RowDeadlineIndex, RowDeadlineTimer, TimerId};
 use rtdb_history::{row_deadline::RowRange, succession::{Succession, Timers, timers}};
@@ -414,7 +414,7 @@ pub async fn holds_deadline_of(
     if log.move_control(&head).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(NamedDeadlines::Held); }
     let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
     if annex.has_pending_row_deadline_append() { return Ok(NamedDeadlines::Held); }
-    let index = RowDeadlineIndex::new(registers.deadlines(), memory, cell, db).over(log, head.version);
+    let index = RowDeadlineIndex::new(registers.deadlines(), memory, cell, db).over(log, head.version.into());
     let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
     let held = index.deadline_of(annex.row_deadlines, erased).await? || index.deadline_of(retained, erased).await?;
     Ok(if held { NamedDeadlines::Held } else { NamedDeadlines::Free })
@@ -466,7 +466,7 @@ async fn clear_copies(
             }
             continue;
         }
-        let index = RowDeadlineIndex::new(registers.deadlines(), memory, cell, db).over(log, head.version);
+        let index = RowDeadlineIndex::new(registers.deadlines(), memory, cell, db).over(log, head.version.into());
         // The listing leaves out what this head names, so the head first lets go of every checkpoint with an erased row.
         let (roots, retained) = (annex.row_deadlines, RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None });
         if ended {
@@ -637,7 +637,7 @@ async fn fire_timer(
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db).over(&log, observed.version);
+        let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db).over(&log, observed.version.into());
         let named = index.named_slot(roots, due.id).await?;
         if let Some(named) = &named
             && named.role == rtdb_history::row_deadline::REACTION_PURPOSE

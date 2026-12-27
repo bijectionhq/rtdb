@@ -60,7 +60,7 @@ pub(super) async fn retire_root_objects(
     store: &Arc<UnitStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
     domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
     witnessed: Option<rtdb_value::lapse::WitnessedLower>, head: &Versioned<Head>, facts: &dyn rtdb_history::frame_facts::FrameFacts,
-    codec: &'static dyn rtdb_fold_persisted::HeadExtension, replication: logkeeper_contract::Replication,
+    codec: &'static dyn rtdb_fold_persisted::HeadExtension, replication: rtdb_log::physical::Replication,
     before: Option<u64>,
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
@@ -186,14 +186,14 @@ fn present_recovery_basis(head: &Versioned<Head>, newest: &durable_roots::RootRe
 }
 
 /// Whether the open segment follows a checkpoint of `newest`.
-fn follows_checkpoint_of(predecessor: &logkeeper_contract::Predecessor, newest: &durable_roots::RootRef) -> Result<bool> {
+fn follows_checkpoint_of(predecessor: &rtdb_log::physical::Predecessor, newest: &durable_roots::RootRef) -> Result<bool> {
     let checkpoint = match predecessor {
-        logkeeper_contract::Predecessor::Checkpoint(checkpoint)
-        | logkeeper_contract::Predecessor::Segment { checkpoint: Some(checkpoint), .. } => checkpoint,
+        rtdb_log::physical::Predecessor::Checkpoint(checkpoint)
+        | rtdb_log::physical::Predecessor::Segment { checkpoint: Some(checkpoint), .. } => checkpoint,
         _ => return Ok(false),
     };
     let body = ColdRoot::Root(newest.clone()).encode()?;
-    let same_root = checkpoint.root == logkeeper_contract::root_digest(&body);
+    let same_root = checkpoint.root == rtdb_log::physical::root_digest(&body);
     Ok(root_objects_step::is_checkpoint(checkpoint.through.0, newest.through.0, same_root))
 }
 

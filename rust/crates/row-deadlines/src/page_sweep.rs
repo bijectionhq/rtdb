@@ -28,10 +28,9 @@ use page_sweep_w35_step::{AfterListing, after_listing, delete_from, is_full};
 use std::{collections::BTreeSet, convert::Infallible, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
 use bijection_effects::{Monotonic, Tick};
-use logkeeper_contract::{Head, HeadVersion, Refusal, Versioned, WriteError};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::plan::{drive, lent};
-use rtdb_log::{DatabaseLog, deadline::{HeadRoots, RowDeadlineRoots}};
+use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots, head_snapshot::{HeadRevision, HeadSnapshot}};
 use rtdb_store::register::{self, ListContinuation, Tag};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -71,7 +70,7 @@ impl Default for Round {
 struct Listed {
     objects: Vec<(Stored, Tag)>,
     /// The head after the listing.
-    seen: HeadVersion,
+    seen: HeadRevision,
     at: Tick,
     next: Option<ListContinuation>,
 }
@@ -145,11 +144,11 @@ impl State {
     async fn list(
         &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, clock: &dyn Monotonic, from: Option<ListContinuation>,
     ) -> Result<Round> {
-        let head = log.observe_head().await.map_err(rtdb_log::log_error)?.into_head();
+        let head = log.head_snapshot().await?;
         let Some(named) = self.named(index, log, &head, from.is_none()).await? else { return Ok(Round::List { from, after: None }) };
         let (objects, next) = self.scan(index, &named, from).await?;
         // The head is read after the listing, so everything listed was staged over it or over an older one.
-        let seen = log.observe_head().await.map_err(rtdb_log::log_error)?.head.version;
+        let seen = log.head_snapshot().await?.revision();
         let at = clock.now();
         Ok(match after_listing(objects.len(), next.is_some()) {
             AfterListing::Rest => Round::List { from: None, after: Some(at.saturating_add(IDLE)) },
@@ -160,7 +159,7 @@ impl State {
 
     /// Deletes some of `listed` and takes them from it, once the head moved since the listing ([`sweep_run`]).
     async fn delete(&mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, listed: &mut Listed) -> Result<()> {
-        let first = sweep_run::begin(listed.seen.0);
+        let first = sweep_run::begin(listed.seen.number());
         let Ok((end, (_, listed))) = drive(lent(first, (self, listed)), |(act, (state, listed))| async move {
             let told = state.sweep_act(index, log, listed, act).await.unwrap_or_else(sweep_run::Told::Failed);
             Ok::<_, Infallible>((told, (state, listed)))
@@ -177,18 +176,18 @@ impl State {
 
     /// Carries out one act of [`sweep_run`]. An error says nothing of whether a write landed.
     async fn sweep_act(
-        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, listed: &mut Listed, act: sweep_run::Act<Versioned<Head>, Named>,
-    ) -> Result<sweep_run::Told<Versioned<Head>, Named, Anomaly>> {
+        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, listed: &mut Listed, act: sweep_run::Act<HeadSnapshot, Named>,
+    ) -> Result<sweep_run::Told<HeadSnapshot, Named, Anomaly>> {
         use sweep_run::{Act, Told};
         Ok(match act {
             Act::Look => {
-                let head = log.observe_head().await.map_err(rtdb_log::log_error)?.into_head();
-                if !matches!(head.value, Head::Hot { .. }) { return Ok(Told::Cold); }
-                let at = head.version.0;
+                let head = log.head_snapshot().await?;
+                if !head.is_hot() { return Ok(Told::Cold); }
+                let at = head.revision().number();
                 Told::Head(head, at)
             }
-            Act::Move(head) => moved_head(log, head).await?
-                .map_or(Told::NotNow, |moved| { let at = moved.version.0; Told::Head(moved, at) }),
+            Act::Move(head) => log.advance_head(head).await?
+                .map_or(Told::NotNow, |moved| { let at = moved.revision().number(); Told::Head(moved, at) }),
             Act::Names(head) => match self.named(index, log, &head, false).await? {
                 Some(named) => Told::Named(named),
                 None => Told::NotNow,
@@ -215,19 +214,19 @@ impl State {
     /// What `head` names. `None` for a head that is not hot, one whose append is not decided, and while checkpoints are
     /// still unread. `begins` lets the names of trimmed checkpoints go, which until then only keep more.
     async fn named(
-        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, head: &Versioned<Head>, begins: bool,
+        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, head: &HeadSnapshot, begins: bool,
     ) -> Result<Option<Named>> {
         match self.read_named(index, log, head, begins).await {
-            Err(error) => Err(judged(error, log, head.version).await),
+            Err(error) => Err(judged(error, log, head.revision()).await),
             named => named,
         }
     }
 
     async fn read_named(
-        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, head: &Versioned<Head>, begins: bool,
+        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, head: &HeadSnapshot, begins: bool,
     ) -> Result<Option<Named>> {
-        if !matches!(head.value, Head::Hot { .. }) { return Ok(None); }
-        let annex = log.read_annex(head).await.map_err(rtdb_log::log_error)?;
+        if !head.is_hot() { return Ok(None); }
+        let annex = log.snapshot_annex(head).await?;
         if annex.has_pending_row_deadline_append() { return Ok(None); }
         let (live, retained) = (annex.row_deadlines, annex.retained_deadline_slots);
         let mut checkpoints = index.reaction_cut_roots(live).await?;
@@ -244,18 +243,6 @@ impl State {
         if !whole { return Ok(None); }
         let pages = index.pages_of(roots.iter().copied(), &self.checkpoints.pages).await?;
         Ok(Some(Named { roots, pages }))
-    }
-}
-
-/// Moves the head over `head` without a change of what it names. `None` while an append is not decided, and if another writer
-/// moved or ended the head.
-async fn moved_head(log: &DatabaseLog, head: Versioned<Head>) -> Result<Option<Versioned<Head>>> {
-    let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
-    if annex.has_pending_row_deadline_append() { return Ok(None); }
-    match log.publish_head_roots(HeadRoots::of(head).map_err(rtdb_log::log_error)?).await {
-        Ok(moved) => Ok(Some(moved)),
-        Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. } | Refusal::Busy)) => Ok(None),
-        Err(error) => Err(rtdb_log::write_error(error)),
     }
 }
 

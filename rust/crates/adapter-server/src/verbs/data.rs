@@ -1,6 +1,6 @@
 //! Checks on data replies (`rtdb.data.v1`), including submit receipts, read and change feed pages, and handoff cuts.
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use tonic::Status;
 

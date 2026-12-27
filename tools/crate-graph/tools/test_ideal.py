@@ -16,6 +16,9 @@ def package(dependencies=()):
                                   target='cfg(unix)') for dst, kind in dependencies]}
 
 
+QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.LOGKEEPER_QUARANTINE)) + '.'
+
+
 class Architecture(unittest.TestCase):
     def test_adapter_server_production_edges_reach_the_protocol_rule(self):
         packages = {name: package() for name in ideal.MAP}
@@ -201,6 +204,7 @@ class Architecture(unittest.TestCase):
         doc.append('## Upward test dependencies')
         doc.extend(f'| `{src}` | `{dst}` | Install the test implementation. |'
                    for src, dst in sorted(ideal.UPWARD_TEST_USES))
+        doc.append(QUARANTINE)
         doc.append('## Forbidden edges')
         forbidden = [f'| `{src}` | `{dst}` | {reason} |' for (src, dst), reason in sorted(ideal.FORBIDDEN.items())]
         doc.extend(forbidden)
@@ -216,6 +220,7 @@ class Architecture(unittest.TestCase):
     def test_document_lists_every_forbidden_edge_with_its_reason(self):
         doc = [f'## {number}. {band}\n**Crates.** ' + ', '.join(f'`rtdb-{name}`' for name in crates.split()) + '.'
                for number, (band, crates) in enumerate(ideal.BANDS.items(), 1)]
+        doc.append(QUARANTINE)
         doc.append('## Forbidden edges')
         rows = {pair: f'| `{pair[0]}` | `{pair[1]}` | {reason} |' for pair, reason in ideal.FORBIDDEN.items()}
         self.assertEqual(ideal.check_doc('\n'.join(doc + list(rows.values())), {}), [])
@@ -317,6 +322,36 @@ class Architecture(unittest.TestCase):
                                                            dict(name='rtdb-fold-persisted', kind=None)]}
         packages['rtdb-query'] = {'dependencies': [dict(name='rtdb-store', kind=None), dict(name='tokio', kind=None)]}
         self.assertEqual(ideal.forbidden_edges(packages), set())
+
+    def test_crates_above_the_log_take_no_production_edge_to_logkeeper(self):
+        for src in ('rtdb-row-deadlines', 'rtdb-tx', 'rtdb-query', 'rtdb-database', 'rtdb-session', 'rtdb-adapter-server', 'rtdb-cell-due'):
+            for dst in ('logkeeper', 'logkeeper-contract'):
+                for kind in (None, 'build', 'dev'):
+                    with self.subTest(src=src, dst=dst, kind=kind):
+                        packages = {name: package() for name in ideal.MAP}
+                        packages[src]['dependencies'].append(dict(name=dst, kind=kind))
+                        edge = (kind or 'normal', src, dst)
+                        found = ideal.quarantined_edges(packages)
+                        self.assertEqual(found, set() if kind == 'dev' else {edge})
+                        self.assertEqual(ideal.check(packages, found, {}), [
+                            f'forbidden {edge[0]} {src} -> {dst}: {ideal.QUARANTINE_REASON}',
+                        ] if found else [])
+                        if found:
+                            self.assertEqual(ideal.check(packages, found, {edge: ('cut-log', 'Keep it.')}), [
+                                f'{edge[0]} {src} -> {dst} is forbidden outright: remove it from inversions.allow',
+                            ])
+
+    def test_the_log_and_its_drivers_are_outside_the_quarantine(self):
+        packages = {name: package() for name in ideal.MAP}
+        for src in ('rtdb-history', 'rtdb-log', 'rtdb-log-release', 'rtdb-reclaim-ledger', 'rtdb-writer', 'rtdb-embedded', 'rtdb-cell', 'rtdb-host'):
+            packages[src]['dependencies'].append(dict(name='logkeeper-contract', kind=None))
+        self.assertEqual(ideal.quarantined_edges(packages), set())
+
+    def test_the_document_names_every_quarantined_crate(self):
+        text = ideal.TARGET.read_text()
+        self.assertEqual(ideal.check_doc(text.replace('`rtdb-tx`, `rtdb-typed-memory`', '`rtdb-typed-memory`'), {}), [
+            'the Logkeeper quarantine of rtdb-tx differs between README.md and ideal.py',
+        ])
 
     def test_transitive_external_forbidden_edge_is_caught(self):
         packages = {name: {'id': f'ws:{name}', 'dependencies': []} for name in ideal.MAP}

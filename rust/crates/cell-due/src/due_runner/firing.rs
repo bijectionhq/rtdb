@@ -580,7 +580,7 @@ pub(super) fn extension_required() -> Anomaly {
 }
 
 /// What a holder leaves unused of a claim of `ceiling` ([`super::lease_step`]).
-fn skew_budget(ceiling: Duration, bounds: logkeeper_contract::ClockBounds) -> Duration {
+fn skew_budget(ceiling: Duration, bounds: rtdb_log::ClockBounds) -> Duration {
     let micros = firing_step::micros_held(ceiling.as_micros());
     Duration::from_micros(super::lease_step::unused(micros, clocks_apart(bounds.max_ahead_us, bounds.max_behind_us)))
 }
@@ -592,7 +592,7 @@ fn skew_budget(ceiling: Duration, bounds: logkeeper_contract::ClockBounds) -> Du
 fn claim_monotonic_exhausted(
     elapsed: Duration,
     ceiling: Duration,
-    bounds: logkeeper_contract::ClockBounds,
+    bounds: rtdb_log::ClockBounds,
 ) -> bool {
     let holds = bounds.is_valid().then(|| {
         rtdb_value::lapse::holder_lease_holds(elapsed, ceiling, skew_budget(ceiling, bounds), bounds.max_rate_ppm)
@@ -606,7 +606,7 @@ fn claim_monotonic_exhausted(
 fn claim_lease_exhausted(
     elapsed: Duration,
     ceiling: Duration,
-    bounds: logkeeper_contract::ClockBounds,
+    bounds: rtdb_log::ClockBounds,
     marker_at: Millis,
     wall_now: Millis,
 ) -> bool {
@@ -618,7 +618,7 @@ fn claim_lease_exhausted(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper_contract::ClockBounds;
+    use rtdb_log::ClockBounds;
     use rtdb_value::lapse::held_for;
 
     #[test]

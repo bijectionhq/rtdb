@@ -21,7 +21,7 @@ pub use published::PublishedCheckpoint;
 pub use stored::{Claim, PublishableNow, Stored, claim_outlasts};
 
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::RootBasis;
+use rtdb_log::physical::RootBasis;
 use rtdb_catalog::publish::RootPublish;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, RegisteredRoot, StagedRoot};
 use rtdb_reclaim_ledger::errors::ROOT_RELEASED;
@@ -60,7 +60,7 @@ pub async fn put_root(
 /// [`put_root`] for a test that registers nothing and whose image took no record.
 #[cfg(any(test, feature = "test-support"))]
 pub async fn put_unstaged_root(
-    store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: logkeeper_contract::Checkpoint,
+    store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: rtdb_log::physical::Checkpoint,
 ) -> Result<Stored<RootPublish>> {
     let certified = CertifiedRoot::of(root.clone(), checkpoint, rtdb_log::segment_log::ImageEnd::Opened)?
         .ok_or_else(|| malformed("an image that took no record is admitted by every checkpoint"))?;

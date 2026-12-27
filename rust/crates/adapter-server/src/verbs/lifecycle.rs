@@ -5,7 +5,7 @@ use rtdb_adapter_api::carried;
 use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeSet;
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use prost::Message;
 use rtdb_cell_records::records::{Db, ScopeRef};
 use rtdb_history::frame_facts::FrameFacts;
@@ -36,7 +36,7 @@ fn birth_refused(refused: seal_evidence::SealRefused) -> Status {
 
 pub(crate) fn created(
     created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8], class: rtdb_history::lineage::DatabaseClass,
-    replication: logkeeper_contract::Replication,
+    replication: rtdb_log::physical::Replication,
 ) -> Result<(), Status> {
     if created.database_id.as_ref() != database_id {
         return Err(internal("adapter create answered another database"));

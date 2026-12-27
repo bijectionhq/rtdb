@@ -173,6 +173,15 @@ FORBIDDEN = {
     ('rtdb-session', 'rtdb-writer'): "The database serving layer provides session's read and write ports.",
 }
 
+# Logkeeper's client and contract, which no production code of these crates may take by an edge of its own. `rtdb_log` is
+# their one way to it: `rtdb_log::physical` lists the contract types that they still read. A test may build the evidence it
+# checks, so a dev edge stays.
+LOGKEEPER_INTERFACE = {'logkeeper', 'logkeeper-contract'}
+LOGKEEPER_QUARANTINE = {
+    name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Database serving', 'Data plane', 'Protocols'}
+} - {'rtdb-writer', 'rtdb-embedded'} | {'rtdb-cell-due', 'rtdb-cell-membership'}
+QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
+
 
 def points_upward(src, dst):
     return BAND_RANK[MAP[src]] < BAND_RANK[MAP[dst]]
@@ -298,6 +307,20 @@ def forbidden_edges(packages, meta=None):
     return found
 
 
+def quarantined_edges(packages):
+    return {(dep['kind'] or 'normal', src, dep['name'])
+            for src, package in packages.items() if src in LOGKEEPER_QUARANTINE
+            for dep in package['dependencies'] if dep['name'] in LOGKEEPER_INTERFACE and dep['kind'] != 'dev'}
+
+
+def outright_reason(entry):
+    """Why no allowlist entry can exempt this edge, or None if one can."""
+    kind, src, dst = entry
+    if src in LOGKEEPER_QUARANTINE and dst in LOGKEEPER_INTERFACE and kind != 'dev':
+        return QUARANTINE_REASON
+    return FORBIDDEN.get((src, dst))
+
+
 PATH_ATTR = re.compile(r'#\s*\[\s*(?:path\s*=|cfg_attr\s*\()')
 ATTRIBUTE = re.compile(r'\s*#\s*\[')
 INLINE_MODULE = re.compile(r'\bmod\s+(?:r#)?(' + cg.IDENT + r')\s*\{')
@@ -391,10 +414,10 @@ def describe(entry):
 def check(packages, found, allowed):
     problems = [f'unmapped crate {n}: assign it a layer in ideal.py' for n in sorted(set(packages) - MAP.keys())]
     problems += [f'mapped crate {n} is absent from the workspace' for n in sorted(MAP.keys() - set(packages))]
-    problems += [f'forbidden {describe(e)}' + (f': {FORBIDDEN[e[1:]]}' if e[1:] in FORBIDDEN else '')
+    problems += [f'forbidden {describe(e)}' + (f': {reason}' if (reason := outright_reason(e)) else '')
                  for e in sorted(found - allowed.keys())]
     problems += [f'{describe(e)} is forbidden outright: remove it from inversions.allow'
-                 for e in sorted(allowed) if e[1:] in FORBIDDEN]
+                 for e in sorted(allowed) if outright_reason(e)]
     problems += [f'{describe(e)} is no longer a violation: remove it from the target and inversions.allow'
                  for e in sorted(allowed.keys() - found)]
     return problems
@@ -406,6 +429,7 @@ def check_doc(target, allowed):
     listed = {}
     test_uses = set()
     forbidden = {}
+    quarantined = set()
     violations = {}
     problems = []
     for line in target.splitlines():
@@ -430,6 +454,8 @@ def check_doc(target, allowed):
             if forbidden_row:
                 src, dst, reason = forbidden_row.groups()
                 forbidden[(src, dst)] = reason
+        if section == 'Logkeeper quarantine' and line.startswith('**Quarantined crates.**'):
+            quarantined.update(re.findall(r'`(rtdb-[\w-]+)`', line))
         row = re.fullmatch(r'\| (normal|build|dev|path) \| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \| (.+) \|', line)
         if row and section == 'Known violations':
             kind, src, dst, lane, reason = row.groups()
@@ -444,6 +470,8 @@ def check_doc(target, allowed):
     for src, dst in sorted(FORBIDDEN.keys() | forbidden.keys()):
         if FORBIDDEN.get((src, dst)) != forbidden.get((src, dst)):
             problems.append(f'forbidden {src} -> {dst} differs between {TARGET.name} and ideal.py')
+    for name in sorted(LOGKEEPER_QUARANTINE ^ quarantined):
+        problems.append(f'the Logkeeper quarantine of {name} differs between {TARGET.name} and ideal.py')
     for name in sorted(MAP.keys() | listed.keys()):
         if MAP.get(name) != listed.get(name):
             problems.append(f'{name} has a different layer in {TARGET.name} and ideal.py')
@@ -463,7 +491,7 @@ def resolved_metadata():
 def check_main(meta):
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
-    found = inversions(packages) | forbidden_edges(packages, meta) | path_inversions(packages, REPO)
+    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | path_inversions(packages, REPO)
     import third_party  # it reads the deciding crates of `purity`, which imports this module
     problems = check(packages, found, allowed) + check_doc(TARGET.read_text(), allowed) + third_party.check(packages)
     for problem in problems:

@@ -46,7 +46,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use logkeeper_contract::{Lsn, SegmentId};
+use rtdb_log::physical::{Lsn, SegmentId};
 use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::{HeldSince, plaintext_hold::{LastSeen, PlaintextPlace, fits}};
 use rtdb_fold_persisted::head::HeadState;

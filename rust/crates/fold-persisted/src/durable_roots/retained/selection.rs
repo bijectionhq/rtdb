@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{RootReference, digest_eq};
+use rtdb_log::physical::{RootReference, digest_eq};
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_reclaim_ledger::collection::{PublishedRoot, RegisteredRoot};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]

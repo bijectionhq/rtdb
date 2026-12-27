@@ -4,7 +4,7 @@
 use rtdb_value::coord::{Cut as Basis, HOME_OWNER};
 use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::{ReservationEvent, ReservationRecord}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};

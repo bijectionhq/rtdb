@@ -60,7 +60,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "missing head still reopens registered decisions": "(?s)pub async fn collect_db.*?Err\\(logkeeper_contract::Refusal::NotFound\\) => \\{\\s*(?://[^\\n]*\\s*)*CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.recover_segment_leases\\(log\\)\\.await\\?;\\s*return self\\.collect_after_head",
+        "missing head still reopens registered decisions": "(?s)pub async fn collect_db.*?Err\\(rtdb_log::physical::Refusal::NotFound\\) => \\{\\s*(?://[^\\n]*\\s*)*CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.recover_segment_leases\\(log\\)\\.await\\?;\\s*return self\\.collect_after_head",
         "idle collection counts the remaining segment names after recovery": "(?s)let mut collected = reclamation\\.collect_db\\(&log\\)\\.await\\?;.*?collected\\.pending \\+= records\\.retired_key_leases\\(db\\)\\.await\\?\\.pending_segments\\.len\\(\\);"
       }
     },

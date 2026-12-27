@@ -7,7 +7,7 @@ use bytes::Bytes;
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
-use logkeeper_contract::{BatchSeal, Checkpoint, DbId, EvidenceVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
+use rtdb_log::physical::{BatchSeal, Checkpoint, DbId, EvidenceVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
 use rtdb_history::writer_evidence::{SealVerificationError, VerifiedSeal};
 use rtdb_log::{fence_backed::FenceBacked, writer_seal::WriterSeal};
 
@@ -231,11 +231,11 @@ pub fn birth_evidence_bytes(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb
     Ok(prost::Message::encode_to_vec(&birth_evidence(birth)?))
 }
 
-fn segment_replication(genesis: &SegmentGenesis) -> logkeeper_contract::Replication {
-    if genesis.well_formed_with_replication(logkeeper_contract::Replication::LocalSingleKeeper) {
-        logkeeper_contract::Replication::LocalSingleKeeper
+fn segment_replication(genesis: &SegmentGenesis) -> rtdb_log::physical::Replication {
+    if genesis.well_formed_with_replication(rtdb_log::physical::Replication::LocalSingleKeeper) {
+        rtdb_log::physical::Replication::LocalSingleKeeper
     } else {
-        logkeeper_contract::Replication::Standard
+        rtdb_log::physical::Replication::Standard
     }
 }
 
@@ -248,7 +248,7 @@ pub fn verify_frame(
 
 pub fn verify_frame_with_replication(
     frame: &proto::FrameEvidence, sealed: &proto::SealEvidence, position: Lsn,
-    replication: logkeeper_contract::Replication,
+    replication: rtdb_log::physical::Replication,
 ) -> Result<VerifiedOpening, SealRefused> {
     use rtdb_history::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::sealed_frame::FrameProof;
@@ -261,7 +261,7 @@ pub fn verify_frame_with_replication(
         .collect::<Result<Vec<_>, _>>()?;
     let proof = FrameProof::new(
         FrameOpening { header, record_leaf },
-        logkeeper_contract::PlainCommitmentPath { index: frame.batch_index, siblings },
+        rtdb_log::physical::PlainCommitmentPath { index: frame.batch_index, siblings },
         replication,
     );
     proof.verify(&WriterSeal { genesis, seal }, position).map_err(|error| {
@@ -309,7 +309,7 @@ pub fn verify_created_birth(
 
 pub fn verify_created_birth_with_replication(
     evidence: &proto::CreatedBirthEvidence,
-    replication: logkeeper_contract::Replication,
+    replication: rtdb_log::physical::Replication,
 ) -> Result<(Birth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
@@ -317,7 +317,7 @@ pub fn verify_created_birth_with_replication(
     let batch = batch.ok_or(SealRefused::Malformed)?;
     replication.refuse_other(&genesis.members).map_err(|_| SealRefused::OtherReplication)?;
     if !seal_evidence_step::created_birth_genesis_valid(
-        matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty),
+        matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Empty),
         genesis.well_formed_with_replication(replication),
         batch.last.0,
         genesis.base.0,
@@ -589,8 +589,8 @@ fn verify_genesis_floor(
         return Err(SealRefused::Malformed);
     }
     let chain_matches = match <[u8; 16]>::try_from(genesis.segment_id.as_ref()) {
-        Ok(id) => genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
-            logkeeper_contract::SegmentId(u128::from_be_bytes(id)),
+        Ok(id) => genesis.chain_base.as_ref() == rtdb_log::physical::chain_base(
+            rtdb_log::physical::SegmentId(u128::from_be_bytes(id)),
         ).as_slice(),
         Err(_) => false,
     };

@@ -561,6 +561,21 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-session` | `rtdb-store` | The database serving layer owns access to stored objects. |
 | `rtdb-session` | `rtdb-writer` | The database serving layer provides session's read and write ports. |
 
+## Logkeeper quarantine
+
+`rtdb-log`, `rtdb-log-release` and `rtdb-reclaim-ledger` own RTDB's use of Logkeeper's log contract, over the evidence that `rtdb-history` decodes.
+The crates below have no normal or build edge to `logkeeper` or `logkeeper-contract`, and no entry under [Known violations](#known-violations) can exempt one.
+A dev edge stays allowed, since a test builds the evidence that it checks.
+
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-analytical-client`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-database`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-grpc`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtdb-wire`, `rtdb-xtql`.
+
+`rtdb_log::physical` is the one list of contract types that these crates may still name.
+They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.
+Take a name off the list when an RTDB type replaces it, and add none that an RTDB type can say.
+`rtdb_log::head_snapshot` replaced it for `rtdb-row-deadlines`, which names no contract type.
+
+`rtdb-writer`, `rtdb-embedded` and the control-plane crates that open or drive a log (`rtdb-cell`, `rtdb-cell-records`, `rtdb-head-look`, `rtdb-pool-feed`) are outside the rule and keep their edges.
+
 ## Cross-cutting rules
 
 - Foundation's value and decision code, the index fold and the Query engine's decision and execution code are pure.

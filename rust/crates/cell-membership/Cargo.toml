@@ -14,7 +14,6 @@ verify = true
 test-fixtures = []
 verus = [
     "bijection-effects/verus",
-    "logkeeper-contract/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-records/verus",
@@ -34,7 +33,6 @@ async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 libm = "=0.2.16"
-logkeeper-contract.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
@@ -56,6 +54,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+logkeeper-contract.workspace = true
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-fold-persisted.workspace = true

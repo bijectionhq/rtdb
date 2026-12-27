@@ -90,7 +90,7 @@ impl StoredGenerations {
             Some(Err(_)) => Some(rtdb_lineage::lineage::incoming_birth_catalog(store, database).await?.map_or(0, |(_, (at, _))| at)),
             None => None,
         };
-        let (retired_through, packs) = Archive::new(store, domain, database, logkeeper_contract::Replication::Standard).certified_ranges().await?;
+        let (retired_through, packs) = Archive::new(store, domain, database, rtdb_log::physical::Replication::Standard).certified_ranges().await?;
         let generations = packs.into_iter().map(|(first, last)| (first.0, last.0)).collect::<Vec<_>>();
         Ok(Self::from_evidence(rooted, retired_through.0, &generations))
     }

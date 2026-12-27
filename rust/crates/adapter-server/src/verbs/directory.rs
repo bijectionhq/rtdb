@@ -6,7 +6,7 @@ use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
 use crate::cell::heads::route::BoundHeads;
 use crate::protocol::{Verb, release::UnaryAnswer, status::RefusalVerbExt};
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_history::frame_facts::FrameFacts;
 use tonic::Status;
@@ -438,7 +438,7 @@ struct PlacedHead<'a> {
 }
 
 /// The floor and the last restore of a head, where an awake one also shows the genesis of its log.
-fn head_restores(head: &PlacedHead<'_>, awake: Option<&logkeeper_contract::SegmentGenesis>, facts: &dyn FrameFacts) -> Result<(), Status> {
+fn head_restores(head: &PlacedHead<'_>, awake: Option<&rtdb_log::physical::SegmentGenesis>, facts: &dyn FrameFacts) -> Result<(), Status> {
     restorable_floor(head.cut, head.floor, awake, facts)?;
     match &head.evidence.last_restore {
         Some(last_restore) => head_last_restore(&head.query.database_id, head.placed, head.cut, last_restore, awake, facts),
@@ -553,7 +553,7 @@ fn restore_marks(database_id: &[u8], last_restore: &proto::LastRestoreEvidence) 
 
 pub(crate) fn head_last_restore(
     database_id: &[u8], scope: &proto::ServingScope, cut: &proto::Cut,
-    last_restore: &proto::LastRestoreEvidence, awake: Option<&logkeeper_contract::SegmentGenesis>,
+    last_restore: &proto::LastRestoreEvidence, awake: Option<&rtdb_log::physical::SegmentGenesis>,
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter head last_restore evidence");
@@ -578,7 +578,7 @@ fn invalid_floor() -> Status { internal("invalid adapter restorable floor") }
 /// An Exact floor holds the frame at its own version. One above the cut of the head is in the log that the head opened.
 fn exact_floor(
     cut: &proto::Cut, floor: &proto::RestorableFloor, pair: (&proto::SealEvidence, &proto::FrameEvidence), at: u64,
-    awake: Option<&logkeeper_contract::SegmentGenesis>, facts: &dyn FrameFacts,
+    awake: Option<&rtdb_log::physical::SegmentGenesis>, facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let (exact, frame) = pair;
     let start = directory_step::exact_start(
@@ -591,8 +591,8 @@ fn exact_floor(
 
 fn genesis_floor(floor: &proto::RestorableFloor, start: &Named, genesis: &proto::GenesisStart, at: u64, awake: bool) -> Result<(), Status> {
     let matches_chain = <[u8; 16]>::try_from(genesis.segment_id.as_ref()).is_ok_and(|id| {
-        genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
-            logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice()
+        genesis.chain_base.as_ref() == rtdb_log::physical::chain_base(
+            rtdb_log::physical::SegmentId(u128::from_be_bytes(id))).as_slice()
     });
     let named = directory_step::segment_named(genesis.segment_id.len(), genesis.chain_base.len(), matches_chain, awake, at);
     if directory_step::genesis_fits(start.position, genesis.position, start.time_micros.is_some(), floor.exact_frame.is_some(), named) {
@@ -608,7 +608,7 @@ fn floor_base<'a>(cut: &proto::Cut, floor: &'a proto::RestorableFloor) -> Result
 }
 
 pub(crate) fn restorable_floor(
-    cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&logkeeper_contract::SegmentGenesis>,
+    cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&rtdb_log::physical::SegmentGenesis>,
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     use seal_evidence::FloorProof;

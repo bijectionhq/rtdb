@@ -27,7 +27,7 @@ use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{KeptFork, Restore};
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_log::{ends::FreshEnd, SegmentLogError};
 use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
 use rtdb_value::coord::WriterEpoch;
@@ -258,7 +258,7 @@ pub struct Committed {
     /// The newest already-widened durable time fact an applied entry's header folded, from which a writer seated on
     /// this state resumes its offline floor (`WitnessedTime::resume`). A replay from a later root read fewer frames and knows
     /// an older one or none, so its reader takes [`Self::witnessed_bound`] with it.
-    pub witnessed: Option<logkeeper_contract::DurableTimeFact>,
+    pub witnessed: Option<rtdb_log::physical::DurableTimeFact>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
     /// The last signed packet whose records this state consumed, read from the log or acknowledged to its writer.
@@ -471,10 +471,10 @@ struct CheckedEntry {
 
 impl SegmentStart {
     /// Project the same genesis facts for a writer and a seated replay.
-    pub fn of(genesis: &logkeeper_contract::SegmentGenesis) -> Self {
+    pub fn of(genesis: &rtdb_log::physical::SegmentGenesis) -> Self {
         cut::segment_start(
             rtdb_value::coord::Lsn(genesis.base.0),
-            matches!(genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. }),
+            matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Segment { .. }),
         )
     }
 }
@@ -663,7 +663,7 @@ struct PreparedFold {
     opened_before_publish: bool,
     unrooted_publication: Option<LedgerMark>,
     since_root: SinceRoot,
-    witnessed: Option<logkeeper_contract::DurableTimeFact>,
+    witnessed: Option<rtdb_log::physical::DurableTimeFact>,
 }
 
 impl<'a> ApplyCandidate<'a> {
@@ -727,7 +727,7 @@ pub struct PendingCut {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CutTip {
     /// The cutting writer's own tip, with its committed seal over it: the replay check of an `Own` cut.
-    Own(logkeeper_contract::BatchSeal),
+    Own(rtdb_log::physical::BatchSeal),
     /// The boundary `end` a claim's first record follows: the root is the replay basis at the end of the sealed segment
     /// its segment continues, checkpointed by that segment's fence.
     Boundary { end: Lsn },
@@ -850,10 +850,10 @@ fn observed_roots(
 /// Folds one witness of a frame into the `newest` fact and answers the bound of a head that held `bound` before
 /// ([`newest_fact::fold`]). The already-widened lower bound never falls, as the writer that folded it kept it.
 fn fold_fact(
-    newest: &mut Option<logkeeper_contract::DurableTimeFact>, bound: Option<Timestamp>, folded: &rtdb_log::FoldedWitness,
+    newest: &mut Option<rtdb_log::physical::DurableTimeFact>, bound: Option<Timestamp>, folded: &rtdb_log::FoldedWitness,
 ) -> Timestamp {
     let fact = folded.durable_fact();
-    newest_fact::fold(newest, bound, fact, fact.safe_lower_us(), logkeeper_contract::DurableTimeFact::max_floor)
+    newest_fact::fold(newest, bound, fact, fact.safe_lower_us(), rtdb_log::physical::DurableTimeFact::max_floor)
 }
 
 /// The publication of another root than the one that this prefix holds or builds.
@@ -1276,7 +1276,7 @@ impl Committed {
     ) -> Result<Self> {
         let head = rtdb_fold_persisted::catalog::roots::open_imported_birth(database, imported, catalogs).await?;
         let mut state = Self::over_published(head, catalogs, receipt_retention, imported_root(imported)).await?;
-        state.imported_digest = Some(logkeeper_contract::root_digest(&cold.encode()?));
+        state.imported_digest = Some(rtdb_log::physical::root_digest(&cold.encode()?));
         state.inherit_roots(rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(imported.root_publish.root));
         state.require_depth(cold)?;
         Ok(state)
@@ -1569,7 +1569,7 @@ impl Committed {
         if first > floor { state.inherit_roots(observed); }
         state.opened_before_publish = before_publish;
         if let Some(cold) = imported && let Some(birth) = cold.imported() {
-            state.imported_digest = Some(logkeeper_contract::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));
+            state.imported_digest = Some(rtdb_log::physical::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));
             state.inherit_roots(rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(birth.root_publish.root));
         }
         // The only remaining birth at the beginning of the log is an ordinary zero-offset genesis.
@@ -1775,7 +1775,7 @@ impl Committed {
     }
 
     /// Moves over the record a restore committed and applied, once its seal is checked.
-    pub fn stand_on_restore(&mut self, segment: &logkeeper_contract::SegmentRef, seal: &logkeeper_contract::BatchSeal) -> Result<()> {
+    pub fn stand_on_restore(&mut self, segment: &rtdb_log::physical::SegmentRef, seal: &rtdb_log::physical::BatchSeal) -> Result<()> {
         self.stand_on(Some(ConsumedTo::restored(segment, seal)))
     }
 

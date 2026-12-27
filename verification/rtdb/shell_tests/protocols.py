@@ -1084,7 +1084,7 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_exact_seal_cannot_cover_a_different_cut_or_omit_its_kind(self):
-        bound = "Some(seal) if exact => seal.holds(logkeeper_contract::Lsn(covers)),"
+        bound = "Some(seal) if exact => seal.holds(rtdb_log::physical::Lsn(covers)),"
         span = "Some(seal) if VerifiedSeal::verify(&genesis, &seal).is_err() => false,"
         kind = "proto::SealKind::Exact => step::SealForm::Exact(seal.genesis.len()),"
         law = "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it"

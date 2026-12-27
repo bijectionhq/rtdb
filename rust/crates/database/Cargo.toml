@@ -14,7 +14,6 @@ verify = true
 test-support = ["rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
 verus = [
     "bijection-effects/verus",
-    "logkeeper-contract/verus",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
     "rtdb-domain/verus",
@@ -47,7 +46,6 @@ async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 imbl.workspace = true
-logkeeper-contract.workspace = true
 parking_lot.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

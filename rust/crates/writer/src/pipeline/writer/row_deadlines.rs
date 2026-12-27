@@ -562,7 +562,7 @@ impl WriterCore {
     ) -> Result<RowDeadlineIndex<'a>> {
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
         Ok(RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()))
-            .with_lineage(head.snapshot().lineage_keys()).over(log, seen))
+            .with_lineage(head.snapshot().lineage_keys()).over(log, seen.into()))
     }
 }
 
@@ -875,7 +875,7 @@ impl DeadlineWriter {
         let log = &self.seat.log;
         let before = Self::open_roots_for_reserve(&observed, segment)?;
         let index = RowDeadlineIndex::new(&self.objects, &self.memory, log.db.cell.as_str(), self.db)
-            .with_lineage(&self.lineage_keys).over(log, observed.version);
+            .with_lineage(&self.lineage_keys).over(log, observed.version.into());
         let mut roots = before;
         let mut timers = BTreeMap::new();
         let (mut ended, mut refired) = (Vec::new(), Vec::new());

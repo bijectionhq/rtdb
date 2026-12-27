@@ -82,7 +82,7 @@ use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, DatabaseClass};
 use rtdb_unit_store::passthrough::{Passthrough, root_name::{self, RootName}};
 use rtdb_blob::key::ObjectKey;
-use logkeeper_contract::{
+use rtdb_log::physical::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, RootBasis, root_digest,
 };
 use rtdb_log::{Witnessed, fork_child};
@@ -681,7 +681,7 @@ impl ColdImage {
             let Some(cp) = self.basis.checkpoint() else {
                 return Err(malformed("an owned root requires its checkpoint"));
             };
-            let committed = matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Committed { .. });
+            let committed = matches!(cp.evidence, rtdb_log::physical::CheckpointEvidence::Committed { .. });
             if !crate::catalog::readback::admits_masking(own.last_masking.0, self.last_masking.0, self.through.0, committed) {
                 return Err(malformed("the head disagrees with its root's masking position"));
             }
@@ -776,7 +776,7 @@ impl ColdImage {
     /// The image of the `Cold` head a seal installed, which carries the basis the log gave it; `None` for any other head.
     pub fn of_cold_head(head: &Head) -> Option<Self> {
         match head {
-            Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, last_masking, .. }, root, basis }) => {
+            Head::Cold(rtdb_log::physical::ColdImage { cut: rtdb_log::physical::Cut { through, last_masking, .. }, root, basis }) => {
                 Some(Self::of_head(root.clone(), basis.clone(), *through, *last_masking))
             }
             _ => None,
@@ -1077,7 +1077,7 @@ fn fork_basis_cut(fork: &ForkRoot, parent: &Checkpoint, cap: Lsn) -> Result<(Lsn
     {
         return Err(malformed("a filtered birth changed its parent checkpoint obligations"));
     }
-    let logkeeper_contract::Cut { through, last_masking, .. } = fork_child(parent, cap);
+    let rtdb_log::physical::Cut { through, last_masking, .. } = fork_child(parent, cap);
     Ok((through, last_masking))
 }
 
@@ -1403,7 +1403,7 @@ fn read_name(db: Uuid, key: &ObjectKey) -> Option<RootName> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RootNamed<'a> {
     Object(Digest32),
-    Checkpoint(&'a logkeeper_contract::RootReference),
+    Checkpoint(&'a rtdb_log::physical::RootReference),
     Catalog([u8; 32]),
     Publication(&'a RootPublish),
     /// Any image that carries a checkpoint.
@@ -1414,7 +1414,7 @@ impl RootNamed<'_> {
     fn names(self, image: &ColdImage) -> Result<bool> {
         Ok(match self {
             Self::Checkpoint(reference) => matches_checkpoint(image, reference),
-            Self::Object(digest) => logkeeper_contract::root_digest(&image.root) == digest,
+            Self::Object(digest) => rtdb_log::physical::root_digest(&image.root) == digest,
             Self::Catalog(digest) => matches!(image.decode()?, ColdRoot::Root(root)
                 if stands_as((root.root_publish.through.0, root.root_publish.root), image.through.0, (image.through.0, digest))),
             Self::Publication(publish) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish == *publish),
@@ -1423,7 +1423,7 @@ impl RootNamed<'_> {
     }
 }
 
-fn matches_checkpoint(image: &ColdImage, reference: &logkeeper_contract::RootReference) -> bool {
+fn matches_checkpoint(image: &ColdImage, reference: &rtdb_log::physical::RootReference) -> bool {
     image.basis.checkpoint().is_some_and(|cp| &cp.reference() == reference)
 }
 
@@ -1602,7 +1602,7 @@ fn publication_prefix(key: &ObjectKey) -> &str {
 }
 
 fn sealed(image: &ColdImage) -> bool {
-    image.basis.checkpoint().is_some_and(|checkpoint| matches!(checkpoint.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. }))
+    image.basis.checkpoint().is_some_and(|checkpoint| matches!(checkpoint.evidence, rtdb_log::physical::CheckpointEvidence::Sealed { .. }))
 }
 
 /// The image [`select_listed`] finds among all of `keys`. A damaged object is refused unless another object answers.

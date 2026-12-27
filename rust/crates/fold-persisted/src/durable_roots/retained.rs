@@ -1,6 +1,6 @@
 //! Catalog identities covered by the K11 retained-root walk.
 
-use logkeeper_contract::{Checkpoint, Lsn, RootBasis};
+use rtdb_log::physical::{Checkpoint, Lsn, RootBasis};
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis};
 use rtdb_lineage::{lineage, lineage_secrets};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot};
@@ -27,7 +27,7 @@ pub struct RegisteredRetainedRoot {
     database: Uuid,
     through: Lsn,
     digest: [u8; 32],
-    selection: Selection<logkeeper_contract::RootReference>,
+    selection: Selection<rtdb_log::physical::RootReference>,
 }
 
 impl RegisteredRetainedRoot {
@@ -36,7 +36,7 @@ impl RegisteredRetainedRoot {
         Self { database, through: Lsn(through), digest, selection }
     }
 
-    fn narrow(mut self, evidence: Selection<logkeeper_contract::RootReference>) -> Result<Self> {
+    fn narrow(mut self, evidence: Selection<rtdb_log::physical::RootReference>) -> Result<Self> {
         self.selection = self.selection.meet(evidence).ok_or_else(unregistered)?;
         Ok(self)
     }

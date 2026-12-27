@@ -157,7 +157,7 @@ class NativeDecisions(ShellCase):
             "segment.required(physical, entry.fork.is_some())", ("segment.required(physical, true)",))
         self.check_rejected_replacements(
             "boundary-basis", "a continuing segment names its sealed predecessor end",
-            "matches!(genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. })", ("true", "false"))
+            "matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Segment { .. })", ("true", "false"))
         self.check_rejected_replacements(
             "boundary-basis", "a seated reader distinguishes the first frame from later frames",
             "SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(lsn.0))",

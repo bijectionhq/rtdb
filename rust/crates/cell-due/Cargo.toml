@@ -13,7 +13,6 @@ verify = true
 [features]
 verus = [
     "bijection-effects/verus",
-    "logkeeper-contract/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-records/verus",
@@ -29,7 +28,6 @@ bijection-effects.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
-logkeeper-contract.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true

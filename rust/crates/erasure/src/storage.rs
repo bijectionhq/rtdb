@@ -9,7 +9,7 @@ mod storage_step;
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{Head, Versioned};
+use rtdb_log::physical::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, history::DbHead};
 use rtdb_erase_ledger::{erase_ledger::{self, ActiveErases, MaskingMarks}, failed_read::FailedRead, settled::NamedDeadlines};

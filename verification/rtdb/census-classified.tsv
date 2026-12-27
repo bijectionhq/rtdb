@@ -23091,6 +23091,13 @@ rust/crates/log/src/head_annex/bounded.rs	decode	shell	reads fixed-width fields 
 rust/crates/log/src/head_annex/bounded.rs	encode	shell	writes the control_flags word with optional and collection masks and serializes the indicated fields and control digest in wire order
 rust/crates/log/src/head_annex/standing.rs	quarantined	shell	Decodes the tagged Standing payload and projects the mandatory live mark under head-annex-budget.
 rust/crates/log/src/head_annex/standing.rs	suspension_fence	shell	Projects the cut or selected suspension fence after standing_payload. The head-annex-budget rule checks every service case and coordinate.
+rust/crates/log/src/head_snapshot.rs	advance_head	shell	moves the head and names the refusals that pass
+rust/crates/log/src/head_snapshot.rs	from	shell	takes the number of a head version
+rust/crates/log/src/head_snapshot.rs	head_snapshot	shell	wraps one observed head
+rust/crates/log/src/head_snapshot.rs	is_hot	shell	matches the head variant
+rust/crates/log/src/head_snapshot.rs	number	shell	field accessor
+rust/crates/log/src/head_snapshot.rs	revision	shell	field accessor
+rust/crates/log/src/head_snapshot.rs	snapshot_annex	shell	reads the annex of the wrapped head
 rust/crates/log/src/held_votes.rs	collect_votes	shell	For a configured register, forwards a keeper response with its own last position to store_votes.
 rust/crates/log/src/held_votes.rs	decode	shell	Strips the tag and delegates the ledger bound to next_set, each frame to entry::read and its opaque payload to HeldVotes::decode.
 rust/crates/log/src/held_votes.rs	encode	shell	Writes the ledger tag and hands each opaque vote set to entry::append.
@@ -29272,7 +29279,6 @@ rust/crates/row-deadlines/src/page_sweep.rs	delete	shell	drives sweep_run and tr
 rust/crates/row-deadlines/src/page_sweep.rs	delete_unnamed	shell	delete_from decides how many; deletes the objects of one beat
 rust/crates/row-deadlines/src/page_sweep.rs	finish_delete	shell	stores the remaining round even when the delete returned an error
 rust/crates/row-deadlines/src/page_sweep.rs	list	shell	after_listing decides; reads the head before and after the listing
-rust/crates/row-deadlines/src/page_sweep.rs	moved_head	shell	moves the head and names the refusals that pass
 rust/crates/row-deadlines/src/page_sweep.rs	named	shell	asks the lost-page judge about a failed read
 rust/crates/row-deadlines/src/page_sweep.rs	names	shell	queries the live roots before looking through checkpoints
 rust/crates/row-deadlines/src/page_sweep.rs	read_named	shell	reads live and retained roots and extends the checkpoint cache in bounded batches

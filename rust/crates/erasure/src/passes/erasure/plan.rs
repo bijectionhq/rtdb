@@ -1040,7 +1040,7 @@ impl<'a> ErasePlan<'a> {
                 root.recheck_published(store).await?
             }
             (_, Some((at, digest))) => {
-                RegisteredRetainedRoot::require(store, database, logkeeper_contract::Lsn(at), digest).await?
+                RegisteredRetainedRoot::require(store, database, rtdb_log::physical::Lsn(at), digest).await?
             }
             _ => return Ok(None),
         };

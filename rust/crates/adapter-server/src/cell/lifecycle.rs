@@ -127,7 +127,7 @@ impl BoundLifecycle {
         self.api.frame_facts
     }
 
-    pub fn replication(&self) -> logkeeper_contract::Replication {
+    pub fn replication(&self) -> rtdb_log::physical::Replication {
         self.api.replication
     }
 
@@ -257,13 +257,13 @@ impl PoolLifecycle {
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Self {
-        Self::with_replication(desk, pool, wall, placement, frame_facts, logkeeper_contract::Replication::Standard)
+        Self::with_replication(desk, pool, wall, placement, frame_facts, rtdb_log::physical::Replication::Standard)
     }
 
     pub fn with_replication(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
-        replication: logkeeper_contract::Replication,
+        replication: rtdb_log::physical::Replication,
     ) -> Self {
         Self { api: LifecycleApi::with_replication(desk, pool.clone(), Arc::clone(&wall), placement, frame_facts, replication), pool, wall }
     }

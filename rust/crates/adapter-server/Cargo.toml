@@ -11,7 +11,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "logkeeper-contract/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-typed/verus", "rtdb-value/verus", "rtdb-wire/verus"]
+verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-cell/verus", "rtdb-domain/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-index-witness/verus", "rtdb-trust/verus", "rtdb-typed/verus", "rtdb-value/verus", "rtdb-wire/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
@@ -23,7 +23,6 @@ futures.workspace = true
 http.workspace = true
 hyper = { version = "=1.12.0", features = ["http2", "server"] }
 hyper-util = { version = "=0.1.22", features = ["tokio"] }
-logkeeper-contract.workspace = true
 parking_lot.workspace = true
 prost.workspace = true
 rtdb-adapter-api.workspace = true
@@ -64,6 +63,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+logkeeper-contract.workspace = true
 rtdb-head-look.workspace = true
 rtdb-index = { workspace = true, features = ["token-sealing"] }
 rtdb-auth = { workspace = true, features = ["test-support"] }

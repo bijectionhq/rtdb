@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::cut::{self, FrameSegment, OwnError, OwnTip};
-use logkeeper_contract::{BatchSeal, MAX_APPEND_RECORDS};
+use rtdb_log::physical::{BatchSeal, MAX_APPEND_RECORDS};
 use rtdb_fold_persisted::sections::{BATCH_SEAL_BYTES, FlushCut};
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::position::TransactionKey;

@@ -8,7 +8,7 @@
 //! The birth root of a filtered fork keeps the fork's selection, sealed under the key of the birth record. It names rows, so
 //! it counts as a frame of the member: no answer here settles an erase while it opens ([`Collector::selection_held`]).
 
-use logkeeper_contract::{Head, Lsn, Refusal, Versioned};
+use rtdb_log::physical::{Head, Lsn, Refusal, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot, staged_selection::StagedSelection};
 use rtdb_log::{DatabaseLog, Witnessed, database_scope::HeldSegment};
 use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, segment_collection_frontier};
@@ -71,7 +71,7 @@ pub(crate) fn frames_destroyed(
 
 /// What `head` says of its log.
 fn log_state(head: Option<&Head>) -> LogState {
-    use logkeeper_contract::{EndCause, RootBasis};
+    use rtdb_log::physical::{EndCause, RootBasis};
     match head {
         None => LogState::Absent,
         Some(Head::Hot { .. }) => LogState::Serving,

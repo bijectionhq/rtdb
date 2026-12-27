@@ -1,7 +1,7 @@
 //! The checkpoint of a published root. Its fields are private to this module, so only the two reads of the root register
 //! below make one.
 
-use logkeeper_contract::{Checkpoint, Lsn, SegmentId};
+use rtdb_log::physical::{Checkpoint, Lsn, SegmentId};
 use rtdb_catalog::publish::RootPublish;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot, RootRegister, TrimEvidence};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -83,7 +83,7 @@ impl PublishedCheckpoint {
     /// Recheck this database's current registration before retirement.
     /// The register names the catalog, while the checkpoint hashes the
     /// entire encoded root containing it. Both came from the selected object.
-    pub fn published_reference(&self, register: &RootRegister) -> Option<logkeeper_contract::RootReference> {
+    pub fn published_reference(&self, register: &RootRegister) -> Option<rtdb_log::physical::RootReference> {
         let root = (self.checkpoint.through.0, self.catalog);
         register.published_image(root, &self.checkpoint.root)?;
         Some(self.checkpoint.reference())

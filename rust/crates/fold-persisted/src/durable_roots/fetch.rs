@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::{DbRef, FetchedRoot, Head, HeadReads, EvidenceVerifier, RootFetch, RootLookup, RootReference};
+use rtdb_log::physical::{DbRef, FetchedRoot, Head, HeadReads, EvidenceVerifier, RootFetch, RootLookup, RootReference};
 use rtdb_budget::lru::Lru;
 use rtdb_value::error::{Anomaly, Result, Retry};
 use tokio::{sync::Semaphore, time::timeout};
@@ -166,7 +166,7 @@ fn read_delay(made: u32, error: &Anomaly) -> Option<Duration> {
 }
 
 impl RootFetch for ParentRoots {
-    fn fetch_root<'a>(&'a self, key: &'a RootReference) -> logkeeper_contract::BoxFuture<'a, RootLookup> {
+    fn fetch_root<'a>(&'a self, key: &'a RootReference) -> rtdb_log::physical::BoxFuture<'a, RootLookup> {
         Box::pin(self.lookup(key))
     }
 }
@@ -175,7 +175,7 @@ impl RootFetch for ParentRoots {
 pub struct StoredRoots<'a>(pub &'a UnitStore);
 
 impl RootFetch for StoredRoots<'_> {
-    fn fetch_root<'a>(&'a self, key: &'a RootReference) -> logkeeper_contract::BoxFuture<'a, RootLookup> {
+    fn fetch_root<'a>(&'a self, key: &'a RootReference) -> rtdb_log::physical::BoxFuture<'a, RootLookup> {
         Box::pin(async move {
             let read = timeout(READ_BOUND, stored(self.0, key)).await;
             match fetch_step::stored_answer(read) {

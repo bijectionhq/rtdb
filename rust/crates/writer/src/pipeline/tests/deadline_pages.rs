@@ -99,14 +99,14 @@ async fn a_page_missing_under_an_unmoved_head_is_damage() {
     let lost = RowDeadlineRoots { slots: Some([9; 32]), fired: None };
     let seen = log.compare_row_deadline_roots(log.head().await.unwrap(), lost).await.unwrap().version;
 
-    let damaged = index().over(&log, seen).slots(lost, &row(b"a")).await.unwrap_err();
+    let damaged = index().over(&log, seen.into()).slots(lost, &row(b"a")).await.unwrap_err();
     assert_eq!(damaged.code, PAGE_LOST);
     assert!(!matches!(damaged.retry(), Retry::Later));
     assert!(damaged.context.contains_key("key"), "the error names the object");
     assert_eq!(PageSweep::default().beat(&index(), &log, &Clock::new()).await.unwrap_err().code, PAGE_LOST);
 
     log.compare_row_deadline_roots(log.head().await.unwrap(), RowDeadlineRoots::default()).await.unwrap();
-    let superseded = index().over(&log, seen).slots(lost, &row(b"a")).await.unwrap_err();
+    let superseded = index().over(&log, seen.into()).slots(lost, &row(b"a")).await.unwrap_err();
     assert_eq!(superseded.code, PAGE_MISSING);
     assert!(matches!(superseded.retry(), Retry::Later));
 }

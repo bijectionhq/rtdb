@@ -1,4 +1,4 @@
-use logkeeper_contract::{Head, Versioned};
+use rtdb_log::physical::{Head, Versioned};
 use rtdb_fold_persisted::{durable_roots::{ColdRoot, ParentRoots, RootRef}, history::{DbHead, RaisedFloor}};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_reclaim_ledger::collection::segment_collection_frontier;
@@ -12,7 +12,7 @@ mod history_floor_step;
 use history_floor_step::{JournalCheck, RetainedCopy, prune_journal};
 
 fn certified_collection_version(
-    candidate: Version, already_collected: Version, settled: logkeeper_contract::Lsn, bound: logkeeper_contract::Lsn,
+    candidate: Version, already_collected: Version, settled: rtdb_log::physical::Lsn, bound: rtdb_log::physical::Lsn,
 ) -> Option<Version> {
     rtdb_reclaim::history::certified_history_version(candidate.0, already_collected.0, settled.0, bound.0).map(Version)
 }
@@ -104,7 +104,7 @@ impl Reclamation<'_> {
     }
 }
 
-async fn journal_writer(store: &UnitStore, db: Uuid, barrier: Option<&logkeeper_contract::Checkpoint>) -> Result<HistoryWriter> {
+async fn journal_writer(store: &UnitStore, db: Uuid, barrier: Option<&rtdb_log::physical::Checkpoint>) -> Result<HistoryWriter> {
     let records = CollectionRecords::new(store);
     let retirements = records.segment_retirements(db).await?;
     let tiled = barrier.is_none_or(|checkpoint| {

@@ -34,7 +34,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::{Head, Lsn, Versioned};
+use rtdb_log::physical::{Head, Lsn, Versioned};
 use futures::StreamExt;
 use rtdb_fold_persisted::durable_roots;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_directory, reachable_index_pages, reachable_pages, recorded_pages};
@@ -1855,7 +1855,7 @@ impl Reclamation<'_> {
         }
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(logkeeper_contract::Refusal::NotFound) => {
+            Err(rtdb_log::physical::Refusal::NotFound) => {
                 // A missing head cannot authorize deletion. It also cannot
                 // revoke an observed regional decision for a registered key.
                 CollectionRecords::new(self.storage.store().as_ref()).recover_segment_leases(log).await?;
@@ -2026,7 +2026,7 @@ impl Reclamation<'_> {
         let (through, digest) = history_floor::root_identity(root);
         let bytes = store.read_object(key, ObjectRead::Fresh).await?;
         let image = durable_roots::RootObject::stored(db, key, &bytes)?;
-        let invalid = || rtdb_log::log_error(logkeeper_contract::Refusal::InvalidBasis);
+        let invalid = || rtdb_log::log_error(rtdb_log::physical::Refusal::InvalidBasis);
         let checkpoint = image.basis.checkpoint().ok_or_else(invalid)?;
         if !checkpoint_step::stands_for(
             checkpoint.db.same_database(&log.db), checkpoint.names(&image.root),
@@ -2044,7 +2044,7 @@ impl Reclamation<'_> {
 
     /// Ships what the pages of the root of `checkpoint` name, apart from what is `held`. Refuses where an object is missing.
     async fn ship_reached(
-        &self, db: Uuid, (through, digest): RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
+        &self, db: Uuid, (through, digest): RegisteredRoot, checkpoint: &rtdb_log::physical::Checkpoint,
         held: &BTreeMap<ObjectKey, Recorded>, cache: &Arc<PageCache>,
     ) -> Result<()> {
         let store = self.storage.store();
@@ -2067,7 +2067,7 @@ impl Reclamation<'_> {
 
     /// Ships the root object itself, after everything that it names.
     async fn ship_root(
-        &self, db: Uuid, register: RootRegister, checkpoint: &logkeeper_contract::Checkpoint, key: &ObjectKey, bytes: bytes::Bytes,
+        &self, db: Uuid, register: RootRegister, checkpoint: &rtdb_log::physical::Checkpoint, key: &ObjectKey, bytes: bytes::Bytes,
         held: &BTreeMap<ObjectKey, Recorded>,
     ) -> Result<bool> {
         let store = self.storage.store();
@@ -2153,7 +2153,7 @@ impl Reclamation<'_> {
     /// Collects the retired objects of a database that is not in its disposal.
     async fn collect_undisposed(&self, db: Uuid, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>) -> Result<Collected> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.now().replication());
+        let replication = log.map_or(rtdb_log::physical::Replication::Standard, |log| log.verifier.now().replication());
         let owed = match (log, head) {
             (Some(log), Some(head)) => records.segments_owed_a_drop(log, &head.value).await?,
             _ => BTreeSet::new(),
@@ -2226,7 +2226,7 @@ impl Reclamation<'_> {
 
     /// `owed` names the segments of `db` whose drop is not settled, read from the log that `head` belongs to.
     async fn collect_retired(
-        &self, db: Uuid, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>, replication: logkeeper_contract::Replication,
+        &self, db: Uuid, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>, replication: rtdb_log::physical::Replication,
         owed: &BTreeSet<u128>,
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
@@ -3057,7 +3057,7 @@ impl Reclamation<'_> {
     /// Recheck candidate claims after sampling their physical admission revision.
     async fn collect_orphans(
         &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>,
-        replication: logkeeper_contract::Replication, owed: &BTreeSet<u128>,
+        replication: rtdb_log::physical::Replication, owed: &BTreeSet<u128>,
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
@@ -3567,7 +3567,7 @@ impl Reclamation<'_> {
             collected.deleted += final_collected.deleted;
             collected.pending += final_collected.pending;
         }
-        let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.now().replication());
+        let replication = log.map_or(rtdb_log::physical::Replication::Standard, |log| log.verifier.now().replication());
         collected.deleted += self.collect_orphans(&mut family, db_id, None, None, replication, &BTreeSet::new()).await?.deleted;
         // The claims that a pass left when it was asked to stop are no uploads that the sweep has to wait for and tell of.
         if rtdb_effects::act::stopped_short() {

@@ -321,7 +321,7 @@ impl TryFrom<proto::SealsAfterRequest> for DecodedSealsAfter {
 
     fn try_from(request: proto::SealsAfterRequest) -> Result<Self, Status> {
         use crate::protocol::seal_evidence::SealRefused;
-        use logkeeper_contract::{Lsn, SegmentId};
+        use rtdb_log::physical::{Lsn, SegmentId};
         use proto::seals_after_request::Start;
 
         let database = decode_database_id(&request.database_id)?;
@@ -329,7 +329,7 @@ impl TryFrom<proto::SealsAfterRequest> for DecodedSealsAfter {
         require(through.database == database.0, "seal history cut names another database")?;
         let start = match request.start.ok_or_else(|| invalid_request_status("missing seal history anchor"))? {
             Start::After(after) => {
-                require(is_inline_seal(seal_bytes(&after), logkeeper_contract::BATCH_SEAL_BYTES),
+                require(is_inline_seal(seal_bytes(&after), rtdb_log::physical::BATCH_SEAL_BYTES),
                     "seal history requires a batch seal with inline genesis")?;
                 crate::protocol::seal_evidence::decode(&after, None).and_then(|(genesis, seal)| {
                     let seal = seal.ok_or(SealRefused::Malformed)?;
@@ -461,7 +461,7 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
                 cut.told().map_err(field_refused)?;
             }
             let last = cursor.last.as_ref().map(seal_bytes);
-            if let Some(fault) = cursor_fault(cursor.head.is_some(), last, logkeeper_contract::BATCH_SEAL_BYTES) {
+            if let Some(fault) = cursor_fault(cursor.head.is_some(), last, rtdb_log::physical::BATCH_SEAL_BYTES) {
                 return Err(invalid_request_status(match fault {
                     CursorFault::NoEvidence => "adapter pool watch database cursor has no evidence",
                     CursorFault::Seal => "adapter pool watch requires the cursor seal and inline genesis",
@@ -1223,7 +1223,7 @@ fn decode_split_cause(
         Ok::<_, Status>(TerminalSource { database, cut: TerminalCut { position: source.position, time_micros: source.time_micros } })
     }).transpose()?;
     require(splits(split.children.len(), split_source.is_some()), "adapter split has an invalid number of children")?;
-    require_at_most(split.children.len(), logkeeper_contract::MAX_SPLIT_SUCCESSORS, proto::refusal::LimitKind::SplitChildren, "adapter split has an invalid number of children")?;
+    require_at_most(split.children.len(), rtdb_log::physical::MAX_SPLIT_SUCCESSORS, proto::refusal::LimitKind::SplitChildren, "adapter split has an invalid number of children")?;
     let mut ids = BTreeSet::new();
     let mut children = Vec::with_capacity(split.children.len());
     for child in &split.children {

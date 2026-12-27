@@ -3,7 +3,7 @@ mod pool_watch_step;
 
 use std::collections::{BTreeMap, HashMap};
 
-use logkeeper_contract::{
+use rtdb_log::physical::{
     BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId,
     RootBasis, SegmentGenesis, Versioned,
 };
@@ -734,8 +734,8 @@ pub(super) fn wire_head(
     let at = observed.head.value.recorded().0;
     let head = match &observed.head.value {
         Head::Hot { genesis, .. } => WireHead::Awake(proto::AwakeHead { sealed: Some(genesis_only(genesis)) }),
-        Head::Cold(logkeeper_contract::ColdImage {
-            cut: logkeeper_contract::Cut { through, chain, last_masking },
+        Head::Cold(rtdb_log::physical::ColdImage {
+            cut: rtdb_log::physical::Cut { through, chain, last_masking },
             root,
             basis,
         }) => {
@@ -759,7 +759,7 @@ pub(super) fn wire_head(
             })
         }
         Head::End { root, chain, basis, cause, last_masking, .. } => {
-            let destination = |(pool, id): &(logkeeper_contract::PoolId, logkeeper_contract::DbId)| Destination {
+            let destination = |(pool, id): &(rtdb_log::physical::PoolId, rtdb_log::physical::DbId)| Destination {
                 pool: pool.name.as_str().into(),
                 database_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
             };
@@ -911,15 +911,15 @@ pub(super) async fn seal_step(
         .check_seal_step(current, prior, feed_key, genesis, seal)
         .await
         .map_err(|error| match pool_watch_step::seal_failure(
-            matches!(&error, logkeeper_contract::Refusal::Corrupted),
-            matches!(&error, logkeeper_contract::Refusal::Equivocated { .. }),
+            matches!(&error, rtdb_log::physical::Refusal::Corrupted),
+            matches!(&error, rtdb_log::physical::Refusal::Equivocated { .. }),
         ) {
             pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
             pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(error)),
         })
 }
 
-fn destination_name(name: &str) -> Reply<logkeeper_contract::PoolName> {
+fn destination_name(name: &str) -> Reply<rtdb_log::physical::PoolName> {
     rtdb_log::log_address::data_pool(name).ok_or_else(incomplete)
 }
 
@@ -950,9 +950,9 @@ pub(super) fn cursor_head(
     };
     let value = match last.head.as_ref().ok_or_else(incomplete)? {
         WireHead::Awake(awake) => Head::hot(inline_genesis(awake.sealed.as_ref().ok_or_else(incomplete)?)?),
-        WireHead::Parked(parked) if parked.through == at.0 => Head::Cold(logkeeper_contract::ColdImage {
+        WireHead::Parked(parked) if parked.through == at.0 => Head::Cold(rtdb_log::physical::ColdImage {
             root: parked.root.clone(),
-            cut: logkeeper_contract::Cut {
+            cut: rtdb_log::physical::Cut {
                 through: at,
                 chain: parked.chain.as_ref().try_into().map_err(|_| incomplete())?,
                 last_masking: Lsn(parked.last_masking.ok_or_else(incomplete)?),
@@ -989,7 +989,7 @@ pub(super) fn cursor_head(
                     EndCause::Terminal { last, held, memo: Bytes::new() }
                 }
                 Cause::Split(split) => {
-                    if !pool_watch_step::split_extent(split.successors.len(), logkeeper_contract::MAX_SPLIT_SUCCESSORS) {
+                    if !pool_watch_step::split_extent(split.successors.len(), rtdb_log::physical::MAX_SPLIT_SUCCESSORS) {
                         return Err(incomplete());
                     }
                     let successors: Vec<(DbRef, [u8; 32])> = split
@@ -1097,8 +1097,8 @@ fn u128_of(bytes: &[u8]) -> Option<u128> {
 
 /// A head or segment that does not verify leaves the page incomplete. One of another replication policy is told
 /// as that: it is no damage, and a client that starts again would meet it again.
-fn unverified(refused: logkeeper_contract::Refusal) -> Reason {
-    match pool_watch_step::genesis_failure(matches!(&refused, logkeeper_contract::Refusal::OtherReplication { .. })) {
+fn unverified(refused: rtdb_log::physical::Refusal) -> Reason {
+    match pool_watch_step::genesis_failure(matches!(&refused, rtdb_log::physical::Refusal::OtherReplication { .. })) {
         pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(refused)),
         pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
     }
@@ -1112,11 +1112,11 @@ fn expired() -> Reason {
     Reason::CursorExpired(proto::refusal::CursorExpired::default())
 }
 
-fn keeper_fault(refused: &logkeeper_contract::Refusal) -> FeedFault {
+fn keeper_fault(refused: &rtdb_log::physical::Refusal) -> FeedFault {
     match refused {
-        logkeeper_contract::Refusal::Corrupted => FeedFault::Corrupted,
-        logkeeper_contract::Refusal::Malformed => FeedFault::Malformed,
-        logkeeper_contract::Refusal::NotInScope => FeedFault::NotInScope,
+        rtdb_log::physical::Refusal::Corrupted => FeedFault::Corrupted,
+        rtdb_log::physical::Refusal::Malformed => FeedFault::Malformed,
+        rtdb_log::physical::Refusal::NotInScope => FeedFault::NotInScope,
         _ => FeedFault::Keeper,
     }
 }

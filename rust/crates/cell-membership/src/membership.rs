@@ -78,10 +78,10 @@ pub enum HomeWriter {
 /// writer's advertisement key. The genesis node is otherwise only a redirect hint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HotWriter {
-    db: logkeeper_contract::DbRef,
+    db: rtdb_log::physical::DbRef,
     version: u64,
-    segment: logkeeper_contract::SegmentId,
-    writer: logkeeper_contract::KeyDigest,
+    segment: rtdb_log::physical::SegmentId,
+    writer: rtdb_log::physical::KeyDigest,
     node: NodeId,
 }
 
@@ -89,8 +89,8 @@ impl HotWriter {
     /// `None` unless `head` is `log`'s database `Hot` in its own pool and its genesis's writer binding verifies.
     /// Kept evidence: the segment can be older than the certificate that its node now has.
     /// The advertisement that this names is judged as it stands now.
-    pub fn bound(log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Option<Self> {
-        let logkeeper_contract::Head::Hot { segment, writer, genesis } = &head.value else { return None };
+    pub fn bound(log: &rtdb_log::DatabaseLog, head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>) -> Option<Self> {
+        let rtdb_log::physical::Head::Hot { segment, writer, genesis } = &head.value else { return None };
         if head.pool != log.db.pool || genesis.db != log.db || genesis.writer != *writer
             || !genesis.verify_kept_writer_binding(log.verifier.as_ref())
         {
@@ -102,14 +102,14 @@ impl HotWriter {
 
     pub fn version(&self) -> u64 { self.version }
 
-    pub fn segment(&self) -> logkeeper_contract::SegmentId { self.segment }
+    pub fn segment(&self) -> rtdb_log::physical::SegmentId { self.segment }
 
-    pub fn writer(&self) -> logkeeper_contract::KeyDigest { self.writer }
+    pub fn writer(&self) -> rtdb_log::physical::KeyDigest { self.writer }
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn named(
-        db: logkeeper_contract::DbRef, version: u64, segment: logkeeper_contract::SegmentId,
-        writer: logkeeper_contract::KeyDigest, node: NodeId,
+        db: rtdb_log::physical::DbRef, version: u64, segment: rtdb_log::physical::SegmentId,
+        writer: rtdb_log::physical::KeyDigest, node: NodeId,
     ) -> Self {
         Self { db, version, segment, writer, node }
     }
@@ -138,7 +138,7 @@ pub struct WriterAbsence {
 
 impl WriterAbsence {
     /// Whether this evidence covers the `Hot` predecessor at `version` written by `writer`.
-    pub fn names(&self, version: u64, writer: logkeeper_contract::KeyDigest) -> bool {
+    pub fn names(&self, version: u64, writer: rtdb_log::physical::KeyDigest) -> bool {
         absence_step::covers(self.subject.version, version, self.subject.writer == writer)
     }
 
@@ -165,7 +165,7 @@ pub struct WriterPeer {
     cell: Cell,
     pool: Pool,
     node: NodeId,
-    writer: logkeeper_contract::KeyDigest,
+    writer: rtdb_log::physical::KeyDigest,
     addr: String,
     valid_before: Millis,
 }
@@ -184,7 +184,7 @@ impl WriterPeer {
 
     pub fn node(&self) -> &NodeId { &self.node }
 
-    pub fn writer(&self) -> logkeeper_contract::KeyDigest { self.writer }
+    pub fn writer(&self) -> rtdb_log::physical::KeyDigest { self.writer }
 
     pub fn authenticates(&self, peer: &rtdb_identity::Certified, now: Millis) -> bool {
         now < self.valid_before
@@ -849,7 +849,7 @@ impl Membership {
     }
 
     pub fn published_writer_peer(
-        &self, cell: &Cell, pool: &Pool, writer: logkeeper_contract::KeyDigest, now: Millis,
+        &self, cell: &Cell, pool: &Pool, writer: rtdb_log::physical::KeyDigest, now: Millis,
     ) -> Option<WriterPeer> {
         let view = self.pool(pool)?;
         let MemberStatus::Live(record) = view.by_writer_key(writer, now) else { return None };
@@ -858,7 +858,7 @@ impl Membership {
     }
 
     pub async fn resolve_local_writer(
-        &self, records: &ControlRecords, cell: &Cell, pool: &Pool, writer: logkeeper_contract::KeyDigest,
+        &self, records: &ControlRecords, cell: &Cell, pool: &Pool, writer: rtdb_log::physical::KeyDigest,
         wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Result<HomeWriter> {
         if deadline.expired() { return Ok(HomeWriter::Unknown); }
@@ -888,7 +888,7 @@ impl Membership {
     /// Resolve the Home writer within the caller's existing register scope.
     pub async fn resolve_home_writer(
         records: &ControlRecords, cell: &Cell, local_pool: &Pool, pool: &Pool,
-        writer: logkeeper_contract::KeyDigest, wall: &dyn WallClock, deadline: &DispatchBudget,
+        writer: rtdb_log::physical::KeyDigest, wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Result<HomeWriter> {
         if deadline.expired() { return Ok(HomeWriter::Unknown); }
         let clock = || rtdb_cell_records::timing::wall_millis(wall);

@@ -2,7 +2,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
-use logkeeper_contract::{Next, SealEnvelope, Sealed};
+use rtdb_log::physical::{Next, SealEnvelope, Sealed};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, Seed}};
 use rtdb_fold_persisted::durable_roots::{self, ColdImage};
@@ -64,7 +64,7 @@ impl rtdb_writer::reclaim::DomainReclaim for NoCollection {
 
     async fn collect(
         &self, _: &rtdb_writer::ParkedFloor, _: &DatabaseLog,
-        _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        _: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<()> { Ok(()) }
 
     async fn run_erasures(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
@@ -167,7 +167,7 @@ impl<R> InMemoryHostedHarness<R> {
             rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(), units.keys().clock().clone(),
         );
         let storage = DatabaseOpener::new(OpenerParts {
-            replication: logkeeper_contract::Replication::Standard,
+            replication: rtdb_log::physical::Replication::Standard,
             interpreters: OpenerInterpreters::aligned(),
             domain, units, settings,
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::new(effects.entropy().clone())),
