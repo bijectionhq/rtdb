@@ -13022,6 +13022,7 @@ rust/release/release_support.py	receipt_lifetime	verus	keep	r-w1-log-link	Exact 
 rust/release/upstream_evidence.py	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_judge	verus	retire	r-w9-retire-docs	area store_append_judge deleted at cfe4648e61; was: client store adapter	design	retired
+verification/in_place_verified.json	-	verus	keep	r-w0-infra	Source digests and function locations recorded by successful in-place Cargo Verus runs for the census.	design	active
 verification/rtdb/RTDB.lean	-	lean	keep	r-w10-system	RTDB import composition [spec/rtdb.allium; Lake RTDB library]	design	active
 verification/rtdb/RTDB/Algebra/Cut.lean	-	lean	keep	r-w4-query	RTDB.Algebra (boundary_cuts, one_cut, page_is_filter, pages_join): one search finds where a test stops passing, and on ordered items that place is the one cut [spec/rtdb.allium]	design	active
 verification/rtdb/RTDB/Algebra/Fold.lean	-	lean	keep	r-w4-query	RTDB.Algebra (parts_join, a_part_fits): two parts of a sequence total what the whole does, and a part never exceeds it [spec/rtdb.allium]	design	active

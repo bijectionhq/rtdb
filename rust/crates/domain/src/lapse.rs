@@ -105,12 +105,10 @@ verus! {
 
 impl WitnessedLower {
     pub closed spec fn at(self) -> Timestamp { self.0 }
-}
 
-impl Timestamp {
     /// The witness has reached this instant. Silence has reached none.
-    pub open spec fn passed(self, witnessed: Option<WitnessedLower>) -> bool {
-        witnessed matches Some(lo) && self.0 <= lo.at().0
+    pub open spec fn passed(deadline: Timestamp, witnessed: Option<WitnessedLower>) -> bool {
+        witnessed matches Some(lo) && deadline.0 <= lo.at().0
     }
 }
 
@@ -194,7 +192,7 @@ impl WitnessedUpper {
 ///
 /// The judgement is Logkeeper's "past" at the floor (`logkeeper_law::witness_passed`, Lean
 /// `Logkeeper.WitnessedTime.Witness.passed`, laws `PassedSound` and `PassedComplete`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == deadline.passed(witnessed_lo)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == WitnessedLower::passed(deadline, witnessed_lo)))]
 pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<WitnessedLower>) -> bool {
     let floor = match witnessed_lo {
         Some(witnessed) => Some(witnessed.as_timestamp()),

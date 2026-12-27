@@ -1,6 +1,8 @@
 //! Refusal of client parameters and the common diagnostic for scalar and column input.
 
-use crate::{coercion::{Entering, Refusal, Width, refusal}, error::{Anomaly, Result}, value::Value};
+use crate::{coercion::{Entering, Refusal, refusal}, error::Anomaly};
+#[cfg(feature = "arrow")]
+use crate::{coercion::Width, error::Result, value::Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod parameter_step;
@@ -11,6 +13,7 @@ mod client_input_w43_step;
 
 /// Refuses a parameter of an SQL or XTQL statement that holds an unsigned integer above the largest signed integer of its
 /// width.
+#[cfg(feature = "arrow")]
 pub fn validate_client_parameters(parameters: &[Value]) -> Result<()> {
     parameters.iter().enumerate().try_for_each(|(index, parameter)| match first_refused(parameter) {
         Some(refused) => Err(refused.at(&format!("Parameter {}", index + 1))),
@@ -40,6 +43,7 @@ pub fn judged(entering: Entering) -> Option<Refused> {
 }
 
 /// The first refused part of `value`.
+#[cfg(feature = "arrow")]
 fn first_refused(value: &Value) -> Option<Refused> {
     let entering = match value {
         Value::U8(value) => Entering::Unsigned { value: u64::from(*value), width: Width::W8 },
@@ -51,6 +55,7 @@ fn first_refused(value: &Value) -> Option<Refused> {
     judged(entering)
 }
 
+#[cfg(feature = "arrow")]
 fn nested_refusal(value: &Value) -> Option<Refused> {
     match value {
         Value::List(items) | Value::FixedSizeList(items) => items.iter().find_map(|item| first_refused(&item)),

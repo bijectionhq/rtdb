@@ -44,16 +44,16 @@ pub open spec fn freed_by_refusal(pin: HistoryPinState) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     // A placement that a refusal freed never takes a slot again, by whichever way the refusal is known.
     freed_by_refusal(pin) && refused ==> out == Placing::Fenced(pin.settling->Some_0.request),
-    freed_by_refusal(pin) && held is None && pin.settling->Some_0.fence.passed(witnessed_lo) ==> !(out is Judged),
+    freed_by_refusal(pin) && held is None && WitnessedLower::passed(pin.settling->Some_0.fence, witnessed_lo) ==> !(out is Judged),
     // A new pin that has ended takes none either.
-    held is None && pin.expires.passed(witnessed_lo) ==> !(out is Judged),
+    held is None && WitnessedLower::passed(pin.expires, witnessed_lo) ==> !(out is Judged),
     // Every other record of an owner is judged. So the renewal of a live pin never falls away in silence.
     held is Some && !(freed_by_refusal(pin) && refused) && owned(held, pin.settling) ==> out is Judged,
-    held is None && !freed_by_refusal(pin) && !pin.expires.passed(witnessed_lo) && owned(held, pin.settling) ==> out is Judged,
+    held is None && !freed_by_refusal(pin) && !WitnessedLower::passed(pin.expires, witnessed_lo) && owned(held, pin.settling) ==> out is Judged,
     // Only the request that the pin names is fenced, and only on evidence.
     out matches Placing::Fenced(request) ==> refused && freed_by_refusal(pin) && request == pin.settling->Some_0.request,
     out matches Placing::Settles(request) ==> freed_by_refusal(pin) && request == pin.settling->Some_0.request
-        && pin.settling->Some_0.fence.passed(witnessed_lo),
+        && WitnessedLower::passed(pin.settling->Some_0.fence, witnessed_lo),
     // A feed hold is judged only for its owner.
     out is Judged && pin.after is Some ==> owned(held, pin.settling),
 ))]

@@ -12,6 +12,7 @@ from gate import ERRORS, HERE, ROOT
 from run_area import PINS, area_inputs, manifests
 
 MODEL_ROOTS = (
+    "verification/in_place_verified.json",
     "verification/verus",
     "verification/rtdb/shells/",
     "verification/rtdb/dependencies/",

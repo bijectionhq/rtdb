@@ -483,7 +483,7 @@ impl HistoryPinState {
     }
 
     /// Whether the pin still holds: it lapses only by [`rtdb_domain::lapse::lapsed`] at its expiry.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.expires.passed(witnessed_lo)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !WitnessedLower::passed(self.expires, witnessed_lo)))]
     pub fn holds(&self, witnessed_lo: Option<WitnessedLower>) -> bool {
         !rtdb_domain::lapse::lapsed(self.expires, witnessed_lo)
     }
@@ -582,7 +582,7 @@ fn same_arming(left: PinSettling, right: PinSettling) -> bool {
 /// it any more, so the register settles it as refused (`PinFenceSettlement`). Judged only at a folded bound: a bound a
 /// caller fetched may pass the fence while a grant below it is still unfolded. It is the end's half of the lease armed at
 /// the fence ([`rtdb_domain::lapse::lapsed`], `logkeeper_law::Lease::expire`; RTDB.Core.PinSettlement `fence_is_lease_end`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settling.fence.passed(witnessed_lo)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == WitnessedLower::passed(settling.fence, witnessed_lo)))]
 pub fn past_fence(settling: PinSettling, witnessed_lo: Option<WitnessedLower>) -> bool {
     rtdb_domain::lapse::lapsed(settling.fence, witnessed_lo)
 }
@@ -1003,7 +1003,7 @@ spec fn pays(pin: HistoryPinState, payer: Payer) -> bool {
 
 /// `pin` takes a slot from a new pin that is armed with `asking`.
 pub open spec fn takes_slot(pin: HistoryPinState, asking: Option<PinSettling>, witnessed: Option<WitnessedLower>) -> bool {
-    !pin.expires.passed(witnessed) && !handed_over(pin.settling, asking)
+    !WitnessedLower::passed(pin.expires, witnessed) && !handed_over(pin.settling, asking)
 }
 
 /// How many of `pins` take a slot of `payer`.
@@ -1076,11 +1076,11 @@ fn is_paid_by(pin: &HistoryPinState, payer: Payer) -> bool {
 /// quota is refused with the account's name, then at its end, then against its class (`Budget.classes_admit_one`,
 /// `Budget.slots quota`). It is the one admission of a feed pin ([`fold_pin`]) and of a cursor enrollment ([`fold_cursor_pin`]).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Ok <==> account_fits(*pin, pins@, witnessed) && !pin.expires.passed(witnessed) && class_fits(*pin, pins@, limits, witnessed),
+    out is Ok <==> account_fits(*pin, pins@, witnessed) && !WitnessedLower::passed(pin.expires, witnessed) && class_fits(*pin, pins@, limits, witnessed),
     match out {
         Ok(()) => true,
         Err(Refused::AccountFull(account)) => pin.account == Some(account) && !account_fits(*pin, pins@, witnessed),
-        Err(Refused::Ended) => pin.expires.passed(witnessed),
+        Err(Refused::Ended) => WitnessedLower::passed(pin.expires, witnessed),
         Err(Refused::ClassFull) => !class_fits(*pin, pins@, limits, witnessed),
         Err(_) => false,
     },
@@ -1103,9 +1103,9 @@ fn take_slot(
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     held is None ==> match out {
         Ok(new) => new == pin && account_fits(pin, pins@, witnessed) && class_fits(pin, pins@, limits, witnessed)
-            && !pin.expires.passed(witnessed),
+            && !WitnessedLower::passed(pin.expires, witnessed),
         Err(refused) => !(refused is OtherHold) && !(refused is OtherAccount)
-            && !(account_fits(pin, pins@, witnessed) && class_fits(pin, pins@, limits, witnessed) && !pin.expires.passed(witnessed)),
+            && !(account_fits(pin, pins@, witnessed) && class_fits(pin, pins@, limits, witnessed) && !WitnessedLower::passed(pin.expires, witnessed)),
     },
     held matches Some(held) ==> match out {
         // The hold keeps its cut, its class and its account, and ends no sooner.
@@ -1175,7 +1175,7 @@ enum CursorAsk {
 /// request settles it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some ==> {
-        &&& pin.cursor_started is Some && pin.settling is None && pin.class is Read && !pin.expires.passed(witnessed)
+        &&& pin.cursor_started is Some && pin.settling is None && pin.class is Read && !WitnessedLower::passed(pin.expires, witnessed)
         &&& pin.after matches Some(after) && after < position
         &&& held matches Some(held) ==> held.account == pin.account
     },
@@ -1209,7 +1209,7 @@ fn cursor_asks(
 /// one's cut, so the floor never moves down and no gap opens, and it has its own fixed window: the old hold's deadline is dropped
 /// with it, never extended.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    held is None ==> (out is Ok <==> account_fits(*pin, pins@, witnessed) && !pin.expires.passed(witnessed)
+    held is None ==> (out is Ok <==> account_fits(*pin, pins@, witnessed) && !WitnessedLower::passed(pin.expires, witnessed)
         && class_fits(*pin, pins@, limits, witnessed)),
     held matches Some(held) ==> (out is Ok ==> goes_on(held, *pin) && held.expires.0 <= pin.expires.0),
     held matches Some(held) ==> (out matches Err(refused) ==> refused is OtherHold),
@@ -1458,7 +1458,7 @@ fn refused_rejection(
 }
 
 /// Whether a closed-pin tombstone with optional witnessed expiry `until` still holds at `witnessed_lo`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (until matches Some(end) ==> !end.passed(witnessed_lo))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (until matches Some(end) ==> !WitnessedLower::passed(end, witnessed_lo))))]
 fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<WitnessedLower>) -> bool {
     match until { Some(until) => !rtdb_domain::lapse::lapsed(until, witnessed_lo), None => true }
 }
