@@ -3571,6 +3571,8 @@ dependencies = [
  "rtdb-token-issuer",
  "rtdb-tx",
  "rtdb-tx-contract",
+ "rtdb-typed-engine",
+ "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
