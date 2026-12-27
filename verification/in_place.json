@@ -67528,6 +67528,7 @@
         "rtdb_log::staged::Staged::with": "rust/crates/log/src/staged.rs",
         "rtdb_log::terminal_register::terminal_register_step::checked_record": "rust/crates/log/src/terminal_register_step.rs",
         "rtdb_log::terminal_register::terminal_register_step::drop_witness": "rust/crates/log/src/terminal_register_step.rs",
+        "rtdb_log::terminal_register::terminal_register_step::matches_decision": "rust/crates/log/src/terminal_register_step.rs",
         "rtdb_log::terminal_register::terminal_register_step::memo_parts": "rust/crates/log/src/terminal_register_step.rs",
         "rtdb_log::terminal_register::terminal_register_step::successor_terms": "rust/crates/log/src/terminal_register_step.rs",
         "rtdb_log::time::deadline::WitnessedDeadline::as_micros": "rust/crates/log/src/time/deadline.rs",
@@ -68872,6 +68873,12 @@
           "file": "rust/crates/log/src/terminal_register_step.rs",
           "find": "    match record { None => None, Some(witness) => witness }\n",
           "replace": "    match record { None => None, Some(_) => None }\n"
+        },
+        "terminal_head_accepts_another_successor": {
+          "function": "rtdb_log::terminal_register::terminal_register_step::matches_decision",
+          "file": "rust/crates/log/src/terminal_register_step.rs",
+          "find": "if through != position || next != successor { return false; }",
+          "replace": "if through != position { return false; }"
         },
         "w21_c16_terminal_register_memo_parts": {
           "function": "rtdb_log::terminal_register::terminal_register_step::memo_parts",

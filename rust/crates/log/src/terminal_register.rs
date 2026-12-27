@@ -61,16 +61,16 @@ impl TerminalDecision {
         step::memo_parts(next, self.capture_digest).map(|(successor, capture_digest)| TerminalMemo { successor, capture_digest })
     }
 
-    /// Whether `head` is the end that this decision asked for. A successor continues the log position that it expects.
-    /// The children of a split fork a version, and the parent's own records can stand between it and the end. A damaged head is
-    /// the end of no decision.
+    /// The head must record this successor and capture at the requested position.
+    /// A damaged head is the end of no decision.
     pub fn matches_head(&self, head: &Versioned<Head>) -> bool {
-        let Ok(Some(ReadEnd { end, cut, .. })) = ReadEnd::of(head) else { return false };
-        match (&self.cause, end) {
-            (TerminalCause::Successor(_), HeadEnd::Decided(memo)) =>
-                cut.through.0 == self.expected.position && self.memo() == Some(memo),
-            _ => false,
-        }
+        let TerminalCause::Successor(db) = &self.cause;
+        let recorded = match ReadEnd::of(head) {
+            Ok(Some(ReadEnd { end: HeadEnd::Decided(memo), cut, .. })) =>
+                Some((cut.through.0, memo.successor.as_u128(), memo.capture_digest)),
+            _ => None,
+        };
+        step::matches_decision(self.expected.position, db.0.as_u128(), self.capture_digest, recorded)
     }
 }
 
@@ -205,6 +205,22 @@ mod tests {
 
     fn decision(successor: u128) -> TerminalDecision {
         TerminalDecision::successor(Db(uuid::Uuid::from_u128(successor)), TerminalCut { position: 4, time_micros: Some(40) }, [7; 32])
+    }
+
+    #[test]
+    fn a_terminal_head_must_match_the_cut_successor_and_capture() {
+        use crate::ended::fixtures::closed_at;
+
+        let expected = decision(1);
+        let memo = expected.memo().unwrap();
+        let head = closed_at(4, memo.encode().bytes());
+        assert!(expected.matches_head(&head));
+        assert!(!decision(2).matches_head(&head));
+        assert!(!expected.matches_head(&closed_at(5, memo.encode().bytes())));
+        let other = TerminalMemo { capture_digest: [8; 32], ..memo };
+        assert!(!expected.matches_head(&closed_at(4, other.encode().bytes())));
+        assert!(!expected.matches_head(&closed_at(4, b"")));
+        assert!(!expected.matches_head(&closed_at(4, b"damaged")));
     }
 
     #[test]

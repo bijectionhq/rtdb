@@ -37,6 +37,7 @@
     "proof::operator_step::refusal": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::terminal_register_step::successor_terms": "rust/crates/log/src/terminal_register_step.rs",
     "proof::terminal_register_step::memo_parts": "rust/crates/log/src/terminal_register_step.rs",
+    "proof::terminal_register_step::matches_decision": "rust/crates/log/src/terminal_register_step.rs",
     "proof::terminal_register_step::checked_record": "rust/crates/log/src/terminal_register_step.rs",
     "proof::terminal_register_step::drop_witness": "rust/crates/log/src/terminal_register_step.rs",
     "proof::reach_step::omitted": "rust/crates/reclaim/src/reach_step.rs",
@@ -79,6 +80,40 @@
     "proof::laws::one_more_row_costs_one_cell": "verification/verus/w21_c16_steps/laws.rs"
   },
   "controls": {
+    "terminal_head_accepts_another_position": {
+      "defect": "The same memo at another log position authenticates the decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/terminal_register_step.rs",
+          "find": "if through != position || next != successor { return false; }",
+          "replace": "if next != successor { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/terminal_register_step.rs",
+          "function": "matches_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "terminal_head_accepts_another_capture": {
+      "defect": "A different capture digest is accepted for the same successor at the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/terminal_register_step.rs",
+          "find": "if capture != digest { return false; }",
+          "replace": "if capture != digest { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/terminal_register_step.rs",
+          "function": "matches_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "retained_wire_omits_owner": {
       "defect": "A diagnostic copied from JSON omits its second owner.",
       "mutate": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "find": "both.checked_add(256)", "replace": "both.checked_add(128)"}],

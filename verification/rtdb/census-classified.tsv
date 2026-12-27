@@ -24523,7 +24523,7 @@ rust/crates/log/src/terminal_register.rs	fixture_decisions	shell	opens the remov
 rust/crates/log/src/terminal_register.rs	forget_decision	shell	one delete of the key
 rust/crates/log/src/terminal_register.rs	forget_seal	shell	one delete of the key
 rust/crates/log/src/terminal_register.rs	in_memory	shell	constructs the memory register port
-rust/crates/log/src/terminal_register.rs	matches_head	shell	checks the recorded end against the expected memo or ordered split children
+rust/crates/log/src/terminal_register.rs	matches_head	shell	Projects a decoded Decided end into its position, successor and capture digest for matches_decision. Other ends and failed reads supply no decision.
 rust/crates/log/src/terminal_register.rs	memo	shell	projects successor evidence into a terminal memo
 rust/crates/log/src/terminal_register.rs	new	shell	wraps the register store for the supplied space
 rust/crates/log/src/terminal_register.rs	read	shell	passes the call to read_at with the format of the register; open callees: read_at (this file)

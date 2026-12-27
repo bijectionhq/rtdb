@@ -36,6 +36,20 @@ pub(crate) fn memo_parts<T, D>(next: Option<T>, digest: D) -> Option<(T, D)> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (recorded == Some((position, successor, digest))),
+))]
+pub(crate) fn matches_decision(
+    position: u64, successor: u128, digest: [u8; 32], recorded: Option<(u64, u128, [u8; 32])>,
+) -> bool {
+    let Some((through, next, capture)) = recorded else { return false };
+    if through != position || next != successor { return false; }
+    if capture != digest { return false; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(capture@ =~= digest@); assert(capture =~= digest); }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == checked(record, check),
 ))]
 pub(crate) fn checked_record<T, E>(record: T, check: Result<(), E>) -> Result<Option<T>, E> {
