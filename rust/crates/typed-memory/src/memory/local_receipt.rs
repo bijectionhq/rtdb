@@ -1,12 +1,24 @@
 //! Exact evidence of a single embedded writer. The database selects
 //! the coordinate, native decision identity, writer and clock.
 //! This attests neither a hosted quorum nor a physical log position.
-use super::{DatabaseId, MemoryDatabase, MemoryReceipt, Recorded, RetainedReceipt, State};
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{DatabaseId, Head, MemoryDatabase, MemoryReceipt, Recorded, RetainedReceipt, State, purge};
+use rtdb_value::{coord::Version, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::UnitDigest};
 use rtdb_typed::purge::{ErasureState, PurgeReport};
 use rtdb_crypto::local::LocalKey;
 
 const FRAME: &[u8] = b"rtdb/local-frame/v2\0";
 const PURGE: &[u8] = b"rtdb/local-purge/v2\0";
+
+/// The original writer, position, clock, decision and retry horizon.
+/// This observation of a comparable receipt grants no signing authority.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeldFrame {
+    pub head: Head,
+    pub digest: [u8; 32],
+    pub horizon: Option<Timestamp>,
+}
 
 pub struct Envelope {
     pub digest: [u8; 32],
@@ -101,7 +113,7 @@ impl MemoryDatabase {
         Some(*digest)
     }
 
-    /// Reconcile a host's mirror without signing every entry at reopen.
+    /// Open a retained frame directly from the native decision at this position.
     /// No inherited version or displaced interval is locally signable.
     pub fn local_retained_frame(&self, position: u64) -> Option<(i64, [u8; 32])> {
         if position == 0 || position < self.first_frame_position()? { return None; }
@@ -109,20 +121,53 @@ impl MemoryDatabase {
         Some((retained.system_time.0, self.local_digest(position, &self.history.get(&position)?.state)))
     }
 
+    /// Comparable decisions and retained entries are parts of one image.
+    /// For an inherited receipt the family has already checked the writer.
+    /// For a collected frame only the authenticated receipt can remain.
+    pub(super) fn receipt_agrees(&self, receipt: &MemoryReceipt) -> bool {
+        let MemoryReceipt::Comparable { commitment, recorded, .. } = receipt else { return true };
+        let (Recorded::Applied { head, .. } | Recorded::Refused { head, .. }) = recorded;
+        let pos = head.cut.through.0;
+        if head.time.is_none() { return false; }
+        let local = self.first_frame_position().is_some_and(|first| first <= pos);
+        if local && self.recorded_cut(*head).is_none() { return false; }
+        self.history.get(&pos).is_none_or(|entry| {
+            entry.state.time == head.time && (!local || self.local_digest(pos, &entry.state) == *commitment)
+        })
+    }
+
+    /// Comparable applied receipts can survive row collection. Inherited
+    /// commitments are available for reconciliation but never local signing.
+    /// No receipt key or application data leaves the database.
+    pub fn retained_applied_frames(&self) -> BTreeMap<Version, HeldFrame> {
+        let family = self.erasures.lock().expect("memory erase ledger");
+        let own = DatabaseId(self.id);
+        let closed = family.closed_units(own);
+        self.receipts.iter().filter_map(|(key, receipt)| {
+            let frame = self.applied_frame(key, receipt, &family, &closed)?;
+            Some((receipt.position(), frame))
+        }).collect()
+    }
+
+    fn applied_frame(
+        &self, key: &RetryIdentity, receipt: &MemoryReceipt,
+        family: &purge::Family, closed: &BTreeSet<UnitDigest>,
+    ) -> Option<HeldFrame> {
+        if key.expired(self.retention.witnessed_lower()) { return None; }
+        let MemoryReceipt::Comparable { commitment, recorded: Recorded::Applied { head, .. }, .. } = receipt else { return None };
+        let visible = receipt.read(closed, |folded, since| family.reached_since(DatabaseId(self.id), folded, since));
+        if matches!(visible, RetainedReceipt::Redacted { .. }) { return None; }
+        Some(HeldFrame { head: *head, digest: *commitment, horizon: key.horizon() })
+    }
+
     /// Never sign an inherited frame, a birth gap or a guessed coordinate.
-    /// A replay can outlive row history. Only a surviving comparable decision
-    /// carries the original native commitment past collection.
     fn local_decision(&self, position: u64) -> Option<(i64, [u8; 32])> {
         if position == 0 || position < self.first_frame_position()? || position > self.head { return None; }
         if position >= self.retained_floor().0 { return self.local_retained_frame(position); }
         let (key, receipt) = self.receipts.iter().find(|(_, receipt)| receipt.position().0 == position)?;
-        if key.expired(self.retention.witnessed_lower()) { return None; }
-        let MemoryReceipt::Comparable { commitment, recorded: Recorded::Applied { head, .. }, .. } = receipt else { return None };
         let family = self.erasures.lock().expect("memory erase ledger");
-        let own = DatabaseId(self.id);
-        let visible = receipt.read(&family.closed_units(own), |folded, since| family.reached_since(own, folded, since));
-        if matches!(visible, RetainedReceipt::Redacted { .. }) { return None; }
-        self.recorded_cut(*head).map(|cut| (cut.system_time.0, *commitment))
+        let frame = self.applied_frame(key, receipt, &family, &family.closed_units(DatabaseId(self.id)))?;
+        self.recorded_cut(frame.head).map(|cut| (cut.system_time.0, frame.digest))
     }
 
     pub fn local_commit(&self, position: u64) -> Option<Envelope> {

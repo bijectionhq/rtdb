@@ -250,6 +250,12 @@ marker commit reading. A purge signature covers the native completed
 volatile report and erasure identity in a separate domain. Host custody
 fields remain outside all three signatures.
 
+A host reads retained frame times with `retained_stamp`, including the inherited birth.
+Use `local_retained_frame` for current local history and `local_commit` to obtain a signed opening.
+For reconciliation, `retained_applied_frames` enumerates unexpired, unmasked applied receipts with their original writer heads, commitments and retry horizons.
+The list can include inherited decisions, which do not confer local signing authority.
+A host can checkpoint its sparse custody annotations independently of these native directories.
+
 Pin `local_writer()` when opening a trusted database. The Ed25519 key is
 derived from the private database secret and the immutable database identity.
 The public key in a receipt alone cannot establish trust. Recovery retains

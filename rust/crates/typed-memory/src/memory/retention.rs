@@ -66,7 +66,8 @@ impl MemoryDatabase {
         self.birth.positions(self.retention.floor, self.head)
     }
 
-    pub(crate) fn retained_count(&self) -> usize { self.history.len() }
+    /// Number of physical entries held by this database, including any pinned undo history.
+    pub fn retained_count(&self) -> usize { self.history.len() }
 
     pub fn evidence_retention(&self) -> EvidenceRetention {
         EvidenceRetention {

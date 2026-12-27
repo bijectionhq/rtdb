@@ -812,7 +812,7 @@ impl FamilySet<Standalone> {
     }
 }
 
-/// The host retains its own framing and evidence around a native database.
+/// A host supplies access to a family member and projects its own custody annotations.
 pub trait FamilyMember {
     fn view(&self) -> &MemoryDatabase;
     /// Persist the clock reading of a stationary retry through the storage protocol.
@@ -821,7 +821,6 @@ pub trait FamilyMember {
     /// Only members committed by the family directory admit direct mutation.
     /// A separately journaled root supplies a view and persists its own turns.
     fn family_database(&mut self) -> Result<&mut MemoryDatabase, Anomaly>;
-    fn record_resolution(&mut self, cut: TimedCut);
     /// A purge can retire evidence in a different member from the caller.
     fn record_collection(&mut self);
 }
@@ -834,7 +833,6 @@ impl FamilyMember for MemoryDatabase {
         Ok(())
     }
     fn family_database(&mut self) -> Result<&mut MemoryDatabase, Anomaly> { Ok(self) }
-    fn record_resolution(&mut self, _cut: TimedCut) {}
     fn record_collection(&mut self) {}
 }
 
@@ -887,9 +885,6 @@ impl<A: FamilyWriters> Turn<'_, A> {
                 self.families.check_member(db)?;
                 if let Some(cut) = db.resolve_owed()? {
                     self.observe(id, db.head, db.retention.floor)?;
-                    owner.record_resolution(cut);
-                    let db = owner.view();
-                    if db.id != id { return Err(invalid("Resolution changed the database identity")); }
                     self.families.check_member(db)?;
                     report.resolved.push(cut);
                 }

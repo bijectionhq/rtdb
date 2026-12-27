@@ -390,7 +390,7 @@ impl MemoryDatabase {
         let entry = snapshot_step::complete_cuts(history.get(&head), clocks_agree, input.len()).ok_or_else(invalid)?;
         let state = Arc::clone(&entry.state);
         lineage.validate_keys(id, head, &history)?;
-        Ok(Self {
+        let database = Self {
             publication: family::Publication::from_image(lineage.writers),
             id, key, row_iids: lineage.row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
@@ -399,7 +399,9 @@ impl MemoryDatabase {
             answers: Mutex::new(Shared(Arc::new(answers))), member: Some(lineage.member),
             #[cfg(any(test, feature = "test-support"))]
             fault_hook: None,
-        })
+        };
+        if !database.receipts.values().all(|receipt| database.receipt_agrees(receipt)) { return Err(invalid()); }
+        Ok(database)
     }
 }
 
@@ -633,9 +635,10 @@ fn encode_book(book: &reservation::Book, out: &mut impl std::io::Write) -> Resul
 fn decode_receipts(input: &mut &[u8], id: [u8; 16], head: u64, family: &purge::Family) -> Result<Receipts> {
     let count: usize = snapshot_read!(input);
     let mut receipts = Receipts::new();
+    let mut positions = BTreeSet::new();
     for _ in 0..count {
         let (key, receipt) = decode_receipt(input, DatabaseId(id), head, family)?;
-        if receipts.insert(key, receipt).is_some() { return Err(invalid()); }
+        if !positions.insert(receipt.position()) || receipts.insert(key, receipt).is_some() { return Err(invalid()); }
     }
     Ok(receipts)
 }

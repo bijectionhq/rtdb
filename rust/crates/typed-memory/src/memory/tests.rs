@@ -1112,6 +1112,9 @@ fn a_fork_inherits_each_recorded_answer_at_its_cut_and_a_filtered_fork_inherits_
             let retained = db.evidence_retention();
             assert_eq!(retained.frames_from(), Version(cut));
             assert!(retained.keeps_receipt(Version(1), None));
+            let inherited = db.retained_applied_frames()[&Version(1)];
+            assert_eq!(inherited, parent.retained_applied_frames()[&Version(1)]);
+            assert!(db.local_commit(1).is_none());
             assert!(!retained.keeps_receipt(Version(cut + 1), None));
             // The fingerprint names the database, so the child does not repeat the parent's answer. It applies nothing.
             assert_eq!(again(db, 2, 5), (Err(Refusal::KeyConflict), false));
@@ -16255,6 +16258,21 @@ fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint(
 }
 
 #[test]
+fn reopening_rejects_receipts_that_disagree_with_native_history() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let key = rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(1));
+    let mut receipt = db.receipts[&key].clone();
+    let MemoryReceipt::Comparable { commitment, .. } = &mut receipt else { panic!("expected a receipt") };
+    commitment[0] ^= 1;
+    db.receipts.insert(key, receipt);
+    let bytes = db.export_full_snapshot_bytes().unwrap();
+    assert!(MemoryDatabase::from_full_snapshot_bytes([9; 32], &bytes).is_err());
+    let bytes = db.export_snapshot_bytes().unwrap();
+    assert!(MemoryDatabase::from_snapshot_bytes([9; 32], &bytes).is_err());
+}
+
+#[test]
 fn local_commit_evidence_binds_database_secret_position_clock_and_kind() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     assert!(db.local_commit(0).is_none());
@@ -16269,6 +16287,10 @@ fn local_commit_evidence_binds_database_secret_position_clock_and_kind() {
     let bytes = db.export_full_snapshot_bytes().unwrap();
     let reopened = MemoryDatabase::from_full_snapshot_bytes([9; 32], &bytes).unwrap();
     assert_eq!(reopened.local_commit(1).unwrap().seal, envelope.seal);
+    let held = reopened.retained_applied_frames()[&Version(1)];
+    assert_eq!(held.horizon, None);
+    assert_eq!(held.digest, envelope.digest);
+    assert_eq!(reopened.recorded_cut(held.head), Some(first));
     assert!(pin.open(2, &envelope.seal).is_none());
     assert!(pin.open_restore(1, &envelope.seal).is_none());
     assert!(MemoryDatabase::create([1; 16], [8; 32]).local_writer().open(1, &envelope.seal).is_none());
@@ -16284,6 +16306,7 @@ fn local_commit_evidence_binds_database_secret_position_clock_and_kind() {
     apply(&mut db, 2, vec![put(2, "two", b"u/two")]);
     let marker = db.restore(1, Timestamp(30)).unwrap().basis.position();
     assert!(db.local_commit(2).is_none());
+    assert!(!db.retained_applied_frames().contains_key(&Version(2)));
     let rewind = db.local_restore(marker).unwrap();
     assert_eq!(pin.open_restore(marker, &rewind.seal), Some((Some(first.system_time.0), rewind.digest)));
     assert!(pin.open(marker, &rewind.seal).is_none());
