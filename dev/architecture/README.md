@@ -316,7 +316,7 @@ It gives the birth records to `rtdb_keys::family_secrets` through the port `Fami
 Filesystem and cloud adapters carry bytes.
 
 **Forbidden knowledge.** The Store byte contract is independent of page layout, lineage key material, catalog policy and transaction semantics.
-Filesystem and cloud providers are [Provider leaves](#14-provider-leaves), named only from Assembly up, including in tests.
+Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named only from Assembly up, including in tests.
 
 **Allowed dependencies.** Foundation plus these named edges.
 
@@ -500,19 +500,7 @@ It joins the query engine to the write path, so neither of them knows the other.
 - `rtdb-resolve -> rtdb-database` implements the resolution port that `rtdb_database::resolution` declares, over the read that it captures.
 - `rtdb-resolve -> rtdb-tx` makes the write intents and the guarded write that the database submits.
 
-## 10. Operations
-
-**Crates.** `rtdb-telemetry`.
-
-**Owns.** `rtdb-telemetry` owns the log lines, the metric registry and the spans of a process, and their export to an OTLP collector or CloudWatch.
-A crate that counts something itself registers its totals there, and the process root chooses the destinations.
-
-**Allowed dependencies.** Foundation and the named transport edges below.
-The cell registers its process metrics with `rtdb-telemetry`.
-
-- `rtdb-telemetry -> rtdb-net` and `rtdb-telemetry -> rtdb-outbound` count the accepts of a listener and send an export to its bound collector.
-
-## 11. Control plane
+## 10. Control plane
 
 **Crates.** `rtdb-cell`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`.
 
@@ -545,7 +533,7 @@ The edge obtains ingress candidates, local name resolution and peer membership d
 It uses `rtdb-net` and `rtdb-identity` for peer connections and `rtdb-trust` for grants and signing contracts.
 `rtdb-cell::edge` uses `rtdb-identity` for peer authentication and `rtdb-net` for sockets, TLS and listener supervision.
 
-## 12. Data plane
+## 11. Data plane
 
 **Crates.** `rtdb-session`.
 
@@ -558,7 +546,7 @@ Session gets placement, read admission and ordered submission from `rtdb-databas
 It takes transaction requests and receipts from `rtdb-tx-contract`, and never `rtdb-tx`.
 The concrete resolver and side-index plug-ins are supplied at assembly.
 
-## 13. Protocols
+## 12. Protocols
 
 **Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-client`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-native-api`, `rtdb-pgwire`.
 
@@ -615,11 +603,14 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 The adapter, Flight SQL and native services use the same delivery fence.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and Transit, `rtdb-net` for streams and `rtdb-scratch` for the sealed spool of a COPY; it terminates no TLS and declines an SSLRequest.
 
-## 14. Provider leaves
+## 13. Provider leaves
 
-**Crates.** `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-store-fs`.
+**Crates.** `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-store-fs`, `rtdb-telemetry`.
 
-**Owns.** One provider each: the adapter from the port of `rtdb-blob` to its service, and nothing that decides.
+**Owns.** Storage adapters connect the `rtdb-blob` port to their services.
+`rtdb-telemetry` records process logs, metrics and spans and exports them to OTLP or CloudWatch.
+The cell reports measurements through `rtdb-observe`.
+The host registers those measurements with the telemetry provider.
 `rtdb-aws-dr` holds what outlives the loss of a cell on AWS: the keystore of `rtdb-keys` over KMS and the witness registers of `rtdb-dr-recovery` over DynamoDB.
 
 **Forbidden knowledge.** No provider names another, and no crate below Assembly names one, including in tests.
@@ -630,8 +621,9 @@ The adapter, Flight SQL and native services use the same delivery fence.
 - `rtdb-s3` uses `rtdb-blob` and `rtdb-outbound`.
 - `rtdb-aws-dr` uses `rtdb-dr-recovery` and `rtdb-keys`.
 - `rtdb-store-fs` uses `rtdb-blob`.
+- `rtdb-telemetry` uses `rtdb-net` for listener counts and `rtdb-outbound` for exports.
 
-## 15. Assembly
+## 14. Assembly
 
 **Crates.** `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-host`, `rtdb-iam`.
 
@@ -664,7 +656,7 @@ The adapter, Flight SQL and native services use the same delivery fence.
 
 **Allowed dependencies.** Every lower band, including Provider leaves, plus `rtdb-deploy -> rtdb-host`, `rtdb-deploy -> rtdb-iam` for a test, `rtdb-host -> rtdb-engine` and `rtdb-engine-memory -> rtdb-engine`.
 
-## 16. Artifacts
+## 15. Artifacts
 
 **Crates.** `rtdb-acceptance`, `rtdb-cli` (the `rtdb` binary), `rtdb-conformance`, `rtdb-ffi`, `rtdb-identity-issuer`, `rtdb-sim`.
 

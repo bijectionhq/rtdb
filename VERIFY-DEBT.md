@@ -11412,11 +11412,12 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **R3 purity and gate coverage (2026-12-27, unverified).** Both static modes run every crate-graph check, including the third-party policy through the architecture check.
   The clock and randomness fences expose direct timers, runtime access and entropy sources that still need to move to ports.
   Owes workspace Clippy with inherited method denials, target-specific Rust checks of the expanded deciding set, the full static shell suite and a resolved dependency check.
+  Verify the Flight SQL and native transports, gRPC egress and CloudWatch exports after the Flight and telemetry splits.
   The typed erasure judge’s free function is distinct from the provider method guarded by the sealed-storage check.
 - **R3 root entrypoints (2026-12-27, unverified).** Host configuration steps, reactor methods and internal fixture helpers are crate-visible.
   Separate binary targets consume the CLI and issuer decisions and the simulation harnesses consume the host fixtures.
   Owes builds of both binary and library targets, host configuration and simulation tests, cluster and external hosted simulation checks, and the mounted configuration proof.
-- **R3 graph boundaries (2026-12-27, unverified).** Recovery evidence belongs to Foundation, the rewrite executor to the write path and telemetry to Operations.
+- **R3 graph boundaries (2026-12-27, unverified).** Recovery evidence belongs to Foundation, the rewrite executor to the write path and telemetry to Provider leaves after the cell stopped registering its own exporters.
   External bans follow production dependencies across workspace crates.
   Manifest metadata stops at the registry boundary, so the complete resolved graph still needs checking.
   The new checks expose TLS through cell records and Tokio through SQL indexes. Both need dependency cuts at their owners.

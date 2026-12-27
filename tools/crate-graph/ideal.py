@@ -27,11 +27,10 @@ BANDS = {
                     'query-operators query-scan sql sql-indexes xtql',
     'Database serving': 'database typed-memory embedded',
     'Write resolution': 'resolve',
-    'Operations': 'telemetry',
     'Control plane': 'cell-records cell-bridge cell-membership cell-due cell head-look',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc grpc-flight native-api pgwire',
-    'Provider leaves': 'aws-dr azure gcs s3 store-fs',
+    'Provider leaves': 'aws-dr azure gcs s3 store-fs telemetry',
     'Assembly': 'deploy engine engine-memory host iam',
     'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
 }
@@ -77,7 +76,6 @@ LOWER_LAYERS = {
     'Query engine': PASSIVE | {'Index'},
     'Database serving': PASSIVE | {'Transport and security', 'Storage and log', 'Index', 'Write path'},
     'Write resolution': PASSIVE | {'Index'},
-    'Operations': {'Foundation'},
     'Control plane': PASSIVE | {'Transport and security', 'Storage and log', 'Index', 'Write path'},
     'Data plane': PASSIVE,
     'Protocols': PASSIVE,
@@ -132,7 +130,7 @@ USES = {
     'cell-bridge': 'cell-records',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-records',
     'cell-due': 'cell-records cell-membership',
-    'cell': 'cell-bridge cell-records cell-membership cell-due database head-look telemetry',
+    'cell': 'cell-bridge cell-records cell-membership cell-due database head-look',
     'auth': 'outbound trust',
     'session': 'database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.

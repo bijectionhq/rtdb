@@ -74,7 +74,9 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-fold-persisted', 'rtdb-file-rewrite', 'normal'))
         self.assertNotIn('rtdb-file-rewrite', third_party.purity.PURE)
         self.assertIn('rtdb-file-rewrite', third_party.purity.DECIDING)
-        self.assertEqual(ideal.MAP['rtdb-telemetry'], 'Operations')
+        self.assertEqual(ideal.MAP['rtdb-telemetry'], 'Provider leaves')
+        self.assertTrue(ideal.permits('rtdb-host', 'rtdb-telemetry', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-cell', 'rtdb-telemetry', 'normal'))
         self.assertFalse(ideal.permits('rtdb-query', 'rtdb-file-rewrite', 'normal'))
         for owner in ('rtdb-cell', 'rtdb-session'):
             self.assertTrue(ideal.points_upward('rtdb-database', owner))
